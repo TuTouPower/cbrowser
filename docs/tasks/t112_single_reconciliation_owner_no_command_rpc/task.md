@@ -2,27 +2,29 @@
 
 ## 背景
 
-p172 来自 2026-11-27 生产事故：从 US-zkc 复制新建 US-ads 并启动后，UI 顶部出现全局警告「运行时协调错误：Supervisor unreachable: ReadTimeout」约 5s 后自动消失，而启动本身成功（`failure_count=0`、`observed_state=running`、Supervisor start RPC 返回 200）。2026-11-28 核实代码：`runtime_coordinator.py:1300` 仍向 `/profiles/start` 发命令式 RPC，`1305-1309` 把 `httpx.ReadTimeout` 直接提升为 `last_coordinator_error`；`control_server.py:218` 的 `start_profile` handler 阻塞到冷启动全链路完成（实测约 15.2s）。
+p172 来自 2026-11-27 生产事故：从 US-zkc 复制新建 US-ads 并启动后，UI 顶部出现全局警告「运行时协调错误：Supervisor unreachable: ReadTimeout」约 5s 后自动消失，而启动本身成功（失败计数为 0、观测状态为 running、Supervisor 启动调用返回 200）。2026-11-28 核实代码：协调器仍向 Supervisor 发命令式启动 RPC，并把读取超时直接提升为 `last_coordinator_error`；Supervisor 启动处理器阻塞到冷启动全链路完成（实测约 15.2s）。
 
-根因是架构缺陷，非超时常数问题：①同一意图两套控制协议——声明式 `desired_state`（Supervisor 收敛循环自主启停）与命令式 `/profiles/start`（Coordinator 再发一次）并存，两个收敛引擎追同一目标；②判断信号与事实来源错位——「启动是否成功」的事实由 `observed_state`/gateway visibility/容器状态表达，Coordinator 却用 start RPC 的 HTTP 结果表达，`ReadTimeout` 含义是「10s 没收到响应」而非「启动失败」；③长时异步工作流被建模成同步阻塞 RPC，耗时随镜像缓存、网络、负载而变，任何常数超时都可能假失败。调大超时属临时补丁，按铁律禁止。用户要求从开发铁律角度从根因修复。
+根因是架构缺陷，非超时常数问题：①同一意图两套控制协议——声明式期望状态（监控循环自主收敛）与命令式启动/停止调用（协调器再发一次）并存，两个引擎追同一目标；②判断信号与事实来源错位——「启动是否成功」的事实由观测状态、网关可见性与容器状态表达，协调器却用调用结果表达，读取超时只意味着「规定时间没收到响应」而非失败；③长时异步工作流被建模成同步阻塞调用，耗时随缓存、网络、负载而变，任何固定超时都可能假失败。调大超时属临时补丁，按铁律禁止。用户要求从开发铁律角度从根因修复。
+
+2026-11-28 审阅（t112-01/02/03）指出三处冲突与缺口：启停 RPC 同时被要求保留和移除、删除协调循环会一并丢掉附带重试、失联与真实失败缺少可执行状态契约。本 spec 据此冻结协议口径并补齐状态机。
 
 ## 契约区
 
 ### 范围
 
-- Supervisor 成为唯一收敛引擎，`desired_state` 为唯一意图表达；Coordinator 不再调用 `/profiles/start`、`/profiles/stop` 判断收敛成败，删除 reconcile 决策与重试状态机。
-- Supervisor 生命周期 RPC 改为返回 202 Accepted（携带 `operation_id`）立即受理，实际操作后台执行；控制面客户端统一短超时，长时等待交给状态观察循环，不再用 HTTP 超时判断成败。
-- `last_coordinator_error` 仅记录权威状态上报的失败事件（进程退出、启动失败 observation）或业务级收敛超时（远大于基础设施抖动）；`httpx.TransportError`/`ReadTimeout` 只触发重试，不写用户可见错误、不进 SSE、不触发前端 banner。
-- Coordinator 退化为观察/投影组件：订阅权威状态、刷新 transport/search-defaults、投影 SSE；「进行中」由 `observed_state=starting/stopping` 表达，错误横幅只剩真实失败语义。
-- 破坏性清理：移除 start/stop 同步语义、协调器重试循环、前端把 TransportError 当协调错误的路径；涉及 supervisor control protocol、state protocol、SSE 契约与前端 banner 逻辑，不留兼容层。
-- 覆盖三条同类路径：`_reconcile_running` 的 start RPC、`_reconcile_stopped` 的 stop RPC、`flush_pending_preview_policy`→`_post_preview_policy` 的超时提升路径。
+- 单一意图与唯一收敛主体：持久化期望状态是唯一意图表达，Supervisor 是唯一收敛引擎。删除 Supervisor 内部启动/停止命令端点及协调器对其调用；外部 API 的启动/停止入口只做期望状态写入（携带代次与幂等键，返回 202 + 意图标识与代次），不再向 Supervisor 发第二套命令，结果查询走权威观测。无法证明存在调用方的内部命令端点直接删除，不留兼容层。
+- 代次化状态契约：每代意图定义计时起点（期望状态持久化时刻）、终态判据（权威观测的观测状态、网关可见性与实例身份/代次持续满足）、错误归属（仅权威失败事件或业务级收敛超时写用户可见错误）、正常退出与异常退出的区分（由权威观察给出）、陈旧代次失败的隔离（旧代次失败在新代次观测后丢弃）与错误清除条件（新代次收敛或用户明确清除）。同步更新运行契约 spec。
+- 重试责任迁移：预览策略待发送与控制权接管后会话关闭确认这两个附带重试从协调器循环迁出，由唯一收敛主体按代次驱动；定义触发时机、退避与过期规则；新代次意图覆盖旧代次，迟到重试不得覆盖更新的预览意图或新控制权代次。
+- 协调器退化为观察/投影组件：订阅权威状态、刷新传输与搜索默认值、投影 SSE；「进行中」由观测状态表达，传输层异常只触发重试，不写用户可见错误。
+- 破坏性清理：移除命令式调用路径、协调器重试循环、前端把传输错误当协调错误的路径；涉及 Supervisor 控制协议、状态协议、SSE 契约与前端横幅逻辑，不留兼容层。
+- 覆盖启动、停止、预览策略三条同类路径，并覆盖至少一条非 PATCH 入口（删除时等待写者释放，或 API 重启后未完成意图的重新采纳）。
 
 ### 非范围
 
-- 不调大任何超时常数作为修复手段。
-- `_notify_supervisor_state`（同 10s 但仅记录 warning、不进 UI）保持现状，影响面不同。
-- 不改 `PATCH /profiles/{id}/runtime/desired-state` 的对外声明式语义。
-- 不新增兼容 wrapper、双轨控制路径或 feature flag。
+- 不调大任何超时常数作为修复手段；业务级收敛超时是状态契约的一部分，不是对传输超时的放大。
+- 仅记录 warning、不进 UI 的状态通知路径保持现状，影响面不同。
+- 不新增兼容 wrapper、双轨控制路径或 feature flag；不保留第二套可执行命令入口。
+- 不改期望状态 API 的对外声明式语义。
 
 ### 验收标准
 
@@ -32,14 +34,15 @@ p172 来自 2026-11-27 生产事故：从 US-zkc 复制新建 US-ads 并启动�
 
 <!-- /规范 -->
 
-- [ ] AC-001：慢成功服务桩下（handler sleep 大于客户端超时后返回 200），从发起启动到 `observed_state=running` 全程，前端「运行时协调错误」横幅从未出现；启动最终成功且 `failure_count=0`。
-- [ ] AC-002：Coordinator 的 reconcile 循环不再发起 `/profiles/start`、`/profiles/stop` 命令 RPC；单元断言整个收敛过程中无对应 HTTP 调用，命令式路径及重试状态机已删除。
-- [ ] AC-003：`httpx.TransportError`/`ReadTimeout` 仅触发重试，不写入 `last_coordinator_error`、不进入 SSE、不触发前端 banner；仅权威失败事件（启动失败 observation、进程退出）或业务级收敛超时才写 `last_coordinator_error`。
-- [ ] AC-004：Supervisor start/stop 生命周期 RPC 返回 202 + `operation_id` 立即受理，handler 不再阻塞到容器创建/浏览器就绪/stream 注册完成；控制面客户端使用短超时且不以该超时判断收敛成败。
-- [ ] AC-005：「进行中」由 `observed_state=starting/stopping` 表达；前端区分进行中状态与错误，启动/停止过程中展示进行中而非错误横幅，终态后横幅语义与真实状态一致。
-- [ ] AC-006：start、stop、preview-policy 三条同类路径均无 TransportError 提升为协调错误的通道；慢成功桩下三条路径全程无假错误横幅。
-- [ ] AC-007：既有 runtime coordinator 单元与 E2E 回归通过；新增慢成功时序断言、权威失败事件写错误、TransportError 仅重试三类覆盖。
-- [ ] AC-008：破坏性清理后无残留的命令式 start/stop 调用路径与兼容 wrapper；supervisor control protocol、state protocol、SSE 契约与前端 banner 逻辑的变更已同步到 `schemas/` 契约与前端。
+- [ ] AC-001：慢成功服务桩下（延迟发生在保留的通知或权威观测上，而非被删除的调用上），从发起启动到观测状态收敛全程，前端「运行时协调错误」横幅从未出现；断言延迟确实发生，启动最终成功且失败计数为 0。
+- [ ] AC-002：协调器的收敛循环不再发起启动/停止命令 RPC，内部命令端点已删除；单元断言整个收敛过程中无对应调用，命令式路径及其重试状态机已移除。
+- [ ] AC-003：传输层异常仅触发重试，不写入 `last_coordinator_error`、不进入 SSE、不触发前端横幅；仅权威失败事件或业务级收敛超时写可见错误，陈旧代次的失败报告被丢弃。
+- [ ] AC-004：启动/停止入口只写入唯一期望状态意图，返回 202 + 意图标识与代次，结果由权威观测查询；不存在可对同一实例发出相反意图的第二套可执行命令入口，幂等键保证同一代次重复提交不产生新意图。
+- [ ] AC-005：「进行中」由观测状态表达；前端区分进行中状态与错误，启动/停止过程中展示进行中而非错误横幅，终态后横幅语义与真实状态一致。
+- [ ] AC-006：预览策略与控制权接管后会话关闭两个重试有明确责任主体、触发时机与过期规则；首次传输失败后实际重发并生效，新版本预览意图与新控制权代次不会被迟到重试覆盖。
+- [ ] AC-007：长期失联后在约定的业务级收敛时限产生可见错误，权威观测恢复后清除；通知丢失后由权威快照补齐收敛，旧实例失败被隔离；冷启动成功、丢通知后收敛、长期失联可见并恢复清除、陈旧失败报告四类场景均被覆盖，且覆盖至少一条非 PATCH 入口。
+- [ ] AC-008：既有 runtime coordinator 单元与 E2E 回归通过；新增慢成功时序、重试生效与代次隔离、失联状态机三类断言。
+- [ ] AC-009：破坏性清理后无残留的命令式调用路径与兼容 wrapper；Supervisor 控制协议、状态协议、SSE 契约与前端横幅逻辑的变更已同步到契约目录与前端，不留半套协议。
 
 ### 可测试性声明
 
@@ -49,22 +52,22 @@ p172 来自 2026-11-27 生产事故：从 US-zkc 复制新建 US-ads 并启动�
 
 <!-- /规范 -->
 
-- 真实生产冷启动耗时不可控，AC-001/006 用可控慢成功服务桩在单元与 E2E 层断言「全程无横幅」，不依赖真实 15s 窗口；其余 AC 全部可自动测试：用 mock/ spy 断言 RPC 调用缺失、错误写入分流、202 立即返回、`observed_state` 投影与契约同步。
+- 真实生产冷启动耗时不可控，AC-001/006 用可控慢成功服务桩与注入时钟断言「全程无横幅」且延迟确实发生，不依赖真实窗口；AC-007 的长期失联用冻结时钟与权威快照桩驱动，不在真实环境等待业务级超时；其余 AC 全部可自动测试：用 spy 断言命令 RPC 缺失、错误写入分流、202 立即返回与代次幂等、观测投影、重试生效与契约同步。
 
 ## 上下文区
 
 - 关联 spec：docs/specs/runtime_lifecycle.md
-- 来源：p172（2026-11-28 核实：Coordinator start RPC、`ReadTimeout` 提升为 `last_coordinator_error`、Supervisor 同步阻塞 handler 均在代码存在；根因为双收敛引擎与信号/事实错位，调超时属禁止的临时补丁）
+- 来源：p172（2026-11-28 核实：命令式调用、读取超时提升为可见错误、同步阻塞处理器仍在代码存在；根因为双收敛引擎与信号/事实错位，调超时属禁止的临时补丁）；审阅 t112-01/02/03（2026-11-28：冻结启停协议、迁移附带重试、补齐失联状态契约）
 
 ### 有意不测
 
-- `_notify_supervisor_state` 的 warning 路径：仅日志、不进 UI，影响面与本 bug 不同，保持现状不测。
-- 真实生产容器的冷启动绝对耗时（依赖镜像缓存、网络、负载）：用慢成功服务桩控制时序替代，不作为 AC。
+- 仅记录 warning、不进 UI 的状态通知路径：影响面与本 bug 不同，保持现状不测。
+- 真实生产容器的冷启动绝对耗时（依赖缓存、网络、负载）：用慢成功服务桩与冻结时钟控制时序替代，不作为 AC。
 
 ### 测试策略
 
-- 单元层：断言 Coordinator 不再发起 start/stop 命令；权威失败事件才写 `last_coordinator_error`；TransportError 仅重试不写错误；覆盖 start/stop/preview-policy 三条路径。
-- 集成/E2E 层：慢成功服务桩（handler sleep > client timeout 后返回 200）断言全程无 `Supervisor unreachable: ReadTimeout`；冷启动窗口订阅 SSE/轮询，断言全局错误横幅从未出现，区分进行中状态与错误。
+- 单元层：断言协调器不再发起命令调用；权威失败才写可见错误；传输异常仅重试；202 只写期望状态并携带代次与幂等键；两条附带重试实际重发且新代次不被覆盖；代次化失联状态机与陈旧失败丢弃。
+- 集成/E2E 层：慢成功服务桩断言全程无假错误横幅；丢通知后快照补齐；长期失联可见并在恢复时清除；覆盖至少一条非 PATCH 入口。
 - 门禁按 `docs/blueprint/testing.md`：`scripts/run_gates.sh` 与 `CBROWSER_RUN_E2E=1 scripts/run_gates.sh`。
 
 ### 未知契约清单
@@ -79,17 +82,17 @@ p172 来自 2026-11-27 生产事故：从 US-zkc 复制新建 US-ads 并启动�
 
 ### 风险与回退
 
-- 风险：删去命令式 RPC 后若 Supervisor 收敛循环未覆盖全部启动/停止触发场景，会导致实例不收敛；202 异步受理后 `operation_id` 的失败回传若未投影，真实失败可能无人可见。
+- 风险：删去命令式入口后若收敛循环未覆盖全部触发场景会导致实例不收敛；代次化错误归属若遗漏清除条件会让横幅长期滞留；附带重试迁移若丢失会让预览策略或会话关闭永久挂起。
 - 回退：单实现 commit，失败时 `git revert`；不保留命令式路径或兼容开关。
 
 ### 依赖与约束
 
-- `desired_state` 为唯一意图表达，Supervisor 为唯一收敛引擎；破坏性移除命令式路径，不留兼容层。
-- 本 task 与 t113 同改 Supervisor 观察/SSE 面，不可在同一 worktree 并行；t113 的消费者感知模型应复用本 task 收敛后的观察/投影结果。
-- 协议变更须同步 `schemas/` 与前端，不允许只改后端。
+- 期望状态为唯一意图表达，Supervisor 为唯一收敛引擎；破坏性移除命令式路径，不留兼容层。
+- 业务级收敛超时与权威快照补齐周期须与运行契约 spec 一致；代次边界由本 task 定义并作为下游观测的输入。
+- 本 task 与 t113 同改 Supervisor 观察/SSE 面，t113 以本 task 为硬前置且不可在同一 worktree 并行。
 
 ### Finalization 时更新的 blueprint
 
-- `docs/specs/runtime_lifecycle.md`：front matter `tasks` 登记 t112。
-- `docs/blueprint/architecture.md`：记录单一收敛责任主体、生命周期 RPC 异步意图化、错误只来自领域事实。
-- `docs/blueprint/decisions/`：新增 ADR 记录「移除命令式生命周期 RPC、拒绝调超时常数」的决定与理由。
+- `docs/specs/runtime_lifecycle.md`：front matter `tasks` 登记 t112，同步单一意图、代次化错误归属、失联可见与附带重试责任。
+- `docs/blueprint/architecture.md`：记录单一收敛责任主体、意图写入 202 回执、错误只来自领域事实。
+- `docs/blueprint/decisions/`：新增 ADR 记录「删除命令式生命周期 RPC、冻结启停协议、拒绝调超时常数」的决定与理由。

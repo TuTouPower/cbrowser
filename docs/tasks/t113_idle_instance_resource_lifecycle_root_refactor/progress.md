@@ -10,7 +10,7 @@ review_limit: "5"
 verify_limit: "5"
 diff_anchor: ""
 spec_source_sha: ""
-depends_on: ""
+depends_on: "t112"
 conflicts_with: ""
 note: "来源 p173+p174 合一；共享根因资源生命周期不随消费者状态收敛；用统一消费者感知模型覆盖探针/preview/stream/渲染/休眠/进程/内存"
 ---
