@@ -1164,15 +1164,33 @@
         ],
         "summary": "Create Profile Deletions",
         "operationId": "create_profile_deletions_api_v1_profile_deletions_post",
+        "parameters": [
+          {
+            "name": "Idempotency-Key",
+            "in": "header",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Idempotency-Key"
+            }
+          }
+        ],
         "requestBody": {
+          "required": true,
           "content": {
             "application/json": {
               "schema": {
                 "$ref": "#/components/schemas/ProfileDeletionRequest"
               }
             }
-          },
-          "required": true
+          }
         },
         "responses": {
           "202": {

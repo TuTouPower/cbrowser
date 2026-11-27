@@ -1,5 +1,9 @@
 import { EnvironmentCard } from "./EnvironmentCard";
-import type { EnvironmentAction, EnvironmentRow } from "./EnvironmentTable";
+import type {
+  DeletionRowStatus,
+  EnvironmentAction,
+  EnvironmentRow,
+} from "./EnvironmentTable";
 
 export function EnvironmentCardGrid({
   rows,
@@ -9,6 +13,7 @@ export function EnvironmentCardGrid({
   previewCapturedAtById,
   onApplyConfig,
   applyPendingId,
+  deletionStatusById,
 }: {
   rows: EnvironmentRow[];
   selected: Set<string>;
@@ -17,6 +22,7 @@ export function EnvironmentCardGrid({
   previewCapturedAtById?: Map<string, string | null>;
   onApplyConfig: (id: string) => void;
   applyPendingId?: string | null;
+  deletionStatusById?: Map<string, DeletionRowStatus>;
 }) {
   return (
     <div
@@ -35,6 +41,7 @@ export function EnvironmentCardGrid({
           }
           onApplyConfig={onApplyConfig}
           applyPending={applyPendingId === row.profile.id}
+          deletionStatus={deletionStatusById?.get(row.profile.id)}
         />
       ))}
     </div>

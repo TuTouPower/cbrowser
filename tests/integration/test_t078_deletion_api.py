@@ -238,3 +238,39 @@ def test_unknown_batch_and_operation_are_404(api_env):
     assert resp.status_code == 404
     resp = client.get("/api/v1/profile-deletions/nope", headers=headers)
     assert resp.status_code == 404
+
+
+def test_idempotency_key_recovers_a_lost_receipt(api_env):
+    """t111 AC-006: repeating a submission with the same key reuses the
+    batch and joins existing intents instead of creating a second one."""
+    client, headers = api_env["client"], api_env["headers"]
+    key = "11111111-2222-4333-8444-555555555555"
+    first = client.post(
+        "/api/v1/profile-deletions",
+        json={"profile_ids": [api_env["stopped"]]},
+        headers={**headers, "Idempotency-Key": key},
+    )
+    assert first.status_code == 202
+    body = first.json()
+    assert body["batch_id"] == key
+
+    repeated = client.post(
+        "/api/v1/profile-deletions",
+        json={"profile_ids": [api_env["stopped"]]},
+        headers={**headers, "Idempotency-Key": key},
+    )
+    assert repeated.status_code == 202
+    assert repeated.json()["batch_id"] == key
+    assert {
+        op["id"] for op in repeated.json()["operations"]
+    } == {op["id"] for op in body["operations"]}
+
+
+def test_invalid_idempotency_key_is_rejected(api_env):
+    client, headers = api_env["client"], api_env["headers"]
+    resp = client.post(
+        "/api/v1/profile-deletions",
+        json={"profile_ids": [api_env["stopped"]]},
+        headers={**headers, "Idempotency-Key": "bad key!"},
+    )
+    assert resp.status_code == 400
