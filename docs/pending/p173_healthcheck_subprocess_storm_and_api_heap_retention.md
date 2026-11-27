@@ -1,7 +1,10 @@
 ---
 pid: "p173"
 slug: "healthcheck_subprocess_storm_and_api_heap_retention"
-status: "todo"
+status: "closed"
+resolution: "transferred"
+reason: "已核实探针风暴与 API 堆驻留仍在，按铁律并入统一资源生命周期模型，转交 t113"
+fix_ref: "t113"
 ---
 # p173 健康检查子进程风暴、预览轮询冗余与 API 内存高水位驻留
 
@@ -31,4 +34,4 @@ status: "todo"
     - `GeoIpLookup` 单测未验证连续多次查询复用同一底层 `mmap` Reader 实例。
 - 线索：
     - 生产运行态实测（2026-11-28，6 套运行中 Profile `0084`/`0087`/`0088`/`0089`/`0090`/`0091`）：`docker logs --tail 50 cbrowser-supervisor` 连续每秒打印 12 条 `GET http://uds/health "HTTP/1.1 200 OK"` 与 6 条 `POST .../preview "HTTP/1.1 200 OK"`；`cbrowser-0089-browser` 内 `top -H` 显示 `runtime_agent.agent` 累计 CPU `10:50.57`、`Xvfb` `5:10.25`、`pulseaudio` `2:45.68`；`cbrowser-api` `/proc/1/smaps_rollup` 实测 `Rss=358260 kB`、`Private_Dirty=352588 kB`。
-- 处理：未开
+- 处理：t113；resolution=transferred；reason=已核实探针风暴与 API 堆驻留仍在，按铁律并入统一资源生命周期模型，转交 t113

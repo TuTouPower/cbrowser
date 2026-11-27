@@ -1,7 +1,10 @@
 ---
 pid: "p171"
 slug: "env_delete_stuck_progress_modal_and_ambient_status"
-status: "todo"
+status: "closed"
+resolution: "transferred"
+reason: "已核实阻塞模态与无常驻状态仍在，按用户裁决保留确认但确认即关，转交 t111"
+fix_ref: "t111"
 ---
 # p171 环境删除卡在进度弹窗“正在删除环境”且关闭后无可见状态
 
@@ -39,4 +42,4 @@ status: "todo"
     - `.scratch/repro_delete_stuck.test.tsx` + `.scratch/repro_delete_stuck.vitest.config.mjs`：执行 `./src/frontend/node_modules/.bin/vitest run --config .scratch/repro_delete_stuck.vitest.config.mjs`，2 passed。
         - 用例 A：直接渲染生产 `DeleteEnvironmentsDialog`，operations 固定 `stage: "stopping"`，断言标题“正在删除环境”、阶段“正在停止”、底部按钮为“取消”而非“完成”——证明无超时/无“后台继续”出口。
         - 用例 B：渲染生产 `EnvironmentListPage`，`getDeletionBatch` 永远返回 `stopping`，确认后关弹窗，断言 body 不再含“正在删除环境/正在停止”（无常驻状态），且 2.3s 内 `getDeletionBatch` 调用次数继续增加（后台轮询未停）。未访问真实服务、未删除任何环境；证据为组件结构与交互复现，不冒充真实浏览器耗时测量。
-- 处理：未开
+- 处理：t111；resolution=transferred；reason=已核实阻塞模态与无常驻状态仍在，按用户裁决保留确认但确认即关，转交 t111

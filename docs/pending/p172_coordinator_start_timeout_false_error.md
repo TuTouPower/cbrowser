@@ -1,7 +1,10 @@
 ---
 pid: "p172"
 slug: "coordinator_start_timeout_false_error"
-status: "todo"
+status: "closed"
+resolution: "transferred"
+reason: "已核实双收敛引擎与 RPC 假错误仍在，按铁律移除命令式路径，转交 t112"
+fix_ref: "t112"
 ---
 # p172 双收敛引擎与命令式生命周期 RPC 导致冷启动误报协调错误
 
@@ -20,4 +23,4 @@ status: "todo"
     - **破坏性清理**：移除 start/stop 同步语义、协调器重试循环、前端把 TransportError 当协调错误的路径；不留兼容层。涉及 supervisor control protocol、state protocol、SSE 契约与前端 banner 逻辑，属跨模块重构。
 - 测试缺口：`tests/unit/test_api_runtime_coordinator.py::test_coordinator_unreachable_sets_error_and_recovers` 用瞬时 `ConnectError`、`test_coordinator_start_rpc_success` 立即返回 200，均未覆盖「Supervisor 处理慢于客户端超时但最终成功」；`tests/e2e/test_runtime_coordinator_e2e.py:74` 只在收敛后断言 `last_coordinator_error is None`，热缓存使冷启动耗时 \<10s，掩盖竞态，且无「启动过程中横幅从未出现」断言。应补：①单元层断言 Coordinator 不再发起 start/stop 命令、权威失败事件才写 `last_coordinator_error`、TransportError 仅重试不写错误；②慢成功服务桩（handler sleep > client timeout 后返回 200）断言全程无 `Supervisor unreachable: ReadTimeout`；③E2E 层在冷启动窗口订阅 SSE/轮询，断言全局错误横幅从未出现，并区分「进行中」状态与错误；④覆盖 start、stop、preview-policy 三条同类路径。
 - 线索：`.scratch/us_ads_bug/repro_timeout.py`（慢成功服务桩 + 0.1s 客户端超时，稳定复现先 `Supervisor unreachable: ReadTimeout`、下一轮 reconcile 清除）；`.scratch/us_ads_bug/sse_history.txt`（event 75 错误，76/77 清除）；`.scratch/us_ads_bug/sse_probe.txt`；docker logs `cbrowser-api` / `cbrowser-supervisor` / `cbrowser-0091-*` 17:30:14–17:30:30Z。
-- 处理：未开
+- 处理：t112；resolution=transferred；reason=已核实双收敛引擎与 RPC 假错误仍在，按铁律移除命令式路径，转交 t112

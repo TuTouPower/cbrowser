@@ -1,7 +1,10 @@
 ---
 pid: "p174"
 slug: "sandbox_memory_footprint_shm_and_idle_lifecycle"
-status: "todo"
+status: "closed"
+resolution: "transferred"
+reason: "已核实沙箱内存与 shm 矛盾仍在，按用户裁决与 p173 合一，转交 t113"
+fix_ref: "t113"
 ---
 # p174 沙箱内存瘦身、/dev/shm 零拷贝修复、按需 Stream 与空闲休眠机制
 
@@ -23,4 +26,4 @@ status: "todo"
         - 方案：建立与 Gateway 可见性及 CDP 活跃状态联动的动态节流机制——当实例无前台 Viewer 且无活跃自动化会话时，允许后台标签定时器节流、启用 Chromium Memory Saver（`HighEfficiencyModeAvailable`）或通过 CDP 对闲置后台标签执行生命周期冻结/丢弃，并评估渲染进程上限与空闲帧率抑制。
     5. **补齐沙箱容器级 cgroup 资源硬限**：
         - `src/backend/cbrowser/supervisor/docker_adapter.py:2338, 2590, 622` 创建沙箱容器时均未设置 `mem_limit`、`memswap_limit` 与 `pids_limit`（`docker inspect` 显示 `Memory=0`、`NanoCpus=0`），单个恶意或泄漏页面即可耗尽宿主机 VM 内存；需补齐可配置的容器级内存与进程数硬边界。
-- 处理：未开
+- 处理：t113；resolution=transferred；reason=已核实沙箱内存与 shm 矛盾仍在，按用户裁决与 p173 合一，转交 t113
