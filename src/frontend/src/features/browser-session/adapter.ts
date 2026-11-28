@@ -17,6 +17,8 @@
  * No other globals are exposed for tests; probes are injected by the test suite.
  */
 
+import { viewerHasFocus } from "./viewer_context";
+
 import type {
   SelkiesAudioStats,
   SelkiesCandidatePairStats,
@@ -138,34 +140,16 @@ export function installSelkiesClientAdapter(
     );
   }
 
-  // Guard against keyboard event interception when the iframe does not have active focus
-  if (typeof win.addEventListener === "function") {
-    const isIframeFocused = (): boolean => {
-      try {
-        if (win.parent && win.parent !== win && win.parent.document && win.frameElement) {
-          if (win.parent.document.activeElement !== win.frameElement) {
-            return false;
-          }
-        }
-      } catch {
-        // Cross-origin / sandbox access boundary: fall back to inner document check
-      }
-
-      try {
-        return Boolean(win.document && typeof win.document.hasFocus === "function" && win.document.hasFocus());
-      } catch {
-        return true;
-      }
-    };
-
-    const guardKeyEvent = (e: KeyboardEvent) => {
-      if (!isIframeFocused()) {
-        e.stopImmediatePropagation();
-      }
-    };
-
-    win.addEventListener("keydown", guardKeyEvent, true);
-    win.addEventListener("keyup", guardKeyEvent, true);
+  // A first click can focus a pane. Hover, scrolling and pending text input
+  // must stay out of viewers that do not have the actual browser focus.
+  const guardInput = (event: Event) => {
+    if (!viewerHasFocus(win)) event.stopImmediatePropagation();
+  };
+  for (const type of [
+    "keydown", "keyup", "pointermove", "mousemove", "wheel",
+    "compositionstart", "compositionupdate", "compositionend", "input", "textInput",
+  ]) {
+    win.addEventListener?.(type, guardInput, true);
   }
 
   const NativeWebSocket: typeof WebSocket | undefined = win.WebSocket;

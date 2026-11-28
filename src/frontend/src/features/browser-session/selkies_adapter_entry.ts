@@ -1,9 +1,7 @@
 import { installSelkiesClientAdapter } from "./adapter";
 import { resolveSelkiesProfileId } from "./selkies_profile_id";
+import { installViewerContext } from "./viewer_context";
 
-// The viewer's identity comes from resolveSelkiesProfileId (strict
-// single channel, t069); this entry only wires it into the adapter.
-installSelkiesClientAdapter(
-  window,
-  resolveSelkiesProfileId(window.location.search)
-);
+const profileId = resolveSelkiesProfileId(window.location.search);
+installViewerContext(window, profileId);
+installSelkiesClientAdapter(window, profileId);

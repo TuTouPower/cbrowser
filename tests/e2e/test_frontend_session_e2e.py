@@ -15,6 +15,7 @@ Validates:
 from __future__ import annotations
 
 import asyncio
+import json
 import logging
 from collections.abc import Awaitable, Callable
 from typing import Any
@@ -307,8 +308,9 @@ async def test_frontend_session_dual_tab_identity_refresh_copy_no_kick_and_close
             # 4. Test Duplicate tab conflict without kicking original (AC-002)
             # Simulate duplicating tab A: new tab starts with same sessionStorage
             pageC = await context.new_page()
+            copied_storage = await pageA.evaluate("Object.entries(sessionStorage)")
             await pageC.add_init_script(
-                f"sessionStorage.setItem('selkies_tab_id', '{tab_id_A}');"
+                f"if (window === window.top) for (const [key,value] of {json.dumps(copied_storage)}) sessionStorage.setItem(key,value);"
             )
             # Navigate Page C to session url
             await pageC.goto(session_url, wait_until="domcontentloaded")

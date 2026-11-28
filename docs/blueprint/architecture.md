@@ -38,7 +38,7 @@ Stream 组件边界、wire 协议与固定 SDK 适配见 [Stream Runtime](stream
 ```text
 Google Chrome Stable（宿主机同一 Mac 客户端）
 │
-├── /                                 # 操控主界面（通过 query param ?profileId= 绑定目标）
+├── /session/:profileId 或 /session?view=split  # 单窗或本标签页多窗工作台
 ├── /stream/{profileId}/signal        # 独立 WebSocket 信令隧道
 └── /api/v1/*                         # 控制 API
       │
@@ -129,13 +129,13 @@ API 通过 `ExtensionCatalogService`（`services/extension_catalog.py`）与中�
 - **核心对象解耦**：
     - `Profile`：保存隐私浏览器的长期配置、指纹种子、代理设置与数据文件。
     - `BrowserRuntime`：代表该 Profile 的真实浏览器进程、窗口、X11 显示与运行状态。
-    - `ViewerConnection`：代表一个外部 Chrome 页面与 BrowserRuntime 之间的实时显示和输入连接。
+    - `ViewerConnection`：代表宿主 Chrome 标签页中一个窗格与对应 BrowserRuntime 的实时显示和输入连接。单页可容纳 1–6 个不同 Profile，调整几何保留每格的连接。
 - **废弃排他控制租约**：
     - 彻底废弃早期设计中的独占控制租约（`ControlSession`）、租约代次、抢占等待或接管锁。
     - 一个 Profile 可同时接纳多个外部 Chrome 页面（ViewerConnection）连接，所有客户端均被赋予 `controller` 角色。
     - 多页面并发输入按实际到达 X11 输入系统的物理时序交错处理，无独占排他锁。
 - **官方客户端身份薄适配**：
-    - 外部 Chrome 页面利用 Selkies 官方 `sessionStorage` 的 `pageTabId()` 发送 `client_tab_id`，利用官方 `resume_key` 支持断网重连；
+    - 每个窗格的身份存储按 Profile 隔离，外部 Chrome 页面利用 Selkies 官方 `sessionStorage` 的 `pageTabId()` 发送 `client_tab_id`，利用官方 `resume_key` 支持断网重连；
     - 新标签页采用 `<a target="_blank" rel="noopener">` 打开；
     - 复制标签页时利用同 Origin 的 Web Locks 机制探测并重映射冲突 ID，防止将新页面误认为重连而踢掉原有活跃连接（d007）；
     - 关闭任一外部标签页不会中断同一 Profile 下其他页面的音视频播放，亦绝不关闭底层浏览器进程。

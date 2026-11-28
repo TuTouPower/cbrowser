@@ -1,7 +1,7 @@
 ---
 slug: profile_management
 status: active
-tasks: [baseline, t075, t076, t077, t078, t079, t090, t094, t095, t098, t099, t101, t103, t104, t106, t107]
+tasks: [baseline, t075, t076, t077, t078, t079, t090, t094, t095, t098, t099, t101, t103, t104, t106, t107, t108]
 ---
 # 需求规范：Profile 管理与外部标签页
 
@@ -47,7 +47,7 @@ tasks: [baseline, t075, t076, t077, t078, t079, t090, t094, t095, t098, t099, t1
 
 ## 页面独立选择
 
-- 每个 Chrome 标签页独立维护会话目标（`/session/:profileId`），不改变其他标签页的目标或连接；不使用跨标签页共享的 `localStorage.currentProfileId`。
+- 每个 Chrome 标签页独立维护单窗会话目标（`/session/:profileId`）或 1–6 个不同运行环境的分屏成员与位置（`/session?view=split`），不改变其他标签页的目标或连接；不使用跨标签页共享的 `localStorage.currentProfileId`。
 - 同一 Profile 可在多个标签页同时打开，均可输入、各自独立静音；不存在租约、接管或唯一控制者。新标签页以 `noopener` 打开。
 - 关闭、刷新或切换页面只关闭本页连接，不停止 Profile；只有用户明确停止才关闭真实浏览器。
 

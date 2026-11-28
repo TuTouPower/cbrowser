@@ -1,4 +1,4 @@
-import type { JSX } from "react";
+import type { JSX, ReactNode } from "react";
 import {
   Activity,
   Maximize2,
@@ -36,6 +36,7 @@ import {
 } from "./session_keys";
 
 export interface SessionHeaderProps {
+  windowPicker?: ReactNode;
   profile: ProfileResponse;
   runtime: ProfileRuntimeResponse | null;
   profiles: ProfileCollectionItem[];
@@ -141,6 +142,7 @@ export function SessionHeader(props: SessionHeaderProps): JSX.Element {
       />
 
       <div className="ml-auto flex items-center gap-xs">
+        {props.windowPicker}
         <IconButton
           label={audioMuted ? t("audioUnmute") : t("audioMute")}
           data-testid={SESS_AUDIO_TOGGLE}

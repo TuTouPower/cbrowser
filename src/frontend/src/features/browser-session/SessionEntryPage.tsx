@@ -8,7 +8,9 @@ import {
 } from "../profiles/useProfilesQuery";
 import { SESS_ENTRY_LINK, SESS_ENTRY_LIST, SESS_ENTRY_PAGE } from "./session_keys";
 
-export function SessionEntryPage() {
+import { WindowPicker } from "./window_picker";
+
+export function SessionEntryPage({onSelectWindows}: {onSelectWindows?: (ids:string[]) => void} = {}) {
   const { t } = useI18n();
   const client = useApiClient();
   const profilesQuery = useAllProfilesCollectionQuery(
@@ -34,9 +36,9 @@ export function SessionEntryPage() {
 
   return (
     <div data-testid={SESS_ENTRY_PAGE} className="flex flex-col gap-lg">
-      <h1 className="font-ui text-headline-md text-on-surface">
+      <div className="flex items-center justify-between gap-sm"><h1 className="font-ui text-headline-md text-on-surface">
         {t("sessEntryTitle")}
-      </h1>
+      </h1>{onSelectWindows && <WindowPicker selected={[]} profiles={running} onApply={onSelectWindows} />}</div>
       {blockingError ? (
         <Banner tone="danger" testId="sess-entry-error">
           <span>{blockingError}</span>

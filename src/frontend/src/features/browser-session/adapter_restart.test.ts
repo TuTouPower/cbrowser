@@ -218,5 +218,17 @@ describe("SelkiesClientAdapter production contract", () => {
     };
     keydownHandler(focusedEvent);
     expect(focusedEvent.stopImmediatePropagation).not.toHaveBeenCalled();
+
+    for (const type of ["wheel", "pointermove", "compositionend", "textInput"]) {
+      const event = { type, stopImmediatePropagation: vi.fn() };
+      const guard = listeners.get(type)?.[0];
+      expect(guard).toBeDefined();
+      guard!(event);
+      expect(event.stopImmediatePropagation).not.toHaveBeenCalled();
+      win.parent.document.activeElement = {};
+      guard!(event);
+      expect(event.stopImmediatePropagation).toHaveBeenCalledOnce();
+      win.parent.document.activeElement = frameEl;
+    }
   });
 });
