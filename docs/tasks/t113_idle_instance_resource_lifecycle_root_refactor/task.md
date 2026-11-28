@@ -90,7 +90,7 @@ p173（2026-11-28 生产审计）记录：6 套空闲 Profile（0 个活跃观�
 
 <!-- /规范 -->
 
-- 画面容器停止/重建后能否复用既有浏览器图形/音频通道并在约定时间内完成 WebRTC 重连：UNVERIFIED-BLOCKING。启动前用隔离真实栈 spike 验证，判定须包含首帧时延与实例隔离复核；若不可行须在动工前上报用户重新裁决按需媒体层方案，禁止用常驻容器的兼容兜底绕过。
+- 画面容器停止/重建后复用浏览器图形/音频通道并完成 WebRTC 重连：已核实（s030 spike / d056，2026-11-28，真实 production 栈 Profile 0084）。判定：可行。新 stream 复用同一 browser 的 X11/Pulse/IPC（IpcMode=container:原 browser CID、5 项挂载 :ro、instance_id 不变），删除后 6s 自愈重建、agent 12s 重新注册、transport 到 ready；保持 viewer 打开时重连首帧 2.93s（删除到 framesDecoded>0），低于 5s 阈值；隔离复核 no_docker_sock、无跨 Profile 通道暴露。首连拉起与重连同构，实施时须以 E2E 覆盖首次拉起场景。验证见 docs/spikes/s030_stream_on_demand_reattach/report.md。
 
 ### 风险与回退
 
