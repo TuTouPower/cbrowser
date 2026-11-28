@@ -185,6 +185,16 @@ export function useBrowserSession(
         return { ...prev, connectionState, iceConnectionState, signalingState };
       });
       if (
+        effectiveStageRef.current === "connected" &&
+        connection.connectionState === "closed"
+      ) {
+        // A closed peer can stop emitting events. Keep sampling in case the
+        // official client creates a replacement on its own.
+        setStage("media_no_frames");
+        setErrorMessage(tRef.current("iceConnectivityLost"));
+        return;
+      }
+      if (
         connection.hasFrames &&
         stageRef.current !== "connected" &&
         effectiveStageRef.current !== "stopping" &&

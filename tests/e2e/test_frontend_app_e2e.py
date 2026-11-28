@@ -617,8 +617,9 @@ async def test_ac002_ac003_ac010_identity_copy_close_and_tokens(
 
         # Duplicated tab (same sessionStorage tab id) remaps without kicking A.
         page_c = await context.new_page()
+        copied_storage = await page_a.evaluate("Object.entries(sessionStorage)")
         await page_c.add_init_script(
-            f"sessionStorage.setItem('selkies_tab_id', {json.dumps(tab_a)});"
+            f"if (window === window.top) for (const [key,value] of {json.dumps(copied_storage)}) sessionStorage.setItem(key,value);"
         )
         await open_session(page_c, harness, profile_id)
         stats_c = await wait_iframe_stats(page_c, name="C duplicate")

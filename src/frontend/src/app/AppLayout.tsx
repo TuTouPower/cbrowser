@@ -18,6 +18,7 @@ import { useApiClient } from "../shared/api/client_context";
 import { useI18n } from "../i18n";
 import { Banner, IconButton } from "../shared/ui";
 import { useRuntimeSnapshot } from "./useRuntimeSnapshot";
+import { lastSessionPath } from "../features/browser-session/workbench_state";
 import { useSessionFocus } from "../features/browser-session/session_focus";
 import { SettingsDialog } from "../features/settings/SettingsDialog";
 
@@ -27,7 +28,7 @@ const DEFAULT_WIDTH = 232;
 const COLLAPSED_WIDTH = 72;
 const WIDTH_KEY = "cbrowser.sidebar.width";
 const COLLAPSED_KEY = "cbrowser.sidebar.collapsed";
-const SESSION_TARGET_KEY = "cbrowser.session.target";
+
 
 function clampWidth(value: number): number {
   if (!Number.isFinite(value)) return DEFAULT_WIDTH;
@@ -132,15 +133,7 @@ export function AppLayout() {
     window.addEventListener("pointerup", onUp);
   };
 
-  let sessionTarget: string | null = null;
-  try {
-    sessionTarget = sessionStorage.getItem(SESSION_TARGET_KEY);
-  } catch {
-    sessionTarget = null;
-  }
-  const sessionPath = sessionTarget
-    ? `/session/${encodeURIComponent(sessionTarget)}`
-    : "/session";
+  const sessionPath = isSessionPage ? location.pathname + location.search : lastSessionPath();
 
   const navItems = [
     { to: "/", label: t("navEnvironments"), icon: Layers, key: "navEnvironments" },
@@ -242,7 +235,7 @@ export function AppLayout() {
   const sidebarWidth = collapsed ? COLLAPSED_WIDTH : width;
 
   return (
-    <div className="flex h-screen overflow-hidden bg-background text-on-surface">
+    <div className={`flex h-screen overflow-hidden bg-background text-on-surface${narrow ? " flex-col" : ""}`}>
       {narrow ? (
         <>
           <div className={`flex h-(--component-app-height) shrink-0 items-center gap-sm border-b border-outline bg-sidebar px-md${focusMode ? " hidden" : ""}`}>
@@ -295,7 +288,7 @@ export function AppLayout() {
         </div>
       )}
 
-      <main className="flex min-w-none flex-1 flex-col overflow-y-auto">
+      <main className="flex min-h-none min-w-none flex-1 flex-col overflow-y-auto">
         <div
           className={
             isSessionPage

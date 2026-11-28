@@ -17,13 +17,19 @@
 
 ## 2. 页面独立状态
 
-- 每个 Chrome 标签页独立维护会话目标（`/session/:profileId` path param，写入 `sessionStorage` 的 `cbrowser.session.target` 供侧栏「工作台」导航回跳）、ViewerConnection 与会话阶段；切换 Profile 只改变本页目标与连接。禁止跨标签页共享的 `localStorage.currentProfileId`。
+- 每个 Chrome 标签页独立维护单窗目标（`/session/:profileId`）或分屏成员（`/session?view=split`）。后者在 `sessionStorage` 的 `cbrowser.workbench` 中保存成员、当前窗与已应用的分区。每个环境持有独立 ViewerConnection 与会话阶段。禁止跨标签页共享的 `localStorage.currentProfileId`。
 - 页面与布局的动作状态（error/pending）按动作目标 Profile 隔离呈现（`scopeMutationToProfile`）：常驻组件（AppLayout、会话页、详情页）只显示目标为当前 Profile 的动作状态，其他 Profile 的错误、pending 与迟到响应不进入当前视图，本地结果横幅不跨 Profile 携带。
 - 同一 Profile 可有多个页面同时连接，全部为 controller；前端不维护租约或唯一控制者状态。
 - 页面关闭、刷新或切换目标只关闭自身 PeerConnection 与信令，不调用 Profile stop；只有用户明确停止 Profile 才停止 Browser。
 - 详情面板展开状态持久化在 `cbrowser.session.details_open`（刷新后保持），默认收起（t039）。
 - 全屏隐私浏览器（专注模式）隐藏导航侧栏与页头，鼠标悬停顶部边缘显示悬浮退出工具条，**不用 Esc 退出**（Esc 与常用组合键留给远端 iframe）；专注状态经 `SessionFocusProvider` 提升到 `AppProviders`（`app/providers.tsx` 的 `AuthProvider` 内）供 `AppLayout` 与会话页共享读取，专注期间不条件卸载 iframe 与 `useBrowserSession`，不重建连接、不中断远端输入（t039）。
 - `/session` 会话入口在本标签页无目标时列出运行中环境（真实链接）；侧栏「工作台」导航在本标签页已有目标时回跳该会话（t039）。
+
+### 工作台分屏
+
+- 「选择窗口」从运行中环境选 1–6 个。成员数组保持存续窗次序，当前窗移出后就近选中下一窗或前一窗，最后一窗移出后返回入口。
+- 每格独立渲染会话阶段。预设用行或列内的有序窗数生成，缩略图与实屏读取同一份几何。所有 viewer 保持在同一层级，移动、放大、窄屏与还原均按环境复用原节点。
+- 编辑器显示独立草稿。中央交换，四边插入，分隔线调比例。方向键可调分隔，点选源和目标可替代拖动。「应用」写入本标签页，取消或关闭只结束编辑。
 
 ## 3. Selkies 官方客户端薄适配
 
@@ -41,7 +47,7 @@
 - Page Lifecycle `freeze`/`resume` 与 bfcache `pageshow` 后检查信令与 PeerConnection，失效则重建 iframe（同一 `client_tab_id`，官方客户端生成新 `resume_key`）；信令 WS 异常关闭时先给官方客户端 5 秒以原 `resume_key` 重连，5 秒恢复检查确认媒体仍健康（`stats.connected`）即收敛回 `connected`、不重建 iframe——诊断快照不变时诊断源不发新信号，健康收敛出口就在此检查内，且受 generation fence 保护，旧代次迟到结果不覆盖当前状态；媒体不健康才重建（t061）。
 - ICE：`failed` 立即进入 `ice_failed`；`disconnected` 持续 5 秒（`iceDisconnectGraceMs`）才判失败，期间恢复则不报。
 - 宿主只接受来自本会话 iframe（`event.source`）且同源的 postMessage；适配层向父窗口发送时指定具体 origin。
-- 会话目标由 `/session/:profileId` 决定；导航侧栏不再列 Profile，「工作台」项在本标签页已有目标时回跳该会话，否则进 `/session`。
+- 显式单窗链接优先显示指定环境。侧栏「工作台」回到本标签页最近的单窗或分屏，无目标时打开选择入口。
 - 剪贴板：`ClipboardPermissionHint` 在宿主会话页中按需探测权限（与 `/selkies` iframe 同源），拒绝/提示状态显示可执行说明；自身不调用 `navigator.clipboard` 读写，复制粘贴同步由 iframe 内官方 Selkies seamless 客户端完成（decisions 012）。
 - 音频：每页静音按钮经官方 `pipelineControl` audio（`STOP_AUDIO`/`START_AUDIO`）；音频状态（`audio_status.ts`）由 getStats 推导，与视频阶段独立：`normal`/`muted`/`no_track`/`no_data`/`unknown`，内容静音不判故障。
 - 显示设置：运行时 `config_version` 与 Profile 当前配置版本不同即显示待应用提示与“应用并重启”（经 API stop → running）。该动作带阶段跟踪（按动作键保存 stop 前实例与 start 已发出标记）：自动重试先观测运行时再续跑——stop 已生效不重发不重等、start 已生效而响应丢失时收敛到新实例的 running（不等待 stopped、不停止或重建新实例）、未生效步骤以同一操作键续跑、状态查询持续失败有界报错。

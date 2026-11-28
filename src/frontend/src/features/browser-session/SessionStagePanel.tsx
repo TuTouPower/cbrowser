@@ -11,6 +11,7 @@ import {
 import type { SessionDiagnosticsData, SessionStage } from "./types";
 
 export interface SessionStagePanelProps {
+  compact?: boolean;
   stage: SessionStage;
   diagnostics: SessionDiagnosticsData | null;
   onReconnect?: () => void;
@@ -130,16 +131,17 @@ export function SessionStagePanel(props: SessionStagePanelProps): JSX.Element {
     return (
       <div
         data-testid={SESS_STAGE_PANEL}
-        className="pointer-events-none absolute inset-none flex items-center justify-center p-lg"
+        className="pointer-events-none absolute inset-none flex items-center justify-center p-xs"
       >
-        <div className="flex items-center gap-sm">
+        <div className="flex min-w-none max-w-full items-center gap-sm">
           <LoaderCircle
             aria-hidden="true"
             className="size-(--component-icon-md-size) shrink-0 animate-pulse text-accent"
           />
           <span
             data-testid={SESS_STAGE_TITLE}
-            className="font-ui text-body-md text-on-surface-muted"
+            title={t(titleKey)}
+            className="truncate font-ui text-body-md text-on-surface-muted"
           >
             {t(titleKey)}
           </span>
@@ -167,9 +169,9 @@ export function SessionStagePanel(props: SessionStagePanelProps): JSX.Element {
   return (
     <div
       data-testid={SESS_STAGE_PANEL}
-      className="pointer-events-none absolute inset-none flex items-center justify-center p-lg"
+      className={`pointer-events-none absolute inset-none flex items-center justify-center ${props.compact ? "p-xs" : "p-lg"}`}
     >
-      <div className="pointer-events-auto flex w-full max-w-panel flex-col gap-md rounded-lg border border-outline bg-surface p-lg">
+      <div className={`pointer-events-auto flex max-h-full w-full max-w-panel flex-col overflow-y-auto rounded-lg border border-outline bg-surface ${props.compact ? "gap-xs p-xs" : "gap-md p-lg"}`}>
         <div className="flex items-center gap-sm">
           {isError ? (
             <CircleX aria-hidden="true" className="size-(--component-icon-md-size) shrink-0 text-danger" />
@@ -191,7 +193,7 @@ export function SessionStagePanel(props: SessionStagePanelProps): JSX.Element {
           <Banner tone="danger">{diagnostics.errorMessage}</Banner>
         )}
 
-        <dl
+        {!props.compact && <dl
           data-testid={sessId("stage", "diagnostics")}
           className="flex flex-col gap-xs rounded-md border border-outline bg-surface-subtle px-md py-sm"
         >
@@ -216,7 +218,7 @@ export function SessionStagePanel(props: SessionStagePanelProps): JSX.Element {
               </div>
             ))
           )}
-        </dl>
+        </dl>}
 
         <div data-testid={SESS_STAGE_ACTION} className="flex flex-wrap gap-sm">
           {actions.length === 0 ? (

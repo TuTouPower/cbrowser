@@ -7,7 +7,7 @@ import {
   type UseQueryResult,
   type UseMutationResult,
 } from "@tanstack/react-query";
-import { defaultApiClient, ApiClient } from "../../shared/api/client";
+import { defaultApiClient, ApiClient, ApiError } from "../../shared/api/client";
 import { useActionKeyMutation } from "../../shared/api/action_key_mutation";
 import type {
   CandidateEntry,
@@ -282,11 +282,18 @@ export function useProxyQuery(
 export function useProfileQuery(
   profileId: string | null | undefined,
   client: ApiClient = defaultApiClient,
+  recheckExistence = false,
 ): UseQueryResult<ProfileResponse, Error> {
   return useQuery({
     queryKey: profileKeys.detail(profileId || ""),
     queryFn: () => client.profiles.get(profileId!),
     enabled: Boolean(profileId),
+    // A stopped workbench member can be deleted from another tab without a runtime event.
+    refetchInterval: (query) => {
+      if (!recheckExistence) return false;
+      const error = query.state.error;
+      return error instanceof ApiError && error.status === 404 ? false : 3000;
+    },
   });
 }
 

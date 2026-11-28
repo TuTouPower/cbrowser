@@ -4,7 +4,6 @@ import { AppLayout } from "./AppLayout";
 import { RouteErrorBoundary } from "./ErrorBoundary";
 import { RequireAuth } from "./RequireAuth";
 import { SessionPage } from "../features/browser-session/SessionPage";
-import { SessionEntryPage } from "../features/browser-session/SessionEntryPage";
 import { EnvironmentListPage } from "../features/profiles/EnvironmentListPage";
 import { ProfileDetailPage } from "../features/profiles/ProfileDetailPage";
 import { ProxyListPage } from "../features/proxies/ProxyListPage";
@@ -40,15 +39,7 @@ export const routes: RouteObject[] = [
         ),
       },
       {
-        path: "session",
-        element: (
-          <RouteErrorBoundary>
-            <SessionEntryPage />
-          </RouteErrorBoundary>
-        ),
-      },
-      {
-        path: "session/:profileId",
+        path: "session/:profileId?",
         element: (
           <RouteErrorBoundary>
             <SessionPage />

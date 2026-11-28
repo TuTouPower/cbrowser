@@ -20,6 +20,7 @@ export function Dialog({
   onOpenChange,
   contentClassName,
   size = "md",
+  closeLabel = "Close",
 }: {
   trigger: ReactNode;
   title: string;
@@ -28,6 +29,7 @@ export function Dialog({
   onOpenChange?: (open: boolean) => void;
   contentClassName?: string;
   size?: DialogSize;
+  closeLabel?: string;
 }) {
   return (
     <DialogPrimitive.Root open={open} onOpenChange={onOpenChange}>
@@ -50,7 +52,7 @@ export function Dialog({
           <DialogPrimitive.Close asChild>
             <button
               type="button"
-              aria-label="Close"
+              aria-label={closeLabel}
               className="absolute right-md top-md rounded-sm p-xs text-on-surface-muted hover:bg-surface-hover focus-visible:outline-2 focus-visible:outline-focus"
             >
               <X aria-hidden="true" className="size-(--component-icon-md-size)" />
