@@ -1409,6 +1409,8 @@ class ProfileRepository:
             # Fresh manual user intent: an errored profile with no bound
             # instance converges to stopped when the user asks it to stop
             # (t035 AC-011).
+            if m.desired_state != desired_state:
+                m.intent_generation = (m.intent_generation or 0) + 1
             m.desired_state = desired_state
             if desired_state == "running":
                 m.failure_count = 0
@@ -1534,6 +1536,7 @@ class ProfileRepository:
             next_retry_at=m.next_retry_at,
             preview_captured_at=m.preview_captured_at,
             state_revision=m.state_revision or 0,
+            intent_generation=m.intent_generation or 0,
             updated_at=m.updated_at,
         )
 

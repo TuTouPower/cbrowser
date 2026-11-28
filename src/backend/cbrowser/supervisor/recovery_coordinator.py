@@ -323,6 +323,25 @@ class RecoveryCoordinator:
             return
 
         if is_brand_new_runtime(failure_count, last_exit_event_id):
+            # t112: a clean intent (desired=running, no instance, no
+            # failure history) is the normal cold-start case. Supervisor
+            # adopts it here instead of waiting for an API command RPC.
+            # Only adopt when no sandbox exists yet and state is authoritative.
+            if (
+                browser is None
+                and runtime_instance_id is None
+                and self.core.state_cache.authoritative()
+            ):
+                async with self._lock:
+                    existing_task = self._in_flight_tasks.get(profile_id)
+                    if existing_task is not None and not existing_task.done():
+                        return
+                    task = asyncio.create_task(
+                        self._execute_retry(
+                            profile_id, 0.0, runtime, profile_info
+                        )
+                    )
+                    self._in_flight_tasks[profile_id] = task
             return
 
         if runtime_instance_id is not None and runtime_pair_active(
@@ -530,9 +549,32 @@ class RecoveryCoordinator:
 
             # Recover with the geometry the failed instance was actually bound
             # to; an unapplied edit must not silently take effect on restart.
-            config_version = current_rt.get("config_version")
+            # t112: a brand-new intent with no bound instance must use
+            # the latest committed config version, not the stale bound
+            # version from the stopped generation.
+            brand_new = is_brand_new_runtime(
+                current_rt.get("failure_count", 0),
+                current_rt.get("last_exit_event_id"),
+            )
+            config_version = None
+            if brand_new:
+                # t112: read the authoritative current version from the
+                # API profile resource. The minimal state protocol only
+                # carries the *bound* version, which is stale for a
+                # stopped profile whose config was edited before start.
+                try:
+                    prof_resp = await self.core.api.get(
+                        f"/api/v1/internal/supervisor/profiles/{quote(profile_id, safe='')}",
+                        headers=self.core._auth_headers(),
+                    )
+                    prof_resp.raise_for_status()
+                    config_version = int(
+                        prof_resp.json()["current_config_version"]
+                    )
+                except Exception:  # noqa: BLE001 - fall back to bound version
+                    config_version = None
             if config_version is None:
-                config_version = profile_info.get("current_config_version")
+                config_version = current_rt.get("config_version")
             if config_version is None:
                 raise ValueError(
                     f"Profile {profile_id} lacks authoritative config_version"

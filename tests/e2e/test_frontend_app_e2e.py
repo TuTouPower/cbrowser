@@ -1228,19 +1228,12 @@ async def test_ac009_ui_start_stop_and_supervisor_outage_convergence(
             rt_outage = await harness.wait_runtime(
                 profile_id, desired="running", timeout=60
             )
-            deadline = time.monotonic() + 60
-            error_text = ""
-            while time.monotonic() < deadline:
-                node = await page.query_selector(
-                    '[data-testid="runtime-coordinator-error"]'
-                )
-                if node:
-                    error_text = (await node.inner_text()).strip()
-                    if error_text:
-                        break
-                await asyncio.sleep(0.5)
-            assert error_text, "UI must surface coordinator failure"
-            assert "Supervisor" in error_text or "supervisor" in error_text, error_text
+            # t112: no coordination error banner during a transport
+            # outage; only the in-progress runtime state is visible.
+            node = await page.query_selector(
+                '[data-testid="runtime-coordinator-error"]'
+            )
+            assert node is None, "transport outage must not surface a banner"
             assert rt_outage["desired_state"] == "running"
             assert rt_outage["observed_state"] != "running"
         finally:

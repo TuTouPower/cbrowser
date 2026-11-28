@@ -56,6 +56,9 @@ class SupervisorProfileState(BaseModel):
     next_retry_at: str | None = None
     updated_at: str
     state_revision: int = Field(ge=0)
+    # t112: stable intent fence for the convergence deadline; only
+    # desired_state writes advance it, never authority reports.
+    intent_generation: int = Field(ge=0, default=0)
 
 
 class StateSnapshot(BaseModel):

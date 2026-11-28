@@ -417,6 +417,7 @@ class ProfileRuntime(BaseModel):
     preview_captured_at: str | None = None
     # t083: monotonic per-Profile revision fencing state sync.
     state_revision: int = 0
+    intent_generation: int = 0
     updated_at: str
 
 

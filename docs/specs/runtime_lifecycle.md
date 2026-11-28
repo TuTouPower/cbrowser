@@ -1,7 +1,7 @@
 ---
 slug: runtime_lifecycle
 status: active
-tasks: [baseline, t075, t076, t078, t082, t083, t091, t097, t098, t107]
+tasks: [baseline, t075, t076, t078, t082, t083, t091, t097, t098, t107, t112]
 ---
 # 需求规范：Runtime 生命周期协调
 
@@ -16,8 +16,8 @@ tasks: [baseline, t075, t076, t078, t082, t083, t091, t097, t098, t107]
 
 ## 运行意愿协调
 
-- 用户只经 `/api/v1` 设置运行意愿；API 持久化后经内部认证 RPC 驱动 Supervisor 真实启动/停止该 Profile 的 Browser/Stream，前端与测试不直调 Supervisor。
-- Supervisor 不可达时运行意愿保留，错误经 API 响应与 SSE 显式报告；恢复后按退避重试收敛并清除错误。API 重启时对意愿与观测不一致的 Profile 重新收敛。
+- 用户只经 `/api/v1` 设置运行意愿；持久化期望状态是唯一意图表达，Supervisor 作为唯一收敛引擎自主启动/停止该 Profile 的 Browser/Stream（t112，原内部认证命令 RPC 已删除）。启动/停止入口返回 202 受理回执并携带意图代次与幂等标识，前端与测试不直调 Supervisor。
+- 传输异常不写用户可见错误，运行意愿保留；用户可见错误仅来自权威失败事件（启动失败观测、进程异常退出）或按意图代次计时的业务级收敛超时（默认 300 秒，自意图持久化起算）。意图代次是仅由期望状态写入递增的 `intent_generation`，权威观测/绑定/事件消费不得重置计时；新代次收敛后清除错误，陈旧代次失败被丢弃（t112）。API 重启时未收敛意图由 Supervisor 自主采纳，未完成的附带投递（预览策略、接管关闭确认）由持久化代次重建并带退避与过期，到期失败开放清理持久 pending 标志。
 - 未配置 Supervisor 时 API 默认显式禁用协调并报告；`CBROWSER_REQUIRE_SUPERVISOR=1` 时缺失配置拒绝启动，生产部署必须启用。
 
 ## 集合运行投影与 SSE 围栏（t076，t098 修订）

@@ -2458,12 +2458,26 @@
           }
         },
         "responses": {
-          "200": {
+          "202": {
             "description": "Successful Response",
             "content": {
               "application/json": {
                 "schema": {
                   "$ref": "#/components/schemas/ProfileRuntimeResponse"
+                }
+              }
+            },
+            "headers": {
+              "X-Cbrowser-Intent-Generation": {
+                "description": "Monotonic intent generation",
+                "schema": {
+                  "type": "integer"
+                }
+              },
+              "X-Cbrowser-Operation-Id": {
+                "description": "Idempotency key of the accepted intent",
+                "schema": {
+                  "type": "string"
                 }
               }
             }
@@ -2604,12 +2618,26 @@
           }
         ],
         "responses": {
-          "200": {
+          "202": {
             "description": "Successful Response",
             "content": {
               "application/json": {
                 "schema": {
                   "$ref": "#/components/schemas/ProfileRuntimeResponse"
+                }
+              }
+            },
+            "headers": {
+              "X-Cbrowser-Intent-Generation": {
+                "description": "Monotonic intent generation",
+                "schema": {
+                  "type": "integer"
+                }
+              },
+              "X-Cbrowser-Operation-Id": {
+                "description": "Idempotency key of the accepted intent",
+                "schema": {
+                  "type": "string"
                 }
               }
             }

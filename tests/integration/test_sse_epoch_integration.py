@@ -97,7 +97,7 @@ async def test_last_event_id_from_previous_api_epoch_receives_snapshot(
                     json={"desired_state": "running"},
                     headers=auth["auth_headers"],
                 )
-                assert patch.status_code == 200
+                assert patch.status_code == 202
                 old_event_id, old_event = await _read_event(event_lines)
                 assert old_event["profile_id"] == profile_a_id
     finally:

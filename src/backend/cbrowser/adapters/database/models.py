@@ -338,6 +338,12 @@ class ProfileRuntimeModel(Base):
     state_revision: Mapped[int] = mapped_column(
         Integer, default=0, nullable=False
     )
+    # t112: increments only when desired_state is written by the user.
+    # Observation reports, binds and event consumption never advance it,
+    # so it is a stable fence for the business-level convergence deadline.
+    intent_generation: Mapped[int] = mapped_column(
+        Integer, default=0, nullable=False
+    )
     updated_at: Mapped[str] = mapped_column(
         String(64), default=utc_now_iso, onupdate=utc_now_iso, nullable=False
     )

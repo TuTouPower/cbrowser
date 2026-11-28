@@ -184,6 +184,18 @@ def _api_handler(profiles, runtime, version=None):
     async def handler(path: str, **kwargs):
         if path.endswith("/profiles"):
             return DummyResponse(200, profiles)
+        if path.rstrip("/").endswith(f"/profiles/{runtime['profile_id']}"):
+            # t112: authoritative current version for brand-new intent
+            # adoption (ProfileResponse.current_config_version).
+            return DummyResponse(
+                200,
+                {
+                    "id": runtime["profile_id"],
+                    "current_config_version": profiles[0].get(
+                        "current_config_version", 1
+                    ),
+                },
+            )
         if "/versions/" in path:
             return DummyResponse(200, version or _version())
         return DummyResponse(200, runtime)
@@ -206,15 +218,20 @@ async def test_api_unreachable_or_error_safely_ignored(mock_core):
 
 
 @pytest.mark.asyncio
-async def test_brand_new_profile_not_auto_started(mock_core):
-    """A running desire with no prior failure is handled without auto-starting."""
-    _install_state(mock_core, [_profile()], _runtime())
+async def test_brand_new_running_intent_is_adopted_by_supervisor(mock_core):
+    """t112: a clean running intent with no instance is a cold start.
+
+    Supervisor adopts it as the sole convergence engine; the test awaits
+    the scheduled task instead of asserting before it runs.
+    """
+    _install_state(mock_core, [_profile()], _runtime(), _version())
     coordinator = RecoveryCoordinator(mock_core)
     await coordinator.tick()
-
-    assert mock_core.start_profile.call_count == 0
+    task = coordinator._in_flight_tasks.get("p1")
+    assert task is not None
+    await task
+    assert mock_core.start_profile.call_count == 1
     assert mock_core.stop_profile.call_count == 0
-    mock_core.report_terminal_observation.assert_not_awaited()
 
 
 @pytest.mark.asyncio

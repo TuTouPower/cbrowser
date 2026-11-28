@@ -499,7 +499,7 @@ async def test_ac003_and_ac006_runtime_events_convergence_and_diagnostics_with_r
             json={"desired_state": "running"},
             headers={"Idempotency-Key": start_op_id},
         )
-        assert start_res.status_code == 200
+        assert start_res.status_code == 202
         assert start_res.json()["desired_state"] == "running"
         assert start_res.json()["observed_state"] == "stopped"  # NOT running!
 
@@ -665,7 +665,7 @@ async def test_ac003_and_ac006_runtime_events_convergence_and_diagnostics_with_r
             json={"desired_state": "running"},
             headers={"Idempotency-Key": start_op_id},
         )
-        assert replay_start.status_code == 200
+        assert replay_start.status_code == 202
         # Failure count MUST REMAIN 1
         assert (await client.get(f"/api/v1/profiles/{pid}/runtime")).json()[
             "failure_count"

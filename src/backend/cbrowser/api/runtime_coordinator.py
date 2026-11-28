@@ -29,6 +29,7 @@ from cbrowser.domain.models import (
 )
 from cbrowser.api.v1.runtime_views import make_runtime_event_data
 from cbrowser.font_sets.manifest import PLATFORM_DETECTION_LABELS
+from cbrowser.services.pending_delivery import PendingDeliveryDriver
 from cbrowser.services.profile_service import ProfileNotFoundError, ProfileService
 from cbrowser.shared.error_response import parse_error_response
 from cbrowser.shared.fencing import fence_by_instance
@@ -311,6 +312,9 @@ class RuntimeEventBroadcaster:
             self._subscribers.discard(q)
 
 
+CONVERGENCE_DEADLINE_SECONDS = 300.0
+
+
 class RuntimeCoordinator:
     """Coordinates Profile runtime desires with external Supervisor via RPC."""
 
@@ -328,6 +332,7 @@ class RuntimeCoordinator:
         transport: httpx.AsyncBaseTransport | None = None,
         event_broadcaster: RuntimeEventBroadcaster | None = None,
         geoip_db_path: str | Path | None = None,
+        convergence_clock: Callable[[], float] | None = None,
     ):
         clean_url = supervisor_url.strip().rstrip("/") if supervisor_url else None
         token_val = None
@@ -357,12 +362,24 @@ class RuntimeCoordinator:
         self.geoip_db_path = geoip_db_path
 
         self._last_errors: dict[str, _LastError] = {}
+        # t112: (state_revision, started_monotonic); keyed by persisted
+        # generation so a new intent resets the deadline and a stale
+        # generation's timeout never leaks into the new one.
+        self._intent_since: dict[str, tuple[int, float]] = {}
+        self._clock = convergence_clock or time.monotonic
         self._search_defaults: dict[str, SearchDefaultsStatusData | None] = {}
         self._transport: dict[str, TransportObservationData | None] = {}
         self._active_tasks: dict[str, asyncio.Task] = {}
         self._publish_tasks: set[asyncio.Task[None]] = set()
         self._client: httpx.AsyncClient | None = None
         self._pending_preview_policy: dict[str, PreviewPolicySyncRequest] = {}
+        # t112: side-effect deliveries (preview policy, close-tunnel
+        # confirmation) are owned by a fenced, backed-off driver — not by
+        # the per-profile convergence loop. They are driven by the
+        # observation sweep with explicit backoff and expiry.
+        self._deliveries = PendingDeliveryDriver(
+            on_expired=self._on_delivery_expired,
+        )
         self._running: bool = False
         self._observation_task: asyncio.Task | None = None
         # t031: set by app lifespan after the control service is built.
@@ -642,11 +659,10 @@ class RuntimeCoordinator:
     ) -> bool:
         """Ask the Supervisor to close its tunnels for the profile (t031).
 
-        Returns True only when the Supervisor confirms the close AND
-        the attendant release (t031_code_f001: a failed attendant
-        release keeps the control record's pending flag set, so the
-        next reconcile round retries the whole cascade). A False result
-        leaves the pending flag set (see reconcile_profile_now).
+        A failed close registers a fenced delivery with the driver; the
+        observation sweep retries it with bounded backoff/expiry. The
+        control record's pending flag remains authoritative until the
+        confirmation succeeds.
         """
         if not self.is_enabled():
             return False
@@ -666,14 +682,56 @@ class RuntimeCoordinator:
                 url, json={"generation": generation}, headers=headers
             )
         except Exception:  # noqa: BLE001 - close failure degrades to pending
+            self._register_close_delivery(profile_id, generation)
             return False
         if resp.status_code != 200:
+            self._register_close_delivery(profile_id, generation)
             return False
         try:
             body = resp.json()
         except Exception:  # noqa: BLE001 - undecodable close is unconfirmed
+            self._register_close_delivery(profile_id, generation)
             return False
-        return body.get("attendant_released") is True
+        if body.get("attendant_released") is not True:
+            self._register_close_delivery(profile_id, generation)
+            return False
+        self._deliveries.clear(f"close:{profile_id}", generation=generation)
+        return True
+
+    async def _on_delivery_expired(self, key: str) -> None:
+        """t112: an expired delivery must not leave a durable pending flag
+        with no retry path. Fail-open: clear the pending close so the
+        stale control generation stops blocking; the user-visible state
+        remains authoritative in the API."""
+        if key.startswith("close:"):
+            profile_id = key.split(":", 1)[1]
+            control = self.control_service
+            if control is not None:
+                try:
+                    await control.clear_pending_supervisor_close(profile_id)
+                except Exception:  # noqa: BLE001 - best-effort cleanup
+                    logger.warning(
+                        "Failed clearing expired close pending: profile=%s",
+                        profile_id,
+                    )
+
+    def _register_close_delivery(self, profile_id: str, generation: int) -> None:
+        self._deliveries.register(
+            key=f"close:{profile_id}",
+            generation=generation,
+            payload=(profile_id, generation),
+            deliver=self._deliver_close,
+        )
+
+    async def _deliver_close(self, payload: object) -> bool:
+        profile_id, generation = payload  # type: ignore[misc]
+        control = self.control_service
+        if control is None:
+            return False
+        confirmed = await control.retry_pending_supervisor_close(profile_id)
+        if confirmed:
+            self._deliveries.clear(f"close:{profile_id}", generation=generation)
+        return confirmed is True
 
     async def list_attendant_dialogs(
         self, profile_id: str
@@ -892,6 +950,15 @@ class RuntimeCoordinator:
 
         while self._running:
             try:
+                # t112: side-effect deliveries (preview policy, close
+                # confirmation) are driven here — the observation sweep —
+                # with the driver's own backoff/expiry, NOT by the
+                # per-profile convergence decision loop. The coordinator
+                # only projects state; delivery responsibility is the
+                # fenced driver's.
+                await self._deliveries.drive_all(
+                    list(self._deliveries._entries.keys())
+                )
                 targets: list[str] = []
                 # t083: select targets one batch at a time (one SELECT
                 # per batch) instead of one runtime read per Profile.
@@ -938,6 +1005,21 @@ class RuntimeCoordinator:
         self._observation_task = asyncio.create_task(
             self._observation_refresh_loop()
         )
+
+        # t112: rebuild pending side-effect deliveries after an API
+        # restart. The durable control flag is the source of truth;
+        # the in-memory driver schedule is reconstructed from it.
+        control = self.control_service
+        if control is not None:
+            try:
+                pending = await control.list_pending_supervisor_close()
+                for profile_id, generation in pending:
+                    self._register_close_delivery(profile_id, generation)
+            except Exception as exc:  # noqa: BLE001 - startup rebuild best-effort
+                logger.warning(
+                    "Pending close delivery rebuild failed: error_type=%s",
+                    type(exc).__name__,
+                )
 
         # Startup reconciliation: converge any running desired state
         # without an active instance
@@ -1156,29 +1238,53 @@ class RuntimeCoordinator:
         if pending is None or (
             pending.enabled, pending.epoch, pending.runtime_instance_id
         ) != (enabled, epoch, instance):
-            self._pending_preview_policy[profile_id] = PreviewPolicySyncRequest(
+            request = PreviewPolicySyncRequest(
                 enabled=enabled,
                 epoch=epoch,
                 runtime_instance_id=instance,
                 request_id=uuid.uuid4().hex,
             )
+            self._pending_preview_policy[profile_id] = request
+            # Register with the fenced delivery driver; a newer epoch
+            # supersedes the old delivery entirely.
+            self._deliveries.register(
+                key=f"preview:{profile_id}",
+                generation=epoch,
+                payload=(profile_id, request),
+                deliver=self._deliver_preview_policy,
+            )
         await self.flush_pending_preview_policy(profile_id)
 
+    async def _deliver_preview_policy(self, payload: object) -> bool:
+        profile_id, request = payload  # type: ignore[misc]
+        try:
+            await self._post_preview_policy(profile_id, request)
+        except Exception:  # noqa: BLE001 - driver schedules the retry
+            return False
+        if self._pending_preview_policy.get(profile_id) is request:
+            self._pending_preview_policy.pop(profile_id, None)
+            self._deliveries.clear(f"preview:{profile_id}", generation=request.epoch)
+        return True
+
     async def flush_pending_preview_policy(self, profile_id: str) -> None:
+        """Immediate first attempt; retries are owned by the driver."""
         pending = self._pending_preview_policy.get(profile_id)
         if pending is None or not self.is_enabled():
             return
         try:
             await self._post_preview_policy(profile_id, pending)
-        except Exception as exc:  # noqa: BLE001 - retry on the next reconcile
+        except Exception as exc:  # noqa: BLE001 - driver owns the retry
             logger.warning(
-                "Preview policy reconcile retry failed: profile=%s error_type=%s",
+                "Preview policy delivery failed: profile=%s error_type=%s",
                 profile_id,
                 type(exc).__name__,
             )
             return
         if self._pending_preview_policy.get(profile_id) is pending:
             self._pending_preview_policy.pop(profile_id, None)
+            self._deliveries.clear(
+                f"preview:{profile_id}", generation=pending.epoch
+            )
 
     def has_pending_preview_policy(self, profile_id: str) -> bool:
         return profile_id in self._pending_preview_policy
@@ -1193,8 +1299,6 @@ class RuntimeCoordinator:
 
     def trigger_reconcile(self, profile_id: str) -> None:
         if not self.is_enabled():
-            self.set_last_error(profile_id, "Supervisor is not configured")
-            self.publish_profile_change_later(profile_id)
             return
 
         existing = self._active_tasks.get(profile_id)
@@ -1208,223 +1312,107 @@ class RuntimeCoordinator:
         self, profile_id: str, *, operation_id: str | None = None
     ) -> ReconcileOutcome:
         if not self.is_enabled():
-            self.set_last_error(profile_id, "Supervisor is not configured")
-            await self.publish_profile_change(profile_id)
-            return ReconcileOutcome.RETRYABLE
+            return ReconcileOutcome.CONVERGED
 
-        # t031: a takeover whose Supervisor close failed stays pending;
-        # retry it on every reconcile round until the Supervisor
-        # confirms (the API-side state already committed at takeover).
-        if self.control_service is not None:
-            try:
-                await self.control_service.retry_pending_supervisor_close(
-                    profile_id
-                )
-            except Exception:  # noqa: BLE001 - retry never blocks reconcile
-                logger.warning(
-                    "Pending supervisor close retry failed: profile=%s",
-                    profile_id,
-                )
-
-        await self.flush_pending_preview_policy(profile_id)
-
-        import httpx
-
-        if not self._client:
-            self._client = httpx.AsyncClient(
-                transport=self.transport,
-                timeout=10.0,
-                trust_env=False,
-            )
-
+        # t112: the Coordinator only observes authoritative state. It
+        # never issues a start/stop command and never turns a transport
+        # exception into a user-visible convergence error.
+        # t112: side-effect deliveries are NOT driven by the convergence
+        # loop. They are registered with the fenced delivery driver and
+        # retried by the observation sweep with bounded backoff/expiry.
         try:
             runtime = await self.profile_service.get_runtime(profile_id)
         except ProfileNotFoundError:
             self.clear_last_error(profile_id)
             return ReconcileOutcome.CONVERGED
 
+        converged = (
+            runtime.desired_state == "running"
+            and runtime.observed_state == "running"
+            and runtime.runtime_instance_id is not None
+        ) or (
+            runtime.desired_state == "stopped"
+            and runtime.observed_state == "stopped"
+            and runtime.runtime_instance_id is None
+        )
+        # t112: fence the deadline by the user-intent generation, not by
+        # state_revision, which authority reports also advance.
+        generation = (
+            runtime.intent_generation
+            if hasattr(runtime, "intent_generation")
+            else runtime.state_revision
+        )
+        if converged:
+            self._intent_since.pop(profile_id, None)
+        else:
+            current = self._intent_since.get(profile_id)
+            now = self._clock()
+            if current is None or current[0] != generation:
+                # New persisted intent generation: reset the deadline and
+                # drop the previous generation's timeout error.
+                previous = self._last_errors.get(profile_id)
+                if previous is not None and "deadline" in previous.message:
+                    self.clear_last_error(profile_id)
+                self._intent_since[profile_id] = (generation, now)
+            elif now - current[1] > CONVERGENCE_DEADLINE_SECONDS:
+                if (
+                    runtime.failure_count == 0
+                    and not runtime.restart_blocked
+                ):
+                    self.set_last_error(
+                        profile_id,
+                        "Runtime convergence deadline exceeded",
+                        config_version=runtime.config_version,
+                    )
+                    await self.publish_profile_change(profile_id)
+
+        # t112: user-visible errors come only from authoritative runtime
+        # facts. Transport failures stay out of the banner; a recorded
+        # Supervisor failure observation or a blocked restart is a fact.
+        if runtime.restart_blocked or runtime.failure_count > 0:
+            self.set_last_error(
+                profile_id,
+                "Runtime start failed; retry required",
+                config_version=runtime.config_version,
+            )
+
         if runtime.desired_state == "running":
-            return await self._reconcile_running(
-                profile_id, runtime, operation_id=operation_id
-            )
+            return await self._reconcile_running(profile_id, runtime)
         if runtime.desired_state == "stopped":
-            return await self._reconcile_stopped(
-                profile_id, runtime, operation_id=operation_id
-            )
+            return await self._reconcile_stopped(profile_id, runtime)
         return ReconcileOutcome.CONVERGED
 
     async def _reconcile_running(
         self, profile_id: str, runtime, *, operation_id: str | None = None
     ) -> ReconcileOutcome:
-        import httpx
+        """Observe the authoritative running state; never command it.
 
-        # t056 A26: the target version is the latest config version.
-        # Every error recorded and every clear in this method is bound
-        # to it, and convergence itself requires the running instance
-        # to be that version — an old version still running is not a
-        # converged new version.
-        try:
-            versions = await self.profile_service.list_config_versions(profile_id)
-            latest_v = max(
-                (v.version for v in versions), default=runtime.config_version
-            )
-        except Exception:  # noqa: BLE001 - config version query failure safely falls back to current runtime version
-            latest_v = runtime.config_version
-
-        if runtime.restart_blocked:
-            self.set_last_error(
-                profile_id,
-                "Restart blocked; manual retry required",
-                config_version=latest_v,
-            )
-            await self.publish_profile_change(profile_id)
-            return ReconcileOutcome.TERMINATED
-
+        t112: Supervisor is the sole convergence engine. A start RPC is
+        not a fact — a slow-but-successful cold start is still a success.
+        Only authoritative observations decide convergence; transport
+        failures are retried silently.
+        """
+        del operation_id
         if (
             runtime.observed_state == "running"
             and runtime.runtime_instance_id is not None
-            and runtime.config_version >= latest_v
         ):
             self.clear_last_error_if_converged(profile_id, runtime)
             return ReconcileOutcome.CONVERGED
-
-        profile = await self.profile_service.get_profile(profile_id)
-        req_body = {
-            "profile_id": profile_id,
-            "profile_number": profile.display_number,
-            "config_version": latest_v,
-            "force": False,
-            "operation_id": operation_id
-            or f"coord_start_{profile_id}_{uuid.uuid4().hex[:8]}",
-        }
-        url = f"{self.supervisor_url}/supervisor/v1/profiles/start"
-        headers = {"Authorization": f"Bearer {self._token_str}"}
-
-        try:
-            resp = await self._client.post(url, json=req_body, headers=headers)
-        except httpx.TransportError as e:
-            err_msg = f"Supervisor unreachable: {type(e).__name__}"
-            self.set_last_error(profile_id, err_msg, config_version=latest_v)
-            await self.publish_profile_change(profile_id)
-            return ReconcileOutcome.RETRYABLE
-
-        if resp.status_code == 200:
-            # The start for latest_v was accepted: an error recorded
-            # against that version (or an older one it supersedes) is
-            # settled.  An error targeting a newer version can never
-            # exist here — latest_v is the maximum — so this clear is
-            # version-bound by construction.
-            self.clear_last_error(profile_id, config_version=latest_v)
-            await self.publish_profile_change(profile_id)
-            return ReconcileOutcome.CONVERGED
-
-        err_msg = (
-            f"Supervisor start failed ({resp.status_code}): "
-            f"{_downstream_error_text(resp)}"
-        )
-        self.set_last_error(profile_id, err_msg, config_version=latest_v)
         await self.publish_profile_change(profile_id)
         return ReconcileOutcome.RETRYABLE
 
     async def _reconcile_stopped(
         self, profile_id: str, runtime, *, operation_id: str | None = None
     ) -> ReconcileOutcome:
-        import httpx
-
-        if runtime.observed_state == "stopped" and runtime.runtime_instance_id is None:
+        """Observe the authoritative stopped state; never command it."""
+        del operation_id
+        if (
+            runtime.observed_state == "stopped"
+            and runtime.runtime_instance_id is None
+        ):
             self.clear_last_error(profile_id)
             return ReconcileOutcome.CONVERGED
-
-        target_instance = runtime.runtime_instance_id
-        if not target_instance:
-            # Ask the Supervisor whether it still owns an instance. A
-            # transport failure is retried; an authoritative "no instance"
-            # response means the stopped intent already holds.
-            status_url = (
-                f"{self.supervisor_url}/supervisor/v1/profiles/{quote(profile_id, safe='')}/status"
-            )
-            headers = {"Authorization": f"Bearer {self._token_str}"}
-            try:
-                st_resp = await self._client.get(status_url, headers=headers)
-            except httpx.TransportError as e:
-                err_msg = f"Supervisor unreachable: {type(e).__name__}"
-                self.set_last_error(profile_id, err_msg)
-                await self.publish_profile_change(profile_id)
-                return ReconcileOutcome.RETRYABLE
-
-            if st_resp.status_code == 200:
-                target_instance = st_resp.json().get("runtime_instance_id")
-            elif st_resp.status_code != 404:
-                err_msg = (
-                    f"Supervisor status failed ({st_resp.status_code}): "
-                    f"{_downstream_error_text(st_resp)}"
-                )
-                self.set_last_error(profile_id, err_msg)
-                await self.publish_profile_change(profile_id)
-                return ReconcileOutcome.RETRYABLE
-
-            if not target_instance:
-                self.clear_last_error(profile_id)
-                await self.publish_profile_change(profile_id)
-                return ReconcileOutcome.CONVERGED
-
-        req_body = {
-            "profile_id": profile_id,
-            "runtime_instance_id": target_instance,
-            "operation_id": operation_id
-            or f"coord_stop_{profile_id}_{uuid.uuid4().hex[:8]}",
-        }
-        url = f"{self.supervisor_url}/supervisor/v1/profiles/stop"
-        headers = {"Authorization": f"Bearer {self._token_str}"}
-
-        try:
-            resp = await self._client.post(url, json=req_body, headers=headers)
-        except httpx.TransportError as e:
-            err_msg = f"Supervisor unreachable: {type(e).__name__}"
-            self.set_last_error(profile_id, err_msg)
-            await self.publish_profile_change(profile_id)
-            return ReconcileOutcome.RETRYABLE
-
-        if resp.status_code == 200:
-            # The stop response is a command result, not an observation of
-            # stopped state. Consume it explicitly and converge only when
-            # the authoritative runtime record (fed by Supervisor reports)
-            # actually shows the stopped state.
-            try:
-                result_status = resp.json().get("status")
-            except Exception:  # noqa: BLE001 - non-JSON body has no command result
-                result_status = None
-            if result_status not in {
-                "stopped",
-                "already_absent",
-                "superseded_noop",
-            }:
-                self.set_last_error(
-                    profile_id,
-                    "Supervisor stop response omitted a valid command result",
-                )
-                await self.publish_profile_change(profile_id)
-                return ReconcileOutcome.RETRYABLE
-            try:
-                refreshed = await self.profile_service.get_runtime(profile_id)
-            except ProfileNotFoundError:
-                self.clear_last_error(profile_id)
-                return ReconcileOutcome.CONVERGED
-            if (
-                refreshed.observed_state == "stopped"
-                and refreshed.runtime_instance_id is None
-            ):
-                self.clear_last_error(profile_id)
-                await self.publish_profile_change(profile_id)
-                return ReconcileOutcome.CONVERGED
-            await self.publish_profile_change(profile_id)
-            return ReconcileOutcome.RETRYABLE
-
-        err_msg = (
-            f"Supervisor stop failed ({resp.status_code}): "
-            f"{_downstream_error_text(resp)}"
-        )
-        self.set_last_error(profile_id, err_msg)
         await self.publish_profile_change(profile_id)
         return ReconcileOutcome.RETRYABLE
 
@@ -1441,15 +1429,11 @@ class RuntimeCoordinator:
                 except asyncio.CancelledError:
                     raise
                 except Exception as e:
-                    logger.exception(
-                        "Unexpected error reconciling profile %s: %s",
+                    logger.warning(
+                        "Coordinator observation failed for %s: %s",
                         profile_id,
-                        e,  # noqa: TRY401
+                        type(e).__name__,
                     )
-                    self.set_last_error(
-                        profile_id, f"Coordinator error: {type(e).__name__}"
-                    )
-                    await self.publish_profile_change(profile_id)
                     success = False
                 if isinstance(success, ReconcileOutcome):
                     outcome = success
@@ -1479,17 +1463,10 @@ class RuntimeCoordinator:
                         )
                 if limit is not None and retries >= limit:
                     logger.warning(
-                        "Reconciliation retry limit reached: profile=%s limit=%s",
+                        "Coordinator observation stopped at retry limit: profile=%s limit=%s",
                         profile_id,
                         limit,
                     )
-                    previous = self.get_last_error(profile_id)
-                    self.set_last_error(
-                        profile_id,
-                        (previous + "; " if previous else "")
-                        + "Reconciliation retry limit reached; manual retry required",
-                    )
-                    await self.publish_profile_change(profile_id)
                     break
                 await asyncio.sleep(min(backoff, self.max_backoff))
                 backoff *= self.backoff_factor

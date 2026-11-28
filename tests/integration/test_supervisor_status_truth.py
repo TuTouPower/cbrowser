@@ -26,7 +26,7 @@ async def test_status_without_local_session_keeps_persisted_running_intent(
             f"/api/v1/profiles/{profile}/runtime/desired-state",
             json={"desired_state": "running"},
         ).status_code
-        == 200
+        == 202
     )
     key = tmp_path / "key"
     key.write_text(token)

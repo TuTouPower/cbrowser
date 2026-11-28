@@ -470,6 +470,31 @@ class ProfileControlService:
             row.pending_supervisor_close = value
             row.updated_at = utc_now_iso()
 
+    async def list_pending_supervisor_close(
+        self,
+    ) -> list[tuple[str, int]]:
+        """t112: all durable pending close deliveries with their control
+        generation, used to rebuild the driver after an API restart."""
+        async with self._session_maker() as session:
+            result = await session.execute(
+                select(ProfileControlModel).where(
+                    ProfileControlModel.pending_supervisor_close.is_(True)
+                )
+            )
+            return [
+                (row.profile_id, row.generation) for row in result.scalars().all()
+            ]
+
+    async def clear_pending_supervisor_close(self, profile_id: str) -> None:
+        """t112: fail-open cleanup when a close delivery expires.
+
+        The delivery driver owns the retry schedule; once it gives up,
+        leaving ``pending_supervisor_close`` set would strand the stale
+        control generation with no retry path.
+        """
+        await self._set_pending(profile_id, False)
+        await self._publish(profile_id)
+
     async def retry_pending_supervisor_close(
         self, profile_id: str
     ) -> bool | None:
