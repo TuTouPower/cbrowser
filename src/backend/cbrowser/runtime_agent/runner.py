@@ -704,6 +704,7 @@ class BrowserRunner:
             "--remote-debugging-port=0",
             "--remote-debugging-address=127.0.0.1",
             "--autoplay-policy=no-user-gesture-required",
+            "--close-window-with-last-tab=never",
             f"--fingerprint-platform={cfg.fingerprint_platform}",
             "--fingerprint-noise=false",
             f"--fingerprint-screen-width={width}",

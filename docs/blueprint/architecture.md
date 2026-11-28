@@ -126,6 +126,8 @@ API 通过 `ExtensionCatalogService`（`services/extension_catalog.py`）与中�
 
 ### 5.1 对象模型与无租约并发控制
 
+普通浏览窗口关闭唯一标签页时，由 Browser Runtime 启用的引擎原生策略在同一窗口补空白页（t114）。环境管理与工作台共用停止入口，由 Supervisor 收敛显式停止意图并保留持久化浏览器数据。
+
 - **核心对象解耦**：
     - `Profile`：保存隐私浏览器的长期配置、指纹种子、代理设置与数据文件。
     - `BrowserRuntime`：代表该 Profile 的真实浏览器进程、窗口、X11 显示与运行状态。

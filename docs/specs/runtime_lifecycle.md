@@ -1,7 +1,7 @@
 ---
 slug: runtime_lifecycle
 status: active
-tasks: [baseline, t075, t076, t078, t082, t083, t091, t097, t098, t107, t112]
+tasks: [baseline, t075, t076, t078, t082, t083, t091, t097, t098, t107, t112, t114]
 ---
 # 需求规范：Runtime 生命周期协调
 
@@ -39,6 +39,8 @@ tasks: [baseline, t075, t076, t078, t082, t083, t091, t097, t098, t107, t112]
 - 字体就绪是 Browser 就绪的组成部分（t075）：Runner 在启动浏览器前对实际挂载的字体集做一次真实验证（manifest/平台/逐文件哈希 + 以实例 fontconfig 跑 `fc-list` 枚举有效字体），结论写入 `runner_info`；Agent 健康 `ready` 要求字体结论为 verified，结论缺失或失败一律不就绪。Supervisor 在构造挂载时先确认字体源目录真实存在，缺失即启动失败，不允许容器运行时把缺失源建成空目录后零字体运行。普通配置修改只生成新配置版本，不触碰 Cookie 与登录会话存储。
 - 停止携带 operation_id 和 runtime_instance_id。相同请求可重放，相同操作 ID 配不同请求冲突；旧代停止不终止新代。依次标记不可用、等待 Viewer 断开确认、停止 Stream、停止 Browser、删除所属网络，确认释放后回收端口。
 - 重建 Browser 前先移除旧自有容器，再清理 Chromium singleton 锁链接。只移除已终止实例的临时入口，不跟随链接修改用户文件。
+- 原生标签关闭（t114）：关闭普通浏览窗口的唯一标签页时，引擎在同一窗口补一个空白新标签页，Browser Runtime 与 Viewer 会话继续运行。每个窗口独立应用该行为。关闭确认取消时原页保留，已生成的空白页也保留。
+- 环境管理与工作台的方形「停止环境」使用同一个停止操作。停止释放目标环境的运行资源，保留已持久化的浏览器数据，供重新启动同一环境时使用。
 
 ## 故障与恢复
 
