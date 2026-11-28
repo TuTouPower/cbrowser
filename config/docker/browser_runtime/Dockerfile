@@ -39,7 +39,6 @@ ENV DEBIAN_FRONTEND=noninteractive \
 # (GTK 3 is loaded by Chromium for the page file chooser dialog)
 RUN apt-get -o Acquire::Retries=3 -o APT::Update::Error-Mode=any update && apt-get -o Acquire::Retries=3 install -y --no-install-recommends \
     tini \
-    supervisor \
     xvfb \
     openbox \
     pulseaudio \
@@ -75,10 +74,8 @@ COPY config/docker/browser_runtime/requirements.txt /tmp/requirements.txt
 RUN pip install --no-cache-dir -r /tmp/requirements.txt && \
     rm -f /tmp/requirements.txt
 
-# Keep the strict frame checker separate from the stable browser dependency
-# layer so adding it does not reinstall the entire display/browser stack.
-RUN apt-get -o Acquire::Retries=3 -o APT::Update::Error-Mode=any update && apt-get -o Acquire::Retries=3 install -y --no-install-recommends jpeginfo && \
-    rm -rf /var/lib/apt/lists/*
+# t113 AC-003: strict JPEG bitstream validation is in-process (pure-Python
+# Huffman MCU completeness + Pillow verification); no jpeginfo apt layer needed.
 
 # Create non-root user 'cbrowser' with UID 1000 and GID 1000
 RUN groupadd -g 1000 cbrowser && \

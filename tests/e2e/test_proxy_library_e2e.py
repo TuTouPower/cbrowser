@@ -299,14 +299,13 @@ async def test_ac008_proxy_library_outbound_via_ui(
             profile_id, desired="running", observed="running"
         )
 
-        names = await poll_until(
-            lambda: asyncio.to_thread(harness.container_names, profile_id),
+        browser_container = await poll_until(
+            lambda: asyncio.to_thread(harness.browser_container_name, profile_id),
             lambda value: value is not None,
             timeout=30.0,
             interval=0.5,
-            description="browser/stream container binding",
+            description="browser container binding",
         )
-        browser_container = names[0]
 
         async def _navigate_once() -> bool:
             try:

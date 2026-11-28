@@ -42,6 +42,8 @@ MINIMAL_KEYS = {
     "updated_at",
     "state_revision",
     "intent_generation",
+    "desired_state_source",
+    "preview_captured_at",
 }
 
 

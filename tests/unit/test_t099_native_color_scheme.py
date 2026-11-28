@@ -106,14 +106,13 @@ def test_malformed_preferences_start_from_an_empty_document(tmp_path):
     assert preferences["extensions"]["theme"]["system_theme"] == 0
 
 
+# NOTE (t113 AC-006): retired test_start_writes_native_scheme_before_launch
+# because runner_mod.launch_stealth_persistent_context was replaced with
+# launch_stealth_native; replaced below against native launch.
 @pytest.mark.asyncio
-async def test_start_writes_native_scheme_before_launch(tmp_path, monkeypatch):
-    # Review t099_gen_f001: the Preferences write must happen inside
-    # start(), before the persistent context launches, and from the
-    # same bound value that reaches the web preference. The launch
-    # seam is stubbed (font verification stubbed at the same seams
-    # the egress/font suites use; the real verification has its own
-    # suites) and reads the Preferences file at launch time.
+async def test_t113_start_writes_native_scheme_before_native_launch(
+    tmp_path, monkeypatch
+):
     import os
     from types import SimpleNamespace
     from unittest.mock import AsyncMock
@@ -200,8 +199,10 @@ async def test_start_writes_native_scheme_before_launch(tmp_path, monkeypatch):
         async def close(self) -> None:
             return None
 
-    async def fake_launch(**kwargs):
-        captured.update(kwargs)
+    async def fake_native_launch(
+        *, wrapper_path, user_data_dir, spec, env, browser_ws_url_ready
+    ):
+        captured["spec"] = spec
         preferences_path = user_dir / "Default" / "Preferences"
         captured["preferences_at_launch"] = json.loads(
             preferences_path.read_text(encoding="utf-8")
@@ -210,18 +211,16 @@ async def test_start_writes_native_scheme_before_launch(tmp_path, monkeypatch):
         (user_dir / "DevToolsActivePort").write_text(
             "9222\n/devtools/browser/1\n", encoding="utf-8"
         )
+        await browser_ws_url_ready(SimpleNamespace(pid=os.getpid(), returncode=None))
         return _FakeContext()
 
-    monkeypatch.setattr(
-        runner_mod, "launch_stealth_persistent_context", fake_launch
-    )
+    monkeypatch.setattr(runner_mod, "launch_stealth_native", fake_native_launch)
 
     await runner.start()
     try:
         at_launch = captured["preferences_at_launch"]
         assert at_launch["browser"]["theme"]["color_scheme2"] == 2
         assert at_launch["extensions"]["theme"]["system_theme"] == 0
-        # Same bound value reaches the web preference.
-        assert captured["color_scheme"] == "dark"
+        assert captured["spec"]["context_kwargs"]["color_scheme"] == "dark"
     finally:
         await runner.stop()

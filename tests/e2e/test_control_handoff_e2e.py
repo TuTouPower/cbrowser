@@ -71,7 +71,9 @@ async def test_handoff_closes_established_tunnel_and_refuses_reconnect(
 ) -> None:
     harness = await _setup(tmp_path)
     try:
-        profile = await harness.create_and_start_profile("handoff_profile")
+        profile = await harness.create_and_start_profile(
+            "handoff_profile", demand_stream=False
+        )
         profile_id = profile["profile_id"]
         token = await _automation_token(harness, profile_id, "handoff-bot")
         ssl_ctx = ssl._create_unverified_context()
@@ -161,7 +163,9 @@ async def test_second_agent_claim_conflicts_on_real_topology(
 ) -> None:
     harness = await _setup(tmp_path)
     try:
-        profile = await harness.create_and_start_profile("contention_profile")
+        profile = await harness.create_and_start_profile(
+            "contention_profile", demand_stream=False
+        )
         profile_id = profile["profile_id"]
         token1 = await _automation_token(harness, profile_id, "bot-1")
         token2 = await _automation_token(harness, profile_id, "bot-2")
@@ -196,7 +200,9 @@ async def test_takeover_does_not_stop_browser_page(tmp_path: Path) -> None:
     """
     harness = await _setup(tmp_path)
     try:
-        profile = await harness.create_and_start_profile("takeover_profile")
+        profile = await harness.create_and_start_profile(
+            "takeover_profile", demand_stream=False
+        )
         profile_id = profile["profile_id"]
         token = await _automation_token(harness, profile_id, "takeover-bot")
         headers = await harness.login_api()

@@ -236,7 +236,7 @@ async def test_policy_installation_failure_fail_closed_and_cleanup(
             f"/api/v1/profiles/{created_pid}/runtime/desired-state",
             json={"desired_state": "running"},
         )
-        assert start_resp.status_code == 200, (
+        assert start_resp.status_code == 202, (
             f"Failed to set desired_state: {start_resp.text}"
         )
 

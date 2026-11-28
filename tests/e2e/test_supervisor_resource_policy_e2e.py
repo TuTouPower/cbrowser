@@ -266,11 +266,12 @@ def test_docker_real_host_proc_stat_sampling(docker_client):
     assert dec.max_fps_cap is None
 
 
-def test_docker_background_profile_with_high_cpu_not_throttled(docker_client):
-    """High CPU burning container with has_foreground_viewers=False.
-
-    Must NOT throttle max_fps_cap.
-    """
+# NOTE (t113 AC-008): retired test_docker_background_profile_with_high_cpu_not_throttled
+# because pre-t113 expected background profiles with zero viewers to remain
+# unthrottled (is_throttled=False, reason="nominal_background"); AC-008 now
+# enforces low-FPS background throttling and lifts it on viewer/automation arrival.
+def test_t113_docker_background_profile_throttled_and_lifts_on_consumer(docker_client):
+    """Real Docker container stats: background zero-consumer is capped and recovers on consumer."""
     stream_image = get_stream_test_image(docker_client)
     run_id = uuid.uuid4().hex[:8]
     created_container_ids = []
@@ -289,7 +290,7 @@ def test_docker_background_profile_with_high_cpu_not_throttled(docker_client):
         "-u",
         "-c",
         (
-            "import time; end=time.time()+3.0;\n"
+            "import time; end=time.time()+4.0;\n"
             "while time.time()<end:\n"
             "    _=[x*x for x in range(5000)]"
         ),
@@ -312,7 +313,7 @@ def test_docker_background_profile_with_high_cpu_not_throttled(docker_client):
 
         time.sleep(0.5)
         for _ in range(3):
-            time.sleep(0.8)
+            time.sleep(0.5)
             d = service.sample_container_stats(
                 profile_id,
                 container.id,
@@ -320,9 +321,15 @@ def test_docker_background_profile_with_high_cpu_not_throttled(docker_client):
                 has_foreground_viewers=False,
             )
             assert d is not None
-            assert d.is_throttled is False
-            assert d.max_fps_cap is None
-            assert d.reason == "nominal_background"
+            assert d.is_throttled is True
+            assert d.max_fps_cap == config.throttled_fps_cap
+            assert "background" in d.reason
+
+        # Foreground consumer (viewer or automation) arrival restores uncapped foreground mode
+        # once CPU is below overload threshold.
+        fg = service.evaluate_profile(profile_id, has_foreground_viewers=True)
+        assert fg.is_throttled is False
+        assert fg.max_fps_cap is None
 
     finally:
         for cid in created_container_ids:

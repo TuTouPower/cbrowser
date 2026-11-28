@@ -57,6 +57,7 @@ from supervisor_recovery_probe.offline_fixture import (
     RealSupervisorContainer,
     get_free_port,
     sync_supervisor_state_notice,
+    wait_profile_started_via_intent,
 )
 
 pytestmark = [pytest.mark.serial, pytest.mark.e2e_images('CBROWSER_RUNTIME_TEST_IMAGE', 'CBROWSER_STREAM_TEST_IMAGE', 'CBROWSER_SUPERVISOR_TEST_IMAGE')]
@@ -238,16 +239,13 @@ async def test_supervisor_real_container_retry_e2e(tmp_path: Path):
                 f"/api/v1/profiles/{profile_id}/runtime/desired-state",
                 json={"desired_state": "running"},
             )
-            assert r_des.status_code == 200
+            assert r_des.status_code == 202
             await sync_supervisor_state_notice(api_client, sup_client)
 
-            # 2. Launch initial profile via Supervisor Control RPC
-            r_start = await sup_client.post(
-                "/supervisor/v1/profiles/start",
-                json={"profile_id": profile_id, "config_version": 1, "profile_number": profile_number},
+            # 2. Wait for Supervisor autonomous intent convergence to launch Browser
+            start_info = await wait_profile_started_via_intent(
+                sup_client, d_client, profile_id
             )
-            assert r_start.status_code == 200
-            start_info = r_start.json()
             inst_0 = start_info["runtime_instance_id"]
             b0_name = start_info["browser_container"]
             b0_c = d_client.containers.get(b0_name)

@@ -1472,13 +1472,23 @@ class ProfileService:
             self._handle_db_error(e)
 
     async def set_desired_state(
-        self, profile_id: str, desired_state: str, *, operation_id: str | None = None
+        self,
+        profile_id: str,
+        desired_state: str,
+        *,
+        operation_id: str | None = None,
+        source: str = "manual",
+        expected_intent_generation: int | None = None,
     ) -> ProfileRuntime:
         try:
             async with self._locks.lock(profile_id):
                 await self.get_profile(profile_id)
                 rt = await self._repo.set_desired_state(
-                    profile_id, desired_state, operation_id=operation_id
+                    profile_id,
+                    desired_state,
+                    operation_id=operation_id,
+                    source=source,
+                    expected_intent_generation=expected_intent_generation,
                 )
                 if not rt:
                     raise ProfileNotFoundError(profile_id)

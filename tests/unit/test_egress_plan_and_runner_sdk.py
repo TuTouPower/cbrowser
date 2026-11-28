@@ -284,36 +284,47 @@ async def test_browser_runner_passes_sdk_proxy_kwarg_and_hardening_flags(
         async def close(self) -> None:
             return None
 
-    async def fake_launch(**kwargs):
+    async def fake_native_launch(
+        *, wrapper_path, user_data_dir, spec, env, browser_ws_url_ready
+    ):
         import os
 
-        captured.update(kwargs)
+        captured["wrapper_path"] = wrapper_path
+        captured["user_data_dir"] = user_data_dir
+        captured["spec"] = spec
+        captured["env"] = env
         (run_dir / "chrome.pid").write_text(str(os.getpid()), encoding="utf-8")
         (user_dir / "DevToolsActivePort").write_text(
             "9222\n/devtools/browser/1\n", encoding="utf-8"
         )
+        await browser_ws_url_ready(SimpleNamespace(pid=os.getpid(), returncode=None))
         return _FakeContext()
 
-    monkeypatch.setattr(runner_mod, "launch_stealth_persistent_context", fake_launch)
+    monkeypatch.setattr(runner_mod, "launch_stealth_native", fake_native_launch)
 
     await runner.start()
     try:
-        assert captured["proxy"] == "http://alice:p%40ss%3Aw%3Drd%251%21%2F%23%3F@203.0.113.20:18080"
-        args = captured["args"]
+        spec = captured["spec"]
+        assert spec["proxy_auth"] == ("alice", "p@ss:w=rd%1!/#?")
+        args = spec["native_args"]
         assert [arg for arg in args if arg.startswith("--fingerprint-noise=")] == [
             "--fingerprint-noise=false"
         ]
         assert f"--fingerprint={cfg.fingerprint_seed}" in args
         assert "--fingerprint-platform=windows" in args
-        assert not any(a.startswith("--proxy-server=") for a in args)
+        assert "--proxy-server=http://203.0.113.20:18080" in args
+        assert "p@ss" not in " ".join(args)
         for flag in PROXY_HARDENING_ARGS:
             assert flag in args
     finally:
         await runner.stop()
 
 
+# NOTE (t113 AC-006): retired test_browser_runner_fails_closed_before_launch_on_stale_creds
+# because runner_mod.launch_stealth_persistent_context was removed when retiring
+# Playwright Node driver; replaced below against launch_stealth_native.
 @pytest.mark.asyncio
-async def test_browser_runner_fails_closed_before_launch_on_stale_creds(
+async def test_t113_browser_runner_fails_closed_before_native_launch_on_stale_creds(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
     import cbrowser.runtime_agent.runner as runner_mod
@@ -348,7 +359,7 @@ async def test_browser_runner_fails_closed_before_launch_on_stale_creds(
     )
     monkeypatch.setattr(runner_mod, "PROXY_CREDENTIALS_PATH", creds_path)
     launch_mock = AsyncMock()
-    monkeypatch.setattr(runner_mod, "launch_stealth_persistent_context", launch_mock)
+    monkeypatch.setattr(runner_mod, "launch_stealth_native", launch_mock)
 
     runner = runner_mod.BrowserRunner(
         profile_id="prof_1",

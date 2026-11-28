@@ -15,6 +15,7 @@ _ALLOWED = {
     "supervisor_runtime": "src/backend/cbrowser/services/tunnel_registry.py",
     "browser_runtime": "src/backend/cbrowser/runtime_agent/__init__.py",
     "stream_runtime": "src/backend/cbrowser/stream_agent/__init__.py",
+    "network_policy_runtime": "src/backend/cbrowser/supervisor/policy_agent.py",
 }
 
 

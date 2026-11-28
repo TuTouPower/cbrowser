@@ -12,6 +12,7 @@ from pathlib import Path
 
 import httpx
 import pytest
+import e2e_env
 from api_auth import create_auth_context
 from e2e_env import worker_resource_offsets
 from e2e_prerequisites import enforce_e2e_prerequisites
@@ -40,6 +41,8 @@ def pytest_configure(config) -> None:
     values the gate exported explicitly.
     """
     worker = os.environ.get("PYTEST_XDIST_WORKER")
+    if not worker and "CBROWSER_E2E_UDP_BASE" not in os.environ:
+        os.environ["CBROWSER_E2E_UDP_BASE"] = str(e2e_env.select_free_e2e_udp_base())
     for name, value in worker_resource_offsets().items():
         if worker or name == "CBROWSER_INSTANCE_ID":
             os.environ[name] = value

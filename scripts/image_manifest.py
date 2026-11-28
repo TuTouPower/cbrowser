@@ -6,7 +6,15 @@ import re
 import sys
 from pathlib import Path
 
-ROLES = ("api", "browser", "caddy", "gateway", "stream", "supervisor")
+ROLES = (
+    "api",
+    "browser",
+    "caddy",
+    "gateway",
+    "network_policy",
+    "stream",
+    "supervisor",
+)
 IMAGE_ID = r"sha256:[0-9a-f]{64}"
 REPOSITORY = r"[a-z0-9.-]+(?::[0-9]+)?/[a-z0-9._/-]+"
 
@@ -14,7 +22,9 @@ REPOSITORY = r"[a-z0-9.-]+(?::[0-9]+)?/[a-z0-9._/-]+"
 def read_images(path: Path, mode: str) -> dict[str, str]:
     images = json.loads(path.read_text())["images"]
     if not isinstance(images, dict) or set(images) != set(ROLES):
-        raise ValueError("image manifest must specify exactly the six service roles")
+        raise ValueError(
+            f"image manifest must specify all {len(ROLES)} service roles"
+        )
     pattern = IMAGE_ID if mode == "local" else rf"{REPOSITORY}@{IMAGE_ID}"
     for role, ref in images.items():
         if not isinstance(ref, str) or not re.fullmatch(pattern, ref):

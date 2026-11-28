@@ -5,6 +5,7 @@ from __future__ import annotations
 import asyncio
 import inspect
 import logging
+import os
 from typing import Annotated
 from urllib.parse import quote, urlsplit
 
@@ -28,6 +29,35 @@ def _cdp_path(profile_id: str) -> str:
 def _bearer_token(authorization: str) -> str:
     scheme, _, token = authorization.partition(" ")
     return token.strip() if scheme.lower() == "bearer" else ""
+
+
+async def _accept_and_close(
+    websocket: WebSocket, *, code: int, reason: str | None = None
+) -> None:
+    """Accept before closing so real ASGI/uvicorn clients receive the explicit
+    application close code (4404/4503) instead of HTTP 403."""
+    await websocket.accept()
+    if reason is None:
+        await websocket.close(code=code)
+    else:
+        await websocket.close(code=code, reason=reason)
+
+
+def _resolve_profile_service(
+    websocket: WebSocket, coordinator: object
+) -> ProfileService | None:
+    service = getattr(websocket.app.state, "profile_service", None)
+    if service is not None:
+        return service
+    overrides = getattr(websocket.app, "dependency_overrides", None) or {}
+    provider = overrides.get(get_profile_service)
+    if callable(provider):
+        provided = provider()
+        if provided is not None:
+            return provided
+    return getattr(coordinator, "profile_service", None) or getattr(
+        coordinator, "_profile_service", None
+    )
 
 
 @automation_router.get(
@@ -71,6 +101,49 @@ def _websocket_kwargs() -> dict:
     return kwargs
 
 
+async def _claim_control_or_close(
+    websocket: WebSocket,
+    control_service: Any,
+    profile_id: str,
+    token_id: str,
+    *,
+    accept_before_close: bool = False,
+) -> tuple[int | None, bool]:
+    """Claim exclusive automation control or close WebSocket with mapped close code."""
+    try:
+        state, _ = await control_service.claim(profile_id, token_id, None)
+        return state.generation, True
+    except Exception as exc:  # noqa: BLE001 - mapped to close codes
+        from cbrowser.services.control_service import (
+            ControlConflictError,
+            ControlNotFoundError,
+        )
+
+        if isinstance(exc, ControlNotFoundError):
+            code, reason = 4404, None
+        elif isinstance(exc, ControlConflictError):
+            logger.warning(
+                "Automation CDP rejected by control: profile=%s code=%s",
+                profile_id,
+                exc.code,
+            )
+            code, reason = 4403, "control_revoked"
+        else:
+            logger.warning(
+                "Automation CDP control claim failed: profile=%s error=%s",
+                profile_id,
+                type(exc).__name__,
+            )
+            code, reason = 1011, None
+        if accept_before_close:
+            await _accept_and_close(websocket, code=code, reason=reason)
+        elif reason is not None:
+            await websocket.close(code=code, reason=reason)
+        else:
+            await websocket.close(code=code)
+        return None, False
+
+
 @automation_router.websocket("/automation/profiles/{profile_id}/cdp")
 async def automation_cdp(websocket: WebSocket, profile_id: str):
     token = _bearer_token(websocket.headers.get("authorization", ""))
@@ -106,11 +179,9 @@ async def automation_cdp(websocket: WebSocket, profile_id: str):
         await websocket.close(code=1011)
         return
 
-    # t031: the handshake performs the implicit control claim (token
-    # identity). A conflict (second agent, or reclaim blocked after a
-    # takeover) rejects the tunnel before it opens; a success renews
-    # or moves control to this agent and yields the generation that is
-    # forwarded to the Supervisor as a stale-handshake fence.
+    # t031 + t113 f025: verify token identity, profile stop source, and implicit
+    # control claim BEFORE any wake DB write or Supervisor automation demand so
+    # rejected/conflicted handshakes never wake sleeping instances or leak demand.
     token_id = await auth_service.resolve_automation_token_id(token)
     if token_id is None:
         logger.warning(
@@ -120,36 +191,38 @@ async def automation_cdp(websocket: WebSocket, profile_id: str):
         await websocket.close(code=4401)
         return
 
+    service = _resolve_profile_service(websocket, coordinator)
+    should_wait_running = False
+    needs_wake = False
+    wake_expected_generation: int | None = None
+    if service is not None:
+        try:
+            rt = await service.get_runtime(profile_id)
+            if (
+                rt.desired_state == "stopped"
+                and getattr(rt, "desired_state_source", "manual") == "idle_sleep"
+            ):
+                needs_wake = True
+                wake_expected_generation = getattr(rt, "intent_generation", None)
+                should_wait_running = True
+            elif rt.desired_state == "stopped":
+                await _accept_and_close(
+                    websocket, code=4404, reason="manually_stopped"
+                )
+                return
+            elif rt.desired_state == "running" and rt.observed_state != "running":
+                should_wait_running = True
+        except ProfileNotFoundError:
+            await _accept_and_close(websocket, code=4404)
+            return
+
     control_generation: int | None = None
     control_service = getattr(websocket.app.state, "control_service", None)
     if control_service is not None:
-        try:
-            state, _ = await control_service.claim(
-                profile_id, token_id, None
-            )
-            control_generation = state.generation
-        except Exception as exc:  # noqa: BLE001 - mapped to close codes
-            from cbrowser.services.control_service import (
-                ControlConflictError,
-                ControlNotFoundError,
-            )
-
-            if isinstance(exc, ControlNotFoundError):
-                await websocket.close(code=4404)
-            elif isinstance(exc, ControlConflictError):
-                logger.warning(
-                    "Automation CDP rejected by control: profile=%s code=%s",
-                    profile_id,
-                    exc.code,
-                )
-                await websocket.close(code=4403, reason="control_revoked")
-            else:
-                logger.warning(
-                    "Automation CDP control claim failed: profile=%s error=%s",
-                    profile_id,
-                    type(exc).__name__,
-                )
-                await websocket.close(code=1011)
+        control_generation, ok = await _claim_control_or_close(
+            websocket, control_service, profile_id, token_id
+        )
+        if not ok:
             return
     else:
         logger.warning(
@@ -158,22 +231,86 @@ async def automation_cdp(websocket: WebSocket, profile_id: str):
             profile_id,
         )
 
-    await websocket.accept()
     registry = getattr(websocket.app.state, "automation_tunnels", None)
     tunnel_record = None
-    if registry is not None:
-        tunnel_record = registry.register(
-            profile_id,
-            lambda: websocket.close(
-                code=4403, reason="control_revoked"
-            ),
-            generation=control_generation,
-            agent_instance_id=token_id,
-            agent_session_id=None,
-        )
     upstream = None
     tasks = []
+    demand_acquired = False
+    handed_off_to_supervisor = False
+    closed_by_precheck = False
     try:
+        if service is not None and needs_wake:
+            await service.set_desired_state(
+                profile_id,
+                "running",
+                source="wake",
+                expected_intent_generation=wake_expected_generation,
+            )
+            coordinator.publish_profile_change_later(profile_id)
+            coordinator.trigger_reconcile(profile_id)
+        if hasattr(coordinator, "request_consumer_demand"):
+            demand = await coordinator.request_consumer_demand(
+                profile_id, automation=True, active=True
+            )
+            demand_acquired = True
+            if demand.get("status") == "manually_stopped":
+                await _accept_and_close(
+                    websocket, code=4404, reason="manually_stopped"
+                )
+                closed_by_precheck = True
+                return
+            if demand.get("waking"):
+                should_wait_running = True
+        if service is not None and should_wait_running:
+            wake_timeout = max(
+                0.2, float(os.environ.get("CBROWSER_WAKE_TIMEOUT_SEC", "45.0"))
+            )
+            deadline = asyncio.get_running_loop().time() + wake_timeout
+            while asyncio.get_running_loop().time() < deadline:
+                rt_now = await service.get_runtime(profile_id)
+                if rt_now.observed_state == "running":
+                    break
+                if (
+                    rt_now.desired_state == "stopped"
+                    and getattr(rt_now, "desired_state_source", "manual") == "manual"
+                ):
+                    await _accept_and_close(
+                        websocket, code=4404, reason="manually_stopped"
+                    )
+                    closed_by_precheck = True
+                    return
+                await asyncio.sleep(0.1)
+            else:
+                await _accept_and_close(
+                    websocket, code=4503, reason="wake_timeout"
+                )
+                closed_by_precheck = True
+                return
+        if control_service is not None and should_wait_running:
+            # Supervisor's container startup emits profile_restart (/close-tunnels),
+            # bumping control generation during wake; refresh claim before tunneling.
+            control_generation, ok = await _claim_control_or_close(
+                websocket,
+                control_service,
+                profile_id,
+                token_id,
+                accept_before_close=True,
+            )
+            if not ok:
+                closed_by_precheck = True
+                return
+
+        await websocket.accept()
+        if registry is not None:
+            tunnel_record = registry.register(
+                profile_id,
+                lambda: websocket.close(
+                    code=4403, reason="control_revoked"
+                ),
+                generation=control_generation,
+                agent_instance_id=token_id,
+                agent_session_id=None,
+            )
         forward_headers = {
             "Authorization": f"Bearer {supervisor_token.get_secret_value()}"
         }
@@ -188,6 +325,7 @@ async def automation_cdp(websocket: WebSocket, profile_id: str):
             additional_headers=forward_headers,
             **_websocket_kwargs(),
         )
+        handed_off_to_supervisor = True
 
         async def client_to_supervisor():
             while True:
@@ -260,17 +398,34 @@ async def automation_cdp(websocket: WebSocket, profile_id: str):
                 )
         if tunnel_record is not None and registry is not None:
             registry.unregister(tunnel_record.tunnel_id)
-        try:
-            # Propagate the control-revoked close from the Supervisor
-            # proxy; dropping it would turn a 4403 takeover into a
-            # generic 1000 for the client.
-            if (
-                peer_close_code is not None
-                and peer_close_code != 1005
-                and not client_initiated_close
-            ):
-                await websocket.close(code=peer_close_code)
-            else:
-                await websocket.close()
-        except Exception:  # noqa: BLE001 - already-closed client socket is harmless
-            pass
+        if (
+            demand_acquired
+            and not handed_off_to_supervisor
+            and hasattr(coordinator, "request_consumer_demand")
+            and (registry is None or not registry.list_for_profile(profile_id))
+        ):
+            try:
+                await coordinator.request_consumer_demand(
+                    profile_id, automation=True, active=False
+                )
+            except Exception as exc_release:  # noqa: BLE001 - best-effort cleanup on failed handshake
+                logger.warning(
+                    "Automation CDP failed releasing demand: profile=%s error_type=%s",
+                    profile_id,
+                    type(exc_release).__name__,
+                )
+        if not closed_by_precheck:
+            try:
+                # Propagate the control-revoked close from the Supervisor
+                # proxy; dropping it would turn a 4403 takeover into a
+                # generic 1000 for the client.
+                if (
+                    peer_close_code is not None
+                    and peer_close_code != 1005
+                    and not client_initiated_close
+                ):
+                    await websocket.close(code=peer_close_code)
+                else:
+                    await websocket.close()
+            except Exception:  # noqa: BLE001 - already-closed client socket is harmless
+                pass

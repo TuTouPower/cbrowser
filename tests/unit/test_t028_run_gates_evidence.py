@@ -36,6 +36,7 @@ if [ "$1" = "export" ]; then
     supervisor) cat config/docker/supervisor_runtime/requirements.txt ;;
     browser) cat config/docker/browser_runtime/requirements.txt ;;
     stream) cat config/docker/stream_runtime/requirements.txt ;;
+    network_policy) cat config/docker/network_policy_runtime/requirements.txt ;;
     gate) cat scripts/gate-requirements.txt ;;
   esac
   exit 0

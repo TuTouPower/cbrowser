@@ -19,6 +19,7 @@ from __future__ import annotations
 import asyncio
 import json
 import logging
+import os
 import secrets
 import socket
 import uuid
@@ -46,6 +47,7 @@ pytestmark = pytest.mark.e2e_images(
     "CBROWSER_RUNTIME_TEST_IMAGE",
     "CBROWSER_STREAM_TEST_IMAGE",
     "CBROWSER_SUPERVISOR_TEST_IMAGE",
+    "CBROWSER_NETWORK_POLICY_IMAGE",
 )
 
 
@@ -143,11 +145,14 @@ async def main() -> None:
     )
 
     try:
-        # 2. Start Profile A in Supervisor
+        # 2. Start Profile A in Supervisor (t113 default: pure-browser startup,
+        # no Stream container until authenticated consumer demand arrives).
         session_a = await core.start_profile(
             profile_a, cfg_a, profile_number=num_a
         )
         assert session_a.udp_mux_port == udp_base
+        assert session_a.stream_container_id is None
+        assert len(docker_adapter.scan_active_containers()) == 1
 
         b_c_a = d_client.containers.get(session_a.browser_container_id)
         b_c_a.reload()
@@ -158,6 +163,12 @@ async def main() -> None:
             (data_root / "runtime" / profile_a / "runner_info.json").read_text()
         )
         assert r_info_a["browser_pid"] > 0
+
+        demand_a = await core.handle_consumer_demand(
+            profile_a, viewer_handshake=True, active=True
+        )
+        assert demand_a["stream_requested"] is True
+        assert session_a.stream_container_id is not None
 
         async def _a_registered() -> bool:
             try:
@@ -175,12 +186,13 @@ async def main() -> None:
             description="Stream Agent A to register with Gateway",
         )
 
-        # 3. Start Profile B concurrently
+        # 3. Start Profile B concurrently (pure-browser first, then viewer demand)
         session_b = await core.start_profile(
             profile_b, cfg_b, profile_number=num_b
         )
         assert session_b.udp_mux_port == udp_base + 1
         assert session_b.browser_container_id != session_a.browser_container_id
+        assert session_b.stream_container_id is None
 
         b_c_b = d_client.containers.get(session_b.browser_container_id)
         b_c_b.reload()
@@ -191,6 +203,12 @@ async def main() -> None:
         )
         assert r_info_b["browser_pid"] > 0
         assert b_c_b.id != b_c_a.id
+
+        demand_b = await core.handle_consumer_demand(
+            profile_b, viewer_handshake=True, active=True
+        )
+        assert demand_b["stream_requested"] is True
+        assert session_b.stream_container_id is not None
 
         async def _b_registered() -> bool:
             try:
@@ -409,7 +427,9 @@ async def test_supervisor_dual_profile_real_docker_e2e(tmp_path: Path, real_api_
                 "CB_CFG_B": json.dumps(snap_b.json()["config"]),
                 "CB_BROWSER_IMAGE": browser_image,
                 "CB_STREAM_IMAGE": stream_image,
-                "CB_POLICY_IMAGE": supervisor_image,
+                "CB_POLICY_IMAGE": (
+                    os.environ.get("CBROWSER_NETWORK_POLICY_IMAGE") or supervisor_image
+                ),
                 "CB_UDP_BASE": str(udp_base),
             },
         )

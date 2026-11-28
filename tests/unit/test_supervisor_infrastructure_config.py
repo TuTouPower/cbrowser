@@ -113,8 +113,12 @@ def test_attach_profile_infrastructure_connects_gateway_only(tmp_path: Path):
     mock_net.connect.assert_called_once_with(mock_gateway)
 
 
+# NOTE (t113 AC-004): retired test_start_profile_stream_gateway_url_selection
+# because default SupervisorCore now starts profiles in pure-browser mode with
+# stream_on_demand=True; replaced below verifying pure-browser startup keeps
+# Stream stopped and on-demand ensure_stream_for_consumer forwards gateway_url.
 @pytest.mark.asyncio
-async def test_start_profile_stream_gateway_url_selection(
+async def test_t113_ondemand_stream_gateway_url_selection(
     tmp_path: Path, fixture_font_set: str
 ):
     validator = PathValidator(tmp_path)
@@ -149,7 +153,6 @@ async def test_start_profile_stream_gateway_url_selection(
     mock_gateway_control.has_foreground_viewers = AsyncMock(return_value=False)
 
     async def mock_handler(request: httpx.Request) -> httpx.Response:
-        # t083: start intent is read through the minimal batch snapshot.
         if request.url.path.endswith("/state/snapshot"):
             states = [
                 {
@@ -209,7 +212,8 @@ async def test_start_profile_stream_gateway_url_selection(
 
     transport = httpx.MockTransport(mock_handler)
 
-    # Case A: no gateway container -> configured Supervisor URL is used.
+    # Case A: no gateway container -> pure-browser start skips Stream,
+    # then demand-driven start uses configured Supervisor URL.
     adapter_plain = SimpleNamespace(
         validator=validator,
         prepare_profile_directories=lambda _: dirs,
@@ -217,6 +221,12 @@ async def test_start_profile_stream_gateway_url_selection(
         attach_profile_infrastructure=MagicMock(),
         start_browser_container=AsyncMock(side_effect=write_runner_info),
         start_stream_container=AsyncMock(return_value=mock_stream_container),
+        get_stream_container_name=lambda pid: f"stream-{pid}",
+        get_profile_containers=lambda _pid: {
+            "browser": mock_browser_container,
+            "stream": None,
+        },
+        cleanup_container_by_name=MagicMock(),
         teardown_profile=AsyncMock(),
     )
     async with httpx.AsyncClient(
@@ -238,12 +248,17 @@ async def test_start_profile_stream_gateway_url_selection(
             ProfileConfig(name="test", font_set_id=fixture_font_set),
         )
         assert session.observed_state == "running"
+        assert session.stream_container_id is None
+        adapter_plain.start_stream_container.assert_not_called()
+        core.update_consumer_interest("prof_test", handshaking=True)
+        assert await core.ensure_stream_for_consumer("prof_test") is True
         adapter_plain.attach_profile_infrastructure.assert_not_called()
         call_kwargs = adapter_plain.start_stream_container.call_args.kwargs
         assert call_kwargs["gateway_url"] == "ws://supervisor-host-gw:18080"
         assert "media_addresses" not in call_kwargs
 
-    # Case B: gateway container attached -> media network URL wins.
+    # Case B: gateway container attached -> pure-browser start attaches bridge once,
+    # then demand-driven stream start receives media network URL.
     adapter_paired = SimpleNamespace(
         validator=validator,
         prepare_profile_directories=lambda _: dirs,
@@ -256,6 +271,12 @@ async def test_start_profile_stream_gateway_url_selection(
         ),
         start_browser_container=AsyncMock(side_effect=write_runner_info),
         start_stream_container=AsyncMock(return_value=mock_stream_container),
+        get_stream_container_name=lambda pid: f"stream-{pid}",
+        get_profile_containers=lambda _pid: {
+            "browser": mock_browser_container,
+            "stream": None,
+        },
+        cleanup_container_by_name=MagicMock(),
         teardown_profile=AsyncMock(),
     )
     async with httpx.AsyncClient(
@@ -277,8 +298,12 @@ async def test_start_profile_stream_gateway_url_selection(
             ProfileConfig(name="test2", font_set_id=fixture_font_set),
         )
         assert session2.observed_state == "running"
+        assert session2.stream_container_id is None
+        adapter_paired.start_stream_container.assert_not_called()
+        core_paired.update_consumer_interest("prof_test2", handshaking=True)
+        assert await core_paired.ensure_stream_for_consumer("prof_test2") is True
 
-    adapter_paired.attach_profile_infrastructure.assert_called_once_with(
+    adapter_paired.attach_profile_infrastructure.assert_called_with(
         "prof_test2", "gw_paired_id", gateway_port=18080
     )
     call_kwargs2 = adapter_paired.start_stream_container.call_args.kwargs

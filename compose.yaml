@@ -41,6 +41,8 @@ services:
       # CBROWSER_GEOIP_CACHE (who uses it configures it).
       CBROWSER_GEOIP_CACHE: /data/engine-cache/geoip
       CBROWSER_FONTS_DIR: /fonts
+      # t113 AC-010: bound glibc arena retention for Python services
+      MALLOC_ARENA_MAX: "2"
       CBROWSER_SUPERVISOR_URL: http://supervisor:8005
       CBROWSER_REQUIRE_SUPERVISOR: "1"
       CBROWSER_SUPERVISOR_TOKEN_FILE: /run/secrets/supervisor_key
@@ -93,6 +95,8 @@ services:
       <<: *no-proxy-env
       CBROWSER_GATEWAY_HOST: 0.0.0.0
       CBROWSER_GATEWAY_PORT: "18080"
+      # t113 AC-010: bound glibc arena retention for Python services
+      MALLOC_ARENA_MAX: "2"
       CBROWSER_AGENT_KEY_FILE: /run/secrets/agent_key
       CBROWSER_GATEWAY_TOKEN_FILE: /run/secrets/gateway_key
       CBROWSER_GATEWAY_API_URL: http://api:8000
@@ -129,8 +133,20 @@ services:
     environment:
       <<: *no-proxy-env
       CBROWSER_BROWSER_IMAGE: ${CBROWSER_BROWSER_IMAGE:?build browser image first}
+      # t113 AC-009: per-role container hard limits (non-zero, env-overridable).
+      CBROWSER_BROWSER_MEM_LIMIT: ${CBROWSER_BROWSER_MEM_LIMIT:-${CBROWSER_SANDBOX_MEM_LIMIT:-2g}}
+      CBROWSER_BROWSER_MEMSWAP_LIMIT: ${CBROWSER_BROWSER_MEMSWAP_LIMIT:-${CBROWSER_SANDBOX_MEMSWAP_LIMIT:-2g}}
+      CBROWSER_BROWSER_PIDS_LIMIT: ${CBROWSER_BROWSER_PIDS_LIMIT:-${CBROWSER_SANDBOX_PIDS_LIMIT:-512}}
+      CBROWSER_STREAM_MEM_LIMIT: ${CBROWSER_STREAM_MEM_LIMIT:-512m}
+      CBROWSER_STREAM_MEMSWAP_LIMIT: ${CBROWSER_STREAM_MEMSWAP_LIMIT:-512m}
+      CBROWSER_STREAM_PIDS_LIMIT: ${CBROWSER_STREAM_PIDS_LIMIT:-128}
+      CBROWSER_POLICY_MEM_LIMIT: ${CBROWSER_POLICY_MEM_LIMIT:-128m}
+      CBROWSER_POLICY_MEMSWAP_LIMIT: ${CBROWSER_POLICY_MEMSWAP_LIMIT:-128m}
+      CBROWSER_POLICY_PIDS_LIMIT: ${CBROWSER_POLICY_PIDS_LIMIT:-32}
+      # t113 AC-010: bound glibc arena retention for Python services
+      MALLOC_ARENA_MAX: "2"
       CBROWSER_STREAM_IMAGE: ${CBROWSER_STREAM_IMAGE:?build stream image first}
-      CBROWSER_NETWORK_POLICY_IMAGE: ${CBROWSER_SUPERVISOR_IMAGE:?build supervisor image first}
+      CBROWSER_NETWORK_POLICY_IMAGE: ${CBROWSER_NETWORK_POLICY_IMAGE:?build network policy image first}
       CBROWSER_API_URL: http://api:8000
       CBROWSER_GATEWAY_URL: ws://gateway:18080
       CBROWSER_GATEWAY_CONTROL_URL: http://gateway:18080

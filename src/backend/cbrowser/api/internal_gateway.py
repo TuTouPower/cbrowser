@@ -24,7 +24,7 @@ from cbrowser.services.control_service import (
 from cbrowser.services.profile_service import ProfileNotFoundError, ProfileService
 from fastapi import APIRouter, Depends, HTTPException, Request, status
 from fastapi.security import HTTPAuthorizationCredentials, HTTPBearer
-from pydantic import BaseModel, SecretStr
+from pydantic import BaseModel, ConfigDict, SecretStr
 
 bearer = HTTPBearer(auto_error=False, scheme_name="GatewayServiceBearer")
 
@@ -70,6 +70,19 @@ class GatewayRuntimeResponse(BaseModel):
     observed_state: ObservedState
 
 
+class GatewayViewerDemandRequest(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+    active: bool = True
+
+
+class GatewayViewerDemandResponse(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+    profile_id: str
+    stream_requested: bool
+    status: str
+    waking: bool = False
+
+
 @gateway_router.get(
     "/profiles/{profile_id}/runtime",
     response_model=GatewayRuntimeResponse,
@@ -93,6 +106,63 @@ async def get_gateway_profile_runtime(
             status_code=status.HTTP_404_NOT_FOUND,
             detail=f"Profile {profile_id} not found",
         )
+
+
+@gateway_router.post(
+    "/profiles/{profile_id}/viewer-demand",
+    response_model=GatewayViewerDemandResponse,
+    status_code=status.HTTP_200_OK,
+)
+async def request_viewer_demand(
+    profile_id: str,
+    payload: GatewayViewerDemandRequest,
+    request: Request,
+    profile_service: Annotated[ProfileService, Depends(get_profile_service)],
+):
+    try:
+        rt = await profile_service.get_runtime(profile_id)
+    except ProfileNotFoundError:
+        raise HTTPException(
+            status_code=status.HTTP_404_NOT_FOUND,
+            detail=f"Profile {profile_id} not found",
+        )
+    if (
+        payload.active
+        and rt.desired_state == "stopped"
+        and getattr(rt, "desired_state_source", "manual") == "manual"
+    ):
+        return GatewayViewerDemandResponse(
+            profile_id=profile_id,
+            stream_requested=False,
+            status="manually_stopped",
+            waking=False,
+        )
+    coordinator = getattr(request.app.state, "coordinator", None)
+    if coordinator is None or not coordinator.is_enabled():
+        return GatewayViewerDemandResponse(
+            profile_id=profile_id,
+            stream_requested=False,
+            status="supervisor_unavailable",
+            waking=False,
+        )
+    if payload.active and rt.desired_state == "stopped" and getattr(rt, "desired_state_source", "manual") == "idle_sleep":
+        await profile_service.set_desired_state(
+            profile_id,
+            "running",
+            source="wake",
+            expected_intent_generation=getattr(rt, "intent_generation", None),
+        )
+        coordinator.publish_profile_change_later(profile_id)
+        coordinator.trigger_reconcile(profile_id)
+    result = await coordinator.request_consumer_demand(
+        profile_id, viewer_handshake=payload.active, active=payload.active
+    )
+    return GatewayViewerDemandResponse(
+        profile_id=profile_id,
+        stream_requested=bool(result.get("stream_requested", payload.active)),
+        status=str(result.get("status", "ok")),
+        waking=bool(result.get("waking", False)),
+    )
 
 
 @gateway_router.post(

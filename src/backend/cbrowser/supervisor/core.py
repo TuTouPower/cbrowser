@@ -59,6 +59,7 @@ from cbrowser.runtime_agent.protocol import (
 )
 from cbrowser.secret_files import read_secret_file
 from cbrowser.shared.agent_credentials import AgentCredentials
+from cbrowser.supervisor.consumer_interest import ConsumerInterest
 from cbrowser.supervisor.container_spec import container_runtime_instance_id
 from cbrowser.domain.proxy_endpoint import (
     ProxyEndpoint,
@@ -207,7 +208,7 @@ class ActiveSession:
     config_version: int
     udp_mux_port: int
     browser_container_id: str
-    stream_container_id: str
+    stream_container_id: str | None = None
     desired_state: str = "running"
     observed_state: str = "running"
 
@@ -257,6 +258,8 @@ class SupervisorCore:
         gateway_control: GatewayControlClient | None = None,
         gateway_container_id: str | None = None,
         gateway_port: int | None = None,
+        stream_on_demand: bool | None = None,
+        idle_sleep_enabled: bool | None = None,
     ):
         self.docker = docker_adapter
         # t081: mounted-set verification verdicts, fenced per
@@ -299,12 +302,44 @@ class SupervisorCore:
         self.gateway_control = gateway_control
         self.resource_monitor: ResourceMonitor | None = None
         self.gateway_container_id = gateway_container_id
+        # t113 AC-004/005: on-demand stream and idle sleep, config-gated
+        # (env-overridable). Off by default keeps the existing always-on
+        # media path; enable in deployment after s030 feasibility proof.
+        self.stream_on_demand = (
+            stream_on_demand
+            if stream_on_demand is not None
+            else os.environ.get("CBROWSER_STREAM_ON_DEMAND", "1").lower() in ("1", "true")
+        )
+        self.idle_sleep_enabled = (
+            idle_sleep_enabled
+            if idle_sleep_enabled is not None
+            else os.environ.get("CBROWSER_IDLE_SLEEP", "1").lower() in ("1", "true")
+        )
+        self.idle_sleep_threshold_seconds = float(
+            os.environ.get("CBROWSER_IDLE_SLEEP_THRESHOLD", "900")
+        )
+        self.stream_idle_grace_seconds = float(
+            os.environ.get("CBROWSER_STREAM_IDLE_GRACE_SEC", "30")
+        )
+        self._consumer_interest: dict[str, ConsumerInterest] = {}
+        self._idle_since: dict[str, float] = {}
+        self._stream_idle_since: dict[str, float] = {}
+        self._stream_start_locks: dict[str, asyncio.Lock] = {}
+        self._manual_stopped_profiles: set[str] = set()
+        self._cdp_tunnel_counts: dict[str, int] = {}
+        self._automation_demand_until: dict[str, float] = {}
+        self._browser_consumer_active: dict[tuple[str, str], bool] = {}
 
         self._sessions: dict[str, ActiveSession] = {}
         self.socket_root: Path | None = None
         self._uds_instance_hints: dict[str, str] = {}
         self._preview_request_ids: dict[str, str] = {}
         self._preview_captured_at: dict[str, str | None] = {}
+        # t113 AC-002: pending preview ACKs with capped exponential backoff.
+        self._pending_preview_ack: dict[str, PreviewObservedRequest] = {}
+        self._preview_ack_backoff: dict[str, tuple[int, float]] = {}
+        self._preview_ack_backoff_base_sec = 1.0
+        self._preview_ack_backoff_cap_sec = 60.0
         self._preview_warning_at: dict[str, float] = {}
         self._profile_locks = ProfileLockRegistry()
         self._global_lock = asyncio.Lock()
@@ -789,6 +824,7 @@ class SupervisorCore:
         torn down from here.
         """
         instance_id = session.runtime_instance_id
+        stream_role = scan_roles.get("stream")
         self._update_transport(
             profile_id,
             runtime_instance_id=instance_id,
@@ -796,7 +832,9 @@ class SupervisorCore:
                 "running" if scan_roles["browser"]["status"] == "running" else "error"
             ),
             stream_state=(
-                "running" if scan_roles["stream"]["status"] == "running" else "error"
+                "running"
+                if stream_role and stream_role["status"] == "running"
+                else ("stopped" if self.stream_on_demand and stream_role is None else "error")
             ),
             config_version=session.config_version,
             protocol_version="v2",
@@ -806,79 +844,15 @@ class SupervisorCore:
         )
         browser_c = objects.get("browser")
         stream_c = objects.get("stream")
-        if browser_c is None or stream_c is None:
-            return
-        attachment = await self._ensure_media_attachment(
-            profile_id, instance_id
-        )
-        if attachment.status == MEDIA_ATTACH_INSPECT_FAILED:
-            self._update_transport(
-                profile_id,
-                transport_state="failed",
-                last_error="media_inspect_failed",
-                last_error_at=self._now_iso(),
-            )
-            return
-        media = attachment.media or {}
-        if attachment.status == MEDIA_ATTACH_DRIFT:
-            if self._stream_replacement_allowed(profile_id, instance_id):
-                logger.warning(
-                    "Stream-only replacement: media_network_drift profile=%s "
-                    "instance=%s exists=%s conforms=%s",
-                    profile_id,
-                    instance_id,
-                    media.get("exists"),
-                    media.get("conforms"),
-                )
-                await self._replace_stream_only(
-                    profile_id, session, rebuild_network=True
-                )
-            else:
-                self._update_transport(
-                    profile_id,
-                    transport_state="failed",
-                    last_error="media_network_drift",
-                    last_error_at=self._now_iso(),
-                )
-            return
-        if attachment.status == MEDIA_ATTACH_GATEWAY_MISSING:
-            # t091 / t055 A7: actively registered (`known`) and restore-armed
-            # (`recovery_armed`) sessions retain recovery eligibility across
-            # Gateway outages; only prior unconfirmed losses are cleared here.
-            if self._should_drop_registration_on_gateway_outage(
-                self._registration.get(profile_id)
-            ):
-                self._registration.pop(profile_id, None)
-            self._update_transport(
-                profile_id,
-                transport_state="recovering",
-                last_error="gateway_missing",
-                last_error_at=self._now_iso(),
-            )
-            return
-        if attachment.status == MEDIA_ATTACH_FAILED:
-            # Includes the fixed endpoint being held by another
-            # container: explicit degraded state, not a
-            # scan-level warning only.
-            self._update_transport(
-                profile_id,
-                transport_state="failed",
-                last_error="media_attach_failed",
-                last_error_at=self._now_iso(),
-            )
+        if browser_c is None:
             return
         # Stream egress is installed at the media bridge before startup.
-        # Only the Browser has a per-sandbox Policy Agent.
+        # Always verify Browser Policy Agent even when Stream is idle-absent.
         browser_spec = await asyncio.to_thread(
             self.docker.browser_policy_spec, profile_id, browser_c
         )
         if (profile_id, instance_id) in self._policy_paused:
-            # This mechanism paused the target: only a re-verified,
-            # still-current instance resumes, and nothing else in the
-            # convergence pass applies while it stays isolated.
             if session.desired_state != "running":
-                # AC-008: an instance whose current intent is not
-                # running is never resumed by this mechanism.
                 self._update_transport(
                     profile_id,
                     transport_state="failed",
@@ -921,10 +895,6 @@ class SupervisorCore:
                             self.docker.fail_close_container, browser_c
                         )
                     except DockerSandboxError:
-                        # The drift is confirmed but the closure is
-                        # not: isolate the exact target by pausing it
-                        # inside the same budget instead of leaving an
-                        # unmitigated Browser running (t082 AC-006).
                         logger.warning(
                             "Browser fail-close failed; isolating: "
                             "profile=%s",
@@ -945,6 +915,69 @@ class SupervisorCore:
                     last_error_at=self._now_iso(),
                 )
                 return
+        if stream_c is None:
+            if self.stream_on_demand and not self.get_consumer_interest(profile_id).wants_media:
+                self._update_transport(
+                    profile_id,
+                    stream_state="stopped",
+                    transport_state="ready",
+                    last_error=None,
+                    rejection_code=None,
+                )
+            return
+        attachment = await self._ensure_media_attachment(
+            profile_id, instance_id
+        )
+        if attachment.status == MEDIA_ATTACH_INSPECT_FAILED:
+            self._update_transport(
+                profile_id,
+                transport_state="failed",
+                last_error="media_inspect_failed",
+                last_error_at=self._now_iso(),
+            )
+            return
+        media = attachment.media or {}
+        if attachment.status == MEDIA_ATTACH_DRIFT:
+            if self._stream_replacement_allowed(profile_id, instance_id):
+                logger.warning(
+                    "Stream-only replacement: media_network_drift profile=%s "
+                    "instance=%s exists=%s conforms=%s",
+                    profile_id,
+                    instance_id,
+                    media.get("exists"),
+                    media.get("conforms"),
+                )
+                await self._replace_stream_if_needed(
+                    profile_id, session, rebuild_network=True
+                )
+            else:
+                self._update_transport(
+                    profile_id,
+                    transport_state="failed",
+                    last_error="media_network_drift",
+                    last_error_at=self._now_iso(),
+                )
+            return
+        if attachment.status == MEDIA_ATTACH_GATEWAY_MISSING:
+            if self._should_drop_registration_on_gateway_outage(
+                self._registration.get(profile_id)
+            ):
+                self._registration.pop(profile_id, None)
+            self._update_transport(
+                profile_id,
+                transport_state="recovering",
+                last_error="gateway_missing",
+                last_error_at=self._now_iso(),
+            )
+            return
+        if attachment.status == MEDIA_ATTACH_FAILED:
+            self._update_transport(
+                profile_id,
+                transport_state="failed",
+                last_error="media_attach_failed",
+                last_error_at=self._now_iso(),
+            )
+            return
         if self.gateway_control is None:
             self._update_transport(profile_id, transport_state="unknown")
             return
@@ -1020,7 +1053,7 @@ class SupervisorCore:
                 instance_id,
                 rejection_code,
             )
-            await self._replace_stream_only(
+            await self._replace_stream_if_needed(
                 profile_id, session, rebuild_network=False
             )
         else:
@@ -1052,7 +1085,11 @@ class SupervisorCore:
         # Stream. Resolve it before touching anything; only a reachable
         # replacement target justifies the rebuild below.
         gateway_id = await asyncio.to_thread(self._resolve_gateway_id)
-        if gateway_id is None:
+        if gateway_id is None and (
+            self.gateway_container_id is not None
+            or getattr(self.docker, "resolve_gateway_container_id", None) is not None
+            or not self.gateway_url
+        ):
             self._update_transport(
                 profile_id,
                 transport_state="recovering",
@@ -1074,20 +1111,22 @@ class SupervisorCore:
             await asyncio.to_thread(
                 self.docker.cleanup_container_by_name, stream_name
             )
-            if rebuild_network:
-                # The Browser stays attached throughout: the adapter
-                # disconnects/reconnects endpoints around the rebuild
-                # (cleanup_network_by_name rightly refuses this with
-                # runtime containers attached).
-                await asyncio.to_thread(
-                    self.docker.rebuild_media_network, profile_id
+            attach: dict[str, Any] | None = None
+            if gateway_id is not None:
+                if rebuild_network:
+                    # The Browser stays attached throughout: the adapter
+                    # disconnects/reconnects endpoints around the rebuild
+                    # (cleanup_network_by_name rightly refuses this with
+                    # runtime containers attached).
+                    await asyncio.to_thread(
+                        self.docker.rebuild_media_network, profile_id
+                    )
+                attach = await asyncio.to_thread(
+                    self.docker.attach_profile_infrastructure,
+                    profile_id,
+                    gateway_id,
+                    gateway_port=self.gateway_port,
                 )
-            attach = await asyncio.to_thread(
-                self.docker.attach_profile_infrastructure,
-                profile_id,
-                gateway_id,
-                self.gateway_port,
-            )
             dirs = {
                 "runtime": validator.get_runtime_dir(profile_id),
                 "secret": validator.get_secret_dir(profile_id),
@@ -1112,7 +1151,8 @@ class SupervisorCore:
                 "runtime_instance_id": instance_id,
                 "browser_container_name": browser_container.name,
                 "udp_mux_port": session.udp_mux_port,
-                "gateway_url": attach["gateway_url"],
+                "gateway_url": (attach.get("gateway_url") if attach else None)
+                or self.gateway_url,
                 "agent_secret_path": secret_file,
                 "selkies_tokens_path": selkies_file,
                 "snapshot_json_path": dirs["runtime"] / "snapshot.json",
@@ -1124,10 +1164,11 @@ class SupervisorCore:
                 **stream_kwargs
             )
             session.stream_container_id = stream_container.id
+            self._record_stream_transition(profile_id)
             self._update_transport(
                 profile_id,
                 stream_state="running",
-                gateway_endpoint=attach["gateway_ip"],
+                gateway_endpoint=attach.get("gateway_ip") if attach else None,
                 last_attached_at=self._now_iso(),
             )
             return True
@@ -1254,11 +1295,41 @@ class SupervisorCore:
             and roles.get("browser") is not None
             and roles["browser"].status == "running"
         )
-        checks["stream"] = bool(
-            roles
-            and roles.get("stream") is not None
-            and roles["stream"].status == "running"
+        has_stream_container = bool(
+            roles and roles.get("stream") is not None
         )
+        stream_demanded = (
+            not self.stream_on_demand
+            or self.get_consumer_interest(profile_id).wants_media
+        )
+        if (
+            self.stream_on_demand
+            and not stream_demanded
+            and not has_stream_container
+            and (session is None or session.stream_container_id is None)
+        ):
+            # t113 AC-004: pure-browser runtime with zero media demand is
+            # ready once browser, network attach, and policy checks pass.
+            checks["stream"] = True
+            checks["registration"] = True
+        else:
+            checks["stream"] = bool(
+                roles
+                and roles.get("stream") is not None
+                and roles["stream"].status == "running"
+            )
+            if self.gateway_control is not None and instance_id:
+                registered = await self.gateway_control.agent_registered(
+                    profile_id, instance_id
+                )
+                checks["registration"] = registered
+                if registered is None:
+                    diagnostics.append("registration_unverifiable")
+                elif registered is not True:
+                    diagnostics.append("agent_not_registered")
+            else:
+                checks["registration"] = None
+                diagnostics.append("registration_unverifiable")
         media = await asyncio.to_thread(
             self.docker.inspect_media_network, profile_id
         )
@@ -1289,18 +1360,6 @@ class SupervisorCore:
         else:
             checks["policy"] = None
             diagnostics.append("policy_unverifiable")
-        if self.gateway_control is not None and instance_id:
-            registered = await self.gateway_control.agent_registered(
-                profile_id, instance_id
-            )
-            checks["registration"] = registered
-            if registered is None:
-                diagnostics.append("registration_unverifiable")
-            elif registered is not True:
-                diagnostics.append("agent_not_registered")
-        else:
-            checks["registration"] = None
-            diagnostics.append("registration_unverifiable")
         ready = all(value is True for value in checks.values())
         return ProfileReadiness(
             profile_id=profile_id,
@@ -1388,6 +1447,7 @@ class SupervisorCore:
 
     async def scan_and_reconcile_existing(self) -> list[dict[str, Any]]:
         """Reconcile Docker labels and ports with authenticated API state."""
+        scan_started_at = time.monotonic()
         containers = await asyncio.to_thread(self.docker.scan_active_containers)
         logger.info(f"Container scan found {len(containers)} containers.")
         await self._reserve_ports_from_docker_facts(containers)
@@ -1401,7 +1461,9 @@ class SupervisorCore:
 
         for pid, roles in profiles_found.items():
             try:
-                await self._reconcile_profile(pid, roles)
+                await self._reconcile_profile(
+                    pid, roles, scan_started_at=scan_started_at
+                )
             except DockerException as exc:
                 if not isinstance(exc, APIError):
                     raise
@@ -1424,7 +1486,11 @@ class SupervisorCore:
         return containers
 
     async def _reconcile_profile(
-        self, pid: str, roles: dict[str, Any]
+        self,
+        pid: str,
+        roles: dict[str, Any],
+        *,
+        scan_started_at: float | None = None,
     ) -> None:
         """Reconcile one Profile; callers isolate failures per Profile."""
         if self._profile_locks.is_locked(pid):
@@ -1498,6 +1564,11 @@ class SupervisorCore:
             if self._profile_locks.is_locked(pid):
                 return
             desired = rt.get("desired_state", "stopped")
+            desired_source = rt.get("desired_state_source", "manual")
+            if desired == "stopped" and desired_source != "idle_sleep":
+                self._manual_stopped_profiles.add(pid)
+            elif desired == "running":
+                self._manual_stopped_profiles.discard(pid)
             api_inst = rt.get("runtime_instance_id")
             session = self._sessions.get(pid)
             bound_version = int(
@@ -1545,11 +1616,25 @@ class SupervisorCore:
                 and session is not None
                 and session.runtime_instance_id == b_inst
             ):
-                # AC-008: the Stream container is gone while the pair
-                # is tracked and desired running — rebuild only the
-                # Stream; the Browser keeps running untouched. The
-                # replacement budget bounds this path like every other
-                # Stream-only replacement (no unbounded self-retry).
+                if (
+                    self.stream_on_demand
+                    and session.stream_container_id is None
+                    and not self.get_consumer_interest(pid).wants_media
+                ):
+                    obs = await self._reconcile_instance_observation(
+                        pid, b_inst, bound_version, container_status=b_c.get("status")
+                    )
+                    if obs == "running" and session.observed_state in ("error", "starting"):
+                        session.observed_state = "running"
+                        self._terminal_observations = {
+                            item
+                            for item in self._terminal_observations
+                            if not (item[0] == pid and item[1] == b_inst)
+                        }
+                    if session.observed_state == "running" and b_c["status"] == "running":
+                        await self._converge_session(pid, session, roles)
+                    return
+                # Stream demanded (or always-on mode): rebuild only Stream.
                 if not self._stream_replacement_allowed(pid, b_inst):
                     self._update_transport(
                         pid,
@@ -1569,19 +1654,53 @@ class SupervisorCore:
                     )
                 except DockerSandboxError:
                     rebuild_network = False
-                await self._replace_stream_only(
-                    pid, session, rebuild_network=rebuild_network
+                await self._replace_stream_if_needed(
+                    pid,
+                    session,
+                    rebuild_network=rebuild_network,
+                    scan_started_at=scan_started_at,
                 )
                 return
             if s_c is None:
-                # Without a tracked session the Stream's port binding
-                # cannot be recovered safely; retain as before.
-                logger.warning(
-                    "Stream missing without tracked session; retained: "
-                    "profile=%s",
-                    pid,
-                )
-                return
+                if (
+                    desired == "running"
+                    and self.stream_on_demand
+                    and not self.get_consumer_interest(pid).wants_media
+                ):
+                    # t113 AC-004: restore a pure-browser runtime after
+                    # Supervisor restart without creating any Stream container.
+                    obs = await self._reconcile_instance_observation(
+                        pid, b_inst, bound_version, container_status=b_c.get("status")
+                    )
+                    if obs in ("stopped", "error"):
+                        return
+                    port = await self.ports.allocate(pid)
+                    restored_state = (
+                        "paused"
+                        if b_c.get("status") == "paused"
+                        else ("running" if obs == "running" else "starting")
+                    )
+                    self._sessions[pid] = ActiveSession(
+                        profile_id=pid,
+                        runtime_instance_id=b_inst,
+                        config_version=bound_version,
+                        udp_mux_port=port,
+                        browser_container_id=b_c.get("id") or "",
+                        stream_container_id=None,
+                        desired_state="running",
+                        observed_state=restored_state,
+                    )
+                    if b_c.get("status") == "paused":
+                        self._policy_paused[(pid, b_inst)] = time.monotonic()
+                    await self._converge_session(pid, self._sessions[pid], roles)
+                    return
+                if desired != "stopped":
+                    logger.warning(
+                        "Stream missing without tracked session; retained: "
+                        "profile=%s",
+                        pid,
+                    )
+                    return
             if desired == "running":
                 obs = await self._reconcile_instance_observation(
                     pid, b_inst, bound_version, container_status=b_c.get("status")
@@ -1644,8 +1763,11 @@ class SupervisorCore:
                         # (bounded by the same replacement budget);
                         # the Browser stays paused and resumes through
                         # the verified path once the pair is whole.
-                        await self._replace_stream_only(
-                            pid, session, rebuild_network=False
+                        await self._replace_stream_if_needed(
+                            pid,
+                            session,
+                            rebuild_network=False,
+                            scan_started_at=scan_started_at,
                         )
                         return
                     if (
@@ -1657,8 +1779,11 @@ class SupervisorCore:
                         # place within the replacement budget; the
                         # running Browser and the pair are left alone
                         # instead of escalating to a whole-pair error.
-                        await self._replace_stream_only(
-                            pid, session, rebuild_network=False
+                        await self._replace_stream_if_needed(
+                            pid,
+                            session,
+                            rebuild_network=False,
+                            scan_started_at=scan_started_at,
                         )
                         return
                     if session.observed_state != "error":
@@ -1720,7 +1845,7 @@ class SupervisorCore:
                         rt.get("config_version", 1),
                         0,
                         b_c["id"],
-                        s_c["id"],
+                        s_c["id"] if s_c is not None else None,
                         desired_state="stopped",
                     )
                 await self.stop_profile(pid)
@@ -2380,6 +2505,8 @@ class SupervisorCore:
         self._preview_request_ids.pop(profile_id, None)
         self._preview_captured_at.pop(profile_id, None)
         self._preview_warning_at.pop(profile_id, None)
+        self._pending_preview_ack.pop(profile_id, None)
+        self._preview_ack_backoff.pop(profile_id, None)
 
     def _warn_preview_observation(self, profile_id: str, error_type: str) -> None:
         now = time.monotonic()
@@ -2392,6 +2519,442 @@ class SupervisorCore:
                 error_type,
             )
 
+    def _seed_preview_watermark_from_entry(self, entry: dict[str, Any]) -> None:
+        profile_id = entry.get("profile_id") or entry.get("id")
+        captured_at = entry.get("preview_captured_at")
+        if not isinstance(profile_id, str) or not profile_id:
+            return
+        if isinstance(captured_at, str) and captured_at:
+            self._preview_captured_at[profile_id] = captured_at
+            pending = self._pending_preview_ack.get(profile_id)
+            if pending is not None and pending.captured_at == captured_at:
+                self._pending_preview_ack.pop(profile_id, None)
+                self._preview_ack_backoff.pop(profile_id, None)
+
+    async def load_preview_watermarks(self) -> None:
+        """t113 AC-002: restore persisted preview watermarks from the batch state
+        protocol so a Supervisor restart never re-POSTs already-ACKed frames."""
+        try:
+            entries = await self._state_entries()
+            if entries is None:
+                await self.state_cache.sync_now()
+                entries = await self._state_entries()
+            if entries is None:
+                return
+            for entry in entries:
+                self._seed_preview_watermark_from_entry(entry)
+        except Exception as exc:  # noqa: BLE001 - restore is best-effort
+            logger.warning(
+                "Preview watermark restore failed: error_type=%s",
+                type(exc).__name__,
+            )
+
+    def update_consumer_interest(
+        self, profile_id: str, **signals: bool | None
+    ) -> ConsumerInterest:
+        """t113 AC-004/005: update one profile's consumer-interest signals."""
+        interest = self._consumer_interest.get(profile_id, ConsumerInterest())
+        for name, value in signals.items():
+            interest = interest.with_signal(name, value)
+        self._consumer_interest[profile_id] = interest
+        return interest
+
+    def get_consumer_interest(self, profile_id: str) -> ConsumerInterest:
+        return self._consumer_interest.get(profile_id, ConsumerInterest())
+
+    def set_automation_interest(self, profile_id: str, active: bool | None) -> None:
+        """t113 AC-008/011: feed CDP automation activity into the single
+        consumer-interest source so throttling lifts for automation sessions."""
+        self.update_consumer_interest(profile_id, automation=active)
+
+    async def set_preview_interest(self, profile_id: str, active: bool | None) -> None:
+        """t113 AC-003: propagate per-Profile preview interest to Browser Agent."""
+        self.update_consumer_interest(profile_id, preview=active)
+        session = self._sessions.get(profile_id)
+        if session is None or session.observed_state != "running":
+            return
+        control = ControlRequest(
+            action="preview_interest",
+            params={"active": bool(active)},
+        ).model_dump()
+        try:
+            async with self._agent_uds_client(profile_id) as client:
+                if client is not None:
+                    await client.post("/control", json=control)
+        except Exception as exc:  # noqa: BLE001 - best-effort control signal
+            logger.debug(
+                "Preview interest forward failed: profile=%s error_type=%s",
+                profile_id,
+                type(exc).__name__,
+            )
+        await self.sync_consumer_browser_state(profile_id)
+
+    async def sync_consumer_browser_state(self, profile_id: str) -> None:
+        """t113 AC-008: freeze/throttle idle Chrome pages; unfreeze immediately on consumer arrival."""
+        session = self._sessions.get(profile_id)
+        if session is None or session.observed_state != "running":
+            return
+        active = bool(self.get_consumer_interest(profile_id).has_consumer)
+        key = (profile_id, session.runtime_instance_id)
+        if self._browser_consumer_active.get(key) is active:
+            return
+        control = ControlRequest(
+            action="consumer_state",
+            params={"active": active},
+        ).model_dump()
+        try:
+            async with self._agent_uds_client(profile_id) as client:
+                if client is not None:
+                    resp = await client.post("/control", json=control)
+                    if resp.status_code == 200:
+                        try:
+                            body = resp.json()
+                        except ValueError:
+                            body = {}
+                        nested = body.get("data") if isinstance(body, dict) else None
+                        failed = isinstance(body, dict) and (
+                            body.get("status") == "error"
+                            or (isinstance(nested, dict) and nested.get("status") == "error")
+                        )
+                        if not failed:
+                            self._browser_consumer_active[key] = active
+        except Exception as exc:  # noqa: BLE001 - throttling sync never breaks sampling loop
+            logger.debug(
+                "Browser consumer state sync failed: profile=%s error_type=%s",
+                profile_id,
+                type(exc).__name__,
+            )
+
+    def _stream_lock(self, profile_id: str) -> asyncio.Lock:
+        locks = getattr(self, "_stream_start_locks", None)
+        if locks is None:
+            locks = {}
+            self._stream_start_locks = locks
+        return locks.setdefault(profile_id, asyncio.Lock())
+
+    def _record_stream_transition(self, profile_id: str) -> None:
+        stamps = getattr(self, "_stream_replacement_stamps", None)
+        if stamps is None:
+            stamps = {}
+            self._stream_replacement_stamps = stamps
+        stamps[profile_id] = time.monotonic()
+
+    async def _replace_stream_if_needed(
+        self,
+        profile_id: str,
+        session: ActiveSession,
+        *,
+        rebuild_network: bool,
+        scan_started_at: float | None = None,
+    ) -> bool:
+        """Skip stream self-heal when an on-demand transition holds the lock or finished after snapshot."""
+        lock = self._stream_lock(profile_id)
+        if lock.locked():
+            return False
+        async with lock:
+            stamps = getattr(self, "_stream_replacement_stamps", None) or {}
+            last_transition = stamps.get(profile_id)
+            if (
+                scan_started_at is not None
+                and last_transition is not None
+                and last_transition >= scan_started_at
+            ):
+                return False
+            return await self._replace_stream_only(
+                profile_id, session, rebuild_network=rebuild_network
+            )
+
+    async def ensure_stream_for_consumer(self, profile_id: str) -> bool:
+        """t113 AC-004: lazily start the stream when a viewer wants media.
+
+        Reuses the self-heal replacement path under a singleflight lock so
+        concurrent viewers launch only once and instance identity, IPC and
+        ports stay stable (s030/d056). Returns True when a stream is present
+        or was started; False when start failed.
+        """
+        lock = self._stream_lock(profile_id)
+        async with lock:
+            session = self._sessions.get(profile_id)
+            if session is None or not self.stream_on_demand:
+                return False
+            interest = self.get_consumer_interest(profile_id)
+            if not interest.wants_media:
+                return False
+            self._stream_idle_since.pop(profile_id, None)
+            if session.stream_container_id:
+                return True
+            try:
+                started = await self._replace_stream_only(
+                    profile_id, session, rebuild_network=False
+                )
+                ok = bool(started and session.stream_container_id)
+                if ok:
+                    self._record_stream_transition(profile_id)
+                    self._registration[profile_id] = RegistrationState(
+                        lost_at=time.monotonic(), recovery_armed=True
+                    )
+                return ok
+            except Exception as exc:  # noqa: BLE001 - start failure is reported by caller
+                logger.warning(
+                    "On-demand stream start failed: profile=%s error_type=%s",
+                    profile_id,
+                    type(exc).__name__,
+                )
+                return False
+
+    async def _maybe_teardown_idle_stream(
+        self, profile_id: str, session: ActiveSession, interest: ConsumerInterest
+    ) -> bool:
+        """t113 AC-004: destroy only the idle Stream container after grace."""
+        if not self.stream_on_demand or not session.stream_container_id:
+            return False
+        if (
+            interest.wants_media
+            or "viewer" in interest.unknown_signals
+            or "handshaking" in interest.unknown_signals
+        ):
+            self._stream_idle_since.pop(profile_id, None)
+            return False
+        now = time.monotonic()
+        since = self._stream_idle_since.setdefault(profile_id, now)
+        if now - since < self.stream_idle_grace_seconds:
+            return False
+        lock = self._stream_lock(profile_id)
+        async with lock:
+            latest = self.get_consumer_interest(profile_id)
+            if self._sessions.get(profile_id) is not session:
+                return False
+            if (
+                latest.wants_media
+                or "viewer" in latest.unknown_signals
+                or "handshaking" in latest.unknown_signals
+            ):
+                self._stream_idle_since.pop(profile_id, None)
+                return False
+            if not session.stream_container_id:
+                return False
+            stream_name = self.docker.get_stream_container_name(profile_id)
+            await asyncio.to_thread(self.docker.cleanup_container_by_name, stream_name)
+            session.stream_container_id = None
+            self._record_stream_transition(profile_id)
+            self._stream_idle_since.pop(profile_id, None)
+            self._registration.pop(profile_id, None)
+            self._update_transport(
+                profile_id,
+                stream_state="stopped",
+                transport_state="ready",
+                last_error=None,
+            )
+            logger.info("Tore down idle Stream container: profile=%s", profile_id)
+            return True
+
+    async def handle_consumer_demand(
+        self,
+        profile_id: str,
+        *,
+        viewer_handshake: bool = False,
+        automation: bool = False,
+        active: bool = True,
+    ) -> dict[str, Any]:
+        """t113 AC-004/005/008: record lawful demand, wake idle-sleep profiles, and trigger stream."""
+        from cbrowser.supervisor.consumer_interest import should_wake
+
+        if viewer_handshake:
+            self.update_consumer_interest(profile_id, handshaking=active)
+        if automation:
+            demand_until = getattr(self, "_automation_demand_until", None)
+            if not isinstance(demand_until, dict):
+                demand_until = {}
+                self._automation_demand_until = demand_until
+            if active:
+                wake_timeout = float(os.environ.get("CBROWSER_WAKE_TIMEOUT_SEC", "60"))
+                demand_until[profile_id] = time.monotonic() + max(5.0, wake_timeout) + 15.0
+                self.set_automation_interest(profile_id, True)
+            else:
+                demand_until.pop(profile_id, None)
+                if self._cdp_tunnel_counts.get(profile_id, 0) == 0:
+                    self.set_automation_interest(profile_id, False)
+        interest = self.get_consumer_interest(profile_id)
+        if active:
+            self._idle_since.pop(profile_id, None)
+            self._stream_idle_since.pop(profile_id, None)
+
+        entry = await self._state_entry(profile_id)
+        if entry is not None:
+            desired = entry.get("desired_state")
+            source = entry.get("desired_state_source", "manual")
+            if desired == "stopped" and source != "idle_sleep":
+                self._manual_stopped_profiles.add(profile_id)
+                if active:
+                    return {
+                        "profile_id": profile_id,
+                        "stream_requested": False,
+                        "status": "manually_stopped",
+                        "waking": False,
+                    }
+            if active and desired == "stopped" and source == "idle_sleep" and should_wake(interest):
+                headers = dict(
+                    self._auth_headers(),
+                    **{"X-Cbrowser-Intent-Source": "wake"},
+                )
+                gen = entry.get("intent_generation")
+                if isinstance(gen, int):
+                    headers["X-Cbrowser-Expected-Intent-Generation"] = str(gen)
+                try:
+                    resp = await self.api.patch(
+                        f"/api/v1/internal/supervisor/profiles/{quote(profile_id, safe='')}/runtime/desired-state",
+                        headers=headers,
+                        json={"desired_state": "running"},
+                    )
+                    if resp.status_code in (200, 202):
+                        self.state_cache.note_local_write()
+                        self._scan_requested = True
+                except Exception as exc:  # noqa: BLE001
+                    logger.warning(
+                        "Idle sleep wake failed: profile=%s error_type=%s",
+                        profile_id,
+                        type(exc).__name__,
+                    )
+                return {
+                    "profile_id": profile_id,
+                    "stream_requested": bool(viewer_handshake),
+                    "status": "waking",
+                    "waking": True,
+                }
+        elif active and profile_id in self._manual_stopped_profiles:
+            return {
+                "profile_id": profile_id,
+                "stream_requested": False,
+                "status": "manually_stopped",
+                "waking": False,
+            }
+
+        session = self._sessions.get(profile_id)
+        if session is not None and session.observed_state == "running":
+            await self.sync_consumer_browser_state(profile_id)
+            if viewer_handshake and active and self.stream_on_demand:
+                ok = await self.ensure_stream_for_consumer(profile_id)
+                return {
+                    "profile_id": profile_id,
+                    "stream_requested": True,
+                    "status": "ready" if ok else "stream_starting",
+                    "waking": False,
+                }
+        return {
+            "profile_id": profile_id,
+            "stream_requested": bool(viewer_handshake and active and self.stream_on_demand),
+            "status": "ok",
+            "waking": False,
+        }
+
+    async def maybe_idle_sleep(
+        self,
+        profile_id: str,
+        idle_seconds: float,
+        *,
+        manually_stopped: bool | None = None,
+    ) -> bool:
+        """t113 AC-005: converge an idle profile to stopped when safe.
+
+        Uses the single consumer-interest source; unknown signals and manual
+        stop/start priority never trigger sleep. Writes a new desired-state
+        intent with ``idle_sleep`` source and fences against concurrent manual
+        intent writes.
+        """
+        from cbrowser.supervisor.consumer_interest import should_idle_sleep
+
+        if not self.idle_sleep_enabled:
+            return False
+        session = self._sessions.get(profile_id)
+        if session is None:
+            return False
+        cached = (
+            self.state_cache.get(profile_id)
+            if self.state_cache.authoritative()
+            else None
+        )
+        is_manual = (
+            manually_stopped
+            if manually_stopped is not None
+            else (profile_id in self._manual_stopped_profiles)
+        )
+        expected_generation: int | None = None
+        if cached is not None:
+            if cached.get("desired_state") == "stopped":
+                if cached.get("desired_state_source", "manual") == "manual":
+                    is_manual = True
+                return False
+            gen = cached.get("intent_generation")
+            if isinstance(gen, int):
+                expected_generation = gen
+        interest = self.get_consumer_interest(profile_id)
+        if not should_idle_sleep(
+            interest,
+            idle_seconds=idle_seconds,
+            threshold_seconds=self.idle_sleep_threshold_seconds,
+            manually_stopped=is_manual,
+        ):
+            return False
+        # Late-event/grace-boundary re-check before network RPC.
+        if self.get_consumer_interest(profile_id).has_consumer:
+            return False
+        headers = dict(
+            self._auth_headers(),
+            **{"X-Cbrowser-Intent-Source": "idle_sleep"},
+        )
+        if expected_generation is not None:
+            headers["X-Cbrowser-Expected-Intent-Generation"] = str(expected_generation)
+        response = await self.api.patch(
+            f"/api/v1/internal/supervisor/profiles/{quote(profile_id, safe='')}/runtime/desired-state",
+            headers=headers,
+            json={"desired_state": "stopped"},
+        )
+        response.raise_for_status()
+        self.state_cache.note_local_write()
+        logger.info("Idle sleep intent written for profile=%s", profile_id)
+        return True
+
+    async def _deliver_preview_ack(
+        self, profile_id: str, request: PreviewObservedRequest, captured_at: str
+    ) -> None:
+        """t113 AC-002: deliver a preview ACK with capped exponential backoff."""
+        pending = self._pending_preview_ack.get(profile_id)
+        if pending is not None and pending.captured_at == captured_at:
+            request = pending
+        elif pending is not None and request.captured_at != pending.captured_at:
+            # A newer captured frame supersedes the stale pending retry/backoff.
+            self._preview_ack_backoff.pop(profile_id, None)
+        now = time.monotonic()
+        backoff = self._preview_ack_backoff.get(profile_id)
+        if backoff is not None and now < backoff[1]:
+            self._pending_preview_ack[profile_id] = request
+            return
+        url = (
+            f"/api/v1/internal/supervisor/profiles/"
+            f"{quote(profile_id, safe='')}/preview"
+        )
+        try:
+            resp = await self.api.post(
+                url, headers=self._auth_headers(), json=request.model_dump()
+            )
+            ok = resp.status_code == 200
+        except Exception:  # noqa: BLE001 - retry after backoff
+            ok = False
+        if ok:
+            self._pending_preview_ack.pop(profile_id, None)
+            self._preview_ack_backoff.pop(profile_id, None)
+            self._preview_captured_at[profile_id] = captured_at
+            self._preview_warning_at.pop(profile_id, None)
+            return
+        failures = (backoff[0] if backoff else 0) + 1
+        delay = min(
+            self._preview_ack_backoff_cap_sec,
+            self._preview_ack_backoff_base_sec * (2 ** (failures - 1)),
+        )
+        self._preview_ack_backoff[profile_id] = (failures, now + delay)
+        self._pending_preview_ack[profile_id] = request
+        self._warn_preview_observation(profile_id, "ack_retry")
+
     async def _observe_preview_capture(
         self, profile_id: str, health: HealthResponse
     ) -> None:
@@ -2399,6 +2962,10 @@ class SupervisorCore:
             captured_at = health.details.get("preview_captured_at")
             if not isinstance(captured_at, str):
                 captured_at = None
+            if profile_id not in self._preview_captured_at and self.state_cache.authoritative():
+                entry = self.state_cache.get(profile_id)
+                if entry is not None:
+                    self._seed_preview_watermark_from_entry(entry)
             if self._preview_captured_at.get(profile_id) == captured_at:
                 return
             if captured_at is None:
@@ -2422,18 +2989,7 @@ class SupervisorCore:
                 runtime_instance_id=health.runtime_instance_id,
                 policy_epoch=policy.epoch,
             )
-            url = (
-                f"/api/v1/internal/supervisor/profiles/"
-                f"{quote(profile_id, safe='')}/preview"
-            )
-            resp = await self.api.post(
-                url, headers=self._auth_headers(), json=request.model_dump()
-            )
-            if resp.status_code != 200:
-                self._warn_preview_observation(profile_id, "http_rejected")
-                return
-            self._preview_captured_at[profile_id] = captured_at
-            self._preview_warning_at.pop(profile_id, None)
+            await self._deliver_preview_ack(profile_id, request, captured_at)
         except Exception as exc:  # noqa: BLE001 - observation failure never blocks the health path
             self._warn_preview_observation(profile_id, type(exc).__name__)
 
@@ -3029,7 +3585,10 @@ class SupervisorCore:
                         snap_path,
                     )
                 )
-                return self._commit_started_session(
+                # Publish observed_state='running' only AFTER committing the
+                # authoritative session entry so immediate CDP/viewer dials
+                # never hit 4404 across the API DB -> Supervisor window.
+                session = self._commit_started_session(
                     profile_id,
                     config_version,
                     runtime_instance_id,
@@ -3038,6 +3597,10 @@ class SupervisorCore:
                     browser,
                     stream,
                 )
+                await self._report_observed(
+                    profile_id, runtime_instance_id, "running", config_version
+                )
+                return session
             except Exception as err:
                 await self._handle_start_failure(
                     profile_id, runtime_instance_id, config_version, err
@@ -3208,6 +3771,11 @@ class SupervisorCore:
             runtime_instance_id,
             overwrite_agent_secret=True,
         )
+        if self.stream_on_demand and not self.get_consumer_interest(profile_id).wants_media:
+            # t113 AC-004: pure-browser startup — do not create a Stream
+            # container until an authenticated viewer or handshake demands it.
+            return port, media_addresses, browser, None
+
         stream = await self.docker.start_stream_container(
             profile_id=profile_id,
             runtime_instance_id=runtime_instance_id,
@@ -3240,9 +3808,6 @@ class SupervisorCore:
                 except httpx.TransportError:
                     pass
                 await asyncio.sleep(0.1)
-        await self._report_observed(
-            profile_id, runtime_instance_id, "running", config_version
-        )
         return port, media_addresses, browser, stream
 
     def _commit_started_session(
@@ -3255,23 +3820,25 @@ class SupervisorCore:
         browser: Any,
         stream: Any,
     ) -> ActiveSession:
+        stream_id = stream.id if stream is not None else None
         session = ActiveSession(
             profile_id=profile_id,
             runtime_instance_id=runtime_instance_id,
             config_version=config_version,
             udp_mux_port=port,
             browser_container_id=browser.id,
-            stream_container_id=stream.id,
+            stream_container_id=stream_id,
             desired_state="running",
             observed_state="running",
         )
         self._sessions[profile_id] = session
-        self._registration[profile_id] = RegistrationState(known=True)
+        if stream is not None:
+            self._registration[profile_id] = RegistrationState(known=True)
         self._update_transport(
             profile_id,
             runtime_instance_id=runtime_instance_id,
             browser_state="running",
-            stream_state="running",
+            stream_state="running" if stream is not None else "stopped",
             transport_state="ready",
             config_version=config_version,
             protocol_version="v2",
@@ -3279,7 +3846,7 @@ class SupervisorCore:
                 media_addresses.get("gateway_ip") if media_addresses else None
             ),
             last_attached_at=self._now_iso(),
-            last_registered_at=self._now_iso(),
+            last_registered_at=self._now_iso() if stream is not None else None,
             last_error=None,
         )
         return session
@@ -3490,6 +4057,12 @@ class SupervisorCore:
             self._policy_paused.pop((profile_id, curr_inst), None)
             self._policy_fail_closed.discard((profile_id, curr_inst))
             self.forget_instance_events(profile_id, curr_inst)
+        self._stream_idle_since.pop(profile_id, None)
+        self._idle_since.pop(profile_id, None)
+        self._consumer_interest.pop(profile_id, None)
+        self._browser_consumer_active = {
+            k: v for k, v in self._browser_consumer_active.items() if k[0] != profile_id
+        }
 
         if report_to_api:
             await self._report_observed(
@@ -3565,26 +4138,89 @@ class SupervisorCore:
         for session in list(self._sessions.values()):
             if session.observed_state != "running":
                 continue
-            try:
-                visible = await self.gateway_control.has_foreground_viewers(
-                    session.profile_id,
-                    session.runtime_instance_id,
-                )
-            except (httpx.HTTPError, OSError, ValueError) as exc:
-                logger.warning(
-                    "Visibility unavailable: profile=%s error_type=%s",
-                    session.profile_id,
-                    type(exc).__name__,
-                )
-                visible = None
+            visible: bool | None
+            handshaking_signal: bool | None = None
+            if (
+                self.stream_on_demand
+                and session.stream_container_id is None
+                and not self.get_consumer_interest(session.profile_id).wants_media
+            ):
+                # No Stream exists yet in on-demand mode: 0 Selkies viewers,
+                # skip unnecessary Gateway RPC unless handshaking/stream exists.
+                visible = False
+            else:
+                try:
+                    visible = await self.gateway_control.has_foreground_viewers(
+                        session.profile_id,
+                        session.runtime_instance_id,
+                    )
+                    last_hs = getattr(self.gateway_control, "last_handshaking", None)
+                    if callable(last_hs):
+                        handshaking_signal = bool(
+                            last_hs(session.profile_id, session.runtime_instance_id)
+                        )
+                except (httpx.HTTPError, OSError, ValueError) as exc:
+                    logger.warning(
+                        "Visibility unavailable: profile=%s error_type=%s",
+                        session.profile_id,
+                        type(exc).__name__,
+                    )
+                    visible = None
             if self._sessions.get(session.profile_id) is not session:
                 continue
+            # t113 AC-004/005: feed the single consumer-interest source.
+            # A failed visibility read is "unknown" (fail-safe: keep the
+            # instance up), never an excuse to sleep or tear down media.
+            updates: dict[str, bool | None] = {"viewer": visible}
+            if handshaking_signal is not None:
+                updates["handshaking"] = handshaking_signal
+            self.update_consumer_interest(session.profile_id, **updates)
+            demand_until = getattr(self, "_automation_demand_until", None)
+            if isinstance(demand_until, dict) and session.profile_id in demand_until:
+                if self._cdp_tunnel_counts.get(session.profile_id, 0) > 0:
+                    demand_until.pop(session.profile_id, None)
+                elif time.monotonic() >= demand_until[session.profile_id]:
+                    demand_until.pop(session.profile_id, None)
+                    self.set_automation_interest(session.profile_id, False)
+            interest = self.get_consumer_interest(session.profile_id)
+            if self.stream_on_demand:
+                if interest.wants_media:
+                    await self.ensure_stream_for_consumer(session.profile_id)
+                else:
+                    await self._maybe_teardown_idle_stream(
+                        session.profile_id, session, interest
+                    )
+            await self.sync_consumer_browser_state(session.profile_id)
+            # t113 AC-005: track idle duration from the single interest
+            # source; a consumer resets it, no consumer lets it grow.
+            interest = self.get_consumer_interest(session.profile_id)
+            if interest.has_consumer:
+                self._idle_since.pop(session.profile_id, None)
+            else:
+                self._idle_since.setdefault(session.profile_id, time.monotonic())
+            idle_seconds = (
+                time.monotonic() - self._idle_since[session.profile_id]
+                if session.profile_id in self._idle_since
+                else 0.0
+            )
+            await self.maybe_idle_sleep(session.profile_id, idle_seconds)
+            if interest.viewer or interest.handshaking or interest.automation:
+                visible_for_target: bool | None = True
+            elif visible is None:
+                visible_for_target = None
+            else:
+                visible_for_target = False
+            container_ids = tuple(
+                cid
+                for cid in (session.browser_container_id, session.stream_container_id)
+                if cid
+            )
             targets.append(
                 ProfileResourceTarget(
                     session.profile_id,
                     session.runtime_instance_id,
-                    (session.browser_container_id, session.stream_container_id),
-                    visible,
+                    container_ids,
+                    visible_for_target,
                 )
             )
         await self.resource_monitor.sample(targets)

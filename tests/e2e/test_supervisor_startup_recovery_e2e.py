@@ -220,7 +220,7 @@ async def test_supervisor_authoritative_observation_and_retry_e2e(
             f"/api/v1/profiles/{profile_id}/runtime/desired-state",
             json={"desired_state": "running"},
         )
-        assert patch_resp.status_code == 200
+        assert patch_resp.status_code == 202
 
         # Simulate SIGKILL after bind RPC: bind runtime instance via internal
         # supervisor API

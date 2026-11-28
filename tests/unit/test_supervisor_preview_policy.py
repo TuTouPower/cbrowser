@@ -522,38 +522,121 @@ async def test_apply_preview_policy_duplicate_after_success_still_skipped(
     assert len(control_calls) == 1
 
 
+# NOTE (t113 AC-002): retired test_observation_failure_retries_same_frame
+# because pre-t113 assumed zero delay between retries, whereas AC-002
+# introduced capped exponential backoff (1s..60s) on failed preview ACKs.
+# Replaced below with deterministic backoff, cap, generation-forget, and
+# StateSnapshot watermark dedup tests.
 @pytest.mark.asyncio
-@pytest.mark.parametrize("failure", ["http", "transport"])
-async def test_observation_failure_retries_same_frame(tmp_path, caplog, failure):
+async def test_t113_observation_failure_exponential_backoff_and_recovery(
+    tmp_path, caplog, monkeypatch
+):
+    import cbrowser.supervisor.core as core_mod
     from cbrowser.runtime_agent.protocol import HealthResponse
 
     core, api = _core(tmp_path)
     directory = _pdir(core)
     policy = PreviewPolicy(enabled=True, epoch=5, runtime_instance_id="inst_1")
     write_policy(directory, policy)
-    commit_preview(directory, b"frame", PreviewMeta(captured_at="T1", runtime_instance_id="inst_1", policy_epoch=5), policy)
+    commit_preview(
+        directory,
+        b"frame",
+        PreviewMeta(captured_at="T1", runtime_instance_id="inst_1", policy_epoch=5),
+        policy,
+    )
     original = api.post
     attempts = 0
+    fail_until_attempt = 3
 
     async def flaky(*args, **kwargs):
         nonlocal attempts
         attempts += 1
-        if attempts == 1:
-            if failure == "transport":
+        if attempts <= fail_until_attempt:
+            if attempts == 2:
                 raise ConnectionError("private detail must not be logged")
             return SimpleNamespace(status_code=503)
         return await original(*args, **kwargs)
 
+    clock = [100.0]
+    monkeypatch.setattr(core_mod.time, "monotonic", lambda: clock[0])
     api.post = flaky
     health = HealthResponse.model_validate(_health("T1"))
     with caplog.at_level("WARNING"):
         await core._observe_preview_capture("profile", health)
+        assert attempts == 1
+        assert core._preview_ack_backoff["profile"] == (1, 101.0)
+        assert core._pending_preview_ack["profile"].captured_at == "T1"
+        assert "profile" not in core._preview_captured_at
+
+        # Inside 1s backoff window -> skipped.
+        clock[0] = 100.5
         await core._observe_preview_capture("profile", health)
+        assert attempts == 1
+
+        # At 1s -> attempt 2 fails -> 2s backoff (101 + 2 = 103).
+        clock[0] = 101.0
         await core._observe_preview_capture("profile", health)
-    assert attempts == 2
+        assert attempts == 2
+        assert core._preview_ack_backoff["profile"] == (2, 103.0)
+
+        # Inside 2s backoff window -> skipped.
+        clock[0] = 102.9
+        await core._observe_preview_capture("profile", health)
+        assert attempts == 2
+
+        # At 2s (103.0) -> attempt 3 fails -> 4s backoff (103 + 4 = 107).
+        clock[0] = 103.0
+        await core._observe_preview_capture("profile", health)
+        assert attempts == 3
+        assert core._preview_ack_backoff["profile"] == (3, 107.0)
+
+        # At 4s (107.0) -> attempt 4 succeeds and clears pending + backoff.
+        clock[0] = 107.0
+        await core._observe_preview_capture("profile", health)
+        assert attempts == 4
+
     assert core._preview_captured_at["profile"] == "T1"
-    assert any(r.levelname == "WARNING" and "Preview observation" in r.message for r in caplog.records)
+    assert "profile" not in core._pending_preview_ack
+    assert "profile" not in core._preview_ack_backoff
+    assert any(
+        r.levelname == "WARNING" and "Preview observation" in r.message
+        for r in caplog.records
+    )
     assert "private detail" not in caplog.text
+
+
+@pytest.mark.asyncio
+async def test_t113_preview_ack_backoff_capped_at_60s(tmp_path, monkeypatch):
+    import cbrowser.supervisor.core as core_mod
+    from cbrowser.runtime_agent.protocol import HealthResponse
+
+    core, api = _core(tmp_path)
+    directory = _pdir(core)
+    policy = PreviewPolicy(enabled=True, epoch=5, runtime_instance_id="inst_1")
+    write_policy(directory, policy)
+    commit_preview(
+        directory,
+        b"frame",
+        PreviewMeta(captured_at="T1", runtime_instance_id="inst_1", policy_epoch=5),
+        policy,
+    )
+
+    async def always_503(*_args, **_kwargs):
+        return SimpleNamespace(status_code=503)
+
+    clock = [0.0]
+    monkeypatch.setattr(core_mod.time, "monotonic", lambda: clock[0])
+    api.post = always_503
+    health = HealthResponse.model_validate(_health("T1"))
+    delays: list[float] = []
+    for _ in range(9):
+        start = clock[0]
+        await core._observe_preview_capture("profile", health)
+        _, next_at = core._preview_ack_backoff["profile"]
+        delays.append(next_at - start)
+        clock[0] = next_at
+    assert delays[:7] == [1.0, 2.0, 4.0, 8.0, 16.0, 32.0, 60.0]
+    assert delays[7] == 60.0 and delays[8] == 60.0
 
 
 @pytest.mark.asyncio
@@ -577,10 +660,14 @@ def test_preview_state_is_forgotten_with_runtime_generation(tmp_path):
     core._preview_request_ids["profile"] = "r"
     core._preview_captured_at["profile"] = "T1"
     core._preview_warning_at["profile"] = 1.0
+    core._pending_preview_ack["profile"] = SimpleNamespace(captured_at="T1")
+    core._preview_ack_backoff["profile"] = (2, 100.0)
     core.forget_instance_events("profile", "inst_1")
     assert "profile" not in core._preview_request_ids
     assert "profile" not in core._preview_captured_at
     assert "profile" not in core._preview_warning_at
+    assert "profile" not in core._pending_preview_ack
+    assert "profile" not in core._preview_ack_backoff
 
 
 def test_observation_warning_is_rate_limited(tmp_path, caplog):
@@ -610,3 +697,70 @@ async def test_supervisor_revocation_removes_all_immutable_frames_and_metadata(t
     assert list(directory.glob("*.jpg"))==[]
     assert read_meta(directory) is None
     assert read_policy(directory)==PreviewPolicy(enabled=False,epoch=3,runtime_instance_id="inst_1")
+
+
+# NOTE (t113 AC-002 / test_f011): retired test_t113_watermark_restore_seeds_dedup
+# because it stubbed a removed /runtime route and never drove _observe_preview_capture;
+# replaced below with real StateSnapshot watermark seeding + dedup verification.
+@pytest.mark.asyncio
+async def test_t113_watermark_restore_from_state_snapshot_prevents_duplicate_post(
+    tmp_path,
+):
+    from cbrowser.runtime_agent.protocol import HealthResponse
+    from cbrowser.shared.state_protocol import StateSnapshot
+
+    core, api = _core(tmp_path)
+    directory = _pdir(core)
+    policy = PreviewPolicy(enabled=True, epoch=5, runtime_instance_id="inst_1")
+    write_policy(directory, policy)
+    assert commit_preview(
+        directory,
+        b"frame-restored",
+        PreviewMeta(
+            captured_at="T-RESTORE", runtime_instance_id="inst_1", policy_epoch=5
+        ),
+        policy,
+    )
+
+    async def fake_snapshot(cursor, limit):
+        return StateSnapshot(
+            api_epoch="test-epoch",
+            profiles=[
+                {
+                    "profile_id": "profile",
+                    "display_number": 1,
+                    "desired_state": "running",
+                    "observed_state": "running",
+                    "config_version": 1,
+                    "failure_count": 0,
+                    "state_revision": 1,
+                    "updated_at": "2026-01-01T00:00:00Z",
+                    "preview_captured_at": "T-RESTORE",
+                }
+            ],
+            next_cursor=None,
+        )
+
+    core.state_cache._fetch = fake_snapshot  # type: ignore[method-assign]
+    await core.state_cache.sync_now()
+    await core.load_preview_watermarks()
+
+    # Same watermark observed after Supervisor restart must NOT duplicate POST.
+    await core._observe_preview_capture(
+        "profile", HealthResponse.model_validate(_health("T-RESTORE"))
+    )
+    assert api.posts == []
+
+    # A newer frame advances the watermark and DOES POST once.
+    assert commit_preview(
+        directory,
+        b"frame-new",
+        PreviewMeta(captured_at="T-NEW", runtime_instance_id="inst_1", policy_epoch=5),
+        policy,
+    )
+    await core._observe_preview_capture(
+        "profile", HealthResponse.model_validate(_health("T-NEW"))
+    )
+    assert len(api.posts) == 1
+    assert api.posts[0][0] == NOTIFY_PATH
+    assert api.posts[0][1]["captured_at"] == "T-NEW"

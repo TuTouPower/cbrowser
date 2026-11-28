@@ -26,6 +26,10 @@ class GatewayControlClient:
             raise ValueError(str(exc)) from None
         self._token = SecretStr(token)
         self._client = httpx.AsyncClient(base_url=base_url, timeout=5, trust_env=False)
+        self._handshaking: dict[tuple[str, str], bool] = {}
+
+    def last_handshaking(self, profile_id: str, runtime_instance_id: str) -> bool:
+        return self._handshaking.get((profile_id, runtime_instance_id), False)
 
     def _headers(self) -> dict[str, str]:
         return {"Authorization": f"Bearer {self._token.get_secret_value()}"}
@@ -68,9 +72,15 @@ class GatewayControlClient:
             params={"runtime_instance_id": runtime_instance_id},
         )
         response.raise_for_status()
-        value = response.json().get("has_foreground_viewers")
+        payload = response.json()
+        value = payload.get("has_foreground_viewers")
         if type(value) is not bool:
             raise ValueError("Gateway visibility response requires a boolean")
+        active_sockets = payload.get("active_viewer_sockets")
+        if isinstance(active_sockets, int):
+            self._handshaking[(profile_id, runtime_instance_id)] = (
+                active_sockets > 0 and not value
+            )
         return value
 
     async def agent_registered(

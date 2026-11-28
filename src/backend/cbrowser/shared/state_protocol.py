@@ -59,6 +59,10 @@ class SupervisorProfileState(BaseModel):
     # t112: stable intent fence for the convergence deadline; only
     # desired_state writes advance it, never authority reports.
     intent_generation: int = Field(ge=0, default=0)
+    # t113 AC-002: authoritative preview watermark pushed via batch state.
+    preview_captured_at: str | None = None
+    # t113 AC-005: authoritative origin of current desired_state intent.
+    desired_state_source: str = "manual"
 
 
 class StateSnapshot(BaseModel):

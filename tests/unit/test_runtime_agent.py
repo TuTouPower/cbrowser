@@ -298,9 +298,11 @@ async def test_agent_app_routes(
             intervals.append((start, time.monotonic()))
             return True, "ok"
 
-        monkeypatch.setattr(agent_module, "check_display", slow_probe)
-        monkeypatch.setattr(agent_module, "check_audio", slow_probe)
-        monkeypatch.setattr(agent_module, "check_browser", slow_probe)
+        # t113 AC-001: /health now uses fork-free liveness probes; the
+        # concurrency contract is unchanged, so patch those entry points.
+        monkeypatch.setattr(agent_module, "liveness_display", slow_probe)
+        monkeypatch.setattr(agent_module, "liveness_audio", slow_probe)
+        monkeypatch.setattr(agent_module, "liveness_browser", slow_probe)
         fast_health = await client.get("/health")
         assert fast_health.status_code == 200
         assert len(intervals) == 3
@@ -360,3 +362,169 @@ async def test_agent_app_offline_replay_mode(tmp_path: Path) -> None:
         # Events endpoint works and replays events
         evts = await client.get("/events/runtime")
         assert evts.status_code == 200
+
+
+def test_t113_health_probes_are_fork_free():
+    """t113 AC-001: steady-state liveness must not spawn subprocesses."""
+    import subprocess
+    from cbrowser.runtime_agent import subsystems
+
+    calls = []
+
+    def counted(*args, **kwargs):
+        calls.append(args)
+        raise AssertionError("liveness probes must not spawn subprocesses")
+
+    original_run = subprocess.run
+    subprocess.run = counted
+    try:
+        # Use socket files that do not exist so liveness fails fast; the
+        # key assertion is that no subprocess is ever attempted.
+        ok, _ = subsystems.liveness_display(":9999", None)
+        assert ok is False
+        ok, _ = subsystems.liveness_audio("/nonexistent/sock", "/nonexistent/cookie")
+        assert ok is False
+        ok, _ = subsystems.liveness_browser(0, None)
+        assert ok is False
+        assert calls == []
+    finally:
+        subprocess.run = original_run
+
+
+def test_t113_liveness_socket_helpers_are_process_local():
+    """t113 AC-001: AF_UNIX liveness uses socket/stat, not external tools."""
+    from cbrowser.runtime_agent.subsystems import _file_identity, _socket_alive
+
+    assert _file_identity("/definitely/missing/path") is None
+    assert _socket_alive("/definitely/missing/socket") is False
+
+
+@pytest.mark.asyncio
+async def test_t113_live_health_polls_and_deep_check_loop_fork_free_steady_state(
+    tmp_path: Path, monkeypatch
+):
+    """t113 AC-001 / f017: live connected /health steady-state performs 0 forks
+    while low-frequency _deep_check_loop populates details['deep_subsystem_checks']."""
+    import asyncio
+    import json
+    import os
+    import socket
+    import subprocess
+    import tempfile
+    import httpx
+    from cbrowser.runtime_agent import agent as agent_mod
+    from cbrowser.runtime_agent import subsystems
+
+    run_dir = tmp_path / "run"
+    run_dir.mkdir(parents=True)
+    short_base = Path("/private/tmp") if Path("/private/tmp").is_dir() else tmp_path
+    short_sock_dir = tempfile.TemporaryDirectory(prefix="cb_ra_", dir=short_base)
+    pulse_sock = Path(short_sock_dir.name) / "p.sock"
+    pulse_cookie = run_dir / "pulse.cookie"
+    pulse_cookie.write_bytes(b"c" * 256)
+    xauth = run_dir / "Xauth"
+    xauth.write_text("x", encoding="utf-8")
+
+    # Open real live AF_UNIX servers for PulseAudio & X11 liveness checks.
+    async def _accept_and_close(reader, writer):
+        writer.close()
+
+    listener = await asyncio.start_unix_server(_accept_and_close, path=str(pulse_sock))
+
+    # Open a real live CDP TCP listener so /health CDP check passes too.
+    cdp_srv = socket.socket(socket.AF_INET, socket.SOCK_STREAM)
+    cdp_srv.bind(("127.0.0.1", 0))
+    cdp_srv.listen(16)
+    cdp_port = cdp_srv.getsockname()[1]
+
+    runner_info = {
+        "profile_id": "p1",
+        "runtime_instance_id": "inst-1",
+        "config_version": 1,
+        "display": ":99",
+        "xauth_path": str(xauth),
+        "pulse_sock": str(pulse_sock),
+        "pulse_cookie": str(pulse_cookie),
+        "browser_pid": os.getpid(),
+        "cdp_port": cdp_port,
+        "browser_ws_url": f"ws://127.0.0.1:{cdp_port}/devtools/browser/1",
+        "font_verification": {"status": "verified", "missing_optional": [], "failures": []},
+    }
+    (run_dir / "runner_info.json").write_text(json.dumps(runner_info), encoding="utf-8")
+
+    # Patch liveness_display via _socket_alive check on a tmp X11 path so it runs
+    # real socket checks without colliding with host /tmp/.X11-unix.
+    x11_sock = Path(short_sock_dir.name) / "X99"
+    x11_srv = await asyncio.start_unix_server(_accept_and_close, path=str(x11_sock))
+    monkeypatch.setattr(
+        agent_mod,
+        "liveness_display",
+        lambda _disp, xa=None: (
+            subsystems._socket_alive(x11_sock) and subsystems._file_identity(xa) is not None,
+            "X11 socket connectable",
+        ),
+    )
+
+    spawn_calls = []
+
+    def forbid_spawn(*args, **kwargs):
+        spawn_calls.append(args)
+        raise AssertionError("/health must never spawn subprocesses")
+
+    monkeypatch.setattr(subprocess, "run", forbid_spawn)
+    monkeypatch.setattr(subprocess, "Popen", forbid_spawn)
+    monkeypatch.setattr(asyncio, "create_subprocess_exec", forbid_spawn)
+
+    from types import SimpleNamespace
+    app = agent_mod.create_agent_app(
+        run_dir=run_dir,
+        default_download_dir=tmp_path / "downloads",
+        cdp_proxy=SimpleNamespace(capture_alive=True, rearm_count=0),
+    )
+    deep_calls = []
+    monkeypatch.setattr(
+        agent_mod, "check_display", lambda d, x=None: deep_calls.append("display") or (True, "xdpy ok")
+    )
+    monkeypatch.setattr(
+        agent_mod, "check_audio", lambda s, c: deep_calls.append("audio") or (True, "pactl ok")
+    )
+    monkeypatch.setattr(
+        agent_mod, "check_browser", lambda p, pid=None: deep_calls.append("browser") or (True, "cdp ok")
+    )
+    orig_interval = agent_mod.DEEP_CHECK_INTERVAL_SEC
+    monkeypatch.setattr(agent_mod, "DEEP_CHECK_INTERVAL_SEC", 0.02)
+    agent_mod._deep_check_result.clear()
+    task = asyncio.create_task(agent_mod._deep_check_loop(run_dir))
+    try:
+        for _ in range(30):
+            if len(deep_calls) >= 3:
+                break
+            await asyncio.sleep(0.01)
+        async with httpx.AsyncClient(
+            transport=httpx.ASGITransport(app=app), base_url="http://agent"
+        ) as client:
+            for _ in range(3):
+                resp = await client.get("/health")
+                assert resp.status_code == 200
+                body = resp.json()
+                assert body["ready"] is True, body
+                assert body["details"]["deep_subsystem_checks"] == {
+                    "display": {"ok": True, "detail": "xdpy ok"},
+                    "audio": {"ok": True, "detail": "pactl ok"},
+                    "browser": {"ok": True, "detail": "cdp ok"},
+                }
+        assert spawn_calls == []
+    finally:
+        task.cancel()
+        try:
+            await task
+        except asyncio.CancelledError:
+            pass
+        agent_mod._deep_check_result.clear()
+        agent_mod.DEEP_CHECK_INTERVAL_SEC = orig_interval
+        listener.close()
+        await listener.wait_closed()
+        x11_srv.close()
+        await x11_srv.wait_closed()
+        cdp_srv.close()
+        short_sock_dir.cleanup()

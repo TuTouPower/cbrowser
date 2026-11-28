@@ -55,6 +55,7 @@ def test_build_downloads_and_locks_all_images(tmp_path):
     images = json.loads((tmp_path / ".scratch/images.json").read_text())["images"]
     assert set(images) == set(ROLES)
     calls = log.read_text().splitlines()
-    assert sum(line.startswith("buildx build") for line in calls) == 6
+    assert sum(line.startswith("buildx build") for line in calls) == len(ROLES)
     assert sum("--build-context font_assets=" in line for line in calls) == 1
     assert any("caddy_runtime/Dockerfile" in line for line in calls)
+    assert any("network_policy_runtime/Dockerfile" in line for line in calls)

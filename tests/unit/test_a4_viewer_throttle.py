@@ -16,6 +16,9 @@ class _StubApi:
     async def get_profile_runtime(self, profile_id):
         return {"runtime_instance_id": "inst-1", "observed_state": "running"}
 
+    async def request_viewer_media(self, profile_id, *, active: bool = True):
+        return None
+
     async def close(self):
         return None
 

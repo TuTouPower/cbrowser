@@ -249,6 +249,15 @@ class DockerAdapter:
         network_timeout: float | None = None,
         engine_build: str | None = None,
         expected_binary_sha256: str | None = None,
+        sandbox_mem_limit: str | None = None,
+        sandbox_memswap_limit: str | None = None,
+        sandbox_pids_limit: int | None = None,
+        stream_mem_limit: str | None = None,
+        stream_memswap_limit: str | None = None,
+        stream_pids_limit: int | None = None,
+        policy_mem_limit: str | None = None,
+        policy_memswap_limit: str | None = None,
+        policy_pids_limit: int | None = None,
     ):
         self.validator = path_validator
         # t080 / ADR 029: typed volume-subpath mount planning.  The local
@@ -352,6 +361,85 @@ class DockerAdapter:
                 "Configured engine binary SHA-256 conflicts with approved ADR 021 artifact manifest"
             )
         self.expected_binary_sha256 = requested_sha or artifact.binary_sha256
+        # t113 AC-009: non-zero container hard limits per retained role.
+        # Standalone DockerAdapter construction always enforces concrete
+        # limits (never None/unlimited) and rejects zero or non-positive values.
+        def _require_mem_limit(explicit: str | None, *env_keys: str, default: str) -> str:
+            raw = explicit
+            if raw is None:
+                for key in env_keys:
+                    val = os.environ.get(key)
+                    if val is not None and val.strip():
+                        raw = val.strip()
+                        break
+            value = (raw or default).strip()
+            if value in ("0", "-1") or value.startswith("-"):
+                raise ValueError(f"Container memory limit must be non-zero positive: {value!r}")
+            return value
+
+        def _require_pids_limit(explicit: int | None, *env_keys: str, default: int) -> int:
+            if explicit is not None:
+                val = int(explicit)
+            else:
+                env_val = None
+                for key in env_keys:
+                    candidate = os.environ.get(key)
+                    if candidate is not None and candidate.strip():
+                        env_val = candidate.strip()
+                        break
+                val = int(env_val) if env_val is not None else default
+            if val <= 0:
+                raise ValueError(f"Container pids limit must be > 0, got {val}")
+            return val
+
+        self.sandbox_mem_limit = _require_mem_limit(
+            sandbox_mem_limit,
+            "CBROWSER_BROWSER_MEM_LIMIT",
+            "CBROWSER_SANDBOX_MEM_LIMIT",
+            default="2g",
+        )
+        self.sandbox_memswap_limit = _require_mem_limit(
+            sandbox_memswap_limit,
+            "CBROWSER_BROWSER_MEMSWAP_LIMIT",
+            "CBROWSER_SANDBOX_MEMSWAP_LIMIT",
+            default="2g",
+        )
+        self.sandbox_pids_limit = _require_pids_limit(
+            sandbox_pids_limit,
+            "CBROWSER_BROWSER_PIDS_LIMIT",
+            "CBROWSER_SANDBOX_PIDS_LIMIT",
+            default=512,
+        )
+        self.stream_mem_limit = _require_mem_limit(
+            stream_mem_limit,
+            "CBROWSER_STREAM_MEM_LIMIT",
+            default="512m",
+        )
+        self.stream_memswap_limit = _require_mem_limit(
+            stream_memswap_limit,
+            "CBROWSER_STREAM_MEMSWAP_LIMIT",
+            default="512m",
+        )
+        self.stream_pids_limit = _require_pids_limit(
+            stream_pids_limit,
+            "CBROWSER_STREAM_PIDS_LIMIT",
+            default=128,
+        )
+        self.policy_mem_limit = _require_mem_limit(
+            policy_mem_limit,
+            "CBROWSER_POLICY_MEM_LIMIT",
+            default="128m",
+        )
+        self.policy_memswap_limit = _require_mem_limit(
+            policy_memswap_limit,
+            "CBROWSER_POLICY_MEMSWAP_LIMIT",
+            default="128m",
+        )
+        self.policy_pids_limit = _require_pids_limit(
+            policy_pids_limit,
+            "CBROWSER_POLICY_PIDS_LIMIT",
+            default=32,
+        )
 
     def _prepare_policy_gate(
         self, profile_id: str, instance_id: str, role: str
@@ -629,6 +717,10 @@ class DockerAdapter:
                 cap_drop=["ALL"],
                 cap_add=["NET_ADMIN"],
                 security_opt=["no-new-privileges:true"],
+                shm_size="16m",
+                mem_limit=self.policy_mem_limit,
+                memswap_limit=self.policy_memswap_limit,
+                pids_limit=self.policy_pids_limit,
                 network_mode=f"container:{target.id}",
                 environment={
                     **policy_agent_environment(
@@ -2346,7 +2438,10 @@ with path.open('w') as output:
                 cap_drop=["ALL"],
                 security_opt=["no-new-privileges"],
                 ipc_mode="shareable",
-                shm_size="1g",
+                shm_size="512m",
+                mem_limit=self.sandbox_mem_limit,
+                memswap_limit=self.sandbox_memswap_limit,
+                pids_limit=self.sandbox_pids_limit,
                 network=net_name,
                 extra_hosts=extra_hosts,
                 restart_policy={"Name": "no"},
@@ -2597,6 +2692,9 @@ with path.open('w') as output:
                 security_opt=["no-new-privileges"],
                 hostname=browser_hostname,
                 ipc_mode=f"container:{browser_container_name}",
+                mem_limit=self.stream_mem_limit,
+                memswap_limit=self.stream_memswap_limit,
+                pids_limit=self.stream_pids_limit,
                 network=net_name,
                 networking_config={
                     net_name: self.client.api.create_endpoint_config(ipv4_address=stream_ip)

@@ -31,7 +31,11 @@ from e2e_volumes import (
     supervisor_volume_mounts,
 )
 from wait import poll_until
-from supervisor_recovery_probe.offline_fixture import sync_supervisor_state_notice
+from supervisor_recovery_probe.offline_fixture import (
+    sync_supervisor_state_notice,
+    wait_profile_started_via_intent,
+    wait_profile_stopped_via_intent,
+)
 from cbrowser.shared.endpoints import DEFAULT_GATEWAY_PORT
 from cbrowser.shared.viewer_grants import ViewerGrantAuthority
 from cbrowser.supervisor.storage_layout import volume_name
@@ -280,8 +284,9 @@ async def test_gateway_credentials_media_bridge_and_instance_fenced_lifecycle(
                 "CBROWSER_INSTANCE_ID": instance_id,
                 "CBROWSER_BROWSER_IMAGE": image("CBROWSER_RUNTIME_TEST_IMAGE"),
                 "CBROWSER_STREAM_IMAGE": image("CBROWSER_STREAM_TEST_IMAGE"),
-                "CBROWSER_NETWORK_POLICY_IMAGE": image(
-                    "CBROWSER_SUPERVISOR_TEST_IMAGE"
+                "CBROWSER_NETWORK_POLICY_IMAGE": (
+                    os.environ.get("CBROWSER_NETWORK_POLICY_IMAGE")
+                    or image("CBROWSER_SUPERVISOR_TEST_IMAGE")
                 ),
                 "CBROWSER_UDP_MUX_MIN_PORT": os.environ.get(
                     "CBROWSER_E2E_UDP_BASE", "30000"
@@ -299,6 +304,7 @@ async def test_gateway_credentials_media_bridge_and_instance_fenced_lifecycle(
                 "CBROWSER_GEOIP_CACHE": "/data/engine-cache/geoip",
                 "CBROWSER_FONTS_DIR": "/fonts",
                 "CBROWSER_MANAGE_OWNERSHIP": "1",
+                "CBROWSER_STREAM_IDLE_GRACE_SEC": "600",
             },
             mounts=sup_mounts,
             ports={"8005/tcp": ("127.0.0.1", None)},
@@ -369,19 +375,17 @@ async def test_gateway_credentials_media_bridge_and_instance_fenced_lifecycle(
                         f"/api/v1/profiles/{profile}/runtime/desired-state",
                         json={"desired_state": "running"},
                     )
-                ).status_code == 200
+                ).status_code == 202
             await sync_supervisor_state_notice(api_http, sup_http, api_headers=headers)
             ordered = sorted(profiles)
-            started = await asyncio.gather(
-                *[
-                    sup_http.post(
-                        "/supervisor/v1/profiles/start",
-                        json={"profile_id": profile, "config_version": 1, "profile_number": profile_numbers[profile]},
-                    )
-                    for profile in ordered
-                ]
-            )
-            if not all(response.status_code == 200 for response in started):
+            try:
+                sessions = await asyncio.gather(
+                    *[
+                        wait_profile_started_via_intent(sup_http, client, profile)
+                        for profile in ordered
+                    ]
+                )
+            except TimeoutError as exc:
                 supervisor.reload()
                 api.reload()
                 sup_logs = supervisor.logs(tail=200).decode(
@@ -389,31 +393,59 @@ async def test_gateway_credentials_media_bridge_and_instance_fenced_lifecycle(
                 )
                 api_logs = api.logs(tail=200).decode("utf-8", errors="replace")
                 pytest.fail(
-                    "concurrent profile start failed: "
-                    + repr([response.text for response in started])
+                    f"concurrent profile start failed: {exc}"
                     + "\n--- supervisor logs ---\n"
                     + sup_logs
                     + "\n--- api logs ---\n"
                     + api_logs
                 )
-            sessions = [response.json() for response in started]
             assert len({session["udp_mux_port"] for session in sessions}) == 2
+            assert all(session["stream_container"] is None for session in sessions)
+
+            async def _demand_stream(pid: str) -> str:
+                d_resp = await sup_http.post(
+                    f"/supervisor/v1/profiles/{pid}/consumer-demand",
+                    json={"viewer_handshake": True, "active": True},
+                )
+                assert d_resp.status_code == 200, d_resp.text
+                async def _stream_cid() -> str | None:
+                    r = await sup_http.get(f"/supervisor/v1/profiles/{pid}/status")
+                    if r.status_code == 200:
+                        return r.json().get("stream_container_id")
+                    return None
+                cid = await poll_until(
+                    _stream_cid,
+                    lambda v: bool(v),
+                    timeout=30.0,
+                    interval=0.25,
+                    description=f"stream_container_id for {pid}",
+                )
+                return await asyncio.to_thread(lambda c=cid: client.containers.get(c).name)
+
+            for profile, session in zip(ordered, sessions):
+                session["stream_container"] = await _demand_stream(profile)
             duplicates = await asyncio.gather(
                 *[
-                    sup_http.post(
-                        "/supervisor/v1/profiles/start",
-                        json={"profile_id": ordered[1], "config_version": 1, "profile_number": profile_numbers[ordered[1]]},
+                    api_http.patch(
+                        f"/api/v1/profiles/{ordered[1]}/runtime/desired-state",
+                        json={"desired_state": "running"},
                     )
                     for _ in range(3)
                 ]
             )
-            assert all(response.status_code == 200 for response in duplicates)
-            assert {
-                (body["runtime_instance_id"], body["browser_container"])
-                for body in (response.json() for response in duplicates)
-            } == {
-                (sessions[1]["runtime_instance_id"], sessions[1]["browser_container"])
-            }
+            assert all(response.status_code == 202 for response in duplicates)
+            await sync_supervisor_state_notice(api_http, sup_http, api_headers=headers)
+            assert (await sup_http.post("/supervisor/v1/reconcile")).status_code == 200
+            dup_status = await sup_http.get(f"/supervisor/v1/profiles/{ordered[1]}/status")
+            assert dup_status.status_code == 200
+            dup_body = dup_status.json()
+            assert (
+                dup_body["runtime_instance_id"],
+                dup_body["browser_container_id"],
+            ) == (
+                sessions[1]["runtime_instance_id"],
+                sessions[1]["browser_container_id"],
+            )
             owned = client.containers.list(
                 all=True,
                 filters={"label": f"com.cbrowser.profile-id={ordered[1]}"},
@@ -637,14 +669,6 @@ sys.stdout.write(json.dumps(result))
                 json={"desired_state": "stopped"},
             )
             await sync_supervisor_state_notice(api_http, sup_http, api_headers=headers)
-            stop_body = {
-                "profile_id": target,
-                "runtime_instance_id": old["runtime_instance_id"],
-                "operation_id": "graph_stop",
-            }
-            stop_task = asyncio.create_task(
-                sup_http.post("/supervisor/v1/profiles/stop", json=stop_body)
-            )
             close_received = False
             for _ in range(150):
                 message = await viewer.receive(timeout=15)
@@ -659,22 +683,16 @@ sys.stdout.write(json.dumps(result))
             for name in (old["browser_container"], old["stream_container"]):
                 assert client.containers.get(name).status == "running"
             await viewer.close()
-            assert (await stop_task).status_code == 200
+            await wait_profile_stopped_via_intent(sup_http, client, target)
             await api_http.patch(
                 f"/api/v1/profiles/{target}/runtime/desired-state",
                 json={"desired_state": "running"},
             )
             await sync_supervisor_state_notice(api_http, sup_http, api_headers=headers)
-            replacement = await sup_http.post(
-                "/supervisor/v1/profiles/start",
-                json={"profile_id": target, "config_version": 1, "profile_number": profile_numbers[target]},
-            )
-            assert replacement.status_code == 200
-            current = replacement.json()
+            current = await wait_profile_started_via_intent(sup_http, client, target)
             assert current["runtime_instance_id"] != old["runtime_instance_id"]
-            assert (
-                await sup_http.post("/supervisor/v1/profiles/stop", json=stop_body)
-            ).status_code == 200
+            assert current["stream_container"] is None
+            current["stream_container"] = await _demand_stream(target)
             assert (
                 client.containers.get(current["browser_container"]).status == "running"
             )

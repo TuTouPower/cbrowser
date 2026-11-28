@@ -325,3 +325,35 @@ def free_udp_port_span(
             for sock in sockets:
                 sock.close()
     raise RuntimeError("No free consecutive UDP port range found")
+
+
+def select_free_e2e_udp_base(
+    *,
+    preferred: int = 30000,
+    span: int = 5000,
+    is_free: Callable[[int], bool] | None = None,
+) -> int:
+    """Return ``preferred`` when unoccupied, else the first free fallback UDP base."""
+    import socket
+
+    def _default_is_free(port: int) -> bool:
+        sock = socket.socket(socket.AF_INET, socket.SOCK_DGRAM)
+        try:
+            sock.bind(("127.0.0.1", port))
+            return True
+        except OSError:
+            return False
+        finally:
+            sock.close()
+
+    probe = is_free or _default_is_free
+    seen: set[int] = set()
+    candidates: list[int] = []
+    for cand in (preferred, 40000, 45000, 50000, 55000, 35000):
+        if cand not in seen and cand + span <= 65536:
+            seen.add(cand)
+            candidates.append(cand)
+    for cand in candidates:
+        if all(probe(port) for port in range(cand, cand + span)):
+            return cand
+    raise RuntimeError("No free E2E UDP base range found")

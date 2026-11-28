@@ -701,3 +701,36 @@ async def test_two_profiles_share_one_set_without_reverification(
         assert set_id == result["set_id"]
         assert "arial.ttf" not in missing
     assert calls == []
+
+
+@pytest.mark.asyncio
+async def test_t113_import_font_set_and_adopt_stream_without_read_bytes(
+    db_context, tmp_path: Path, monkeypatch
+) -> None:
+    """t113 AC-010: font import and first catalog adoption stream multi-MiB files
+    in chunks rather than calling Path.read_bytes()."""
+    source_dir = tmp_path / "src_big"
+    source_dir.mkdir(parents=True, exist_ok=True)
+    # Write a 2.5 MiB dummy font asset to cross the 1 MiB chunk boundary cleanly.
+    big_ttf = source_dir / "arial.ttf"
+    big_ttf.write_bytes(b"FONT" * (650 * 1024))
+    for name in ("cour.ttf", "times.ttf", "verdana.ttf"):
+        (source_dir / name).write_bytes(f"font-{name}".encode())
+
+    orig_read_bytes = Path.read_bytes
+
+    def guarded_read_bytes(self: Path) -> bytes:
+        if self.suffix == ".ttf":
+            raise AssertionError(f"Whole-file read_bytes prohibited on {self}")
+        return orig_read_bytes(self)
+
+    monkeypatch.setattr(Path, "read_bytes", guarded_read_bytes)
+
+    root = tmp_path / "fonts_streamed"
+    result = import_font_set("windows", [str(source_dir)], "v1", root=str(root))
+    set_id = result["set_id"]
+    catalog = _catalog(db_context, root)
+    await catalog.adopt_all()
+    record = await catalog.get_asset("windows", set_id)
+    assert record is not None and record.verified is True
+    assert (Path(result["dir"]) / "arial.ttf").stat().st_size == big_ttf.stat().st_size

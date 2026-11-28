@@ -132,6 +132,11 @@ class FakeGatewayApiClient:
         info = self.profile_runtimes.get(profile_id)
         return dict(info) if info is not None else None
 
+    async def request_viewer_media(
+        self, profile_id: str, *, active: bool = True
+    ) -> dict[str, Any] | None:
+        return None
+
     async def close(self) -> None:
         if self.runtime_lookup is not None:
             await self.runtime_lookup.close()

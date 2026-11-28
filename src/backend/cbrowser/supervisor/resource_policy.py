@@ -536,11 +536,16 @@ class ResourcePolicyService:
             state.foreground_viewers = has_foreground_viewers
         now_wall = time.time()
         if not state.foreground_viewers:
+            # t113 AC-008: with no viewer and no active automation the
+            # profile is a background workload — apply the low FPS cap and
+            # mark it throttled. Recovery is automatic: the next evaluation
+            # with a foreground viewer takes the branch below and lifts the
+            # cap, so "有 Viewer 时恢复" is an observable state transition.
             decision = ProfileQuotaDecision(
                 profile_id,
-                None,
-                False,
-                "nominal_background",
+                self.config.throttled_fps_cap,
+                True,
+                "background_throttled",
                 0.0,
                 0.0,
                 0,

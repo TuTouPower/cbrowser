@@ -46,6 +46,9 @@ class MediaTopologyHarness(FrontendAppTopologyHarness):
     prefix_base = "t007_media"
     test_label = "t007-media"
 
+    def supervisor_environment_extra(self) -> dict[str, str]:
+        return {"CBROWSER_STREAM_IDLE_GRACE_SEC": "600"}
+
 
 IFRAME_SELECTOR = 'iframe[data-testid="sess-iframe"]'
 

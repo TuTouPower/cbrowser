@@ -309,6 +309,7 @@ def create_app(
         )
         auth_service = AuthService(session_maker)
         app.state.auth_service = auth_service
+        app.state.profile_service = service
         app.dependency_overrides[get_auth_service] = lambda: auth_service
         app.dependency_overrides[get_profile_service] = lambda: service
 

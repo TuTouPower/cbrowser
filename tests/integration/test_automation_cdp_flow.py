@@ -159,6 +159,36 @@ async def test_automation_token_reaches_agent_uds_through_supervisor() -> None:
             )
             token_response.raise_for_status()
             raw_token = token_response.json()["token"]
+            # NOTE (t113 Round 4 f025): automation CDP rejects stopped/manual
+            # profiles at API precheck; mark DB runtime running to match mock i1.
+            sup_headers = {"Authorization": f"Bearer {supervisor_token}"}
+            assert (
+                await client.patch(
+                    f"/api/v1/profiles/{profile_id}/runtime/desired-state",
+                    json={"desired_state": "running"},
+                    headers=headers,
+                )
+            ).status_code == 202
+            assert (
+                await client.post(
+                    "/api/v1/internal/supervisor/runtimes/bind",
+                    params={"profile_id": profile_id},
+                    json={"runtime_instance_id": "i1", "config_version": 1},
+                    headers=sup_headers,
+                )
+            ).status_code == 200
+            assert (
+                await client.post(
+                    "/api/v1/internal/supervisor/runtimes/observed",
+                    params={"profile_id": profile_id},
+                    json={
+                        "runtime_instance_id": "i1",
+                        "observed_state": "running",
+                        "config_version": 1,
+                    },
+                    headers=sup_headers,
+                )
+            ).status_code == 200
 
         runtime = root / "runtime" / profile_id
         runtime.mkdir(parents=True)

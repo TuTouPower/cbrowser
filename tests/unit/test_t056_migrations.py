@@ -419,10 +419,15 @@ def test_fresh_db_schema_matches_golden_after_t103(
     # t112: intent_generation is an additional forward migration column;
     # normalize both so the remaining golden diff stays exact.
     assert "intent_generation INTEGER DEFAULT '0' NOT NULL" in runtime_sql
+    # t113: desired_state_source is an additional forward migration column;
+    # normalize so the remaining golden diff stays exact.
+    assert "desired_state_source VARCHAR(32) DEFAULT 'manual' NOT NULL" in runtime_sql
     assert runtime_sql.replace(
         ", state_revision INTEGER DEFAULT '0' NOT NULL", ""
     ).replace(
         ", intent_generation INTEGER DEFAULT '0' NOT NULL", ""
+    ).replace(
+        ", desired_state_source VARCHAR(32) DEFAULT 'manual' NOT NULL", ""
     ) == before[("table", "profile_runtimes")]
     before_lines = _normalized_sql_lines(before[("table", "profiles")])
     after_lines = _normalized_sql_lines(after[("table", "profiles")])

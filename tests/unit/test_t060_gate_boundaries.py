@@ -323,11 +323,21 @@ async def test_local_topology_profile_does_not_require_public_geoip(monkeypatch)
         if request.url.path == "/api/v1/profiles":
             requests.append(json.loads(request.content))
             return httpx.Response(201, json={"id": "profile", "display_number": 1})
-        if request.url.path == "/supervisor/v1/profiles/start":
-            return httpx.Response(200, json={
-                "runtime_instance_id": "instance", "browser_container": "browser",
-                "stream_container": "stream", "udp_mux_port": 30000,
-            })
+        if request.url.path == "/api/v1/profiles/profile/runtime/desired-state":
+            return httpx.Response(202, json={"desired_state": "running"})
+        if request.url.path == "/supervisor/v1/profiles/profile/status":
+            return httpx.Response(
+                200,
+                json={
+                    "observed_state": "running",
+                    "runtime_instance_id": "instance",
+                    "browser_container_id": "b_cid",
+                    "stream_container_id": "s_cid",
+                    "udp_mux_port": 30000,
+                },
+            )
+        if request.url.path == "/api/v1/internal/gateway/profiles/profile/runtime":
+            return httpx.Response(200, json={"observed_state": "running"})
         return httpx.Response(200, json={"observed_state": "running"})
 
     client_type = httpx.AsyncClient
@@ -336,6 +346,11 @@ async def test_local_topology_profile_does_not_require_public_geoip(monkeypatch)
         lambda **kwargs: client_type(**kwargs, transport=httpx.MockTransport(respond)),
     )
     harness = object.__new__(GatewayTopologyHarness)
+    harness.prefix = "t060-test"
+    harness.stream_idle_grace_sec = None
+    container_mock = Mock()
+    container_mock.name = "browser"
+    harness.docker_client = Mock(containers=Mock(get=Mock(return_value=container_mock)))
     harness.gateway_container = Mock(status="running", attrs={
         "NetworkSettings": {"Ports": {"18080/tcp": [{"HostPort": "18080"}]}}
     })

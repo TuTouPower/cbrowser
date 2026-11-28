@@ -22,5 +22,5 @@ def test_manifest_accepts_only_complete_pinned_images(tmp_path, mode, ref):
 
     del images["stream"]
     path.write_text(json.dumps({"images": images}))
-    with pytest.raises(ValueError, match="exactly the six"):
+    with pytest.raises(ValueError, match="all 7 service roles"):
         read_images(path, mode)

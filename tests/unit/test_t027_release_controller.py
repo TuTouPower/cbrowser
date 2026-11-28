@@ -288,7 +288,7 @@ def _make_fake_repo(tmp_path: Path, *, with_admin: bool = True) -> Path:
         ROOT / "src" / "backend" / "migrations",
         repo / "src" / "backend" / "migrations",
     )
-    roles = ("api", "browser", "caddy", "gateway", "stream", "supervisor")
+    roles = ("api", "browser", "caddy", "gateway", "network_policy", "stream", "supervisor")
     images = {role: "sha256:" + hashlib.sha256(role.encode()).hexdigest() for role in roles}
     (repo / ".scratch").mkdir()
     (repo / ".scratch/images.json").write_text(json.dumps({"images": images}))
@@ -411,6 +411,7 @@ def test_deploy_consumes_local_manifest_without_building(tmp_path: Path) -> None
         "browser",
         "caddy",
         "gateway",
+        "network_policy",
         "stream",
         "supervisor",
     ]
@@ -430,6 +431,7 @@ def test_deploy_consumes_local_manifest_without_building(tmp_path: Path) -> None
         "CBROWSER_SUPERVISOR_IMAGE",
         "CBROWSER_BROWSER_IMAGE",
         "CBROWSER_STREAM_IMAGE",
+        "CBROWSER_NETWORK_POLICY_IMAGE",
         "CBROWSER_CADDY_IMAGE",
     ):
         assert f"{var}=sha256:" in env_text

@@ -70,7 +70,9 @@
             "release_attendant",
             "list_attendant_dialogs",
             "answer_attendant_dialog",
-            "preview_policy"
+            "preview_policy",
+            "preview_interest",
+            "consumer_state"
           ],
           "title": "Action",
           "type": "string"

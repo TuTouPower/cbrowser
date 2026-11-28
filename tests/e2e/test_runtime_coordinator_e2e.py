@@ -46,24 +46,20 @@ async def test_runtime_coordinator_docker_e2e(tmp_path: Path):
             assert patch_resp.status_code == 202
             assert patch_resp.json()["desired_state"] == "running"
 
-            # Wait for Browser and Stream containers to actually appear in Docker
+            # Wait for Browser container in t113 pure-browser default mode (Stream stays on-demand)
             await wait_until(
-                lambda: harness.container_names(profile_id) is not None,
+                lambda: harness.browser_container_name(profile_id) is not None,
                 timeout=180.0,
                 interval=0.5,
-                description=f"runtime containers for profile {profile_id}",
+                description=f"browser container for profile {profile_id}",
             )
-            names = harness.container_names(profile_id)
-            assert names is not None
-            browser_c_name, stream_c_name = names
+            browser_c_name = harness.browser_container_name(profile_id)
+            assert browser_c_name is not None
             assert (
                 harness.docker_client.containers.get(browser_c_name).status
                 == "running"
             )
-            assert (
-                harness.docker_client.containers.get(stream_c_name).status
-                == "running"
-            )
+            assert harness.container_presence(profile_id)["stream"] is False
 
             # Verify API runtime status reports running
             rt = await harness.wait_runtime(

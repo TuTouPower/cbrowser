@@ -139,26 +139,32 @@ class FrontendAppTopologyHarness(FrontendTopologyHarness):
             all=True, filters={"label": f"com.cbrowser.profile-id={profile_id}"},
         )
 
+    def role_container_names(self, profile_id: str) -> dict[str, str]:
+        """Return existing {role: container_name} for a profile (including policy-agent)."""
+        found: dict[str, str] = {}
+        raw_containers = self.docker_client.api.containers(
+            all=True,
+            filters={"label": f"com.cbrowser.profile-id={profile_id}"},
+        )
+        for c_dict in raw_containers:
+            labels = c_dict.get("Labels") or {}
+            role = labels.get("com.cbrowser.role")
+            names = c_dict.get("Names") or []
+            if role and names:
+                found[role] = names[0].lstrip("/")
+        return found
+
+    def browser_container_name(self, profile_id: str) -> str | None:
+        """Return only the Browser container name if present (pure-browser mode safe)."""
+        return self.role_container_names(profile_id).get("browser")
+
     def container_names(self, profile_id: str) -> tuple[str, str] | None:
         """Returns (browser, stream) container names for a profile, if bound.
 
         Uses atomic GET /containers/json API directly to eliminate TOCTOU NotFound
         races when containers are in the middle of being stopped or removed.
         """
-        found: dict[str, str] = {}
-        raw_containers = self.docker_client.api.containers(
-            all=True,
-            filters={"label": f"com.cbrowser.profile-id={profile_id}"},
-        )
-
-        for c_dict in raw_containers:
-            labels = c_dict.get("Labels") or {}
-            role = labels.get("com.cbrowser.role")
-            if role in ("browser", "stream"):
-                names = c_dict.get("Names") or []
-                if names:
-                    clean_name = names[0].lstrip("/")
-                    found[role] = clean_name
+        found = self.role_container_names(profile_id)
         if "browser" in found and "stream" in found:
             return found["browser"], found["stream"]
         return None

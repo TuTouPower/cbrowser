@@ -170,7 +170,9 @@ async def test_whole_browser_preview_switches_tabs_and_preserves_http_contract(
     harness = GatewayTopologyHarness(tmp_path)
     try:
         await harness.start()
-        profile = await harness.create_and_start_profile("preview_capture")
+        profile = await harness.create_and_start_profile(
+            "preview_capture", demand_stream=False
+        )
         profile_id, container = profile["profile_id"], profile["browser_container"]
         headers = await harness.login_api()
         first = await asyncio.to_thread(
@@ -286,7 +288,9 @@ async def test_profile_preview_revocation_retention_and_page_invariance(
     harness = GatewayTopologyHarness(tmp_path)
     try:
         await harness.start()
-        profile = await harness.create_and_start_profile("preview_lifecycle")
+        profile = await harness.create_and_start_profile(
+            "preview_lifecycle", demand_stream=False
+        )
         profile_id = profile["profile_id"]
         container = profile["browser_container"]
         headers = await harness.login_api()

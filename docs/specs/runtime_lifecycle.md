@@ -1,7 +1,7 @@
 ---
 slug: runtime_lifecycle
 status: active
-tasks: [baseline, t075, t076, t078, t082, t083, t091, t097, t098, t107, t112]
+tasks: [baseline, t075, t076, t078, t082, t083, t091, t097, t098, t107, t112, t113]
 ---
 # 需求规范：Runtime 生命周期协调
 
@@ -116,3 +116,10 @@ Gateway 与 Supervisor 的双向依赖已删除：端点/Origin、Agent 凭证�
 
 - 有代理的 Profile 启动时，Supervisor 把 `proxy_credentials.json`（0600，secret 目录）以只读挂载进 Browser；Runner 校验绑定快照的 `credential_revision`，不符即失败封闭、Browser 不启动。凭据文件缺失、字段非法或修订漂移都不猜默认值。
 - Browser 与 Supervisor 共享同一出站规划 `cbrowser/shared/egress_plan.py`：Browser 将规范化代理 URL 传入 CloakBrowser SDK `proxy=`（支持 `http`/`https`/`socks5` 认证与 `geoip=True` 同路路由，ADR 038 替代 ADR 037 手写 `--proxy-server`）并启用 QUIC/WebRTC 加固参数；Supervisor 对有代理 Browser 强制施加双栈 `OUTPUT -j DROP`（`proxy_enforced=True`），启动顺序为网络 → Browser → Stream，巡检发现策略退化即 `fail_close_container`。无独立凭据容器，停止与 teardown 只清理 Browser/Stream 两个沙箱容器。
+
+## 消费者感知资源生命周期与按需收敛（t113）
+
+- **统一消费者感知模型**：以合法 Viewer 请求/在途握手、活跃 WebRTC consumer、自动化会话（含 UDS 代理与接续中租约）与按 Profile 预览观察者作为唯一消费者信号源，驱动探针、按需媒体、预览抓拍、后台渲染节流与空闲休眠；消费者状态未知时保护性阻止误休眠。
+- **休眠与唤醒边界**：默认启用空闲休眠（`CBROWSER_IDLE_SLEEP=1`，默认阈值 `CBROWSER_IDLE_SLEEP_THRESHOLD=900`）。超时无任何消费者时写入 `desired_state="stopped"` 与 `desired_state_source="idle_sleep"`；合法 Viewer 媒体需求（`request_viewer_media`）或自动化连接请求按新代次写入 `desired_state="running"` 与 `desired_state_source="wake"`；用户手动启停置 `desired_state_source="manual"` 且优先于自动休眠，宽限期新需求到达即重置计时。
+- **按需媒体与「纯浏览器就绪」**：默认启用按需媒体（`CBROWSER_STREAM_ON_DEMAND=1`、`CBROWSER_STREAM_IDLE_GRACE_SEC=30`）。Browser + Policy Agent 就绪即构成 `observed_state="running"`，零 Viewer 时不常驻 Stream 容器；首个合法请求在 `_stream_lock` 下按实例 singleflight 触发 `_replace_stream_only` 拉起 Stream，空闲断开超宽限期后拆除 Stream 并回收 UDP mux 端口；空闲销毁不触发稳态自愈拉起，Monitor 重启保持无需求态。
+- **单进程运行时、极简策略镜像与容器硬限**：Browser 容器移除 Node Playwright 驱动，运行器与 UDS Agent 合并为 `cbrowser.runtime_agent.merged_runtime`，探针存活检查零 fork、深度自检 60s 低频后台化；Policy Agent 改用精简 `network_policy` 镜像并按 browser / stream / policy-agent 三角色施加可配置的 `mem_limit`、`memswap_limit`、`pids_limit` 硬限与控制面/运行面 `MALLOC_ARENA_MAX=2`。

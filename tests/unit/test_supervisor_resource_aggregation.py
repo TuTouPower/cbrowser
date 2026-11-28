@@ -63,11 +63,16 @@ def test_host_recovery_releases_its_own_quota():
     assert policy.get_decision("profile").max_fps_cap is None
 
 
-def test_host_updates_preserve_background_visibility():
+# NOTE (t113 AC-008): retired test_host_updates_preserve_background_visibility
+# because pre-t113 expected zero-viewer background max_fps_cap to remain None;
+# replaced below with exact background cap preservation assertion.
+def test_t113_host_updates_preserve_background_throttled_cap():
     policy = service()
     policy.evaluate_profile("profile", has_foreground_viewers=False)
     hot_host(policy)
-    assert policy.get_decision("profile").max_fps_cap is None
+    decision = policy.get_decision("profile")
+    assert decision.is_throttled is True
+    assert decision.max_fps_cap == policy.config.throttled_fps_cap
 
 
 def stats(step, used):

@@ -1275,6 +1275,11 @@ class ProfileRepository:
                 or runtime.runtime_instance_id != runtime_instance_id
             ):
                 return False
+            # t113 AC-002: monotonic watermark — a late/retried report of
+            # an older frame must not move the timestamp backwards.
+            current = runtime.preview_captured_at
+            if current is not None and captured_at < current:
+                return True  # already persisted a newer frame; idempotent ACK
             runtime.preview_captured_at = captured_at
             return True
 
@@ -1363,20 +1368,34 @@ class ProfileRepository:
                 m.runtime_instance_id = None
                 if reason == "normal_exit" and m.desired_state == "running":
                     m.desired_state = "stopped"
+                    m.desired_state_source = "manual"
                     m.failure_count = 0
             m.updated_at = now
             return await self._runtime_with_number(session, m)
 
     async def set_desired_state(
-        self, profile_id: str, desired_state: str, *, operation_id: str | None = None
+        self,
+        profile_id: str,
+        desired_state: str,
+        *,
+        operation_id: str | None = None,
+        source: str = "manual",
+        expected_intent_generation: int | None = None,
     ) -> ProfileRuntime | None:
-        """User sets intent.
+        """Set desired state with explicit intent provenance (manual/idle_sleep/wake).
 
         Replay of same operation_id returns state without resetting failures.
+        Manual stop always takes priority over idle_sleep, and an in-flight
+        idle_sleep fenced by ``expected_intent_generation`` never overrides a
+        newer manual start.
         """
+        if source not in ("manual", "idle_sleep", "wake"):
+            raise ValueError(f"Unsupported desired_state source: {source!r}")
         now = utc_now_iso()
         sig_hash = _hash_request(
-            "set_desired_state", profile_id, {"desired_state": desired_state}
+            "set_desired_state",
+            profile_id,
+            {"desired_state": desired_state, "source": source},
         )
 
         async with self._session_maker() as session, write_transaction(session):
@@ -1400,11 +1419,39 @@ class ProfileRepository:
                         action="set_desired_state",
                         actor="system",
                         details=json.dumps(
-                            {"sig_hash": sig_hash, "desired_state": desired_state}
+                            {
+                                "sig_hash": sig_hash,
+                                "desired_state": desired_state,
+                                "source": source,
+                            }
                         ),
                         created_at=now,
                     )
                 )
+
+            if source == "idle_sleep":
+                if (
+                    expected_intent_generation is not None
+                    and (m.intent_generation or 0) != expected_intent_generation
+                ):
+                    return await self._runtime_with_number(session, m)
+                if (
+                    m.desired_state == "stopped"
+                    and getattr(m, "desired_state_source", "manual") == "manual"
+                ):
+                    return await self._runtime_with_number(session, m)
+            elif source == "wake":
+                if (
+                    desired_state != "running"
+                    or m.desired_state != "stopped"
+                    or getattr(m, "desired_state_source", "manual") != "idle_sleep"
+                ):
+                    return await self._runtime_with_number(session, m)
+                if (
+                    expected_intent_generation is not None
+                    and (m.intent_generation or 0) != expected_intent_generation
+                ):
+                    return await self._runtime_with_number(session, m)
 
             # Fresh manual user intent: an errored profile with no bound
             # instance converges to stopped when the user asks it to stop
@@ -1412,6 +1459,7 @@ class ProfileRepository:
             if m.desired_state != desired_state:
                 m.intent_generation = (m.intent_generation or 0) + 1
             m.desired_state = desired_state
+            m.desired_state_source = source
             if desired_state == "running":
                 m.failure_count = 0
                 m.restart_blocked = False
@@ -1537,6 +1585,7 @@ class ProfileRepository:
             preview_captured_at=m.preview_captured_at,
             state_revision=m.state_revision or 0,
             intent_generation=m.intent_generation or 0,
+            desired_state_source=getattr(m, "desired_state_source", "manual"),
             updated_at=m.updated_at,
         )
 
