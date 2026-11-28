@@ -105,21 +105,3 @@ async def test_supervisor_404_is_unified_error(tmp_path: Path) -> None:
         assert "detail" not in body
 
 
-@pytest.mark.asyncio
-async def test_supervisor_422_is_unified_error(tmp_path: Path) -> None:
-    token = secrets.token_urlsafe(32)
-    app = _supervisor_app(tmp_path, token)
-    async with httpx.AsyncClient(
-        transport=httpx.ASGITransport(app=app), base_url="http://supervisor"
-    ) as client:
-        invalid = await client.post(
-            "/supervisor/v1/profiles/start",
-            json={},
-            headers={"Authorization": f"Bearer {token}"},
-        )
-        assert invalid.status_code == 422
-        body = invalid.json()
-        assert body["error"] == "validation_error"
-        assert isinstance(body["message"], str) and body["message"]
-        assert isinstance(body["details"], list) and body["details"]
-        assert "detail" not in body

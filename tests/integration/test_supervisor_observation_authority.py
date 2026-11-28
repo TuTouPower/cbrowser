@@ -77,7 +77,7 @@ async def test_lifecycle_journal_from_real_subprocess_reports_error(
             f"/api/v1/profiles/{profile}/runtime/desired-state",
             json={"desired_state": "running"},
         ).status_code
-        == 200
+        == 202
     )
     _bind(server, token, profile, "inst_dead")
     data_root = tmp_path / "supervisor-data"

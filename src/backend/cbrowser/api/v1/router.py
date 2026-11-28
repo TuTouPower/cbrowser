@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import logging
 import re
+import uuid
 from typing import Annotated, Any
 
 from cbrowser.domain.models import AuthenticatedSession
@@ -75,7 +76,7 @@ from cbrowser.services.profile_service import (
     StaleInstanceError,
 )
 from cbrowser.services.control_service import ProfileControlService
-from fastapi import APIRouter, Depends, Header, HTTPException, Query, Request, status
+from fastapi import APIRouter, Depends, Header, HTTPException, Query, Request, Response, status
 from fastapi.responses import StreamingResponse
 
 logger = logging.getLogger("cbrowser.api.v1.router")
@@ -996,7 +997,20 @@ async def retry_profile_search_defaults(
 @profile_router.patch(
     "/profiles/{profile_id}/runtime/desired-state",
     response_model=ProfileRuntimeResponse,
+    status_code=status.HTTP_202_ACCEPTED,
     responses={
+        status.HTTP_202_ACCEPTED: {
+            "headers": {
+                "X-Cbrowser-Intent-Generation": {
+                    "description": "Monotonic intent generation",
+                    "schema": {"type": "integer"},
+                },
+                "X-Cbrowser-Operation-Id": {
+                    "description": "Idempotency key of the accepted intent",
+                    "schema": {"type": "string"},
+                },
+            },
+        },
         status.HTTP_404_NOT_FOUND: {
             "model": ErrorResponse,
             "description": "Profile not found",
@@ -1019,12 +1033,15 @@ async def set_desired_state(
     profile_id: str,
     payload: RuntimeDesiredStateRequest,
     request: Request,
+    response: Response,
     service: Annotated[ProfileService, Depends(get_profile_service)],
     idempotency_key: Annotated[str | None, Header(alias="Idempotency-Key")] = None,
     x_operation_id: Annotated[str | None, Header(alias="X-Operation-ID")] = None,
     operation_id: Annotated[str | None, Query()] = None,
 ):
     op_id = resolve_operation_id(idempotency_key, x_operation_id, operation_id)
+    if op_id is None:
+        op_id = f"intent_{profile_id}_{uuid.uuid4().hex[:12]}"
     try:
         rt = await service.set_desired_state(
             profile_id, payload.desired_state, operation_id=op_id
@@ -1033,6 +1050,10 @@ async def set_desired_state(
         if coord:
             coord.publish_profile_change_later(profile_id)
             coord.trigger_reconcile(profile_id)
+        response.headers["X-Cbrowser-Intent-Generation"] = str(
+            rt.state_revision
+        )
+        response.headers["X-Cbrowser-Operation-Id"] = op_id
         return await runtime_view(service, profile_id, rt, coord)
     except ProfileNotFoundError:
         raise HTTPException(
@@ -1044,7 +1065,20 @@ async def set_desired_state(
 @profile_router.post(
     "/profiles/{profile_id}/stop",
     response_model=ProfileRuntimeResponse,
+    status_code=status.HTTP_202_ACCEPTED,
     responses={
+        status.HTTP_202_ACCEPTED: {
+            "headers": {
+                "X-Cbrowser-Intent-Generation": {
+                    "description": "Monotonic intent generation",
+                    "schema": {"type": "integer"},
+                },
+                "X-Cbrowser-Operation-Id": {
+                    "description": "Idempotency key of the accepted intent",
+                    "schema": {"type": "string"},
+                },
+            },
+        },
         status.HTTP_404_NOT_FOUND: {
             "model": ErrorResponse,
             "description": "Profile not found",
@@ -1062,18 +1096,25 @@ async def set_desired_state(
 async def stop_profile(
     profile_id: str,
     request: Request,
+    response: Response,
     service: Annotated[ProfileService, Depends(get_profile_service)],
     idempotency_key: Annotated[str | None, Header(alias="Idempotency-Key")] = None,
     x_operation_id: Annotated[str | None, Header(alias="X-Operation-ID")] = None,
     operation_id: Annotated[str | None, Query()] = None,
 ):
     op_id = resolve_operation_id(idempotency_key, x_operation_id, operation_id)
+    if op_id is None:
+        op_id = f"intent_{profile_id}_{uuid.uuid4().hex[:12]}"
     try:
         rt = await service.set_desired_state(profile_id, "stopped", operation_id=op_id)
         coord = getattr(request.app.state, "coordinator", None)
         if coord:
             coord.publish_profile_change_later(profile_id)
             coord.trigger_reconcile(profile_id)
+        response.headers["X-Cbrowser-Intent-Generation"] = str(
+            rt.state_revision
+        )
+        response.headers["X-Cbrowser-Operation-Id"] = op_id
         return await runtime_view(service, profile_id, rt, coord)
     except ProfileNotFoundError:
         raise HTTPException(

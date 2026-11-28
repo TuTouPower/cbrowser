@@ -43,7 +43,7 @@ async def test_runtime_coordinator_docker_e2e(tmp_path: Path):
                 f"/api/v1/profiles/{profile_id}/runtime/desired-state",
                 json={"desired_state": "running"},
             )
-            assert patch_resp.status_code == 200
+            assert patch_resp.status_code == 202
             assert patch_resp.json()["desired_state"] == "running"
 
             # Wait for Browser and Stream containers to actually appear in Docker
@@ -77,7 +77,7 @@ async def test_runtime_coordinator_docker_e2e(tmp_path: Path):
             stop_resp = await api_client.post(
                 f"/api/v1/profiles/{profile_id}/stop"
             )
-            assert stop_resp.status_code == 200
+            assert stop_resp.status_code == 202
             assert stop_resp.json()["desired_state"] == "stopped"
 
             # Wait for Browser and Stream containers to disappear
@@ -102,18 +102,14 @@ async def test_runtime_coordinator_docker_e2e(tmp_path: Path):
                 f"/api/v1/profiles/{profile_id}/runtime/desired-state",
                 json={"desired_state": "running"},
             )
-            assert patch_down.status_code == 200
+            assert patch_down.status_code == 202
             assert patch_down.json()["desired_state"] == "running"
 
-            # Coordinator sets last_coordinator_error
-            rt_err = await poll_until(
-                lambda: harness.get_runtime(profile_id),
-                lambda value: bool(value.get("last_coordinator_error")),
-                timeout=15.0,
-                interval=0.3,
-                description="coordinator error during supervisor outage",
-            )
-            assert rt_err["desired_state"] == "running"
+            # t112: transport outage is not a user-visible coordination
+            # error; the intent stays authoritative and in progress.
+            rt_outage = await harness.get_runtime(profile_id)
+            assert rt_outage["desired_state"] == "running"
+            assert rt_outage.get("last_coordinator_error") is None
 
             # D. Restore Supervisor container
             harness.supervisor_container.start()

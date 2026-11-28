@@ -5,8 +5,6 @@ AC-003:
 - Unauthorized requests rejected with 401.
 - Endpoints:
   - GET /supervisor/v1/health
-  - POST /supervisor/v1/profiles/start
-  - POST /supervisor/v1/profiles/stop
   - GET /supervisor/v1/profiles/{profile_id}/status
   - POST /supervisor/v1/profiles/reset-blocked
 """
@@ -52,10 +50,6 @@ from cbrowser.supervisor.protocol import (
     PreviewPolicySyncResponse,
     SearchDefaultsRetryRequest,
     SearchDefaultsStatusResponse,
-    StartProfileRequest,
-    StartProfileResponse,
-    StopProfileRequest,
-    StopProfileResponse,
     TransportObservationResponse,
     AnswerAttendantDialogRequest,
     AnswerAttendantDialogResponse,
@@ -209,93 +203,6 @@ def create_control_app(
         # cadence, so intent changes enter coordination in seconds.
         core.state_cache.apply_notice(notice)
         return {"status": "ok"}
-
-    @app.post(
-        "/supervisor/v1/profiles/start",
-        response_model=StartProfileResponse,
-        dependencies=[Depends(verify_token)],
-    )
-    async def start_profile(req: StartProfileRequest):
-        # Fetch profile configuration from API
-        try:
-            cfg_resp = await core.api.get(
-                f"/api/v1/internal/supervisor/profiles/{quote(req.profile_id, safe='')}/versions/{req.config_version}",
-                headers=core._auth_headers(),
-            )
-            if cfg_resp.status_code != 200:
-                raise HTTPException(
-                    status_code=cfg_resp.status_code,
-                    detail="Immutable configuration is unavailable",
-                )
-            snapshot = cfg_resp.json()
-            if (
-                snapshot["profile_id"] != req.profile_id
-                or snapshot["version"] != req.config_version
-            ):
-                raise ValueError("Immutable configuration identity mismatch")
-            cfg_data = snapshot["config"]
-            cfg = ProfileConfig(**cfg_data)
-        except HTTPException:
-            raise
-        except Exception as e:  # noqa: BLE001 - config fetch/decode error mapped to 502 Bad Gateway
-            logger.error("Configuration query failed: error_type=%s", type(e).__name__)
-            raise HTTPException(502, "Configuration query failed") from None
-
-        try:
-            session = await core.start_profile(
-                profile_id=req.profile_id,
-                config=cfg,
-                profile_number=req.profile_number,
-                config_version=req.config_version,
-                force=req.force,
-                operation_id=req.operation_id,
-            )
-            b_container = core.docker.get_browser_container_name(req.profile_id)
-            s_container = core.docker.get_stream_container_name(req.profile_id)
-            return StartProfileResponse(
-                profile_id=req.profile_id,
-                status="running",
-                runtime_instance_id=session.runtime_instance_id,
-                udp_mux_port=session.udp_mux_port,
-                browser_container=b_container,
-                stream_container=s_container,
-            )
-        except PortPoolExhaustedError:
-            raise HTTPException(503, "UDP mux port pool exhausted") from None
-        except PortAllocationBlockedError:
-            raise HTTPException(
-                503, "UDP mux allocation blocked by unresolved managed Stream port"
-            ) from None
-        except LifecycleConflictError:
-            raise HTTPException(409, "Conflicting lifecycle operation") from None
-        except Exception as e:  # noqa: BLE001 - runtime start failure mapped to 500 Internal Server Error
-            logger.error("Runtime start failed: error_type=%s", type(e).__name__)
-            raise HTTPException(
-                status_code=status.HTTP_500_INTERNAL_SERVER_ERROR,
-                detail="Runtime start failed",
-            ) from None
-
-    @app.post(
-        "/supervisor/v1/profiles/stop",
-        response_model=StopProfileResponse,
-        dependencies=[Depends(verify_token)],
-    )
-    async def stop_profile(req: StopProfileRequest):
-        try:
-            result = await core.stop_profile(
-                req.profile_id,
-                expected_instance=req.runtime_instance_id,
-                operation_id=req.operation_id,
-            )
-            return StopProfileResponse(**result)
-        except ValueError:
-            raise HTTPException(409, "Conflicting lifecycle operation") from None
-        except Exception as e:  # noqa: BLE001 - runtime stop failure mapped to 500 Internal Server Error
-            logger.error("Runtime stop failed: error_type=%s", type(e).__name__)
-            raise HTTPException(
-                status_code=status.HTTP_500_INTERNAL_SERVER_ERROR,
-                detail="Runtime stop failed",
-            ) from None
 
     @app.get(
         "/supervisor/v1/profiles/{profile_id}/status",

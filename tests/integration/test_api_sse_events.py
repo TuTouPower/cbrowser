@@ -132,7 +132,7 @@ async def test_sse_endpoint_streams_events_and_recovers_with_last_event_id(
             json={"desired_state": "running"},
             headers=auth_headers,
         )
-        assert patch_resp.status_code == 200
+        assert patch_resp.status_code == 202
 
         # 5. Reconnect with Last-Event-ID
         reconnect_headers = {

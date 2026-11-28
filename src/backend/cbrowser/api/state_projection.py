@@ -29,4 +29,5 @@ def profile_state_from_runtime(
         next_retry_at=runtime.next_retry_at,
         updated_at=runtime.updated_at,
         state_revision=runtime.state_revision,
+        intent_generation=runtime.intent_generation,
     )

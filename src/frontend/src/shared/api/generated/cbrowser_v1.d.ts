@@ -4219,8 +4219,12 @@ export interface operations {
         };
         responses: {
             /** @description Successful Response */
-            200: {
+            202: {
                 headers: {
+                    /** @description Monotonic intent generation */
+                    "X-Cbrowser-Intent-Generation"?: number;
+                    /** @description Idempotency key of the accepted intent */
+                    "X-Cbrowser-Operation-Id"?: string;
                     [name: string]: unknown;
                 };
                 content: {
@@ -4300,8 +4304,12 @@ export interface operations {
         requestBody?: never;
         responses: {
             /** @description Successful Response */
-            200: {
+            202: {
                 headers: {
+                    /** @description Monotonic intent generation */
+                    "X-Cbrowser-Intent-Generation"?: number;
+                    /** @description Idempotency key of the accepted intent */
+                    "X-Cbrowser-Operation-Id"?: string;
                     [name: string]: unknown;
                 };
                 content: {

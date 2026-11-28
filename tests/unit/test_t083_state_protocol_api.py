@@ -41,6 +41,7 @@ MINIMAL_KEYS = {
     "next_retry_at",
     "updated_at",
     "state_revision",
+    "intent_generation",
 }
 
 

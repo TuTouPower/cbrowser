@@ -102,7 +102,7 @@ def test_authenticated_rpc_replay_does_not_cancel_new_running_intent(supervisor_
         json={"desired_state": "running"},
         headers={"Idempotency-Key": "rpc_intent_1"},
     )
-    assert desired.status_code == 200
+    assert desired.status_code == 202
     bound = client.post(
         prefix + "/runtimes/bind",
         params={"profile_id": profile_id},
@@ -138,7 +138,7 @@ def test_authenticated_rpc_replay_does_not_cancel_new_running_intent(supervisor_
         json={"desired_state": "running"},
         headers={"Idempotency-Key": "rpc_intent_2"},
     )
-    assert restarted.status_code == 200
+    assert restarted.status_code == 202
     duplicate = client.post(prefix + "/runtimes/events", headers=headers, json=event)
     assert duplicate.status_code == 200
     runtime = _snapshot_entry(client, prefix, profile_id, headers)
