@@ -3343,7 +3343,9 @@ export interface operations {
     create_profile_deletions_api_v1_profile_deletions_post: {
         parameters: {
             query?: never;
-            header?: never;
+            header?: {
+                "Idempotency-Key"?: string | null;
+            };
             path?: never;
             cookie?: never;
         };

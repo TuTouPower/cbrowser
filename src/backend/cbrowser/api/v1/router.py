@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import logging
+import re
 from typing import Annotated, Any
 
 from cbrowser.domain.models import AuthenticatedSession
@@ -590,9 +591,23 @@ async def delete_profile(
 async def create_profile_deletions(
     payload: ProfileDeletionRequest,
     service: Annotated[ProfileService, Depends(get_profile_service)],
+    idempotency_key: Annotated[
+        str | None, Header(alias="Idempotency-Key")
+    ] = None,
 ):
+    # t111: the caller-supplied key is the durable batch identity. A lost
+    # receipt can be recovered by repeating the same request with the same
+    # key: the batch is reused and existing intents are joined, never
+    # duplicated. Validate before any side effect.
+    if idempotency_key is not None and not re.fullmatch(
+        r"[A-Za-z0-9][A-Za-z0-9_-]{7,63}", idempotency_key
+    ):
+        raise HTTPException(
+            status_code=status.HTTP_400_BAD_REQUEST,
+            detail="Invalid Idempotency-Key",
+        )
     batch_id, operations = await service.request_deletions(
-        payload.profile_ids
+        payload.profile_ids, batch_id=idempotency_key
     )
     return ProfileDeletionBatchResponse(
         batch_id=batch_id, operations=operations

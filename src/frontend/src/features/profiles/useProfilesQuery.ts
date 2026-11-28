@@ -14,8 +14,6 @@ import type {
   ProfileCollectionItem,
   ProfileCollectionPage,
   ProfileControlStateData,
-  ProfileDeletionBatchResponse,
-  ProfileDeletionOperation,
   ProfileResponse,
   ProfileCreateRequest,
   ProfileUpdateRequest,
@@ -367,59 +365,6 @@ export const deletionKeys = {
   batch: (batchId: string) =>
     [...deletionKeys.all, "batch", batchId] as const,
 };
-
-export function useCreateDeletionsMutation(
-  client: ApiClient = defaultApiClient,
-): UseMutationResult<ProfileDeletionBatchResponse, Error, string[]> {
-  return useMutation({
-    mutationFn: (profileIds: string[]) =>
-      client.profiles.createDeletions(profileIds),
-  });
-}
-
-export function useDeletionBatchQuery(
-  batchId: string | null,
-  client: ApiClient = defaultApiClient,
-): UseQueryResult<ProfileDeletionBatchResponse> {
-  const queryClient = useQueryClient();
-  const result = useQuery({
-    queryKey: deletionKeys.batch(batchId ?? ""),
-    queryFn: () => client.profiles.getDeletionBatch(batchId!),
-    enabled: batchId !== null,
-    refetchInterval: (query) => {
-      const operations = query.state.data?.operations ?? [];
-      return operations.some(
-        (op) => op.stage !== "done" && op.stage !== "failed",
-      )
-        ? 1000
-        : false;
-    },
-  });
-  const doneIds = (result.data?.operations ?? [])
-    .filter((op) => op.stage === "done")
-    .map((op) => op.profile_id)
-    .join(",");
-  useEffect(() => {
-    if (doneIds) {
-      invalidateProfileLists(queryClient);
-      queryClient.invalidateQueries({ queryKey: extensionKeys.all });
-    }
-  }, [doneIds, queryClient]);
-  return result;
-}
-
-export function useRetryDeletionMutation(
-  client: ApiClient = defaultApiClient,
-): UseMutationResult<ProfileDeletionOperation, Error, string> {
-  const queryClient = useQueryClient();
-  return useMutation({
-    mutationFn: (operationId: string) =>
-      client.profiles.retryDeletion(operationId),
-    onSuccess: () => {
-      queryClient.invalidateQueries({ queryKey: deletionKeys.all });
-    },
-  });
-}
 
 export function useDuplicateProfileMutation(
   client: ApiClient = defaultApiClient,

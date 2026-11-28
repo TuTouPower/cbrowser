@@ -10,6 +10,7 @@ import {
   PlatformIcon,
   ProxyNetwork,
   statusDescriptor,
+  type DeletionRowStatus,
   type EnvironmentAction,
   type EnvironmentRow,
 } from "./EnvironmentTable";
@@ -22,6 +23,7 @@ export function EnvironmentCard({
   previewCapturedAt,
   onApplyConfig,
   applyPending,
+  deletionStatus,
 }: {
   row: EnvironmentRow;
   selected: boolean;
@@ -30,6 +32,7 @@ export function EnvironmentCard({
   previewCapturedAt?: string | null;
   onApplyConfig: (id: string) => void;
   applyPending?: boolean;
+  deletionStatus?: DeletionRowStatus;
 }) {
   const { t } = useI18n();
   const id = row.profile.id;
@@ -100,6 +103,16 @@ export function EnvironmentCard({
       </div>
       <div className="flex flex-wrap items-center gap-sm">
         <StatusBadge tone={status.tone} label={t(status.label)} />
+        {deletionStatus && (
+          <span
+            data-testid={`env-delete-badge-${id}`}
+            className="font-ui text-label-sm text-warning"
+          >
+            {t("envDeleteInProgress")}
+            {deletionStatus.timedOut ? ` · ${t("envDeleteTimeout")}` : ""}
+            {deletionStatus.error ? ` · ${deletionStatus.error}` : ""}
+          </span>
+        )}
         <ConfigPendingNotice
           pending={Boolean(row.runtime?.config_pending)}
           isPending={applyPending}

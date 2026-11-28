@@ -892,13 +892,21 @@ class ProfileService:
         self._artifact_cleaner = cleaner
 
     async def request_deletions(
-        self, profile_ids: list[str]
+        self,
+        profile_ids: list[str],
+        *,
+        batch_id: str | None = None,
     ) -> tuple[str, list[ProfileDeletionOperation]]:
         """Accept an explicit target set and return one durable intent
         per target. A target with an intent joins it (never a duplicate);
         a late request whose Profile was already deleted concurrently
         joins the finished intent (p136). Only a genuinely missing target
         with no prior intent gets a ``profile_not_found`` failure receipt.
+
+        t111: ``batch_id`` may be supplied by the caller as an idempotency
+        key. Repeating a submission with the same key reuses the same
+        batch and joins the existing intents, so a lost HTTP receipt can
+        be recovered without duplicating a deletion.
 
         t085 (p139): the resolve-or-create decision for one target is
         serialized per profile (``ProfileLockRegistry``): the
@@ -907,7 +915,7 @@ class ProfileService:
         after the first intent completed and the partial unique index
         stopped covering it.
         """
-        batch_id = uuid.uuid4().hex
+        batch_id = batch_id or uuid.uuid4().hex
         operations: list[ProfileDeletionOperation] = []
         seen: set[str] = set()
         for profile_id in profile_ids:

@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useState } from "react";
+import { useCallback, useEffect, useMemo, useState } from "react";
 import { useNavigate } from "react-router";
 import { useI18n } from "../../i18n";
 import { useApiClient } from "../../shared/api/client_context";
@@ -18,9 +18,11 @@ import { EnvironmentEmptyState } from "./EnvironmentEmptyState";
 import { EnvironmentListToolbar } from "./EnvironmentListToolbar";
 import {
   EnvironmentTable,
+  type DeletionRowStatus,
   type EnvironmentAction,
   type EnvironmentRow,
 } from "./EnvironmentTable";
+import { useDeletionSessions } from "./useDeletionSessions";
 import { GroupManagerDialog } from "./GroupManagerDialog";
 import { MoveGroupMenu } from "./MoveGroupMenu";
 import { ProfileCreateDialog } from "./ProfileCreateDialog";
@@ -32,17 +34,14 @@ import {
 } from "./useEnvironmentFilters";
 import { useEnvironmentLayout } from "./useEnvironmentLayout";
 import {
-  useCreateDeletionsMutation,
-  useDeletionBatchQuery,
-  useDuplicateProfileMutation,
   useApplyConfigRestart,
+  useDuplicateProfileMutation,
   useGroupCandidatesQuery,
   useGroupQuery,
   useProfilesCollectionQuery,
   useProfileBatchJobQuery,
   useProxyCandidatesQuery,
   useProxyQuery,
-  useRetryDeletionMutation,
   useSetDesiredStateMutation,
   useStopProfileMutation,
 } from "./useProfilesQuery";
@@ -105,9 +104,6 @@ export function EnvironmentListPage() {
   // set is frozen here when the dialog opens.
   const [deleteTargets, setDeleteTargets] =
     useState<DeleteDialogTarget[] | null>(null);
-  const [deletionBatchId, setDeletionBatchId] = useState<string | null>(
-    null,
-  );
 
   const profilesQuery = useProfilesCollectionQuery(
     {
@@ -243,43 +239,64 @@ export function EnvironmentListPage() {
     [run],
   );
 
+  const deletion = useDeletionSessions(
+    client,
+    useCallback(
+      (name: string) => toast.show(t("envDeleteNotice", { name })),
+      [toast, t],
+    ),
+  );
   const startMutation = useSetDesiredStateMutation(client);
   const stopMutation = useStopProfileMutation(client);
   const duplicateMutation = useDuplicateProfileMutation(client);
-  const createDeletions = useCreateDeletionsMutation(client);
-  const deletionBatch = useDeletionBatchQuery(deletionBatchId, client);
-  const retryDeletion = useRetryDeletionMutation(client);
   const apply = useApplyConfigRestart(client);
   const applyPendingId =
     visibleRows.find((row) => apply.scope(row.profile.id).isPending)?.profile
       .id ?? null;
 
   const openDeleteDialog = useCallback((rows: EnvironmentRow[]) => {
-    setDeletionBatchId(null);
     setDeleteTargets(deleteTargetsFromRows(rows));
   }, []);
 
-  // t078 AC-005: succeeded targets leave the selection as soon as the
-  // server reports them done; failed targets stay selected and keep
-  // their result in the dialog.
+  // t111: succeeded targets leave the selection; their progress remains
+  // in the non-blocking status strip even when the row leaves the view.
+  const doneKey = useMemo(
+    () =>
+      [...deletion.operationByProfile.entries()]
+        .filter(([, entry]) => entry.operation.stage === "done")
+        .map(([id]) => id)
+        .join(","),
+    [deletion.operationByProfile],
+  );
   useEffect(() => {
-    const doneIds = (deletionBatch.data?.operations ?? [])
-      .filter((op) => op.stage === "done")
-      .map((op) => op.profile_id);
-    if (doneIds.length > 0) {
-      clearSelection(doneIds);
-    }
-  }, [deletionBatch.data, clearSelection]);
+    if (doneKey) clearSelection(doneKey.split(","));
+  }, [doneKey, clearSelection]);
 
   const confirmDelete = useCallback(() => {
     if (!deleteTargets) return;
-    createDeletions.mutate(
-      deleteTargets.map((target) => target.id),
-      {
-        onSuccess: (data) => setDeletionBatchId(data.batch_id),
-      },
-    );
-  }, [createDeletions, deleteTargets]);
+    const targets = deleteTargets;
+    setDeleteTargets(null);
+    deletion.submit(targets);
+  }, [deleteTargets, deletion]);
+
+  const deletionStatusById = useMemo(() => {
+    const map = new Map<string, DeletionRowStatus>();
+    for (const [id, entry] of deletion.operationByProfile) {
+      map.set(id, {
+        stage: entry.operation.stage,
+        error: entry.operation.error ?? null,
+        timedOut: deletion.views.some(
+          (view) =>
+            view.session.key === entry.session.key && view.timedOut,
+        ),
+        onRetry:
+          entry.operation.stage === "failed"
+            ? () => deletion.retry(entry.operation.id)
+            : undefined,
+      });
+    }
+    return map;
+  }, [deletion]);
 
   const handleAction = useCallback(
     (action: EnvironmentAction, row: EnvironmentRow) => {
@@ -387,6 +404,7 @@ export function EnvironmentListPage() {
           onAction={handleAction}
           onApplyConfig={(id) => apply.apply(id)}
           applyPendingId={applyPendingId}
+          deletionStatusById={deletionStatusById}
         />
       ) : (
         <EnvironmentCardGrid
@@ -397,6 +415,7 @@ export function EnvironmentListPage() {
           previewCapturedAtById={previewCapturedAtById}
           onApplyConfig={(id) => apply.apply(id)}
           applyPendingId={applyPendingId}
+          deletionStatusById={deletionStatusById}
         />
       )}
 
@@ -424,6 +443,112 @@ export function EnvironmentListPage() {
           >
             {t("pageNext")}
           </Button>
+        </div>
+      )}
+
+      {deletion.sessions.length > 0 && (
+        <div
+          data-testid="env-delete-progress"
+          className="batch-job-status"
+          role="status"
+        >
+          {deletion.sessions.map((session, index) => {
+            const view = deletion.views.find(
+              (item) => item.session.key === session.key,
+            );
+            const operations = view?.operations ?? [];
+            const failed = operations.filter(
+              (op) => op.stage === "failed",
+            );
+            const terminal =
+              operations.length > 0 &&
+              operations.every(
+                (op) => op.stage === "done" || op.stage === "failed",
+              );
+            const stateLabel =
+              session.state === "submitting"
+                ? t("envDeleteSubmitting")
+                : session.state === "rejected"
+                  ? t("envDeleteRejected")
+                  : session.state === "unknown"
+                    ? t("envDeleteUnknown")
+                    : view?.queryError
+                      ? t("envDeleteUnknown")
+                      : operations.length === 0
+                        ? t("envDeleteAcceptedState")
+                      : terminal
+                        ? t("envDeleteResultTitle")
+                        : `${t("envDeleteInProgress")} · ${t(
+                            operations[0]!.stage === "stopping"
+                              ? "envDeleteStageStopping"
+                              : operations[0]!.stage === "cleaning"
+                                ? "envDeleteStageCleaning"
+                                : "envDeleteStageAccepted",
+                          )}`;
+            return (
+              <div
+                key={session.key}
+                data-testid={`env-delete-session-${index}`}
+                className="flex flex-wrap items-center gap-sm"
+              >
+                <span>
+                  {t("envDeleteBatchSummary", {
+                    count: session.targets.length,
+                  })}
+                </span>
+                <span data-testid={`env-delete-session-state-${index}`}>
+                  {stateLabel}
+                </span>
+                <span data-testid={`env-delete-session-targets-${index}`}>
+                  {session.targets.map((target) => target.name).join(", ")}
+                </span>
+                {session.error && (
+                  <span
+                    data-testid={`env-delete-session-error-${index}`}
+                    className="text-danger"
+                  >
+                    {session.error}
+                  </span>
+                )}
+                {view?.timedOut && (
+                  <span data-testid={`env-delete-session-timeout-${index}`}>
+                    {t("envDeleteTimeout")}
+                  </span>
+                )}
+                {!terminal && (
+                  <span className="text-on-surface-muted">
+                    {t("envDeleteBackgroundNote")}
+                  </span>
+                )}
+                <Button
+                  size="sm"
+                  data-testid={`env-delete-refresh-${index}`}
+                  onClick={() => deletion.refresh(session.key)}
+                >
+                  {t("envDeleteRefreshStatus")}
+                </Button>
+                {failed.map((op) => (
+                  <Button
+                    key={op.id}
+                    size="sm"
+                    data-testid={`env-delete-session-retry-${op.profile_id}`}
+                    onClick={() => deletion.retry(op.id)}
+                  >
+                    {t("retryAction")}
+                  </Button>
+                ))}
+                {terminal && (
+                  <Button
+                    size="sm"
+                    data-testid={`env-delete-dismiss-${index}`}
+                    onClick={() => deletion.dismiss(session.key)}
+                  >
+                    {t("envDeleteDismiss")}
+                  </Button>
+                )}
+              </div>
+            );
+          })}
         </div>
       )}
 
@@ -479,15 +604,9 @@ export function EnvironmentListPage() {
       <DeleteEnvironmentsDialog
         open={deleteTargets !== null}
         targets={deleteTargets ?? []}
-        operations={
-          deletionBatchId
-            ? (deletionBatch.data?.operations ?? null)
-            : null
-        }
-        creating={createDeletions.isPending}
-        createError={createDeletions.error?.message ?? null}
+        creating={false}
+        createError={null}
         onConfirm={confirmDelete}
-        onRetry={(operationId) => retryDeletion.mutate(operationId)}
         onOpenChange={(open) => {
           if (!open) setDeleteTargets(null);
         }}

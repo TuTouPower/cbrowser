@@ -33,6 +33,21 @@ import {
   type GroupHue,
 } from "../../shared/ui";
 
+export interface DeletionRowStatus {
+  stage: string;
+  error: string | null;
+  timedOut: boolean;
+  onRetry?: () => void;
+}
+
+const DELETION_STAGE_LABEL: Record<string, TranslationKey> = {
+  accepted: "envDeleteStageAccepted",
+  stopping: "envDeleteStageStopping",
+  cleaning: "envDeleteStageCleaning",
+  done: "envDeleteStageDone",
+  failed: "envDeleteStageFailed",
+};
+
 export interface EnvironmentRow {
   profile: ProfileResponse;
   runtime?: ProfileRuntimeResponse;
@@ -205,6 +220,7 @@ export function EnvironmentTable({
   onAction,
   onApplyConfig,
   applyPendingId,
+  deletionStatusById,
 }: {
   rows: EnvironmentRow[];
   selected: Set<string>;
@@ -213,6 +229,7 @@ export function EnvironmentTable({
   onAction: (action: EnvironmentAction, row: EnvironmentRow) => void;
   onApplyConfig: (id: string) => void;
   applyPendingId?: string | null;
+  deletionStatusById?: Map<string, DeletionRowStatus>;
 }) {
   const { t } = useI18n();
   const allSelected =
@@ -336,6 +353,35 @@ export function EnvironmentTable({
                       </Tooltip>
                     ) : (
                       <StatusBadge tone={status.tone} label={t(status.label)} />
+                    )}
+                    {deletionStatusById?.get(id) && (
+                      <span
+                        data-testid={`env-delete-badge-${id}`}
+                        className="font-ui text-label-sm text-warning"
+                      >
+                        {t("envDeleteInProgress")} ·{" "}
+                        {t(
+                          DELETION_STAGE_LABEL[
+                            deletionStatusById.get(id)!.stage
+                          ] ?? "envDeleteStageAccepted",
+                        )}
+                        {deletionStatusById.get(id)!.timedOut
+                          ? ` · ${t("envDeleteTimeout")}`
+                          : ""}
+                        {deletionStatusById.get(id)!.error
+                          ? ` · ${deletionStatusById.get(id)!.error}`
+                          : ""}
+                        {deletionStatusById.get(id)!.stage === "failed" &&
+                          deletionStatusById.get(id)!.onRetry && (
+                            <button
+                              type="button"
+                              data-testid={`env-delete-row-retry-${id}`}
+                              onClick={deletionStatusById.get(id)!.onRetry}
+                            >
+                              {t("retryAction")}
+                            </button>
+                          )}
+                      </span>
                     )}
                     <ConfigPendingNotice
                       pending={Boolean(row.runtime?.config_pending)}

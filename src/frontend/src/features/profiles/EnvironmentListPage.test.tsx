@@ -13,7 +13,7 @@ import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import { I18nProvider, en } from "../../i18n";
 import { ThemeProvider } from "../../theme";
 import { ToastProvider } from "../../shared/ui";
-import { type ApiClient } from "../../shared/api/client";
+import { ApiError, type ApiClient } from "../../shared/api/client";
 import { ApiClientContext } from "../../shared/api/client_context";
 import type {
   GroupResponse,
@@ -198,6 +198,22 @@ interface StubOptions {
   noRuntimeIds?: string[];
   /** t078: profile id -> stage at which its deletion operation fails. */
   deletionFailAt?: Record<string, string>;
+  /** t111: keep non-terminal operations pending instead of advancing
+   * them on the first batch read. */
+  deletionHold?: boolean;
+  /** t111: replace submission with a delayed/rejecting/lost-receipt case. */
+  createDeletionsImpl?: (
+    ids: string[],
+    key: string | undefined,
+  ) => Promise<{ batch_id: string; operations: unknown[] }>;
+  /** t111: replace the first batch read (e.g. to fail it once). */
+  getDeletionBatchImpl?: (batchId: string) => Promise<unknown>;
+  /** t111: first submission fails at transport level (lost receipt). */
+  createDeletionsFailsFirst?: boolean;
+  /** t111: submission is explicitly rejected by the server. */
+  createDeletionsReject?: boolean;
+  /** t111: first batch read fails. */
+  getDeletionBatchFailsFirst?: boolean;
   updateImpl?: (id: string) => Promise<ProfileResponse>;
   setDesiredStateImpl?: (id: string) => Promise<ProfileRuntimeResponse>;
   stopImpl?: (id: string) => Promise<ProfileRuntimeResponse>;
@@ -238,6 +254,8 @@ function makeStub(options: StubOptions = {}) {
   const deletionBatches = new Map<string, string[]>();
   const deletionFailureConsumed = new Set<string>();
   let deletionCounter = 0;
+  let deletionSubmitCalls = 0;
+  let deletionBatchCalls = 0;
   const spies = {
     profiles: {
       list: mockFn(async () => profiles),
@@ -343,43 +361,75 @@ function makeStub(options: StubOptions = {}) {
       // advances non-terminal operations to their outcome (done, or
       // failed once at the stage named by deletionFailAt); retry
       // re-queues a failed operation, which then succeeds.
-      createDeletions: mockFn(async (ids: string[]) => {
-        deletionCounter += 1;
-        const batchId = `batch-${deletionCounter}`;
-        const operations = ids.map((id) => {
-          const op = {
-            id: `op-${id}`,
-            batch_id: batchId,
-            profile_id: id,
-            profile_name:
-              profiles.find((item) => item.id === id)?.name ?? id,
-            stage: "accepted",
-            failed_stage: null as string | null,
-            error: null as string | null,
-            retry_count: 0,
-            created_at: "2026-01-01T00:00:00Z",
-            updated_at: "2026-01-01T00:00:00Z",
-          };
-          deletionOps.set(op.id, op);
-          return op;
-        });
-        deletionBatches.set(
-          batchId,
-          operations.map((op) => op.id),
-        );
-        // Snapshot copies: the real API returns fresh JSON per read;
-        // returning the mutated store objects would defeat React
-        // Query's structural sharing in tests.
-        return {
-          batch_id: batchId,
-          operations: operations.map((op) => ({ ...op })),
-        };
-      }),
+      createDeletions: mockFn(
+        options.createDeletionsImpl ??
+          (async (ids: string[], key?: string) => {
+            deletionSubmitCalls += 1;
+            if (options.createDeletionsReject) {
+              throw new ApiError("delete rejected", 403);
+            }
+            if (
+              options.createDeletionsFailsFirst &&
+              deletionSubmitCalls === 1
+            ) {
+              throw new Error("network down");
+            }
+            const batchId = key ?? `batch-${++deletionCounter}`;
+            const existing = deletionBatches.get(batchId);
+            if (existing) {
+              return {
+                batch_id: batchId,
+                operations: existing.map((opId) => ({
+                  ...deletionOps.get(opId)!,
+                })),
+              };
+            }
+            const operations = ids.map((id) => {
+              const op = {
+                id: `op-${id}`,
+                batch_id: batchId,
+                profile_id: id,
+                profile_name:
+                  profiles.find((item) => item.id === id)?.name ?? id,
+                stage: "accepted",
+                failed_stage: null as string | null,
+                error: null as string | null,
+                retry_count: 0,
+                created_at: "2026-01-01T00:00:00Z",
+                updated_at: "2026-01-01T00:00:00Z",
+              };
+              deletionOps.set(op.id, op);
+              return op;
+            });
+            deletionBatches.set(
+              batchId,
+              operations.map((op) => op.id),
+            );
+            return {
+              batch_id: batchId,
+              operations: operations.map((op) => ({ ...op })),
+            };
+          }),
+      ),
       getDeletionBatch: mockFn(async (batchId: string) => {
+        deletionBatchCalls += 1;
+        if (
+          options.getDeletionBatchFailsFirst &&
+          deletionBatchCalls === 1
+        ) {
+          throw new Error("batch read failed");
+        }
+        if (options.getDeletionBatchImpl) {
+          return options.getDeletionBatchImpl(batchId);
+        }
         const operations = (deletionBatches.get(batchId) ?? []).map(
           (opId) => {
             const op = deletionOps.get(opId)!;
-            if (op.stage !== "done" && op.stage !== "failed") {
+            if (
+              !options.deletionHold &&
+              op.stage !== "done" &&
+              op.stage !== "failed"
+            ) {
               const failStage = options.deletionFailAt?.[op.profile_id];
               if (failStage && !deletionFailureConsumed.has(op.id)) {
                 deletionFailureConsumed.add(op.id);
@@ -590,6 +640,7 @@ function checkedState(id: string): string | null {
 
 beforeEach(() => {
   localStorage.clear();
+  sessionStorage.clear();
   stub = makeStub(fixture());
 });
 
@@ -1031,10 +1082,9 @@ describe("EnvironmentListPage AC-007 环境批量作业", () => {
     expect(new Set(input.profile_ids)).toEqual(new Set(["p1", "p2"]));
   });
 
-  // t078 AC-002/AC-005: 旧两条用例锁定「逐个 DELETE + 幂等键 + toast
-  // 汇总」的已废止批量删除语义，故整体替换为居中模态 + 持久化批量
-  // 删除端点的新语义用例（非就地改预期）。
-  it("deletes the confirmed set through one batch request after explicit confirmation", async () => {
+  // t111: 旧用例锁定「确认后停留在进度模态」的已废止语义，整体替换为
+  // 「确认即关闭弹窗 + 常驻行状态 + 非阻塞状态条」的新语义（非就地改预期）。
+  it("closes the dialog on confirm and keeps durable deletion progress visible", async () => {
     renderPage();
     await screen.findByTestId("env-table");
     selectRow("p1");
@@ -1042,7 +1092,6 @@ describe("EnvironmentListPage AC-007 环境批量作业", () => {
     await screen.findByTestId("env-batch-bar");
     fireEvent.click(screen.getByTestId("env-batch-delete"));
 
-    // 确认前不发删除请求，弹窗内列出冻结的目标名称。
     await screen.findByTestId("env-delete-dialog");
     expect(stub.spies.profiles.createDeletions).not.toHaveBeenCalled();
     expect(screen.getByTestId("env-delete-target-p1")).toBeInTheDocument();
@@ -1052,29 +1101,65 @@ describe("EnvironmentListPage AC-007 环境批量作业", () => {
     await waitFor(() =>
       expect(stub.spies.profiles.createDeletions).toHaveBeenCalledTimes(1),
     );
-    // AC-005 严格集合：请求目标恰为确认的 {p1, p2}，未选中的 p3
-    // 不得混入（arrayContaining 无法发现多发，review f001）。
     const requestedIds = stub.spies.profiles.createDeletions.mock
       .calls[0]?.[0] as string[];
-    expect(requestedIds).toHaveLength(2);
     expect([...requestedIds].sort()).toEqual(["p1", "p2"]);
     expect(stub.spies.profiles.delete).not.toHaveBeenCalled();
 
-    // 服务端逐项完成后，弹窗显示已删除；关弹窗后选中态已清除
-    // （模态打开时背景 aria-hidden，role 查询不可用，故关后断言）。
-    await waitFor(
-      () =>
-        expect(
-          screen.getByTestId("env-delete-stage-p1").textContent,
-        ).toContain(en.envDeleteStageDone),
-      { timeout: 5000 },
-    );
-    fireEvent.click(screen.getByTestId("env-delete-close"));
+    // 确认后弹窗立即消失，进度转移到页面常驻状态。
     await waitFor(() =>
       expect(screen.queryByTestId("env-delete-dialog")).toBeNull(),
     );
-    expect(checkedState("p1")).toBe("false");
-    expect(checkedState("p2")).toBe("false");
+    expect(screen.getByTestId("env-delete-progress")).toBeInTheDocument();
+    expect(
+      screen.getByTestId("env-delete-session-state-0").textContent,
+    ).not.toContain(en.envDeleteSubmitting);
+    expect(
+      screen.getByTestId("env-delete-session-targets-0").textContent,
+    ).toContain("Alpha");
+
+    await waitFor(
+      () =>
+        expect(
+          screen.getAllByTestId(/^env-delete-badge-/)[0]?.textContent,
+        ).toContain(en.envDeleteStageDone),
+      { timeout: 8000 },
+    );
+    expect(screen.getByTestId("env-delete-badge-p2")).toBeInTheDocument();
+    expect(screen.getAllByTestId("toast-item")).toHaveLength(1);
+    await waitFor(() => {
+      expect(checkedState("p1")).toBe("false");
+      expect(checkedState("p2")).toBe("false");
+    });
+  }, 15000);
+
+  it("keeps a persistent middle stage visible after the dialog closes", async () => {
+    stub = makeStub({ ...fixture(), deletionHold: true });
+    renderPage();
+    await screen.findByTestId("env-table");
+    fireEvent.click(screen.getByTestId("env-action-delete-p1"));
+    fireEvent.click(await screen.findByTestId("env-delete-accept"));
+    await waitFor(() =>
+      expect(screen.queryByTestId("env-delete-dialog")).toBeNull(),
+    );
+
+    await waitFor(
+      () =>
+        expect(screen.getByTestId("env-delete-badge-p1").textContent).toContain(
+          en.envDeleteStageAccepted,
+        ),
+      { timeout: 5000 },
+    );
+    expect(
+      screen.getByTestId("env-delete-session-0").textContent,
+    ).toContain(en.envDeleteBackgroundNote);
+    await waitFor(
+      () =>
+        expect(
+          stub.spies.profiles.getDeletionBatch.mock.calls.length,
+        ).toBeGreaterThan(1),
+      { timeout: 3000 },
+    );
   });
 
   // t078 AC-001（review test f002）：删除入口须覆盖全部运行状态与
@@ -1153,7 +1238,7 @@ describe("EnvironmentListPage AC-007 环境批量作业", () => {
     ).toBeNull();
   });
 
-  it("keeps failed targets selected with stage, error and a working retry", async () => {
+  it("reports failed targets in the non-blocking strip with independent retry", async () => {
     stub = makeStub({
       ...fixture(),
       deletionFailAt: { p2: "cleaning" },
@@ -1166,66 +1251,237 @@ describe("EnvironmentListPage AC-007 环境批量作业", () => {
     fireEvent.click(screen.getByTestId("env-batch-delete"));
     fireEvent.click(await screen.findByTestId("env-delete-accept"));
 
-    await waitFor(
-      () =>
-        expect(
-          screen.getByTestId("env-delete-stage-p2").textContent,
-        ).toContain(en.envDeleteStageFailed),
-      { timeout: 5000 },
-    );
-    expect(screen.getByTestId("env-delete-error-p2").textContent).toContain(
-      "simulated deletion failure",
-    );
-    expect(screen.getByTestId("env-delete-stage-p2").textContent).toContain(
-      en.envDeleteStageCleaning,
-    );
-
-    fireEvent.click(screen.getByTestId("env-delete-retry-p2"));
     await waitFor(() =>
-      expect(stub.spies.profiles.retryDeletion).toHaveBeenCalledWith(
-        "op-p2",
-      ),
+      expect(screen.getByTestId("env-delete-session-retry-p2")).toBeInTheDocument(),
     );
-    await waitFor(
-      () =>
-        expect(
-          screen.getByTestId("env-delete-stage-p2").textContent,
-        ).toContain(en.envDeleteStageDone),
-      { timeout: 5000 },
-    );
-    fireEvent.click(screen.getByTestId("env-delete-close"));
-    await waitFor(() =>
-      expect(screen.queryByTestId("env-delete-dialog")).toBeNull(),
-    );
+    expect(
+      screen.getByTestId("env-delete-badge-p2").textContent,
+    ).toContain("simulated deletion failure");
     expect(checkedState("p1")).toBe("false");
-    expect(checkedState("p2")).toBe("false");
+    expect(checkedState("p2")).toBe("true");
+
+    fireEvent.click(screen.getByTestId("env-delete-session-retry-p2"));
+    await waitFor(() =>
+      expect(stub.spies.profiles.retryDeletion).toHaveBeenCalledWith("op-p2"),
+    );
+    await waitFor(() => {
+      expect(checkedState("p2")).toBe("false");
+      expect(
+        screen.getByTestId("env-delete-session-state-0").textContent,
+      ).toContain(en.envDeleteResultTitle);
+    });
   });
 
-  it("keeps failed targets selected after the dialog closes while succeeded ones clear", async () => {
+  it("keeps progress in the global strip when the deleted row leaves the view", async () => {
+    stub = makeStub({ ...fixture(), deletionHold: true });
+    renderPage();
+    await screen.findByTestId("env-table");
+    fireEvent.click(screen.getByTestId("env-action-delete-p1"));
+    fireEvent.click(await screen.findByTestId("env-delete-accept"));
+    await waitFor(() =>
+      expect(screen.getByTestId("env-delete-badge-p1")).toBeInTheDocument(),
+    );
+
+    fireEvent.change(screen.getByTestId("env-search"), {
+      target: { value: "Beta" },
+    });
+    await waitFor(() =>
+      expect(screen.queryByTestId("env-row-p1")).toBeNull(),
+    );
+    expect(
+      screen.getByTestId("env-delete-session-targets-0").textContent,
+    ).toContain("Alpha");
+    expect(screen.getByTestId("env-delete-progress")).toBeInTheDocument();
+
+    fireEvent.change(screen.getByTestId("env-search"), { target: { value: "" } });
+    await waitFor(() =>
+      expect(screen.getByTestId("env-row-p1")).toBeInTheDocument(),
+    );
+    expect(screen.getByTestId("env-delete-badge-p1")).toBeInTheDocument();
+  });
+
+  it("shows the submitting state until a delayed receipt arrives", async () => {
     stub = makeStub({
       ...fixture(),
-      deletionFailAt: { p2: "stopping" },
+      createDeletionsImpl: async (ids, key) => {
+        await new Promise((resolve) => setTimeout(resolve, 300));
+        return {
+          batch_id: key ?? "delayed-batch",
+          operations: ids.map((id) => ({
+            id: `op-${id}`,
+            batch_id: key ?? "delayed-batch",
+            profile_id: id,
+            profile_name: id,
+            stage: "accepted",
+            error: null,
+            failed_stage: null,
+            retry_count: 0,
+            created_at: "2026-01-01T00:00:00Z",
+            updated_at: "2026-01-01T00:00:00Z",
+          })),
+        };
+      },
+      getDeletionBatchImpl: async (batchId) => ({
+        batch_id: batchId,
+        operations: ["op-p1"].map((id) => ({
+          id,
+          batch_id: batchId,
+          profile_id: "p1",
+          profile_name: "Alpha",
+          stage: "done",
+          error: null,
+          failed_stage: null,
+          retry_count: 0,
+          created_at: "2026-01-01T00:00:00Z",
+          updated_at: "2026-01-01T00:00:00Z",
+        })),
+      }),
     });
     renderPage();
     await screen.findByTestId("env-table");
-    selectRow("p1");
-    selectRow("p2");
-    await screen.findByTestId("env-batch-bar");
-    fireEvent.click(screen.getByTestId("env-batch-delete"));
+    fireEvent.click(screen.getByTestId("env-action-delete-p1"));
     fireEvent.click(await screen.findByTestId("env-delete-accept"));
+    expect(
+      screen.getByTestId("env-delete-session-state-0").textContent,
+    ).toContain(en.envDeleteSubmitting);
+    await waitFor(() =>
+      expect(
+        screen.getByTestId("env-delete-session-state-0").textContent,
+      ).not.toContain(en.envDeleteSubmitting),
+    );
+  }, 10000);
+
+  it("shows a timeout after the accepted deadline and discovers a late result", async () => {
+    stub = makeStub({ ...fixture(), deletionHold: true });
+    renderPage();
+    await screen.findByTestId("env-table");
+    fireEvent.click(screen.getByTestId("env-action-delete-p1"));
+    fireEvent.click(await screen.findByTestId("env-delete-accept"));
+    await waitFor(() =>
+      expect(screen.getByTestId("env-delete-badge-p1")).toBeInTheDocument(),
+    );
+
+    const realNow = Date.now;
+    const clock = vi.spyOn(Date, "now").mockReturnValue(realNow() + 200_000);
     await waitFor(
       () =>
         expect(
-          screen.getByTestId("env-delete-stage-p2").textContent,
-        ).toContain(en.envDeleteStageFailed),
+          screen.getByTestId("env-delete-session-timeout-0"),
+        ).toBeInTheDocument(),
+      { timeout: 3000 },
+    );
+    clock.mockRestore();
+
+    stub.spies.profiles.getDeletionBatch.mockImplementation(
+      async (batchId: string) => ({
+        batch_id: batchId,
+        operations: [
+          {
+            id: "op-p1",
+            batch_id: batchId,
+            profile_id: "p1",
+            profile_name: "Alpha",
+            stage: "done",
+            error: null,
+            failed_stage: null,
+            retry_count: 0,
+            created_at: "2026-01-01T00:00:00Z",
+            updated_at: "2026-01-01T00:00:00Z",
+          },
+        ],
+      }),
+    );
+    fireEvent.click(screen.getByTestId("env-delete-refresh-0"));
+    await waitFor(
+      () =>
+        expect(screen.getByTestId("env-delete-badge-p1").textContent).toContain(
+          en.envDeleteStageDone,
+        ),
       { timeout: 5000 },
     );
-    fireEvent.click(screen.getByTestId("env-delete-close"));
+  }, 15000);
+
+  it("shows submitting, rejected and unknown receipt states with recovery", async () => {
+    stub = makeStub({ ...fixture(), createDeletionsReject: true });
+    let view = renderPage();
+    await screen.findByTestId("env-table");
+    fireEvent.click(screen.getByTestId("env-action-delete-p1"));
+    fireEvent.click(await screen.findByTestId("env-delete-accept"));
     await waitFor(() =>
-      expect(screen.queryByTestId("env-delete-dialog")).toBeNull(),
+      expect(
+        screen.getByTestId("env-delete-session-state-0").textContent,
+      ).toContain(en.envDeleteRejected),
     );
-    expect(checkedState("p1")).toBe("false");
-    expect(checkedState("p2")).toBe("true");
+    expect(screen.getByTestId("env-delete-session-error-0")).toBeInTheDocument();
+
+    // 回执丢失（传输失败）走「结果待确认」，刷新时用同一幂等键重取。
+    view.unmount();
+    sessionStorage.clear();
+    stub = makeStub({ ...fixture(), createDeletionsFailsFirst: true });
+    view = renderPage();
+    await screen.findByTestId("env-table");
+    fireEvent.click(screen.getByTestId("env-action-delete-p2"));
+    fireEvent.click(await screen.findByTestId("env-delete-accept"));
+    await waitFor(() =>
+      expect(
+        screen.getByTestId("env-delete-session-state-0").textContent,
+      ).toContain(en.envDeleteUnknown),
+    );
+    fireEvent.click(screen.getByTestId("env-delete-refresh-0"));
+    await waitFor(() =>
+      expect(stub.spies.profiles.createDeletions).toHaveBeenCalledTimes(2),
+    );
+    const keys = stub.spies.profiles.createDeletions.mock.calls.map(
+      (call) => call[1],
+    );
+    expect(keys[0]).toBe(keys[1]);
+    await waitFor(() =>
+      expect(
+        screen.getByTestId("env-delete-session-state-0").textContent,
+      ).not.toContain(en.envDeleteUnknown),
+    );
+
+    // 首次批次读取失败保留「结果待确认」与刷新入口。
+    view.unmount();
+    sessionStorage.clear();
+    stub = makeStub({ ...fixture(), getDeletionBatchFailsFirst: true });
+    view = renderPage();
+    await screen.findByTestId("env-table");
+    fireEvent.click(screen.getByTestId("env-action-delete-p3"));
+    fireEvent.click(await screen.findByTestId("env-delete-accept"));
+    await waitFor(() =>
+      expect(
+        screen.getByTestId("env-delete-session-state-0").textContent,
+      ).toContain(en.envDeleteUnknown),
+    );
+    expect(screen.getByTestId("env-delete-refresh-0")).toBeInTheDocument();
+  });
+
+  it("tracks concurrent batches and restores unfinished sessions after refresh", async () => {
+    const view = renderPage();
+    await screen.findByTestId("env-table");
+    fireEvent.click(screen.getByTestId("env-action-delete-p1"));
+    fireEvent.click(await screen.findByTestId("env-delete-accept"));
+    await waitFor(() =>
+      expect(screen.getAllByTestId(/^env-delete-session-\d+$/)).toHaveLength(1),
+    );
+    fireEvent.click(screen.getByTestId("env-action-delete-p2"));
+    fireEvent.click(await screen.findByTestId("env-delete-accept"));
+    await waitFor(() =>
+      expect(screen.getAllByTestId(/^env-delete-session-\d+$/)).toHaveLength(2),
+    );
+    expect(stub.spies.profiles.createDeletions).toHaveBeenCalledTimes(2);
+
+    // 模拟页面刷新：卸载后重建页面，未完成批次由 sessionStorage 恢复。
+    const callsBefore = stub.spies.profiles.getDeletionBatch.mock.calls.length;
+    view.unmount();
+    renderPage();
+    await waitFor(() =>
+      expect(
+        stub.spies.profiles.getDeletionBatch.mock.calls.length,
+      ).toBeGreaterThan(callsBefore),
+    );
+    expect(screen.getAllByTestId(/^env-delete-session-\d+$/).length).toBe(2);
   });
 
   it("sends nothing when the single-delete dialog is cancelled", async () => {

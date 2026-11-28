@@ -318,11 +318,15 @@ export class ApiClient {
      * durable per-target operations to poll. */
     createDeletions: async (
       profileIds: string[],
+      idempotencyKey?: string,
     ): Promise<ProfileDeletionBatchResponse> => {
       return this.request<ProfileDeletionBatchResponse>(
         "/api/v1/profile-deletions",
         {
           method: "POST",
+          headers: idempotencyKey
+            ? { "Idempotency-Key": idempotencyKey }
+            : undefined,
           body: JSON.stringify({ profile_ids: profileIds }),
         },
       );
