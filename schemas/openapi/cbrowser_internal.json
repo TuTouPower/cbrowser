@@ -350,7 +350,7 @@
           "profiles"
         ],
         "summary": "List Profiles Collection",
-        "description": "t076 AC-001: bounded server-side profile page (search/filter/sort\nrun against the full set; page_size is clamped to 1..100).\n\nt098: every row carries its runtime projection, resolved for the\npage's ids only. The coordinator error is filled in here, bounded\nby the page \u2014 it lives in coordinator memory, not the DB row.",
+        "description": "t076 AC-001: bounded server-side profile page (search/filter/sort\nrun against the full set; page_size is clamped to 1..100).\n\nt098: every row carries its runtime projection, resolved for the\npage's ids only. The coordinator error is a field on that runtime\nrow, read with the intent-bound, convergence-aware predicate and\nbounded by the page.",
         "operationId": "list_profiles_collection_api_v1_profiles_collection_get",
         "parameters": [
           {
