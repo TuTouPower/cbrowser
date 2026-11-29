@@ -34,10 +34,10 @@ build_id="${CBROWSER_IMAGE_TAG:-$(git rev-parse --short HEAD)}"
 images=()
 apt_mirror="${CBROWSER_APT_MIRROR:-mirrors.tuna.tsinghua.edu.cn}"
 no_proxy_hosts="${no_proxy:-${NO_PROXY:-}}"
-for service in api gateway supervisor browser stream caddy; do
+for service in api gateway supervisor browser stream caddy network_policy; do
     extra=()
     case "$service" in
-        browser|stream|caddy|supervisor) extra+=(--build-arg "APT_MIRROR=$apt_mirror") ;;
+        browser|stream|caddy|supervisor|network_policy) extra+=(--build-arg "APT_MIRROR=$apt_mirror") ;;
     esac
     if [ "$service" = browser ]; then
         extra+=(--build-context "font_assets=$font_context")

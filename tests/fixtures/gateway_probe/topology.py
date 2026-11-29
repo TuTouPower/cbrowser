@@ -77,9 +77,11 @@ class GatewayTopologyHarness:
         self,
         work_dir: Path,
         agent_heartbeat_timeout_sec: float = 30.0,
+        stream_idle_grace_sec: float | None = None,
     ) -> None:
         self.work_dir = work_dir
         self.agent_heartbeat_timeout_sec = agent_heartbeat_timeout_sec
+        self.stream_idle_grace_sec = stream_idle_grace_sec
 
         self.docker_client = docker.from_env()
         self.prefix = f"t006_relay_{uuid.uuid4().hex[:8]}"
@@ -141,6 +143,12 @@ class GatewayTopologyHarness:
     def api_environment_extra(self) -> dict[str, str]:
         """Extra environment variables for the API container."""
         return {}
+
+    def supervisor_environment_extra(self) -> dict[str, str]:
+        """Extra environment variables for the Supervisor container."""
+        if self.stream_idle_grace_sec is None:
+            return {}
+        return {"CBROWSER_STREAM_IDLE_GRACE_SEC": str(self.stream_idle_grace_sec)}
 
     def _init_dirs_and_secrets(self) -> None:
         # Confine host secret storage under a 0o700 work tree (t024 AC-011/A33);
@@ -277,7 +285,10 @@ class GatewayTopologyHarness:
             environment={
                 "CBROWSER_BROWSER_IMAGE": self.browser_image,
                 "CBROWSER_STREAM_IMAGE": self.stream_image,
-                "CBROWSER_NETWORK_POLICY_IMAGE": self.supervisor_image,
+                "CBROWSER_NETWORK_POLICY_IMAGE": (
+                    os.environ.get("CBROWSER_NETWORK_POLICY_IMAGE")
+                    or self.supervisor_image
+                ),
                 # Lane isolation for concurrent t032 topology runs:
                 # separate Supervisor UDP mux ranges and media subnets.
                 "CBROWSER_UDP_MUX_MIN_PORT": os.environ.get(
@@ -296,6 +307,7 @@ class GatewayTopologyHarness:
                 "CBROWSER_GEOIP_CACHE": "/data/engine-cache/geoip",
                 "CBROWSER_FONTS_DIR": "/fonts",
                 "CBROWSER_MANAGE_OWNERSHIP": "1",
+                **self.supervisor_environment_extra(),
             },
             mounts=mounts,
             ports={"8005/tcp": ("127.0.0.1", None)},
@@ -649,9 +661,17 @@ class GatewayTopologyHarness:
                 await client.aclose()
 
     async def create_and_start_profile(
-        self, name: str = "e2e_profile"
+        self,
+        name: str = "e2e_profile",
+        *,
+        demand_stream: bool = True,
     ) -> dict[str, Any]:
-        """Creates profile, sets desired state, starts via Supervisor."""
+        """Creates profile, sets desired state, starts via Supervisor.
+
+        When ``demand_stream`` is True (default for media/viewer E2E probes)
+        and Supervisor starts in t113 pure-browser mode, issues a viewer
+        consumer-demand signal and waits for Gateway visibility before returning.
+        """
         self.gateway_container.reload()
         if self.gateway_container.status != "running":
             try:
@@ -686,35 +706,22 @@ class GatewayTopologyHarness:
                 f"/api/v1/profiles/{profile_id}/runtime/desired-state",
                 json={"desired_state": "running"},
             )
-            assert resp.status_code == 200, f"Failed to set desired state: {resp.text}"
+            assert resp.status_code == 202, f"Failed to set desired state: {resp.text}"
 
         sup_headers = {"Authorization": f"Bearer {self.keys['supervisor']}"}
-        async with httpx.AsyncClient(
-            base_url=self.supervisor_url,
-            headers=sup_headers,
-            timeout=90.0,
-            trust_env=False,
-        ) as sup_http:
-            resp = await sup_http.post(
-                "/supervisor/v1/profiles/start",
-                json={"profile_id": profile_id, "config_version": 1, "profile_number": profile_number},
-            )
-            if resp.status_code != 200:
-                sup_logs = self.supervisor_container.logs().decode("utf-8")
-                raise AssertionError(
-                    f"Failed to start profile in supervisor: {resp.text}\n"
-                    f"Supervisor logs:\n{sup_logs}"
-                )
-            start_data = resp.json()
-
-        # Wait for Gateway visibility 200 AND API runtime observed_state running
         gw_headers = {"Authorization": f"Bearer {self.keys['gateway']}"}
         gw_api_headers = {"Authorization": f"Bearer {self.keys['gateway_api']}"}
-        runtime_instance_id = start_data["runtime_instance_id"]
         gw_ports = self.gateway_container.attrs["NetworkSettings"]["Ports"]
         gw_port = gw_ports[f"{DEFAULT_GATEWAY_PORT}/tcp"][0]["HostPort"]
         gateway_internal_url = f"http://127.0.0.1:{gw_port}"
-        deadline = asyncio.get_running_loop().time() + 30.0
+
+        deadline = asyncio.get_running_loop().time() + 90.0
+        runtime_instance_id = None
+        browser_cname = None
+        stream_cname = None
+        udp_mux_port = None
+        demand_sent = False
+
         async with (
             httpx.AsyncClient(
                 base_url=gateway_internal_url,
@@ -726,34 +733,81 @@ class GatewayTopologyHarness:
                 headers=gw_api_headers,
                 trust_env=False,
             ) as api_http,
+            httpx.AsyncClient(
+                base_url=self.supervisor_url,
+                headers=sup_headers,
+                timeout=30.0,
+                trust_env=False,
+            ) as sup_http,
         ):
             while asyncio.get_running_loop().time() < deadline:
                 try:
-                    vis_resp = await gw_http.get(
-                        f"/gateway/v1/internal/profiles/{profile_id}/visibility",
-                        params={"runtime_instance_id": runtime_instance_id},
+                    st_resp = await sup_http.get(
+                        f"/supervisor/v1/profiles/{profile_id}/status"
                     )
                     rt_resp = await api_http.get(
                         f"/api/v1/internal/gateway/profiles/{profile_id}/runtime"
                     )
+                    rt_json = rt_resp.json() if rt_resp.status_code == 200 else {}
+                    rt_ok = rt_json.get("observed_state") in ("running", "ready")
+                    st_json = st_resp.json() if st_resp.status_code == 200 else {}
                     if (
-                        vis_resp.status_code == 200
-                        and rt_resp.status_code == 200
-                        and rt_resp.json().get("observed_state") in ("running", "ready")
+                        st_resp.status_code == 200
+                        and st_json.get("observed_state") == "running"
+                        and st_json.get("browser_container_id")
+                        and st_json.get("runtime_instance_id")
+                        and rt_ok
                     ):
-                        break
-                except httpx.TransportError:
+                        runtime_instance_id = st_json["runtime_instance_id"]
+                        udp_mux_port = st_json.get("udp_mux_port")
+                        if not browser_cname:
+                            b_cid = st_json["browser_container_id"]
+                            browser_cname = await asyncio.to_thread(
+                                lambda c=b_cid: self.docker_client.containers.get(c).name
+                            )
+                        if not demand_stream:
+                            break
+                        if not demand_sent and not st_json.get("stream_container_id"):
+                            demand_resp = await sup_http.post(
+                                f"/supervisor/v1/profiles/{profile_id}/consumer-demand",
+                                json={"viewer_handshake": True, "active": True},
+                            )
+                            assert demand_resp.status_code == 200, (
+                                f"On-demand stream request failed: {demand_resp.status_code} {demand_resp.text}"
+                            )
+                            demand_sent = True
+                            continue
+                        stream_cid = st_json.get("stream_container_id")
+                        if stream_cid:
+                            vis_resp = await gw_http.get(
+                                f"/gateway/v1/internal/profiles/{profile_id}/visibility",
+                                params={"runtime_instance_id": runtime_instance_id},
+                            )
+                            if vis_resp.status_code == 200:
+                                stream_cname = await asyncio.to_thread(
+                                    lambda c=stream_cid: self.docker_client.containers.get(c).name
+                                )
+                                break
+                except (httpx.TransportError, docker.errors.NotFound):
                     pass
                 await asyncio.sleep(0.3)
             else:
-                raise TimeoutError("Stream Agent did not register in 30s")
+                sup_logs = self.supervisor_container.logs().decode("utf-8", errors="replace")
+                raise TimeoutError(
+                    (
+                        "Stream Agent did not register in 90s"
+                        if demand_stream
+                        else "Pure-browser runtime did not reach running in 90s"
+                    )
+                    + f"\nSupervisor logs:\n{sup_logs[-4000:]}"
+                )
 
         return {
             "profile_id": profile_id,
             "runtime_instance_id": runtime_instance_id,
-            "browser_container": start_data["browser_container"],
-            "stream_container": start_data["stream_container"],
-            "udp_mux_port": start_data["udp_mux_port"],
+            "browser_container": browser_cname,
+            "stream_container": stream_cname,
+            "udp_mux_port": udp_mux_port,
         }
 
     async def cleanup(self) -> None:

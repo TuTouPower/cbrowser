@@ -27,7 +27,7 @@ async def test_search_defaults_retry_on_live_context(tmp_path: Path) -> None:
     try:
         await harness.start()
         profile = await harness.create_and_start_profile(
-            "search_defaults_profile"
+            "search_defaults_profile", demand_stream=False
         )
         profile_id = profile["profile_id"]
         instance_id = profile["runtime_instance_id"]

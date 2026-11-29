@@ -924,6 +924,7 @@ load_release_images() {
       browser) BROWSER_IMAGE_ID="$id" ;;
       caddy) CADDY_IMAGE_ID="$id" ;;
       gateway) GATEWAY_IMAGE_ID="$id" ;;
+      network_policy) NETWORK_POLICY_IMAGE_ID="$id" ;;
       stream) STREAM_IMAGE_ID="$id" ;;
       supervisor) SUPERVISOR_IMAGE_ID="$id" ;;
     esac
@@ -933,7 +934,7 @@ load_release_images() {
 record_release() {
   local release_id="$1"
   local api_id="$API_IMAGE_ID" browser_id="$BROWSER_IMAGE_ID" caddy_id="$CADDY_IMAGE_ID"
-  local gateway_id="$GATEWAY_IMAGE_ID" stream_id="$STREAM_IMAGE_ID" supervisor_id="$SUPERVISOR_IMAGE_ID"
+  local gateway_id="$GATEWAY_IMAGE_ID" network_policy_id="$NETWORK_POLICY_IMAGE_ID" stream_id="$STREAM_IMAGE_ID" supervisor_id="$SUPERVISOR_IMAGE_ID"
 
   local compose_sha caddyfile_sha frontend_sha migration
   compose_sha="$(sha256_of_file "$ROOT/compose.yaml")"
@@ -968,6 +969,7 @@ CBROWSER_GATEWAY_IMAGE=$gateway_id
 CBROWSER_SUPERVISOR_IMAGE=$supervisor_id
 CBROWSER_BROWSER_IMAGE=$browser_id
 CBROWSER_STREAM_IMAGE=$stream_id
+CBROWSER_NETWORK_POLICY_IMAGE=$network_policy_id
 CBROWSER_CADDY_IMAGE=$caddy_id
 CBROWSER_CADDYFILE_SHA256=$caddyfile_sha
 CBROWSER_FRONTEND_SHA256=$frontend_sha
@@ -1005,6 +1007,7 @@ print(json.dumps({
   "images": {
     "api": "$api_id",
     "gateway": "$gateway_id",
+    "network_policy": "$network_policy_id",
     "supervisor": "$supervisor_id",
     "browser": "$browser_id",
     "stream": "$stream_id",

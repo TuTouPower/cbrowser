@@ -251,6 +251,9 @@ gateway = [
     { name = "httpx" },
     { name = "pydantic" },
 ]
+network-policy = [
+    { name = "pydantic" },
+]
 stream = [
     { name = "aiohttp" },
     { name = "pydantic" },
@@ -317,6 +320,7 @@ gateway = [
     { name = "httpx", specifier = ">=0.27.0" },
     { name = "pydantic", specifier = ">=2.0.0" },
 ]
+network-policy = [{ name = "pydantic", specifier = "==2.14.1" }]
 stream = [
     { name = "aiohttp", specifier = "==3.14.5" },
     { name = "pydantic", specifier = "==2.14.1" },

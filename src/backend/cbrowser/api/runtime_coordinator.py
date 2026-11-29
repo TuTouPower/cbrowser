@@ -5,6 +5,7 @@ from __future__ import annotations
 import asyncio
 import json
 import logging
+import os
 import secrets
 import time
 import uuid
@@ -373,6 +374,10 @@ class RuntimeCoordinator:
         self._publish_tasks: set[asyncio.Task[None]] = set()
         self._client: httpx.AsyncClient | None = None
         self._pending_preview_policy: dict[str, PreviewPolicySyncRequest] = {}
+        self._preview_interest_until: dict[str, float] = {}
+        self._preview_interest_default_ttl = float(
+            os.environ.get("CBROWSER_PREVIEW_INTEREST_TTL_SEC", "30")
+        )
         # t112: side-effect deliveries (preview policy, close-tunnel
         # confirmation) are owned by a fenced, backed-off driver — not by
         # the per-profile convergence loop. They are driven by the
@@ -950,6 +955,8 @@ class RuntimeCoordinator:
 
         while self._running:
             try:
+                # t113 AC-003: expire lapsed per-Profile preview interest leases.
+                await self._expire_preview_interests()
                 # t112: side-effect deliveries (preview policy, close
                 # confirmation) are driven here — the observation sweep —
                 # with the driver's own backoff/expiry, NOT by the
@@ -1288,6 +1295,96 @@ class RuntimeCoordinator:
 
     def has_pending_preview_policy(self, profile_id: str) -> bool:
         return profile_id in self._pending_preview_policy
+
+    async def _post_supervisor_control(
+        self, path: str, payload: dict[str, Any]
+    ) -> dict[str, Any] | None:
+        if not self.is_enabled():
+            return None
+        import httpx
+
+        if not self._client:
+            self._client = httpx.AsyncClient(
+                transport=self.transport, timeout=10.0, trust_env=False
+            )
+        url = f"{self.supervisor_url}{path}"
+        headers = {"Authorization": f"Bearer {self._token_str}"}
+        try:
+            resp = await self._client.post(url, json=payload, headers=headers)
+            if resp.status_code == 200:
+                return resp.json()
+        except Exception as exc:  # noqa: BLE001 - best-effort control notification
+            logger.debug(
+                "Supervisor control post failed: path=%s error_type=%s",
+                path,
+                type(exc).__name__,
+            )
+        return None
+
+    async def set_preview_interest(
+        self,
+        profile_id: str,
+        *,
+        active: bool,
+        ttl_seconds: float | None = None,
+    ) -> None:
+        """t113 AC-003: track per-Profile preview interest and sync to Supervisor."""
+        if active:
+            ttl = ttl_seconds or self._preview_interest_default_ttl
+            was_active = (
+                self._preview_interest_until.get(profile_id, 0.0) > self._clock()
+            )
+            self._preview_interest_until[profile_id] = self._clock() + max(1.0, ttl)
+            if not was_active:
+                await self._post_supervisor_control(
+                    f"/supervisor/v1/profiles/{quote(profile_id, safe='')}/preview-interest",
+                    {"active": True},
+                )
+        else:
+            had_entry = self._preview_interest_until.pop(profile_id, None) is not None
+            await self._post_supervisor_control(
+                f"/supervisor/v1/profiles/{quote(profile_id, safe='')}/preview-interest",
+                {"active": False},
+            )
+            _ = had_entry
+
+    async def _expire_preview_interests(self) -> None:
+        now = self._clock()
+        expired = [
+            pid
+            for pid, deadline in list(self._preview_interest_until.items())
+            if deadline <= now
+        ]
+        for pid in expired:
+            self._preview_interest_until.pop(pid, None)
+            await self._post_supervisor_control(
+                f"/supervisor/v1/profiles/{quote(pid, safe='')}/preview-interest",
+                {"active": False},
+            )
+
+    async def request_consumer_demand(
+        self,
+        profile_id: str,
+        *,
+        viewer_handshake: bool = False,
+        automation: bool = False,
+        active: bool = True,
+    ) -> dict[str, Any]:
+        """t113 AC-004/005: forward authenticated viewer/automation demand."""
+        res = await self._post_supervisor_control(
+            f"/supervisor/v1/profiles/{quote(profile_id, safe='')}/consumer-demand",
+            {
+                "viewer_handshake": viewer_handshake,
+                "automation": automation,
+                "active": active,
+            },
+        )
+        return res or {
+            "profile_id": profile_id,
+            "stream_requested": False,
+            "status": "supervisor_unavailable",
+            "waking": False,
+        }
 
     async def publish_profile_preview(
         self, profile_id: str, captured_at: str

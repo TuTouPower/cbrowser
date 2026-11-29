@@ -180,6 +180,23 @@
           "minimum": 0,
           "title": "Intent Generation",
           "type": "integer"
+        },
+        "preview_captured_at": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Preview Captured At"
+        },
+        "desired_state_source": {
+          "default": "manual",
+          "title": "Desired State Source",
+          "type": "string"
         }
       },
       "required": [

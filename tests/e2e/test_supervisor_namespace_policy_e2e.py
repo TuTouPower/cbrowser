@@ -38,6 +38,7 @@ from __future__ import annotations
 
 import json
 import logging
+import os
 import subprocess
 import sys
 import time
@@ -59,7 +60,14 @@ from cbrowser.supervisor.container_spec import policy_agent_environment
 from cbrowser.supervisor.network_policy import NetworkPolicySpec
 from cbrowser.supervisor.policy_agent_protocol import PolicyAgentIdentity
 
-pytestmark = [pytest.mark.serial, pytest.mark.e2e_images('CBROWSER_RUNTIME_TEST_IMAGE', 'CBROWSER_SUPERVISOR_TEST_IMAGE')]
+pytestmark = [
+    pytest.mark.serial,
+    pytest.mark.e2e_images(
+        "CBROWSER_RUNTIME_TEST_IMAGE",
+        "CBROWSER_NETWORK_POLICY_IMAGE",
+        "CBROWSER_SUPERVISOR_TEST_IMAGE",
+    ),
+]
 
 logger = logging.getLogger("cbrowser.test.namespace_policy_e2e")
 
@@ -73,6 +81,18 @@ def _get_required_env_image(env_var: str) -> str:
 
 @pytest.fixture
 def policy_helper_image(docker_client: docker.DockerClient) -> str:
+    img = os.environ.get("CBROWSER_NETWORK_POLICY_IMAGE") or _get_required_env_image(
+        "CBROWSER_NETWORK_POLICY_IMAGE"
+    )
+    try:
+        docker_client.images.get(img)
+    except docker.errors.ImageNotFound:
+        pytest.fail(f"CBROWSER_NETWORK_POLICY_IMAGE ({img}) not found")
+    return img
+
+
+@pytest.fixture
+def policy_client_image(docker_client: docker.DockerClient) -> str:
     img = _get_required_env_image("CBROWSER_SUPERVISOR_TEST_IMAGE")
     try:
         docker_client.images.get(img)
@@ -344,6 +364,8 @@ def _start_policy_agent(
     prefix: str,
     target: docker.models.containers.Container,
     socket_root: Path | None = None,
+    *,
+    driver_image: str | None = None,
 ) -> ContainerPolicyAgentClient:
     """Start the target's persistent Policy Agent and return its client.
 
@@ -389,7 +411,7 @@ def _start_policy_agent(
     client = ContainerPolicyAgentClient(
         docker_client,
         prefix,
-        image,
+        driver_image or image,
         identity,
         timeout=10.0,
     )
@@ -405,6 +427,7 @@ def _start_policy_agent(
 def test_kernel_network_policy_real_netns(
     docker_client: docker.DockerClient,
     policy_helper_image: str,
+    policy_client_image: str,
     runtime_target_image: str,
     resource_tracker: Any,
     tmp_path: Path,
@@ -572,6 +595,7 @@ def test_kernel_network_policy_real_netns(
         prefix,
         target_a,
         tmp_path,
+        driver_image=policy_client_image,
     )
     agent_client.install(spec, 1)
     assert agent_client.inspect(spec, 1) is True
@@ -720,6 +744,7 @@ def _run_udp_probe(
 def test_kernel_proxy_enforced_blocks_public_egress_and_non_proxy_udp(
     docker_client: docker.DockerClient,
     policy_helper_image: str,
+    policy_client_image: str,
     runtime_target_image: str,
     resource_tracker: Any,
     tmp_path: Path,
@@ -856,6 +881,7 @@ def test_kernel_proxy_enforced_blocks_public_egress_and_non_proxy_udp(
         prefix,
         target_a,
         tmp_path,
+        driver_image=policy_client_image,
     )
     agent_client.install(spec, 1)
     assert agent_client.inspect(spec, 1) is True

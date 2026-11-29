@@ -327,6 +327,8 @@ def stream_environment(
     udp_mux_min, udp_mux_max = udp_mux_bounds()
     env = {
         "PYTHONDONTWRITEBYTECODE": "1",
+        # t113 AC-010: bound glibc arena retention in the stream process.
+        "MALLOC_ARENA_MAX": "2",
         # WebRTC advertises loopback only (t054).
         "CBROWSER_WEBRTC_PUBLIC_IP": "127.0.0.1",
         "DISPLAY": display,

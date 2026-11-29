@@ -15,6 +15,8 @@ import asyncio
 import hmac
 import inspect
 import logging
+import os
+import time
 from types import SimpleNamespace
 from pathlib import Path
 from typing import Annotated, Any
@@ -60,10 +62,22 @@ from cbrowser.supervisor.protocol import (
 from fastapi import Depends, FastAPI, Header, HTTPException, Request, WebSocket, status
 from fastapi.exceptions import RequestValidationError
 from fastapi.responses import JSONResponse
-from pydantic import SecretStr
+from pydantic import BaseModel, ConfigDict, SecretStr
 from starlette.exceptions import HTTPException as StarletteHTTPException
 
 logger = logging.getLogger("cbrowser.supervisor.control_server")
+
+
+class _PreviewInterestPayload(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+    active: bool = True
+
+
+class _ConsumerDemandPayload(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+    viewer_handshake: bool = False
+    automation: bool = False
+    active: bool = True
 
 
 def _bearer_token(authorization: str) -> str:
@@ -317,6 +331,38 @@ def create_control_app(
         return PreviewPolicySyncResponse()
 
     @app.post(
+        "/supervisor/v1/profiles/{profile_id}/preview-interest",
+        dependencies=[Depends(verify_token)],
+    )
+    async def sync_preview_interest(
+        profile_id: str, req: _PreviewInterestPayload
+    ):
+        if hasattr(core, "set_preview_interest"):
+            await core.set_preview_interest(profile_id, bool(req.active))
+        return {"profile_id": profile_id, "active": bool(req.active)}
+
+    @app.post(
+        "/supervisor/v1/profiles/{profile_id}/consumer-demand",
+        dependencies=[Depends(verify_token)],
+    )
+    async def sync_consumer_demand(
+        profile_id: str, req: _ConsumerDemandPayload
+    ):
+        if hasattr(core, "handle_consumer_demand"):
+            return await core.handle_consumer_demand(
+                profile_id,
+                viewer_handshake=req.viewer_handshake,
+                automation=req.automation,
+                active=req.active,
+            )
+        return {
+            "profile_id": profile_id,
+            "stream_requested": False,
+            "status": "unsupported",
+            "waking": False,
+        }
+
+    @app.post(
         "/supervisor/v1/profiles/reset-blocked",
         response_model=ResetBlockedResponse,
         dependencies=[Depends(verify_token)],
@@ -471,6 +517,17 @@ def create_control_app(
                 ),
                 generation=presented_generation,
             )
+        automation_counted = False
+        if hasattr(core, "_cdp_tunnel_counts"):
+            count = core._cdp_tunnel_counts.get(profile_id, 0) + 1
+            core._cdp_tunnel_counts[profile_id] = count
+            automation_counted = True
+            if isinstance(getattr(core, "_automation_demand_until", None), dict):
+                core._automation_demand_until.pop(profile_id, None)
+            if count == 1 and hasattr(core, "set_automation_interest"):
+                core.set_automation_interest(profile_id, True)
+            if count == 1 and hasattr(core, "sync_consumer_browser_state"):
+                await core.sync_consumer_browser_state(profile_id)
 
         root = (
             getattr(core, "socket_root", None)
@@ -480,24 +537,40 @@ def create_control_app(
         upstream = None
         tasks: list[Any] = []
         try:
-            with managed_socket_target(
-                root, profile_id, session.runtime_instance_id
-            ) as uds_target:
-                if not Path(uds_target).is_socket():
+            uds_wait = max(
+                0.0, float(os.environ.get("CBROWSER_AGENT_UDS_WAIT_SEC", "5.0"))
+            )
+            uds_deadline = time.monotonic() + uds_wait
+            while True:
+                with managed_socket_target(
+                    root, profile_id, session.runtime_instance_id
+                ) as uds_target:
+                    if Path(uds_target).is_socket():
+                        try:
+                            upstream = await websockets.unix_connect(
+                                uds_target,
+                                uri="ws://localhost/cdp",
+                                max_size=32 * 1024 * 1024,
+                                ping_interval=10,
+                                ping_timeout=10,
+                                **(
+                                    {"proxy": None}
+                                    if "proxy" in inspect.signature(websockets.connect).parameters
+                                    else {}
+                                ),
+                            )
+                            break
+                        except (FileNotFoundError, ConnectionRefusedError):
+                            if time.monotonic() >= uds_deadline:
+                                raise
+                current = core._sessions.get(profile_id)
+                if current is not session or current.observed_state != "running":
+                    await websocket.close(code=4404)
+                    return
+                if time.monotonic() >= uds_deadline:
                     await websocket.close(code=1011)
                     return
-                upstream = await websockets.unix_connect(
-                    uds_target,
-                    uri="ws://localhost/cdp",
-                    max_size=32 * 1024 * 1024,
-                    ping_interval=10,
-                    ping_timeout=10,
-                    **(
-                        {"proxy": None}
-                        if "proxy" in inspect.signature(websockets.connect).parameters
-                        else {}
-                    ),
-                )
+                await asyncio.sleep(0.05)
 
             async def client_to_upstream():
                 while True:
@@ -550,6 +623,16 @@ def create_control_app(
                 await upstream.close()
             if tunnel_record is not None and registry is not None:
                 registry.unregister(tunnel_record.tunnel_id)
+            if automation_counted and hasattr(core, "_cdp_tunnel_counts"):
+                remaining = max(0, core._cdp_tunnel_counts.get(profile_id, 1) - 1)
+                if remaining == 0:
+                    core._cdp_tunnel_counts.pop(profile_id, None)
+                    if hasattr(core, "set_automation_interest"):
+                        core.set_automation_interest(profile_id, False)
+                    if hasattr(core, "sync_consumer_browser_state"):
+                        await core.sync_consumer_browser_state(profile_id)
+                else:
+                    core._cdp_tunnel_counts[profile_id] = remaining
             try:
                 await websocket.close()
             except Exception:  # noqa: BLE001 - already-closed client socket is harmless

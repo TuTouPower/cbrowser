@@ -11,6 +11,7 @@ from cbrowser.domain.models import (
     PreviewObservedRequest,
     ProfileResponse,
     ProfileRuntimeResponse,
+    RuntimeDesiredStateRequest,
     RuntimeEventResponse,
 )
 from cbrowser.preview import clear_preview
@@ -23,7 +24,7 @@ from cbrowser.shared.state_protocol import (
 )
 from cbrowser.service_errors import ServiceNotConfiguredError
 from cbrowser.services.profile_service import ProfileNotFoundError, ProfileService
-from fastapi import APIRouter, Depends, HTTPException, Query, Request
+from fastapi import APIRouter, Depends, Header, HTTPException, Query, Request, Response, status
 from fastapi.security import HTTPAuthorizationCredentials, HTTPBearer
 from pydantic import BaseModel, SecretStr
 
@@ -96,6 +97,48 @@ async def get_state_snapshot(
     )
 
 
+@supervisor_router.patch(
+    "/profiles/{profile_id}/runtime/desired-state",
+    response_model=ProfileRuntimeResponse,
+    status_code=status.HTTP_200_OK,
+)
+async def supervisor_set_desired_state(
+    profile_id: str,
+    payload: RuntimeDesiredStateRequest,
+    request: Request,
+    response: Response,
+    service: Annotated[ProfileService, Depends(get_profile_service)],
+    idempotency_key: Annotated[str | None, Header(alias="Idempotency-Key")] = None,
+    x_operation_id: Annotated[str | None, Header(alias="X-Operation-ID")] = None,
+    operation_id: Annotated[str | None, Query()] = None,
+    x_cbrowser_intent_source: Annotated[
+        str | None, Header(alias="X-Cbrowser-Intent-Source")
+    ] = None,
+    x_cbrowser_expected_intent_generation: Annotated[
+        int | None, Header(alias="X-Cbrowser-Expected-Intent-Generation")
+    ] = None,
+):
+    source = (x_cbrowser_intent_source or "manual").strip()
+    if source not in ("manual", "idle_sleep", "wake"):
+        raise HTTPException(
+            status_code=status.HTTP_422_UNPROCESSABLE_CONTENT,
+            detail="Unsupported X-Cbrowser-Intent-Source",
+        )
+    op_id = runtime_api.resolve_operation_id(
+        idempotency_key, x_operation_id, operation_id
+    )
+    return await runtime_api.apply_desired_state_intent(
+        profile_id,
+        payload.desired_state,
+        request,
+        response,
+        service,
+        op_id=op_id,
+        source=source,
+        expected_intent_generation=x_cbrowser_expected_intent_generation,
+    )
+
+
 # Reuse the canonical API handlers and their service transactions. This service
 # surface grants configuration reads, runtime intent and reports, never Profile CRUD.
 # t083: the former GET /profiles (rich list) and GET /profiles/{id}/runtime
@@ -109,12 +152,6 @@ for path, method, endpoint, response_model in (
         "GET",
         runtime_api.get_version,
         ConfigVersionResponse,
-    ),
-    (
-        "/profiles/{profile_id}/runtime/desired-state",
-        "PATCH",
-        runtime_api.set_desired_state,
-        ProfileRuntimeResponse,
     ),
     ("/runtimes/bind", "POST", runtime_api.bind_runtime, ProfileRuntimeResponse),
     (

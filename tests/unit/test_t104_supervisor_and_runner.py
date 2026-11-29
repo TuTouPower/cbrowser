@@ -345,22 +345,32 @@ async def test_stealth_launch_extension_flag_matrix(tmp_path: Path, monkeypatch:
     assert f"--disable-extensions-except={p1},{p2}" in calls[-1]["args"]
 
 
+# NOTE (t113 AC-006): retired test_runner_resolves_and_verifies_extensions_and_fails_closed
+# because runner.launch_stealth_persistent_context was replaced with launch_stealth_native;
+# replaced below against the native launch spec and fail-closed path.
 @pytest.mark.asyncio
-async def test_runner_resolves_and_verifies_extensions_and_fails_closed(
+async def test_t113_runner_resolves_and_verifies_extensions_and_fails_closed_native(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
     asset_id, _ = _stage_managed_ext(tmp_path / "mnt_src", tmp_path, key_name="run", ext_name="RunExt")
     ext_mount_root = tmp_path / "mnt_src" / "extensions"
     launched: list[dict] = []
 
-    async def fake_launch(user_data_dir, **kwargs):
-        launched.append({"user_data_dir": user_data_dir, **kwargs})
-        pid_file = Path(user_data_dir).parent / "run" / "chrome.pid"
+    async def fake_native_launch(
+        *, wrapper_path, user_data_dir, spec, env, browser_ws_url_ready
+    ):
+        launched.append({"user_data_dir": user_data_dir, "spec": spec})
+        root_dir = Path(user_data_dir).parent
+        pid_file = root_dir / "run" / "chrome.pid"
         pid_file.parent.mkdir(parents=True, exist_ok=True)
         pid_file.write_text("99999", encoding="utf-8")
-        return SimpleNamespace(pages=[], new_page=AsyncMock())
+        dt_file = Path(user_data_dir) / "DevToolsActivePort"
+        dt_file.parent.mkdir(parents=True, exist_ok=True)
+        dt_file.write_text("9222\n/devtools/browser/x\n", encoding="utf-8")
+        await browser_ws_url_ready(SimpleNamespace(pid=99999, returncode=None))
+        return SimpleNamespace(pages=[], new_page=AsyncMock(), close=AsyncMock())
 
-    monkeypatch.setattr("cbrowser.runtime_agent.runner.launch_stealth_persistent_context", fake_launch)
+    monkeypatch.setattr("cbrowser.runtime_agent.runner.launch_stealth_native", fake_native_launch)
     monkeypatch.setattr("cbrowser.runtime_agent.runner.seed_widevine_hint", lambda *_a, **_kw: None)
     monkeypatch.setattr("cbrowser.runtime_agent.runner.profile_font_dirs", lambda *_a, **_kw: [tmp_path / "f"])
     monkeypatch.setattr("cbrowser.runtime_agent.runner.prepare_profile_fontconfig", lambda *_a, **_kw: tmp_path / "fonts.conf")
@@ -408,7 +418,6 @@ async def test_runner_resolves_and_verifies_extensions_and_fails_closed(
         (run_root / "run").mkdir(parents=True, exist_ok=True)
         (run_root / "run" / "chrome.pid").write_text("99999", encoding="utf-8")
         (run_root / "profile").mkdir(parents=True, exist_ok=True)
-        (run_root / "profile" / "DevToolsActivePort").write_text("9222\n/devtools/browser/x\n", encoding="utf-8")
         monkeypatch.setattr(r, "_resolve_browser_version", AsyncMock(return_value=("Chrome/146", "UA")))
         monkeypatch.setattr(r, "_apply_native_color_scheme", lambda *_a, **_kw: None)
         monkeypatch.setattr(r, "_configure_window", AsyncMock())
@@ -434,16 +443,17 @@ async def test_runner_resolves_and_verifies_extensions_and_fails_closed(
         return r
 
     await _run_case("off_with_ids", False, [asset_id])
-    assert launched[-1]["allow_extensions"] is False
-    assert launched[-1]["extension_paths"] is None
+    assert "--disable-extensions" not in launched[-1]["spec"]["ignore_default_args"]
+    assert not any(a.startswith("--load-extension=") for a in launched[-1]["spec"]["native_args"])
 
     await _run_case("free_mode", True, [])
-    assert launched[-1]["allow_extensions"] is True
-    assert launched[-1]["extension_paths"] is None
+    assert "--disable-extensions" in launched[-1]["spec"]["ignore_default_args"]
+    assert not any(a.startswith("--load-extension=") for a in launched[-1]["spec"]["native_args"])
 
     await _run_case("managed_mode", True, [asset_id])
-    assert launched[-1]["allow_extensions"] is True
-    assert launched[-1]["extension_paths"] == [str(ext_mount_root / asset_id)]
+    assert "--disable-extensions" in launched[-1]["spec"]["ignore_default_args"]
+    assert f"--load-extension={ext_mount_root / asset_id}" in launched[-1]["spec"]["native_args"]
+    assert f"--disable-extensions-except={ext_mount_root / asset_id}" in launched[-1]["spec"]["native_args"]
 
     # Tampered mounted directory fails closed before Chrome launch
     (ext_mount_root / asset_id / "bg.js").write_text("tamper", encoding="utf-8")

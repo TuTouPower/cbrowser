@@ -84,6 +84,9 @@ class _StubApi:
     async def get_profile_runtime(self, *args, **kwargs):
         return None
 
+    async def request_viewer_media(self, *args, **kwargs):
+        return None
+
     async def report_human_takeover(self, *args, **kwargs):
         return {}
 

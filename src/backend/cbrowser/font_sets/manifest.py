@@ -250,7 +250,7 @@ def import_font_set(
     staging = Path(tempfile.mkdtemp(prefix=f".{set_id}-", dir=str(platform_dir)))
     try:
         for name, src_path, _ in entries:
-            (staging / name).write_bytes(Path(src_path).read_bytes())
+            shutil.copyfile(src_path, staging / name)
         if created_at is None:
             stamp = datetime.now(timezone.utc).isoformat()
         elif isinstance(created_at, datetime):

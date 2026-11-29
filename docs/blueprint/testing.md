@@ -43,7 +43,7 @@ project_configured
 
 ## doctor_cmd
 
-环境前置检查：契约测试可成功收集；另需 `md_kx` 在 PATH。预览帧的严格 JPEG 校验（`jpeginfo --check -`，d040）由门禁唯一入口 `scripts/run_gates.sh` 在环境准备阶段确定性提供：复用 PATH 内或 `.scratch/jpeginfo/` 缓存的二进制，并按 d040 契约实测（合法帧退出 0、补回 EOI 的截断帧非零），不满足即 fail closed。不做系统安装、不联网、不在 doctor 阶段人工提供。
+环境前置检查：契约测试可成功收集；另需 `md_kx` 在 PATH。t113 AC-003 起，预览帧严格 JPEG 校验改为进程内实现（`_verify_jpeg_bitstream` 霍夫曼/MCU 熵比特流完整性检验 + Pillow 格式/尺寸/像素解码校验，拒绝补回 EOI 的截断帧并接受合法纯色帧），不再依赖 `jpeginfo` 子进程或门禁二进制提供；d040 的信任边界已随之更新为「进程内熵流扫描与完整解码」。不做系统安装、不联网、不在 doctor 阶段人工提供工具。
 
 ```bash
 export TMPDIR="$(mktemp -d)"
@@ -487,7 +487,7 @@ bash scripts/run_automation_probe.sh
 |e2e|105|并行与 serial 合并 JUnit|
 |real_engine|2|必需 node ID 与 probe JUnit 双向核对|
 
-- 命令型 suite 不存在 pytest 收集数：`protocol_drift_check`、`requirements_check`、`design_lint`、`design_check`、`frontend_build` 最小为一次完整成功执行，任一内部命令失败即 suite 失败；`image_packages` 必须完整校验五个运行镜像，缺少任何变量返回 skipped（77），完整门禁视为失败。缺少 suite 结果仍由 `finish_evidence` 拒绝，不以旧 TSV 补齐。
+- 命令型 suite 不存在 pytest 收集数：`protocol_drift_check`、`requirements_check`、`design_lint`、`design_check`、`frontend_build` 最小为一次完整成功执行，任一内部命令失败即 suite 失败；`image_packages` 必须完整校验六个运行镜像（含 `network_policy`），缺少任何变量返回 skipped（77），完整门禁视为失败。缺少 suite 结果仍由 `finish_evidence` 拒绝，不以旧 TSV 补齐。
 
 - E2E 模块用 `pytest.mark.e2e_images(*names)` 声明镜像依赖；必跑模式只检查所收集用例的声明并集，未声明用例退回全部前置。需要 Browser 的用例同时要求引擎和 GeoIP 缓存。非消费者不要求额外镜像；实际 fixture 仍通过 `require_e2e_env` / `require_e2e_available` 失败封闭。
 
@@ -589,3 +589,9 @@ t094 移除探测容器沙箱后，测速正确性与防泄露证据由两条互
 - **契约与 UI 门禁**：`tests/unit/test_t103_retire_options_and_runner.py` 与 `tests/integration/test_t103_profile_cleanup_api.py` 验证六个无效字段与通用 `launch_args` 从 ORM/领域模型/DTO/API/Runner/OpenAPI/前端生成类型彻底移除，POST/PATCH/PUT 提交任一已删除键均返回 422 且零写入，并验证显式 `mute_audio`（默认 `False`）在 Runner 上下文的 `--mute-audio` / `--restore-last-session` 透传；前端 `ProfileForm.test.tsx` 验证表单默认值、`mute_audio` 切换及 `restore_session` 中英文边界说明。
 - **盘点、零写入阻断与 DDL/DML 原子性**：`tests/unit/test_t103_launch_args_migration.py` 构造含平铺与 `{config, proxy_credential_revision}` 包装快照、全部冗余项、`--disable-translate`、`AutomationControlled`、`--mute-audio`、语言夹具矩阵与阻断项的合成库，验证未决项与坏快照 fail-before-write 零写入、DDL/DML 中途故障注入后 schema/行/快照/`alembic_version` 整体回滚、`upgrade head` 幂等与独立重算零漂移；`test_t103_profile_cleanup_api.py` 验证绑定 `N` ≠ 当前 `N+1` 的在跑接管、Supervisor 按目标版本写 `snapshot.json`、历史版本读取与两态克隆。
 - **真实引擎与隔离发布演练（`[deploy]`）**：以重建 Docker 镜像在隔离环境中直接实测固定 `146.0.7680.177.3` Web 主语言与有序回退（`Accept-Language` / `navigator.languages` 与内置英文边界）、同一 440Hz 确定音源在 PulseAudio `cbrowser_sink.monitor` 上的静音全零 vs 有声正负对照、`restore_session` 开/关 × 原生 `Preferences.session.restore_on_startup`（1/5）四格对照，以及通过真实 `scripts/deploy.sh` 执行旧 release → 新 release 升级、在跑实例接管（旧镜像保持运行，重启切新镜像与新 `snapshot.json`）、停写恢复前导备份再跨 revision 回退匹配旧 release 并通过 readiness 验收。
+
+## 空闲实例资源生命周期与按需收敛验收矩阵（t113）
+
+- **单元与集成回归**：`test_runtime_agent.py`（活 socket 稳态 `/health` 零 fork 与 60s `_deep_check_loop`）、`test_supervisor_preview_policy.py` & `test_preview_display.py` & `test_runtime_agent_preview.py`（`_verify_jpeg_bitstream` + Pillow 完整性双向对照、纯灰/灰底栏与小截断拒绝、按 Profile 预览兴趣与 `capture_preview=False` 优先、水位恢复与带上限退避 ACK）、`test_t113_consumer_interest.py` & `test_t113_idle_sleep_behavior.py` & `test_supervisor_resource_policy.py` & `test_supervisor_resource_aggregation.py`（消费者兴趣聚合、`sample_resources` 计时/未知信号保护/宽限重设/手动优先、`cdp_proxy` 节流与窗口边界恢复、`--renderer-process-limit`）、`test_t113_merged_runtime.py` & `test_t113_native_cdp.py`（无 Node 原生启动、进程组隔离、5s 退出、Agent 崩溃重启及浏览器退出后 UDS 存续、独立 `network_policy` 镜像与三角色硬限）、`test_t096_geoip_explicit_injection.py` & `test_t081_font_catalog.py` & `test_t113_steady_state_measurement.py`（GeoIP mmap 单例、1 MiB 分块流式采纳、分配器 `MALLOC_ARENA_MAX=2` 与 `measure()` 三次采样中位数阈值判定）；集成层 `test_t113_lifecycle_integration.py`（真实 FastAPI 重启水位恢复去重、`desired_state_source` 代次围栏与手动优先、预览兴趣与自动化 CDP 隧道联动）。
+- **全量门禁与黑盒 E2E**：经 `CBROWSER_RUN_E2E=1 scripts/run_gates.sh` 执行完整 11 项门禁与 `test_t113_lifecycle_e2e.py` 等 111 项 E2E（含按需 Stream 首连拉起/并发去重/重连复用、`idle_sleep` 与自动化唤醒、`network_policy` 极简镜像/三角色硬限/`/dev/shm` 实占/单进程运行与异常终态重放）。
+- **隔离生产 Compose 实测（`[deploy]`）**：经 `scripts/deploy.sh deploy --images local` 部署完全隔离的 `t113bench` 六容器+沙箱实栈 + `scripts/measure_steady_state.py` 3×20s 中位数测量与官方 headless Mac Google Chrome 3 次唤醒首帧采样，完整实测值记录于 `docs/tasks/t113_idle_instance_resource_lifecycle_root_refactor/progress.md`。

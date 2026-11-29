@@ -39,7 +39,9 @@ async def test_chrome_download_reaches_api_artifact(tmp_path: Path) -> None:
     harness = GatewayTopologyHarness(tmp_path)
     try:
         await harness.start()
-        profile = await harness.create_and_start_profile("artifact_profile")
+        profile = await harness.create_and_start_profile(
+            "artifact_profile", demand_stream=False
+        )
         profile_id = profile["profile_id"]
         browser_cname = profile["browser_container"]
 

@@ -162,9 +162,12 @@ async def test_start_stream_container_enforces_0600_permissions(tmp_path: Path) 
         )
 
 
+# NOTE (t113 AC-004): retired test_supervisor_core_start_profile_provisions_selkies_tokens
+# because default SupervisorCore starts profiles without Stream when zero
+# viewers exist; replaced below verifying 0600 Selkies tokens are still
+# provisioned on start_profile AND consumed by on-demand Stream creation.
 @pytest.mark.asyncio
-@pytest.mark.asyncio
-async def test_supervisor_core_start_profile_provisions_selkies_tokens(
+async def test_t113_start_profile_provisions_selkies_tokens_and_ondemand_stream(
     tmp_path: Path, fixture_font_set: str
 ) -> None:
     root = tmp_path / "data"
@@ -223,6 +226,9 @@ async def test_supervisor_core_start_profile_provisions_selkies_tokens(
         attach_profile_infrastructure=MagicMock(return_value={}),
         start_browser_container=AsyncMock(side_effect=write_runner_info),
         start_stream_container=AsyncMock(return_value=mock_stream_c),
+        get_stream_container_name=lambda pid: f"stream-{pid}",
+        get_profile_containers=lambda _pid: {"browser": mock_browser_c, "stream": None},
+        cleanup_container_by_name=MagicMock(),
         teardown_profile=AsyncMock(),
         cleanup_profile_processes=MagicMock(),
         ensure_runtime_cache=AsyncMock(),
@@ -238,7 +244,6 @@ async def test_supervisor_core_start_profile_provisions_selkies_tokens(
     ports = PortAllocator(30000, 30010)
 
     def _handler(req: httpx.Request) -> httpx.Response:
-        # t083: start intent is read through the minimal batch snapshot.
         if req.url.path.endswith("/state/snapshot"):
             state = {
                 "profile_id": "p1",
@@ -292,15 +297,20 @@ async def test_supervisor_core_start_profile_provisions_selkies_tokens(
         session = await core.start_profile(
             "p1", ProfileConfig(name="p1", font_set_id=fixture_font_set)
         )
+        assert session.stream_container_id is None
+        adapter.start_stream_container.assert_not_called()
 
-        # Verify the per-instance credentials file is 0600 and outside runtime
-        call_kwargs = adapter.start_stream_container.call_args.kwargs
-        tokens_file = call_kwargs["selkies_tokens_path"]
-        assert tokens_file.parent == validator.get_secret_dir("p1")
-        assert tokens_file.name == f"selkies_tokens_{session.runtime_instance_id}.json"
-        assert not tokens_file.is_relative_to(dirs["runtime"])
+        # Verify 0600 credentials are ready immediately on pure-browser start.
+        tokens_file = validator.get_secret_dir("p1") / f"selkies_tokens_{session.runtime_instance_id}.json"
         assert tokens_file.is_file()
         assert (tokens_file.stat().st_mode & 0o777) == 0o600
+        assert not tokens_file.is_relative_to(dirs["runtime"])
+
+        # Trigger on-demand stream creation and verify the same secret file is passed.
+        core.update_consumer_interest("p1", handshaking=True)
+        assert await core.ensure_stream_for_consumer("p1") is True
+        call_kwargs = adapter.start_stream_container.call_args.kwargs
+        assert call_kwargs["selkies_tokens_path"] == tokens_file
 
         data = json.loads(tokens_file.read_text(encoding="utf-8"))
         assert "master_token" in data

@@ -49,7 +49,7 @@ def _register_payload(
 async def test_registration_budgets_and_restart_recovery_on_real_gateway(
     tmp_path: Path,
 ) -> None:
-    harness = GatewayTopologyHarness(tmp_path)
+    harness = GatewayTopologyHarness(tmp_path, stream_idle_grace_sec=600.0)
     try:
         await harness.start()
         profile = await harness.create_and_start_profile(

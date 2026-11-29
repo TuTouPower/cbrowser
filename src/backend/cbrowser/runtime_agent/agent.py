@@ -45,9 +45,62 @@ from .socket_root import (
     prepare_socket_dir,
     resolve_socket_root,
 )
-from .subsystems import check_audio, check_browser, check_display
+from .subsystems import (
+    check_audio,
+    check_browser,
+    check_display,
+    liveness_audio,
+    liveness_browser,
+    liveness_display,
+)
 
 logger = logging.getLogger("cbrowser.runtime_agent.agent")
+
+# t113 AC-001: deep protocol self-checks run on a low-frequency background
+# cadence, never on the 1 Hz health path. Results are exposed in health
+# details for observability.
+DEEP_CHECK_INTERVAL_SEC = 60.0
+_deep_check_result: dict[str, tuple[bool, str]] = {}
+
+async def _deep_check_loop(run_dir: Path | str | None = None) -> None:
+    """t113 AC-001: low-frequency deep subsystem checks.
+
+    Uses xdpyinfo/pactl/CDP once a minute to detect faults that the
+    fork-free liveness probes cannot see (auth/codec mismatch). Runs only
+    as a background task; the 1 Hz health path never invokes it.
+    """
+    import asyncio
+
+    resolved_dir = (
+        Path(run_dir)
+        if run_dir is not None
+        else Path(
+            os.environ.get("RUN_DIR")
+            or os.environ.get("CBROWSER_RUN_DIR", "/run/cbrowser/runtime")
+        )
+    )
+    while True:
+        await asyncio.sleep(DEEP_CHECK_INTERVAL_SEC)
+        try:
+            info_path = resolved_dir / "runner_info.json"
+            info = json.loads(info_path.read_text())
+            display = info.get("display", ":99")
+            xauth = info.get("xauth_path")
+            pulse_sock = info.get("pulse_sock", "/pulse/pulse.sock")
+            pulse_cookie = info.get("pulse_cookie", "/pulse/pulse.cookie")
+            cdp_port = int(info.get("cdp_port", 0))
+            pid = info.get("browser_pid")
+            display_result, audio_result, browser_result = await asyncio.gather(
+                asyncio.to_thread(check_display, display, xauth),
+                asyncio.to_thread(check_audio, pulse_sock, pulse_cookie),
+                asyncio.to_thread(check_browser, cdp_port, pid),
+            )
+            _deep_check_result["display"] = display_result
+            _deep_check_result["audio"] = audio_result
+            _deep_check_result["browser"] = browser_result
+        except Exception as exc:  # noqa: BLE001 - deep check is best-effort observability
+            logger.debug("Deep subsystem check failed: %s", type(exc).__name__)
+
 
 
 def _validated_runner_info(runner_info: dict[str, Any]) -> dict[str, Any]:
@@ -288,6 +341,10 @@ def create_agent_app(
                         "state": state.state,
                         "exit_code": state.exit_code,
                         "exit_reason": state.exit_reason,
+                        "deep_subsystem_checks": {
+                            k: {"ok": v[0], "detail": v[1]}
+                            for k, v in _deep_check_result.items()
+                        },
                         "browser_product": None,
                         "browser_user_agent": None,
                         "font_set_id": font_set_id,
@@ -307,10 +364,12 @@ def create_agent_app(
         cdp_port = int(r_info.get("cdp_port", 0))
         browser_pid = r_info.get("browser_pid")
 
+        # t113 AC-001: the 1 Hz /health path uses fork-free liveness
+        # checks; deep xdpyinfo/pactl probes stay in the readiness gate.
         display_result, audio_result, browser_result = await asyncio.gather(
-            asyncio.to_thread(check_display, display, xauth_path),
-            asyncio.to_thread(check_audio, pulse_sock, pulse_cookie),
-            asyncio.to_thread(check_browser, cdp_port, browser_pid),
+            asyncio.to_thread(liveness_display, display, xauth_path),
+            asyncio.to_thread(liveness_audio, pulse_sock, pulse_cookie),
+            asyncio.to_thread(liveness_browser, cdp_port, browser_pid),
         )
         display_ok, disp_msg = display_result
         audio_ok, audio_msg = audio_result
@@ -355,6 +414,10 @@ def create_agent_app(
                 "preview_captured_at": preview_loop.last_captured_at
                 if preview_loop
                 else None,
+                "deep_subsystem_checks": {
+                    k: {"ok": v[0], "detail": v[1]}
+                    for k, v in _deep_check_result.items()
+                },
             },
             search_defaults=_search_defaults_status(),
         )
@@ -503,6 +566,34 @@ def create_agent_app(
                 status="ok",
                 action="preview_policy",
                 message="preview_policy_updated",
+            )
+        elif req.action == "preview_interest":
+            if preview_loop is None:
+                raise HTTPException(
+                    status_code=503, detail="Preview capture not active"
+                )
+            preview_loop.set_interest(bool(req.params.get("active", False)))
+            return ControlResponse(
+                status="ok",
+                action="preview_interest",
+                message="preview_interest_updated",
+            )
+        elif req.action == "consumer_state":
+            if not active_cdp_proxy:
+                raise HTTPException(status_code=503, detail="CDP proxy not active")
+            outcome = await active_cdp_proxy.set_consumer_active(
+                bool(req.params.get("active", True))
+            )
+            status_val = "error" if outcome.get("status") == "error" else "ok"
+            return ControlResponse(
+                status=status_val,
+                action="consumer_state",
+                message=(
+                    "consumer_state_failed"
+                    if status_val == "error"
+                    else "consumer_state_updated"
+                ),
+                data=outcome,
             )
         else:
             raise HTTPException(
@@ -654,131 +745,135 @@ async def run_uds_agent(
 ) -> None:
     """Run standalone UDS Agent process consuming runner_info.json."""
     r_dir = Path(run_dir)
-    expected_instance = os.environ.get("RUNTIME_INSTANCE_ID")
-    expected_profile = os.environ.get("PROFILE_ID")
-
-    storage = EventStorage(Path(events_dir) if events_dir else r_dir)
-
-    # Check persistent terminal state before starting CDP or Agent:
-    # If state is already "stopped", Agent operates in offline replay mode (no Chrome /
-    # CDP connection)
-    prior_state = (
-        storage.get_instance_state(
-            expected_profile, expected_instance, recover_terminal=True
-        )
-        if expected_profile and expected_instance
-        else storage.get_state()
-    )
-    is_terminal = (
-        prior_state is not None
-        and prior_state.state in ("stopped", "error")
-        and (
-            expected_instance is None
-            or prior_state.runtime_instance_id == expected_instance
-        )
-    )
-
+    deep_task = asyncio.create_task(_deep_check_loop(r_dir))
     cdp_proxy = None
-    if not is_terminal:
-        # Poll for runner_info.json
-        runner_info_file = r_dir / "runner_info.json"
-        runner_info: dict[str, Any] = {}
-        for _ in range(100):
-            if runner_info_file.exists():
-                try:
-                    content = await asyncio.to_thread(
-                        runner_info_file.read_text, encoding="utf-8"
-                    )
-                    parsed = json.loads(content)
-                    if isinstance(parsed, dict):
-                        runner_info = parsed
-                        if "browser_ws_url" in runner_info:
-                            break
-                except Exception as poll_exc:  # noqa: BLE001 - wait for valid metadata
-                    logger.debug(
-                        "Runner info poll pending: %s", type(poll_exc).__name__
-                    )
-            await asyncio.sleep(0.2)
+    sock_path: Path | None = None
+    listener: socket.socket | None = None
+    try:
+        expected_instance = os.environ.get("RUNTIME_INSTANCE_ID")
+        expected_profile = os.environ.get("PROFILE_ID")
 
-        if not runner_info:
-            logger.error(
-                "Runner info file %s not found. Cannot start live CDP proxy.",
-                runner_info_file,
+        storage = EventStorage(Path(events_dir) if events_dir else r_dir)
+
+        # Check persistent terminal state before starting CDP or Agent:
+        # If state is already "stopped", Agent operates in offline replay mode (no Chrome /
+        # CDP connection)
+        prior_state = (
+            storage.get_instance_state(
+                expected_profile, expected_instance, recover_terminal=True
             )
-            raise RuntimeError(f"Runner info missing at {runner_info_file}")
+            if expected_profile and expected_instance
+            else storage.get_state()
+        )
+        is_terminal = (
+            prior_state is not None
+            and prior_state.state in ("stopped", "error")
+            and (
+                expected_instance is None
+                or prior_state.runtime_instance_id == expected_instance
+            )
+        )
 
-        # Non-empty but incomplete or mistyped metadata is rejected with a
-        # redacted error instead of crashing on a raw key lookup.
-        runner_info = _validated_runner_info(runner_info)
-        # The Agent is a separate process from Runner. Its XCB connection
-        # needs the same per-Profile cookie before any capture threads start.
-        authority = runner_info.get("xauth_path")
-        if not isinstance(authority, str) or not Path(authority).is_file():
-            raise StorageError("Invalid preview display credentials")
-        os.environ["XAUTHORITY"] = authority
+        if not is_terminal:
+            # Poll for runner_info.json
+            runner_info_file = r_dir / "runner_info.json"
+            runner_info: dict[str, Any] = {}
+            for _ in range(400):
+                if runner_info_file.exists():
+                    try:
+                        content = await asyncio.to_thread(
+                            runner_info_file.read_text, encoding="utf-8"
+                        )
+                        parsed = json.loads(content)
+                        if isinstance(parsed, dict):
+                            runner_info = parsed
+                            if "browser_ws_url" in runner_info:
+                                break
+                    except Exception as poll_exc:  # noqa: BLE001 - wait for valid metadata
+                        logger.debug(
+                            "Runner info poll pending: %s", type(poll_exc).__name__
+                        )
+                await asyncio.sleep(0.05)
 
-        cdp_proxy = CdpProxyManager(
-            browser_ws_url=runner_info["browser_ws_url"],
+            if not runner_info:
+                logger.error(
+                    "Runner info file %s not found. Cannot start live CDP proxy.",
+                    runner_info_file,
+                )
+                raise RuntimeError(f"Runner info missing at {runner_info_file}")
+
+            # Non-empty but incomplete or mistyped metadata is rejected with a
+            # redacted error instead of crashing on a raw key lookup.
+            runner_info = _validated_runner_info(runner_info)
+            # The Agent is a separate process from Runner. Its XCB connection
+            # needs the same per-Profile cookie before any capture threads start.
+            authority = runner_info.get("xauth_path")
+            if not isinstance(authority, str) or not Path(authority).is_file():
+                raise StorageError("Invalid preview display credentials")
+            os.environ["XAUTHORITY"] = authority
+
+            cdp_proxy = CdpProxyManager(
+                browser_ws_url=runner_info["browser_ws_url"],
+                default_download_dir=default_download_dir,
+                profile_id=runner_info["profile_id"],
+                runtime_instance_id=runner_info["runtime_instance_id"],
+                event_storage=storage,
+            )
+            await cdp_proxy.start()
+            await cdp_proxy.reconcile_downloads()
+        else:
+            logger.info(
+                "Starting terminal Agent replay (state=%s)",
+                prior_state.state if prior_state else "unknown",
+            )
+            if expected_profile and expected_instance:
+                await scan_completed_downloads(
+                    default_download_dir,
+                    expected_profile,
+                    expected_instance,
+                    storage,
+                )
+
+        preview_loop = None
+        if cdp_proxy is not None:
+            preview_loop = PreviewCaptureLoop(
+                data_root=PREVIEW_MOUNT_DIR,
+                display=runner_info["display"],
+                instance_id=runner_info["runtime_instance_id"],
+                require_interest=True,
+            )
+
+        app = create_agent_app(
+            run_dir=r_dir,
             default_download_dir=default_download_dir,
-            profile_id=runner_info["profile_id"],
-            runtime_instance_id=runner_info["runtime_instance_id"],
-            event_storage=storage,
-        )
-        await cdp_proxy.start()
-        await cdp_proxy.reconcile_downloads()
-    else:
-        logger.info(
-            "Starting terminal Agent replay (state=%s)",
-            prior_state.state if prior_state else "unknown",
-        )
-        if expected_profile and expected_instance:
-            await scan_completed_downloads(
-                default_download_dir,
-                expected_profile,
-                expected_instance,
-                storage,
-            )
-
-    preview_loop = None
-    if cdp_proxy is not None:
-        preview_loop = PreviewCaptureLoop(
-            data_root=PREVIEW_MOUNT_DIR,
-            display=runner_info["display"],
-            instance_id=runner_info["runtime_instance_id"],
+            events_dir=events_dir,
+            cdp_proxy=cdp_proxy,
+            preview_loop=preview_loop,
         )
 
-    app = create_agent_app(
-        run_dir=r_dir,
-        default_download_dir=default_download_dir,
-        events_dir=events_dir,
-        cdp_proxy=cdp_proxy,
-        preview_loop=preview_loop,
-    )
+        if uds_path:
+            sock_path = Path(uds_path)
+        else:
+            if not expected_profile or not expected_instance:
+                raise RuntimeError("Managed socket identity unavailable")
+            root = resolve_socket_root()
+            prepare_socket_dir(root, expected_profile, expected_instance)
+            sock_path = agent_socket_path(root, expected_profile, expected_instance)
 
-    if uds_path:
-        sock_path = Path(uds_path)
-    else:
-        if not expected_profile or not expected_instance:
-            raise RuntimeError("Managed socket identity unavailable")
-        root = resolve_socket_root()
-        prepare_socket_dir(root, expected_profile, expected_instance)
-        sock_path = agent_socket_path(root, expected_profile, expected_instance)
-
-    uvicorn_config = uvicorn.Config(
-        app,
-        uds=str(sock_path),
-        log_level="warning",
-        access_log=False,
-    )
-    sock_path.parent.mkdir(parents=True, exist_ok=True)
-    sock_path.parent.chmod(0o750)
-    listener = socket.socket(socket.AF_UNIX, socket.SOCK_STREAM)
-    old_umask = os.umask(0o077)
-    try:
-        listener.bind(str(sock_path))
-    finally:
-        os.umask(old_umask)
-    try:
+        uvicorn_config = uvicorn.Config(
+            app,
+            uds=str(sock_path),
+            log_level="warning",
+            access_log=False,
+        )
+        sock_path.parent.mkdir(parents=True, exist_ok=True)
+        sock_path.parent.chmod(0o750)
+        listener = socket.socket(socket.AF_UNIX, socket.SOCK_STREAM)
+        old_umask = os.umask(0o077)
+        try:
+            listener.bind(str(sock_path))
+        finally:
+            os.umask(old_umask)
         # Set permissions before Uvicorn starts accepting. Passing an already
         # bound socket avoids its path-based chmod and any background race.
         sock_path.chmod(0o660)
@@ -787,8 +882,12 @@ async def run_uds_agent(
         logger.info("Browser Agent UDS listening")
         await server.serve(sockets=[listener])
     finally:
-        listener.close()
-        sock_path.unlink(missing_ok=True)
+        deep_task.cancel()
+        await asyncio.gather(deep_task, return_exceptions=True)
+        if listener is not None:
+            listener.close()
+        if sock_path is not None:
+            sock_path.unlink(missing_ok=True)
         if cdp_proxy:
             await cdp_proxy.close()
 

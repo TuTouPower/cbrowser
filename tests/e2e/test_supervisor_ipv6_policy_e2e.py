@@ -19,12 +19,23 @@ from cbrowser.supervisor.network_policy import NetworkPolicySpec
 from cbrowser.supervisor.policy_agent_client import PolicyAgentRejected
 from cbrowser.supervisor.policy_agent_protocol import PolicyAgentIdentity
 
-pytestmark = [pytest.mark.serial, pytest.mark.e2e_images('CBROWSER_RUNTIME_TEST_IMAGE', 'CBROWSER_SUPERVISOR_TEST_IMAGE')]
+pytestmark = [
+    pytest.mark.serial,
+    pytest.mark.e2e_images(
+        "CBROWSER_RUNTIME_TEST_IMAGE",
+        "CBROWSER_NETWORK_POLICY_IMAGE",
+        "CBROWSER_SUPERVISOR_TEST_IMAGE",
+    ),
+]
 
 
 @pytest.mark.asyncio
 async def test_kernel_ipv6_echo_isolation_preserves_allowed_tcp(tmp_path):
-    names = ("CBROWSER_RUNTIME_TEST_IMAGE", "CBROWSER_SUPERVISOR_TEST_IMAGE")
+    names = (
+        "CBROWSER_RUNTIME_TEST_IMAGE",
+        "CBROWSER_NETWORK_POLICY_IMAGE",
+        "CBROWSER_SUPERVISOR_TEST_IMAGE",
+    )
     images = require_e2e_env(*names)
     client = docker.from_env()
     for image in images.values():
@@ -148,7 +159,7 @@ sys.stdout.write(json.dumps(result))
         agent_client = ContainerPolicyAgentClient(
             client,
             prefix,
-            images[names[1]],
+            images[names[2]],
             identity,
             timeout=10.0,
         )

@@ -67,6 +67,8 @@ class ControlRequest(BaseModel):
         "list_attendant_dialogs",
         "answer_attendant_dialog",
         "preview_policy",
+        "preview_interest",
+        "consumer_state",
     ]
     params: dict[str, Any] = Field(default_factory=dict)
 

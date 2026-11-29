@@ -101,7 +101,42 @@ def _login(client: TestClient, ctx) -> dict[str, str]:
 def _make_profile(client: TestClient, headers, name: str) -> str:
     resp = client.post("/api/v1/profiles", json={"name": name}, headers=headers)
     assert resp.status_code == 201
-    return resp.json()["id"]
+    pid = resp.json()["id"]
+    # NOTE (t113 Round 4 f025): automation CDP rejects stopped/manual profiles at
+    # precheck; bind and observe this profile as running to match _SupervisorWs.
+    sup_tok = client.app.state.supervisor_token.get_secret_value()
+    sup_headers = {"Authorization": f"Bearer {sup_tok}"}
+    assert (
+        client.patch(
+            f"/api/v1/profiles/{pid}/runtime/desired-state",
+            json={"desired_state": "running"},
+            headers=headers,
+        ).status_code
+        == 202
+    )
+    assert (
+        client.post(
+            "/api/v1/internal/supervisor/runtimes/bind",
+            params={"profile_id": pid},
+            json={"runtime_instance_id": f"inst-{name}", "config_version": 1},
+            headers=sup_headers,
+        ).status_code
+        == 200
+    )
+    assert (
+        client.post(
+            "/api/v1/internal/supervisor/runtimes/observed",
+            params={"profile_id": pid},
+            json={
+                "runtime_instance_id": f"inst-{name}",
+                "observed_state": "running",
+                "config_version": 1,
+            },
+            headers=sup_headers,
+        ).status_code
+        == 200
+    )
+    return pid
 
 
 def _make_token(client: TestClient, headers, name: str, profile_ids) -> dict:

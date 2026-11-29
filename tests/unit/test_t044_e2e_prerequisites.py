@@ -10,6 +10,7 @@ UDP/HTTP base and media subnet while keeping the single-lane defaults.
 from __future__ import annotations
 
 import importlib.util
+import os
 import sys
 import types
 from pathlib import Path
@@ -30,6 +31,8 @@ _MANAGED_ENV = (
     "CBROWSER_E2E_UDP_BASE",
     "CBROWSER_E2E_HTTP_BASE",
     "CBROWSER_E2E_MEDIA_POOL",
+    "CBROWSER_UDP_MUX_MIN_PORT",
+    "CBROWSER_UDP_MUX_MAX_PORT",
     "CBROWSER_INSTANCE_ID",
 )
 
@@ -50,6 +53,11 @@ e2e_env = _load_e2e_env()
 def _isolated_env(monkeypatch):
     for name in _MANAGED_ENV:
         monkeypatch.delenv(name, raising=False)
+    try:
+        yield
+    finally:
+        for name in _MANAGED_ENV:
+            os.environ.pop(name, None)
 
 
 @pytest.fixture
@@ -289,3 +297,34 @@ def test_pytest_configure_repartitions_inherited_ports_on_workers(monkeypatch, u
     assert os.environ["CBROWSER_E2E_MEDIA_POOL"] == "10.253.0.0/16"
     assert os.environ["CBROWSER_UDP_MUX_MIN_PORT"] == str(udp_base + 2000)
     assert os.environ["CBROWSER_UDP_MUX_MAX_PORT"] == str(udp_base + 2991)
+
+
+def test_select_free_e2e_udp_base_skips_occupied_ports_and_conftest_uses_it(monkeypatch):
+    """Default 30000 lane collision (e.g. live deployment) must select next free UDP base span."""
+    import importlib.util
+    import os
+
+    occupied = {30000, 30001}
+    base = e2e_env.select_free_e2e_udp_base(
+        preferred=30000,
+        span=5000,
+        is_free=lambda port: port not in occupied,
+    )
+    assert base != 30000
+    assert base >= 40000
+
+    # Controller pytest_configure without CBROWSER_E2E_UDP_BASE honors select_free_e2e_udp_base.
+    spec = importlib.util.spec_from_file_location(
+        "e2e_conftest", REPO_ROOT / "tests" / "e2e" / "conftest.py"
+    )
+    assert spec is not None and spec.loader is not None
+    mod = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(mod)
+
+    monkeypatch.delenv("PYTEST_XDIST_WORKER", raising=False)
+    monkeypatch.delenv("CBROWSER_E2E_UDP_BASE", raising=False)
+    monkeypatch.setattr(mod.e2e_env, "select_free_e2e_udp_base", lambda **_kw: 40000)
+    mod.pytest_configure(None)
+    assert os.environ["CBROWSER_E2E_UDP_BASE"] == "40000"
+    assert os.environ["CBROWSER_UDP_MUX_MIN_PORT"] == "40000"
+    assert os.environ["CBROWSER_UDP_MUX_MAX_PORT"] == "40991"

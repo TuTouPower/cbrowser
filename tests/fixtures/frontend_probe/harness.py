@@ -27,15 +27,12 @@ class FrontendTopologyHarness(GatewayTopologyHarness):
         self,
         work_dir: Path,
         agent_heartbeat_timeout_sec: float = 30.0,
+        stream_idle_grace_sec: float | None = None,
     ) -> None:
-        # Image IDs come only from the process environment, validated
-        # fail-closed by the E2E required-mode gate (t028 AC-005).  This
-        # harness must never silently load IDs from .scratch or any other
-        # side file: a stale file would let an old tag pose as the
-        # current build.
         super().__init__(
             work_dir=work_dir,
             agent_heartbeat_timeout_sec=agent_heartbeat_timeout_sec,
+            stream_idle_grace_sec=stream_idle_grace_sec,
         )
         # Dedicated prefix for this lane
         self.prefix = f"{self.prefix_base}_{uuid.uuid4().hex[:8]}"

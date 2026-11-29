@@ -85,21 +85,31 @@ def test_launch_args_module_retired() -> None:
     assert importlib.util.find_spec("cbrowser.launch_args") is None
 
 
+# NOTE (t113 AC-006): retired test_runner_injects_mute_audio_and_restore_session_without_dead_flags
+# because runner.launch_stealth_persistent_context was replaced with launch_stealth_native;
+# replaced below against the native spec and launch path.
 @pytest.mark.asyncio
-async def test_runner_injects_mute_audio_and_restore_session_without_dead_flags(
+async def test_t113_runner_injects_mute_audio_and_restore_session_in_native_launch(
     tmp_path: Path,
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
-    captured_calls: list[dict] = []
+    captured_specs: list[dict] = []
 
-    async def fake_launch(**kwargs):
-        captured_calls.append(kwargs)
-        pid_file = Path(kwargs["user_data_dir"]).parent / "run" / "chrome.pid"
+    async def fake_native_launch(
+        *, wrapper_path, user_data_dir, spec, env, browser_ws_url_ready
+    ):
+        captured_specs.append(spec)
+        root_dir = Path(user_data_dir).parent
+        pid_file = root_dir / "run" / "chrome.pid"
         pid_file.parent.mkdir(parents=True, exist_ok=True)
         pid_file.write_text("99999", encoding="utf-8")
-        return SimpleNamespace(pages=[], new_page=AsyncMock())
+        dt_file = Path(user_data_dir) / "DevToolsActivePort"
+        dt_file.parent.mkdir(parents=True, exist_ok=True)
+        dt_file.write_text("9222\n/devtools/browser/x\n", encoding="utf-8")
+        await browser_ws_url_ready(SimpleNamespace(pid=99999, returncode=None))
+        return SimpleNamespace(pages=[], new_page=AsyncMock(), close=AsyncMock())
 
-    monkeypatch.setattr("cbrowser.runtime_agent.runner.launch_stealth_persistent_context", fake_launch)
+    monkeypatch.setattr("cbrowser.runtime_agent.runner.launch_stealth_native", fake_native_launch)
     monkeypatch.setattr("cbrowser.runtime_agent.runner.seed_widevine_hint", lambda *_a, **_kw: None)
     monkeypatch.setattr("cbrowser.runtime_agent.runner.profile_font_dirs", lambda *_a, **_kw: [tmp_path / "f"])
     monkeypatch.setattr("cbrowser.runtime_agent.runner.prepare_profile_fontconfig", lambda *_a, **_kw: tmp_path / "fonts.conf")
@@ -150,7 +160,6 @@ async def test_runner_injects_mute_audio_and_restore_session_without_dead_flags(
         (run_root / "run").mkdir(parents=True, exist_ok=True)
         (run_root / "run" / "chrome.pid").write_text("99999", encoding="utf-8")
         (run_root / "profile").mkdir(parents=True, exist_ok=True)
-        (run_root / "profile" / "DevToolsActivePort").write_text("9222\n/devtools/browser/x\n", encoding="utf-8")
         monkeypatch.setattr(runner, "_resolve_browser_version", AsyncMock(return_value=("Chrome/146", "UA")))
         monkeypatch.setattr(runner, "_apply_native_color_scheme", lambda *_a, **_kw: None)
         monkeypatch.setattr(runner, "_configure_window", AsyncMock())
@@ -175,22 +184,20 @@ async def test_runner_injects_mute_audio_and_restore_session_without_dead_flags(
 
         await runner.start()
 
-    assert len(captured_calls) == 2
-    on_call, off_call = captured_calls
-    for call in captured_calls:
-        assert "humanize" not in call
-        assert "human_preset" not in call
-        args = call["args"]
+    assert len(captured_specs) == 2
+    on_spec, off_spec = captured_specs
+    for spec in captured_specs:
+        assert "humanize" not in spec["context_kwargs"]
+        assert "human_preset" not in spec["context_kwargs"]
+        args = spec["native_args"]
         assert "--fingerprint-allow-3p-cookies" not in args
         assert "--fingerprint-transparent-proxy" not in args
         assert "--fingerprint-portable-cookies" not in args
 
-    assert "--mute-audio" in on_call["args"]
-    assert "--restore-last-session" in on_call["args"]
-    assert on_call["allow_extensions"] is False
-    assert on_call["extension_paths"] is None
+    assert "--mute-audio" in on_spec["native_args"]
+    assert "--restore-last-session" in on_spec["native_args"]
+    assert "--disable-extensions" not in on_spec["ignore_default_args"]
 
-    assert "--mute-audio" not in off_call["args"]
-    assert "--restore-last-session" not in off_call["args"]
-    assert off_call["allow_extensions"] is False
-    assert off_call["extension_paths"] is None
+    assert "--mute-audio" not in off_spec["native_args"]
+    assert "--restore-last-session" not in off_spec["native_args"]
+    assert "--disable-extensions" not in off_spec["ignore_default_args"]

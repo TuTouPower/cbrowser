@@ -5,11 +5,83 @@ from __future__ import annotations
 import json
 import logging
 import os
+import socket
 import subprocess
 import urllib.request
 from pathlib import Path
 
 logger = logging.getLogger("cbrowser.runtime_agent.subsystems")
+
+
+# t113 AC-001: steady-state liveness checks must be fork-free. The deep
+# xdpyinfo/pactl probes below remain the readiness gate, but the 1 Hz
+# health path uses these socket/stat checks so no external process is
+# spawned while the profile is idle.
+
+def _socket_alive(path: Path | str) -> bool:
+    """Connect to an AF_UNIX socket without spawning a subprocess."""
+    sock = socket.socket(socket.AF_UNIX, socket.SOCK_STREAM)
+    sock.settimeout(0.3)
+    try:
+        sock.connect(str(path))
+        return True
+    except (OSError, ValueError):
+        return False
+    finally:
+        sock.close()
+
+
+def _file_identity(path: Path | str) -> tuple[int, int, int] | None:
+    try:
+        st = Path(path).stat()
+    except OSError:
+        return None
+    return (st.st_dev, st.st_ino, st.st_mtime_ns)
+
+
+def liveness_display(
+    display: str, xauth_path: Path | str | None = None
+) -> tuple[bool, str]:
+    """Fork-free X11 liveness: socket connect + Xauthority file presence."""
+    num = display.lstrip(":")
+    sock = Path(f"/tmp/.X11-unix/X{num}")
+    if not sock.exists():
+        return False, f"X11 socket not found at {sock}"
+    if not _socket_alive(sock):
+        return False, f"X11 socket not connectable at {sock}"
+    if xauth_path is not None and _file_identity(xauth_path) is None:
+        return False, "Xauthority file missing"
+    return True, "X11 socket connectable"
+
+
+def liveness_audio(
+    pulse_sock: Path | str, pulse_cookie: Path | str
+) -> tuple[bool, str]:
+    """Fork-free PulseAudio liveness: socket connect + cookie stat."""
+    sock = Path(pulse_sock)
+    cookie = Path(pulse_cookie)
+    if not sock.exists():
+        return False, f"PulseAudio socket not found at {sock}"
+    if not _socket_alive(sock):
+        return False, f"PulseAudio socket not connectable at {sock}"
+    ident = _file_identity(cookie)
+    if ident is None:
+        return False, "PulseAudio cookie missing"
+    if Path(cookie).stat().st_size != 256:
+        return False, "Invalid PulseAudio cookie size"
+    return True, "PulseAudio socket connectable"
+
+
+def liveness_browser(cdp_port: int, browser_pid: int | None = None) -> tuple[bool, str]:
+    """Fork-free browser liveness: PID must be alive; CDP is TCP, no fork."""
+    if browser_pid is not None:
+        try:
+            os.kill(browser_pid, 0)
+        except OSError:
+            return False, f"Browser process PID {browser_pid} is not running"
+    if cdp_port <= 0:
+        return False, "Invalid or uninitialized CDP port"
+    return True, "Browser PID alive"
 
 
 def check_display(

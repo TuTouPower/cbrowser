@@ -128,6 +128,34 @@ def prepare_engine_cache(
     return engine_cache_dest, geoip_cache_dest
 
 
+async def ensure_stream_via_demand(
+    sup_client: httpx.AsyncClient,
+    docker_client: docker.DockerClient,
+    profile_id: str,
+    *,
+    timeout: float = 30.0,
+) -> str:
+    """Trigger on-demand Stream creation for a pure-browser session and return container name."""
+    resp = await sup_client.post(
+        f"/supervisor/v1/profiles/{profile_id}/consumer-demand",
+        json={"viewer_handshake": True, "active": True},
+    )
+    assert resp.status_code == 200, (
+        f"consumer-demand failed for {profile_id}: {resp.status_code} {resp.text}"
+    )
+    deadline = asyncio.get_running_loop().time() + timeout
+    while asyncio.get_running_loop().time() < deadline:
+        st = await sup_client.get(f"/supervisor/v1/profiles/{profile_id}/status")
+        if st.status_code == 200:
+            cid = st.json().get("stream_container_id")
+            if cid:
+                return await asyncio.to_thread(
+                    lambda c=cid: docker_client.containers.get(c).name
+                )
+        await asyncio.sleep(0.25)
+    raise TimeoutError(f"Stream container did not start on demand for {profile_id}")
+
+
 class SandboxContainerTracker:
     def __init__(self) -> None:
         self.owned_containers: list[str] = []
@@ -376,7 +404,9 @@ class RealSupervisorContainer:
         udp_mux_min_port: int = 30000,
         udp_mux_max_port: int = 30991,
         fonts_root: Path | None = None,
+        env_extra: dict[str, str] | None = None,
     ) -> None:
+        self.env_extra = dict(env_extra or {})
         self.api_url = api_url
         self.data_root = data_root.resolve()
         self.engine_cache = engine_cache.resolve()
@@ -554,7 +584,10 @@ class RealSupervisorContainer:
                 "CBROWSER_RUNTIME_TEST_IMAGE", ""
             ),
             "CBROWSER_STREAM_IMAGE": os.environ.get("CBROWSER_STREAM_TEST_IMAGE", ""),
-            "CBROWSER_NETWORK_POLICY_IMAGE": self.supervisor_image,
+            "CBROWSER_NETWORK_POLICY_IMAGE": (
+                os.environ.get("CBROWSER_NETWORK_POLICY_IMAGE")
+                or self.supervisor_image
+            ),
             "CBROWSER_UDP_MUX_MIN_PORT": str(self.udp_mux_min_port),
             "CBROWSER_UDP_MUX_MAX_PORT": str(self.udp_mux_max_port),
             "CBROWSER_MEDIA_SUBNET_POOL": os.environ.get(
@@ -567,6 +600,7 @@ class RealSupervisorContainer:
             "CBROWSER_FONTS_DIR": "/fonts",
             "CBROWSER_MANAGE_OWNERSHIP": "1",
             AGENT_SOCKET_ROOT_ENV: DEFAULT_AGENT_SOCKET_ROOT,
+            **self.env_extra,
         }
 
         c_name = f"{self.prefix}-supervisor-{uuid.uuid4().hex[:6]}"
@@ -952,3 +986,115 @@ async def sync_supervisor_state_notice(
     }
     r_push = await sup_client.post("/supervisor/v1/state-changes", json=notice)
     r_push.raise_for_status()
+
+
+async def wait_profile_started_via_intent(
+    sup_client: httpx.AsyncClient,
+    d_client: docker.DockerClient,
+    profile_id: str,
+    *,
+    timeout_sec: float = 60.0,
+) -> dict[str, Any]:
+    """Wait for Supervisor autonomous convergence to launch Browser (and any demanded Stream)."""
+    deadline = time.monotonic() + timeout_sec
+    last_body: dict[str, Any] | None = None
+    while time.monotonic() < deadline:
+        resp = await sup_client.get(f"/supervisor/v1/profiles/{profile_id}/status")
+        if resp.status_code == 200:
+            body = resp.json()
+            last_body = body
+            b_cid = body.get("browser_container_id")
+            if (
+                body.get("observed_state") == "running"
+                and body.get("runtime_instance_id")
+                and b_cid
+            ):
+                b_name = await asyncio.to_thread(
+                    lambda c=b_cid: d_client.containers.get(c).name
+                )
+                s_cid = body.get("stream_container_id")
+                s_name = (
+                    await asyncio.to_thread(
+                        lambda c=s_cid: d_client.containers.get(c).name
+                    )
+                    if s_cid
+                    else None
+                )
+                return {
+                    "profile_id": profile_id,
+                    "runtime_instance_id": body["runtime_instance_id"],
+                    "udp_mux_port": body.get("udp_mux_port"),
+                    "browser_container": b_name,
+                    "browser_container_id": b_cid,
+                    "stream_container": s_name,
+                    "stream_container_id": s_cid,
+                }
+        await asyncio.sleep(0.25)
+    raise TimeoutError(
+        f"Profile {profile_id} did not reach running state within {timeout_sec}s; last={last_body}"
+    )
+
+
+async def wait_profile_stopped_via_intent(
+    sup_client: httpx.AsyncClient,
+    d_client: docker.DockerClient,
+    profile_id: str,
+    *,
+    timeout_sec: float = 60.0,
+) -> None:
+    """Wait for Supervisor autonomous convergence to stop and remove sandbox containers."""
+    deadline = time.monotonic() + timeout_sec
+    last_body: dict[str, Any] | None = None
+    while time.monotonic() < deadline:
+        resp = await sup_client.get(f"/supervisor/v1/profiles/{profile_id}/status")
+        if resp.status_code == 200:
+            body = resp.json()
+            last_body = body
+            try:
+                containers = await asyncio.to_thread(
+                    d_client.containers.list,
+                    all=True,
+                    filters={"label": f"com.cbrowser.profile-id={profile_id}"},
+                )
+            except docker.errors.NotFound:
+                # A container can vanish between docker-py's list call and inspect loop mid-teardown.
+                await asyncio.sleep(0.25)
+                continue
+            if (
+                body.get("observed_state") == "stopped"
+                and body.get("browser_container_id") is None
+                and body.get("stream_container_id") is None
+                and not containers
+            ):
+                return
+        await asyncio.sleep(0.25)
+    raise TimeoutError(
+        f"Profile {profile_id} did not converge to stopped within {timeout_sec}s; last={last_body}"
+    )
+
+
+async def stop_profile_via_intent(
+    api_client: httpx.AsyncClient,
+    sup_client: httpx.AsyncClient,
+    d_client: docker.DockerClient,
+    profile_id: str,
+    *,
+    api_headers: dict[str, str] | None = None,
+    snapshot_headers: dict[str, str] | None = None,
+    timeout_sec: float = 60.0,
+) -> None:
+    """Set desired_state='stopped', push snapshot notice, and wait until containers are gone."""
+    resp = await api_client.patch(
+        f"/api/v1/profiles/{profile_id}/runtime/desired-state",
+        json={"desired_state": "stopped"},
+        headers=api_headers,
+    )
+    assert resp.status_code == 202, resp.text
+    await sync_supervisor_state_notice(
+        api_client,
+        sup_client,
+        api_headers=snapshot_headers if snapshot_headers is not None else api_headers,
+    )
+    await wait_profile_stopped_via_intent(
+        sup_client, d_client, profile_id, timeout_sec=timeout_sec
+    )

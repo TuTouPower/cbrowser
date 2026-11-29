@@ -53,6 +53,32 @@ class GatewayApiClient:
             )
             return None
 
+    async def request_viewer_media(
+        self, profile_id: str, *, active: bool = True
+    ) -> dict[str, Any] | None:
+        """Notify API/Supervisor of an authenticated viewer handshake for on-demand media."""
+        path = (
+            f"/api/v1/internal/gateway/profiles/{quote(profile_id, safe='')}"
+            "/viewer-demand"
+        )
+        try:
+            resp = await self._client.post(
+                path,
+                headers=self._headers(),
+                json={"active": active},
+            )
+            if resp.status_code in (404, 503):
+                return None
+            resp.raise_for_status()
+            return resp.json()
+        except Exception as e:  # noqa: BLE001 - best-effort media trigger
+            logger.debug(
+                "Viewer media demand notify failed for profile %s: %s",
+                profile_id,
+                type(e).__name__,
+            )
+            return None
+
     async def report_human_takeover(
         self, profile_id: str, conn_id: str | None, input_kind: str | None
     ) -> dict[str, Any] | None:

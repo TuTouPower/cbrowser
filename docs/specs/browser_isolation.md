@@ -1,7 +1,7 @@
 ---
 slug: browser_isolation
 status: active
-tasks: [baseline, t003, t041, t051, t075, t080, t097, t102, t104]
+tasks: [baseline, t003, t041, t051, t075, t080, t097, t102, t104, t113]
 ---
 # 需求规范：浏览器沙箱与数据隔离 (browser_isolation)
 
@@ -14,9 +14,10 @@ tasks: [baseline, t003, t041, t051, t075, t080, t097, t102, t104]
 
 ### 2.1 容器生命周期与双容器拓扑
 
-- 每个 Profile 启动时由 Supervisor 编排为一对专属沙箱容器：
-    - `{prefix}-browser-{profile_id}`：核心运行沙箱，以 `HostConfig.IpcMode=shareable` 和 1 GiB `/dev/shm` 运行真实 CloakBrowser、Xvfb、PulseAudio（48000Hz）与 UDS Agent。
-    - `{prefix}-stream-{profile_id}`：远程显示沙箱，以 `IpcMode=container:{prefix}-browser-{profile_id}` 加入同 Profile IPC 命名空间，通过 MIT-SHM 共享内存捕获画面并进行 WebRTC 编码。
+- 每个 Profile 启动时由 Supervisor 按统一消费者感知模型（t113）编排隔离沙箱：
+    - `{prefix}-browser-{profile_id}`（运行期命名 `{prefix}-{NNNN}-browser`）：核心运行沙箱，以 `HostConfig.IpcMode=shareable` 与可配置 `/dev/shm` 配额（不启用 `--disable-dev-shm-usage`）在单进程 `cbrowser.runtime_agent.merged_runtime` 内托管真实 CloakBrowser（原生 Python CDP 启动，无常驻 Playwright Node 驱动）、独立进程组 `Xvfb` / `Openbox`、`PulseAudio`（48000Hz）与受控 UDS Agent。
+    - `{prefix}-stream-{profile_id}`（运行期命名 `{prefix}-{NNNN}-stream`）：按需远程显示沙箱（默认仅在存在活跃或待接入 Viewer 时创建，空闲超时销毁后 Browser 保持「纯浏览器就绪」态），以 `IpcMode=container:{browser_container_id}` 加入同 Profile Browser IPC 命名空间并共享其 `/dev/shm` 配额，不宣称独立小配额，通过 MIT-SHM 共享内存捕获画面并进行 WebRTC 编码。
+    - `{prefix}-{NNNN}-policy-agent`：Browser 专属极简网络策略容器（t113 起使用精简 `network_policy` 镜像，剥离 FastAPI/Docker/SQLite），三角色容器均由 Supervisor 施加可配置的 `mem_limit`、`memswap_limit`、`pids_limit` 资源硬限。
 - `{prefix}` 由 Supervisor 的 `--prefix` / `CBROWSER_PREFIX` 配置提供（默认部署前缀 `cbrowser-t005`；t051 起部署输入的前缀须匹配 `^[a-z0-9][a-z0-9_]*$`，不含连字符），用于隔离不同部署或测试栈的容器、网络与端口所有权。
 - 容器标签必须包含：
     - `com.cbrowser.managed-by=supervisor`

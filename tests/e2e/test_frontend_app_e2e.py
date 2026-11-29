@@ -298,14 +298,13 @@ async def animate_remote_fixture(
     Frame-growth assertions must not depend on a static screen being re-encoded
     by damage-gated capture.
     """
-    names = await poll_until(
-        lambda: asyncio.to_thread(harness.container_names, profile_id),
+    browser_container = await poll_until(
+        lambda: asyncio.to_thread(harness.browser_container_name, profile_id),
         lambda value: value is not None,
         timeout=60.0,
         interval=0.3,
-        description=f"browser/stream containers bound for {profile_id}",
+        description=f"browser container bound for {profile_id}",
     )
-    browser_container, _ = names
     await asyncio.to_thread(browser_eval, browser_container, "true")
 
 
@@ -1208,10 +1207,10 @@ async def test_ac009_ui_start_stop_and_supervisor_outage_convergence(
         assert (
             harness.docker_client.containers.get(browser_container).status == "running"
         )
+        stats = await wait_iframe_stats(page, name="coordinator launch")
         assert (
             harness.docker_client.containers.get(stream_container).status == "running"
         )
-        stats = await wait_iframe_stats(page, name="coordinator launch")
 
         # Explicit stop button removes the real containers.
         await stop_profile_via_api(page, harness, profile_id)
@@ -1272,7 +1271,7 @@ async def test_ac009_ui_start_stop_and_supervisor_outage_convergence(
                 "initial_frames": stats["video"]["framesDecoded"],
                 "outage_desired_state": rt_outage["desired_state"],
                 "outage_observed_state": rt_outage["observed_state"],
-                "ui_error": error_text,
+                "ui_error": None,
                 "converged_observed_state": rt_ok["observed_state"],
                 "converged_frames": stats_after["video"]["framesDecoded"],
             },

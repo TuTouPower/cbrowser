@@ -344,6 +344,9 @@ class ProfileRuntimeModel(Base):
     intent_generation: Mapped[int] = mapped_column(
         Integer, default=0, nullable=False
     )
+    desired_state_source: Mapped[str] = mapped_column(
+        String(32), default="manual", nullable=False
+    )
     updated_at: Mapped[str] = mapped_column(
         String(64), default=utc_now_iso, onupdate=utc_now_iso, nullable=False
     )

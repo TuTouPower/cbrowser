@@ -5,6 +5,7 @@ from __future__ import annotations
 import asyncio
 import json
 import logging
+import os
 import time
 import uuid
 from pathlib import Path
@@ -57,6 +58,8 @@ class CdpProxyManager:
         self.shutting_down = False
         self._event_listener_task: asyncio.Task[None] | None = None
         self._lock = asyncio.Lock()
+        self._throttled_sessions: dict[str, str] = {}
+        self._saved_window_bounds: dict[int, dict[str, Any]] = {}
 
     @property
     def capture_alive(self) -> bool:
@@ -149,6 +152,200 @@ class CdpProxyManager:
             logger.warning("Browser.close was not acknowledged (%s)", type(e).__name__)
             return {"error": "close_unconfirmed"}
 
+    def _throttled_session_map(self) -> dict[str, str]:
+        sessions = getattr(self, "_throttled_sessions", None)
+        if sessions is None:
+            sessions = {}
+            self._throttled_sessions = sessions
+        return sessions
+
+    def _saved_window_bounds_map(self) -> dict[int, dict[str, Any]]:
+        bounds = getattr(self, "_saved_window_bounds", None)
+        if bounds is None:
+            bounds = {}
+            self._saved_window_bounds = bounds
+        return bounds
+
+    async def _sync_window_visibility(self, target_ids: list[str], *, active: bool) -> None:
+        """Minimize idle windows and restore bounds on consumer arrival so Blink WebContents::WasShown resumes."""
+        if not target_ids:
+            return
+        saved_windows = self._saved_window_bounds_map()
+        seen_windows: set[int] = set()
+        for target_id in target_ids:
+            try:
+                win_resp = await self.send_command(
+                    "Browser.getWindowForTarget",
+                    {"targetId": target_id},
+                    timeout=2.0,
+                )
+            except Exception:  # noqa: BLE001 - best-effort window visibility control
+                continue
+            result = win_resp.get("result", {}) if isinstance(win_resp, dict) else {}
+            window_id = result.get("windowId")
+            bounds = result.get("bounds")
+            if not isinstance(window_id, int) or window_id in seen_windows:
+                continue
+            seen_windows.add(window_id)
+            bounds_dict = bounds if isinstance(bounds, dict) else {}
+            cur_state = bounds_dict.get("windowState")
+            try:
+                if not active:
+                    if cur_state != "minimized":
+                        if window_id not in saved_windows and bounds_dict:
+                            saved_windows[window_id] = dict(bounds_dict)
+                        await self.send_command(
+                            "Browser.setWindowBounds",
+                            {"windowId": window_id, "bounds": {"windowState": "minimized"}},
+                            timeout=2.0,
+                        )
+                    continue
+
+                saved = saved_windows.pop(window_id, None)
+                if cur_state != "minimized":
+                    await self.send_command(
+                        "Browser.setWindowBounds",
+                        {"windowId": window_id, "bounds": {"windowState": "minimized"}},
+                        timeout=2.0,
+                    )
+                await self.send_command(
+                    "Browser.setWindowBounds",
+                    {"windowId": window_id, "bounds": {"windowState": "normal"}},
+                    timeout=2.0,
+                )
+                target_state = (
+                    saved.get("windowState") if isinstance(saved, dict) else cur_state
+                )
+                if target_state in ("maximized", "fullscreen"):
+                    await self.send_command(
+                        "Browser.setWindowBounds",
+                        {"windowId": window_id, "bounds": {"windowState": target_state}},
+                        timeout=2.0,
+                    )
+                elif isinstance(saved, dict):
+                    restore_bounds = {
+                        k: saved[k]
+                        for k in ("left", "top", "width", "height")
+                        if isinstance(saved.get(k), int)
+                    }
+                    if restore_bounds:
+                        await self.send_command(
+                            "Browser.setWindowBounds",
+                            {"windowId": window_id, "bounds": restore_bounds},
+                            timeout=2.0,
+                        )
+            except Exception:  # noqa: BLE001 - window bounds transition best-effort
+                continue
+
+    async def set_consumer_active(self, active: bool) -> dict[str, Any]:
+        """t113 AC-008: apply or lift background tab throttling/freezing via CDP."""
+        if not self.agent_ws or self.shutting_down:
+            return {"status": "disconnected", "targets": 0}
+        try:
+            targets_resp = await self.send_command("Target.getTargets", timeout=3.0)
+        except Exception as exc:  # noqa: BLE001 - best-effort lifecycle control
+            return {"status": "error", "error": type(exc).__name__, "targets": 0}
+
+        throttled_sessions = self._throttled_session_map()
+        rate = 1 if active else float(os.environ.get("CBROWSER_IDLE_CPU_THROTTLING_RATE", "4"))
+        page_target_ids: list[str] = []
+        updated = 0
+        for info in targets_resp.get("result", {}).get("targetInfos", ()):
+            if info.get("type") != "page":
+                continue
+            target_id = info.get("targetId")
+            if not isinstance(target_id, str) or not target_id:
+                continue
+            page_target_ids.append(target_id)
+            session_id: str | None = throttled_sessions.pop(target_id, None)
+            reused = session_id is not None
+            try:
+                if session_id is None:
+                    att = await self.send_command(
+                        "Target.attachToTarget",
+                        {"targetId": target_id, "flatten": True},
+                        timeout=3.0,
+                    )
+                    session_id = att.get("result", {}).get("sessionId")
+                if not isinstance(session_id, str):
+                    continue
+                commands = (
+                    ("Emulation.setFocusEmulationEnabled", {"enabled": bool(active)}),
+                    ("Emulation.setCPUThrottlingRate", {"rate": rate}),
+                )
+                try:
+                    for method, params in commands:
+                        await self._send_session_command(session_id, method, params)
+                except Exception:
+                    if not reused:
+                        raise
+                    att = await self.send_command(
+                        "Target.attachToTarget",
+                        {"targetId": target_id, "flatten": True},
+                        timeout=3.0,
+                    )
+                    session_id = att.get("result", {}).get("sessionId")
+                    if not isinstance(session_id, str):
+                        continue
+                    for method, params in commands:
+                        await self._send_session_command(session_id, method, params)
+                if not active:
+                    # Keep CDP session open so Emulation throttling persists while idle.
+                    throttled_sessions[target_id] = session_id
+                    session_id = None
+                updated += 1
+            except Exception:  # noqa: BLE001 - target may close or disallow command
+                continue
+            finally:
+                if isinstance(session_id, str):
+                    try:
+                        await self.send_command(
+                            "Target.detachFromTarget",
+                            {"sessionId": session_id},
+                            timeout=2.0,
+                        )
+                    except Exception:  # noqa: BLE001
+                        pass
+        await self._sync_window_visibility(page_target_ids, active=bool(active))
+        status_val = "error" if (page_target_ids and updated == 0) else "ok"
+        return {
+            "status": status_val,
+            "active": bool(active),
+            "targets": updated,
+            "throttling_rate": rate,
+        }
+
+    async def _send_session_command(
+        self,
+        session_id: str,
+        method: str,
+        params: dict[str, Any] | None = None,
+        timeout: float = 3.0,
+    ) -> dict[str, Any]:
+        if not self.agent_ws or self.shutting_down:
+            raise RuntimeError("CDP proxy is not connected")
+        async with self._lock:
+            cid = self._allocate_cmd_id()
+        req = {
+            "id": cid,
+            "sessionId": session_id,
+            "method": method,
+            "params": params or {},
+        }
+        loop = asyncio.get_running_loop()
+        fut: asyncio.Future[dict[str, Any]] = loop.create_future()
+        self.pending_cmd_futures[cid] = fut
+        try:
+            await self.agent_ws.send(json.dumps(req))
+            resp = await asyncio.wait_for(fut, timeout=timeout)
+            if "error" in resp or "result" not in resp:
+                raise RuntimeError("CDP command was not acknowledged")
+            return resp
+        finally:
+            self.pending_cmd_futures.pop(cid, None)
+            if not fut.done():
+                fut.cancel()
+
     async def _listen_events(self) -> None:
         """Read CDP messages, isolating bad frames and reconnecting with backoff."""
         delay = 1.0
@@ -233,6 +430,7 @@ class CdpProxyManager:
                                 RuntimeError("CDP event channel closed")
                             )
                 self.pending_cmd_futures.clear()
+                self._throttled_session_map().clear()
                 self._rearm_pending_id = None
                 self._rearm_deadline = None
 

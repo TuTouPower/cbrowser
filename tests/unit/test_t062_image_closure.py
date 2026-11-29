@@ -29,6 +29,7 @@ ROOT = Path(__file__).resolve().parents[2]
 IMAGES = {
     "api": "config/docker/api_runtime/Dockerfile",
     "gateway": "config/docker/gateway_runtime/Dockerfile",
+    "network_policy": "config/docker/network_policy_runtime/Dockerfile",
     "supervisor": "config/docker/supervisor_runtime/Dockerfile",
     "browser": "config/docker/browser_runtime/Dockerfile",
     "stream": "config/docker/stream_runtime/Dockerfile",

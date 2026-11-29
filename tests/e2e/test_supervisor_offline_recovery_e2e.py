@@ -174,6 +174,7 @@ async def test_supervisor_authoritative_api_offline_replay_and_recovery_e2e(
         udp_mux_min_port=udp_base,
         udp_mux_max_port=udp_base + 1,
         fonts_root=fonts_root,
+        env_extra={"CBROWSER_STREAM_IDLE_GRACE_SEC": "600"},
     )
 
     api_headers = {"Authorization": f"Bearer {sup_token}"}
@@ -208,7 +209,7 @@ async def test_supervisor_authoritative_api_offline_replay_and_recovery_e2e(
                 f"/api/v1/profiles/{profile_a_id}/runtime/desired-state",
                 json={"desired_state": "running"},
             )
-            assert r_des_a.status_code == 200
+            assert r_des_a.status_code == 202
 
             r_create_b = await api_client.post(
                 "/api/v1/profiles", json={"name": "Healthy Companion B", "geoip": True}
@@ -222,35 +223,31 @@ async def test_supervisor_authoritative_api_offline_replay_and_recovery_e2e(
                 f"/api/v1/profiles/{profile_b_id}/runtime/desired-state",
                 json={"desired_state": "running"},
             )
-            assert r_des_b.status_code == 200
+            assert r_des_b.status_code == 202
 
             await offline_fixture.sync_supervisor_state_notice(api_client, sup_client)
 
-            res_a = await sup_client.post(
-                "/supervisor/v1/profiles/start",
-                json={"profile_id": profile_a_id, "config_version": 1, "profile_number": profile_a_number},
+            start_a = await offline_fixture.wait_profile_started_via_intent(
+                sup_client, d_client, profile_a_id
             )
-            assert res_a.status_code == 200, (
-                f"Supervisor failed to start Profile A: {res_a.text}"
-            )
-            start_a = res_a.json()
             b_cname_a = start_a["browser_container"]
-            s_cname_a = start_a["stream_container"]
+            assert start_a["stream_container"] is None
+            s_cname_a = await offline_fixture.ensure_stream_via_demand(
+                sup_client, d_client, profile_a_id
+            )
             inst_a = start_a["runtime_instance_id"]
             tracker.track(b_cname_a)
             tracker.track(s_cname_a)
             tracker.track_network(f"{prefix}-net-{profile_a_id}")
 
-            res_b = await sup_client.post(
-                "/supervisor/v1/profiles/start",
-                json={"profile_id": profile_b_id, "config_version": 1, "profile_number": profile_b_number},
+            start_b = await offline_fixture.wait_profile_started_via_intent(
+                sup_client, d_client, profile_b_id
             )
-            assert res_b.status_code == 200, (
-                f"Supervisor failed to start Profile B: {res_b.text}"
-            )
-            start_b = res_b.json()
             b_cname_b = start_b["browser_container"]
-            s_cname_b = start_b["stream_container"]
+            assert start_b["stream_container"] is None
+            s_cname_b = await offline_fixture.ensure_stream_via_demand(
+                sup_client, d_client, profile_b_id
+            )
             inst_b = start_b["runtime_instance_id"]
             tracker.track(b_cname_b)
             tracker.track(s_cname_b)
@@ -602,15 +599,12 @@ async def test_supervisor_authoritative_api_offline_replay_and_recovery_e2e(
                 f"Expected 0 running containers for closed profile A, found {running_a}"
             )
 
-            r_stop_b = await sup_client.post(
-                "/supervisor/v1/profiles/stop",
-                json={
-                    "profile_id": profile_b_id,
-                    "runtime_instance_id": inst_b,
-                    "operation_id": f"stop-{profile_b_id}",
-                },
-            )
-            assert r_stop_b.status_code == 200
+            async with httpx.AsyncClient(
+                base_url=api_proc.url, headers=api_headers, trust_env=False
+            ) as stop_api_client:
+                await offline_fixture.stop_profile_via_intent(
+                    stop_api_client, sup_client, d_client, profile_b_id
+                )
 
         async with httpx.AsyncClient(
             base_url=api_proc.url, headers=api_headers, trust_env=False

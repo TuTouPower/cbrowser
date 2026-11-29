@@ -18,6 +18,8 @@ cbrowser 是面向隐私浏览器与多身份隔离的远程浏览器管理系�
 
 - **t007 已交付**：前端（见 [前端](frontend.md)）、API 经 Runtime Coordinator 驱动 Supervisor 启停（见 5.4）、每 Profile Selkies master/controller token（见 [Stream Runtime](stream_runtime.md)）。旧 UI 组件移除归 t017（原记 t011；t011 已并入 t010）。
 
+- **消费者感知资源生命周期与按需收敛（t113）**：以 `SupervisorCore` 的统一消费者感知模型为唯一驱动信号（合法观看请求、活跃 WebRTC consumer、自动化会话与按 Profile 预览订阅），落实「纯浏览器就绪态」与按需媒体层、无消费者空闲休眠（`idle_sleep`）与唤醒（`wake`）、Agent 探针零 fork 分层、进程内 JPEG 完整性校验、单进程 `merged_runtime`（移除 Playwright Node 驱动）、极简 `network_policy` 镜像、容器级资源硬限、共享内存启用及 GeoIP 单例 / `MALLOC_ARENA_MAX=2` 内存治理（见 ADR `20261128_idle_instance_resource_lifecycle.md`）。
+
 Stream 组件边界、wire 协议与固定 SDK 适配见 [Stream Runtime](stream_runtime.md)。Browser/Stream 的正式编排和入口切换仍由后续任务完成，独立组件测试通过不能代表整套部署完成。
 
 ## 2. 上游来源与开源技术依赖矩阵
@@ -114,12 +116,12 @@ API 通过 `ExtensionCatalogService`（`services/extension_catalog.py`）与中�
 |**Caddy**|边缘反向代理（常驻）|统一暴露 HTTPS 端口，托管前端静态资源；仅反向代理固定路径（`/api/*`、`/stream/*`），不动态扫描 Docker，不处理视频与信令内容。外部 `/api/v1/internal/*` 一律 404；只有 `/stream/*/signal` 先删伪造授权头、经 API 解析会话，再删除 Cookie 后代理到 Gateway|
 |**Control API**|`cbrowser-api` 容器（常驻）|HTTP 接口、用户鉴权、Profile CRUD、Artifact 文件服务；viewer 握手时经内部边缘解析端点复用 `AuthService.authorize_viewer` 作唯一会话/Origin/Profile 判定，并签发短期 viewer grant。**系统唯一 SQLite 写入者**（开启 WAL 模式，`busy_timeout=5000`）。**严格禁止挂载 Docker Socket**，禁止直接访问 Browser Runtime 私有网络|
 |**Runtime Supervisor**|`cbrowser-supervisor` 容器（常驻）|**宿主机唯一持有 Docker Socket 的服务**。仅响应内部受限认证 RPC，负责 Profile 双容器生命周期、网络与 UDP 端口分配；通过受控 UDS 代理 CDP 与事件回传。**严格禁止读写或挂载 SQLite**|
-|**Policy Agent**|每 Browser netns 一个容器（常驻，t082 / ADR 039；t097 收敛为 Browser-only）|与 Browser 目标同 netns 的受限策略执行与观测进程：仅 NET_ADMIN、只读根、无 Docker Socket 与用户数据挂载，只经版本化 UDS 协议接受 Supervisor 的 health/resolve/install/inspect/fail_close 指令，身份在创建时绑定且运行期不可变；容器名 `<prefix>-<NNNN>-policy-agent`，与沙箱同属 `<prefix>-profiles` 分组。Stream 自 t097 起无 Policy Agent，其隔离由 per-Profile 可路由媒体网桥的内核出口 ACL 承担。Stream 固定 IPv4，创建前先安装 ACL，仅允许固定 Gateway 信令与已建立的 UDP 媒体回复|
+|**Policy Agent**|每 Browser netns 一个容器（常驻，t082 / ADR 039；t097 收敛为 Browser-only；t113 拆分独立 `network_policy` 镜像）|与 Browser 目标同 netns 的受限策略执行与观测进程：仅 NET_ADMIN、只读根、无 FastAPI/Docker SDK/SQLite/用户数据挂载、默认硬限 128MiB/32PIDs，只经版本化 UDS 协议接受 Supervisor 的 health/resolve/install/inspect/fail_close 指令，身份在创建时绑定且运行期不可变；容器名 `<prefix>-<NNNN>-policy-agent`，与沙箱同属 `<prefix>-profiles` 分组。Stream 自 t097 起无 Policy Agent，其隔离由 per-Profile 可路由媒体网桥的内核出口 ACL 承担。Stream 固定 IPv4，创建前先安装 ACL，仅允许固定 Gateway 信令与已建立的 UDP 媒体回复|
 |**状态协调**|API ↔ Supervisor（t083 / ADR 040）|最小批量状态协议：API 以服务鉴权提供仅含协调字段的快照（键集分批）与推送通知（epoch + state_revision 围栏），Supervisor 以状态缓存为唯一意愿视图（单飞快照、30 秒兜底、40 秒权威窗口）；runtime GET/列表/SSE 只读已维护观测，健康观察归各服务控制组件，Compose 无 Docker healthcheck|
-|**Stream Gateway**|`cbrowser-stream-gateway` 容器（常驻）|独立信令网关。维护 Stream Agent 动态注册表；viewer 握手只在本地验证 API 签发的短期 grant、Profile 绑定与 Origin，不接收或解析管理会话 Cookie；为每个外部 ViewerConnection 建立隔离信令隧道双向转发 SDP 与 ICE；进程异常重启不影响底层浏览器进程运行|
-|**Browser Runtime**|`browser-runtime-{id}` 容器（动态）|特定 Profile 的核心运行沙箱。以非 root 运行真实 CloakBrowser、Xvfb、Openbox、PulseAudio 服务（48000 Hz）与 Browser Agent。作为 IPC 供体显式开启 `HostConfig.IpcMode=shareable` 与 1 GiB `/dev/shm`；代理凭据文件以只读挂载进本容器，CloakBrowser 通过 SDK `proxy=`、WebRTC/QUIC 加固参数及有代理 `OUTPUT -j DROP` 网络策略直连上游代理（ADR 038）|
-|**Stream Runtime**|`stream-runtime-{id}` 容器（动态）|特定 Profile 的远程显示沙箱。加入对应 Browser Runtime 的专属 IPC 命名空间，通过 XShm 共享内存捕获画面；负责音频/视频编码与 WebRTC 传输；分配独立 UDP mux 端口。**严格禁止挂载浏览器用户数据目录**|
-|**Browser Agent**|Browser 容器内守护进程|通过专属挂载目录的 `agent.sock`（UDS）暴露受控 RPC：监听 CDP 下载事件、代理授权 CDP 流、上报正常退出事件并自动恢复默认下载策略|
+|**Stream Gateway**|`cbrowser-stream-gateway` 容器（常驻）|独立信令网关。维护 Stream Agent 动态注册表；viewer 握手只在本地验证 API 签发的短期 grant、Profile 绑定与 Origin，不接收或解析管理会话 Cookie；为每个外部 ViewerConnection 建立隔离信令隧道双向转发 SDP 与 ICE；按需媒体模式下首个合法请求经 `request_viewer_media` 通知 API/Supervisor 拉起 Stream，进程异常重启不影响底层浏览器进程运行|
+|**Browser Runtime**|`<prefix>-<NNNN>-browser` 容器（按需/运行时活跃）|特定 Profile 的核心运行沙箱。以非 root 在单进程 `cbrowser.runtime_agent.merged_runtime` 内托管原生 Python 启动的 CloakBrowser（已移除常驻 Playwright Node 驱动）、Xvfb、Openbox、PulseAudio（48000 Hz）与 UDS Agent。作为 IPC 供体开启 `HostConfig.IpcMode=shareable` 与共享内存（移除 `--disable-dev-shm-usage`）、默认硬限 2GiB/512PIDs；无人观看与无自动化时节流并最小化窗口，超阈值后进入 `idle_sleep`|
+|**Stream Runtime**|`<prefix>-<NNNN>-stream` 容器（按需创建，空闲回收）|特定 Profile 的按需远程显示沙箱（0 Viewer 时销毁，Browser 保持「纯浏览器就绪」态）。以 `IpcMode=container:<browser_id>` 共享同 Profile Browser IPC 命名空间与 `/dev/shm` 配额；负责音频/视频编码与 WebRTC 传输、独占 UDP mux 端口；默认硬限 512MiB/128PIDs；**严格禁止挂载浏览器用户数据目录**|
+|**Merged Browser Agent & Runner**|Browser 容器内单进程守护（`cbrowser.runtime_agent.merged_runtime`）|单进程统筹浏览器子进程托管、CDP 双向流代理与后台节流/恢复（`cdp_proxy`）、纯进程内零 fork 存活检查与 60s 低频后台深度自检、按 Profile 兴趣触发的进程内预览采集/完整度检验及 `/run/cb/socks/<slot>/agent.sock` RPC 服务|
 |**Stream Agent**|Stream 容器内守护进程|向 Gateway 主动注册并保持长连接心跳；执行 Profile 级 8/30 FPS 自适应与页面可见性仲裁（全后台暂停捕获，前台恢复）|
 
 ## 5. 核心机制与架构契约
@@ -229,6 +231,13 @@ API 通过 `ExtensionCatalogService`（`services/extension_catalog.py`）与中�
 - **职责边界不变**：API 仍是唯一 SQLite 写入者，作业表随业务库由 API 独占写入；Supervisor 仍是唯一 Docker Socket 持有者，不参与探测。环境批量 start / stop / moveToGroup 复用同一作业提交与进度组件，与已有批量删除意图状态机并存、边界清晰。
 
 - **受配额并发执行（t095 AC-003）**：`ProfileService._drive_members` 是代理测速与环境批量的唯一驱动：成员探测在共享 `asyncio.Semaphore`（上限取 `CBROWSER_PROBE_JOB_CONCURRENCY`，默认 8）内并行，超限排队；单成员异常就地收敛为 `failed`，不阻塞其他成员；计数在 `asyncio.Lock` 内串行推进，SQLite 写仍走 `write_transaction` 的 `BEGIN IMMEDIATE`，多作业并发不串线、不 BUSY。
+
+### 5.11 消费者感知资源生命周期与按需收敛（t113）
+
+- **唯一消费者感知信号源**：`SupervisorCore` 汇集活跃 Viewer、待接入/鉴权握手需求、CDP 自动化会话与按 Profile 预览订阅形成 `ConsumerInterest`，统一驱动探针、抓拍、按需 Stream、浏览器节流与空闲休眠；消费者状态未知时不触发误休眠或提前销毁，宽限边界新需求重置计时。
+- **「纯浏览器就绪」与按需媒体层**：默认启用 `CBROWSER_STREAM_ON_DEMAND=1`（`CBROWSER_STREAM_IDLE_GRACE_SEC=30`）；零 Viewer 时不启动 Stream 容器（`observed_state=running` 仅要求 Browser + Policy Agent 就绪）。首个合法观看请求经 `request_viewer_media` 触发，并在 `_stream_lock` 下按实例 singleflight 调用 `_replace_stream_only` 拉起 Stream，复用同一 Browser 的 X11/Pulse/IPC 通道；空闲销毁后不误自愈重建，Monitor 重启维持无需求态。
+- **单进程运行时与可逆 CDP 后台节流**：Browser 容器移除 Node Playwright 驱动，以原生 Python 启动 CloakBrowser 并托管于单进程 `cbrowser.runtime_agent.merged_runtime`（`Xvfb`/`openbox` 独立进程组防 `tini -g` 抢杀 Chrome），保留持久化上下文与 5 秒退出落盘语义；移除 `--disable-dev-shm-usage`，由 Browser 共享 `/dev/shm` 给同 Profile 按需 Stream。无观看且无自动化时 `cdp_proxy` 通过保留节流 session 与 `Browser.setWindowBounds` 最小化窗口控制后台资源与可见性并在消费者到达时恢复。
+- **零 fork 探针、进程内预览校验与资产/容器硬限**：Agent 存活检查完全进程内零 fork，深度自检 60s 低频后台化并汇报 `deep_subsystem_checks`；预览按 Profile 兴趣触发并在进程内经 `_verify_jpeg_bitstream` + Pillow 完整校验（取代 `jpeginfo`），Supervisor 按持久化水位与 `runtime_instance_id` 去重并在 ACK 成功后再推进水位。Policy Agent 拆分独立 `network_policy` 镜像；三类运行时容器均实施可配置 `mem_limit`/`memswap_limit`/`pids_limit` 硬限；GeoIP 使用按文件身份懒加载 mmap 单例，字体采用流式 1 MiB 分块哈希校验，控制面与运行面默认 `MALLOC_ARENA_MAX=2`。
 
 ## 6. 安全、网络与端口矩阵
 

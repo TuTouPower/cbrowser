@@ -1,7 +1,7 @@
 ---
 slug: profile_preview
 status: active
-tasks: [baseline]
+tasks: [baseline, t113]
 ---
 # 需求规范：环境实时缩略图 (profile_preview)
 
@@ -26,8 +26,8 @@ tasks: [baseline]
 
 ### 3.1 采集
 
-- Runtime Agent `PreviewCaptureLoop` 每15秒采集该Profile独立Xvfb的完整显示画面，通过Pillow/XCB读取，包含浏览器标签栏、地址栏和当前可见页面。只接受显式容器display，禁止宿主截图或外部命令回退；浏览器未就绪时不采集。
-- 缩放为480px宽、保持整张画面宽高比，JPEG质量70；落盘前用Pillow检查JPEG格式/尺寸并完整解码，再通过jpeginfo `--check -`拒绝码流解码警告（stdin传字节、输出丢弃、2秒超时，缺工具失败封闭），损坏/截断/尺寸不符丢弃，纯色合法帧接受。截图不激活标签或改变焦点。独立Agent启动时读取Runner的Profile专属Xauthority，在截图线程启动前设置认证环境，不放开X服务器访问控制。
+- Runtime Agent `PreviewCaptureLoop` 仅在收到订阅兴趣（`PreviewObserver` 按 Profile 注册/租期续期或释放）且 `capture_preview` 策略开启时周期采集该 Profile 独立 Xvfb 的完整显示画面，通过 Pillow/XCB 读取，包含浏览器标签栏、地址栏和当前可见页面；无观察兴趣时暂停采集，显式关闭 `capture_preview` 始终优先并立即清帧。只接受显式容器 display，禁止宿主截图或外部命令回退；浏览器未就绪时不采集。
+- 缩放为 480px 宽、保持整张画面宽高比，JPEG 质量 70；落盘前全部在进程内完成完整性校验（t113 AC-003，更新 d040）：首先执行 `_verify_jpeg_bitstream` 验证 JPEG 标记链、DHT 霍夫曼表、SOF 维度与 SOS 熵编码比特流直到 EOI 的完整 MCU 解码计数，再由 Pillow `Image.open` + `image.load()` 验证格式、尺寸与像素解码；彻底移除 `jpeginfo` 外部子进程及镜像内工具层，拒绝任意截断帧并放行合法纯色帧。截图不激活标签或改变焦点，并在采集线程设置 Xauthority 环境不放开 X 访问控制。
 - 2026-11-12用户明确裁定整张浏览器画面，覆盖t040旧网页viewport限定；d035/s016与d043的CDP实验保留历史事实，不再作为生产截图选页方案。
 
 ### 3.2 存储
@@ -46,8 +46,8 @@ tasks: [baseline]
 
 ### 3.3 通知与首屏
 
-- Agent `/health` 的 details 携带 `preview_captured_at`；Supervisor 观测到变化且校验 `meta.policy_epoch == policy.epoch` 与 instance 匹配后，POST API 内部端点 `/api/v1/internal/supervisor/profiles/{id}/preview`（`PreviewObservedRequest`）。
-- API `record_preview_capture` 校验capture_preview开启、代次与实例，失败丢弃并清预览；`publish_profile_preview` 经 `RuntimeEventBroadcaster.publish_transient` **只实时扇出 `event: profile_preview` 帧，绝不进重放环**（AC-003：SSE 重连后的 runtime 状态重放不受缩略图事件数量影响）。不复用 Artifact 的事件文件 + 游标模式。
+- Agent `/health` 的 details 携带 `preview_captured_at`；Supervisor 观测到帧时间戳相对该 `runtime_instance_id` 已持久化水位实际前进、且校验 `meta.policy_epoch == policy.epoch` 与 instance 匹配后，POST API 内部端点 `/api/v1/internal/supervisor/profiles/{id}/preview`（`PreviewObservedRequest`），仅在 API 确认接收后再推进并持久化上报水位（ACK 失败保留待重传，Supervisor 重启按持久化水位恢复且不重复上报）。
+- API 重建/清理逻辑：校验 `capture_preview` 开启、代次与实例，失败丢弃并清预览；`publish_profile_preview` 经 `RuntimeEventBroadcaster.publish_transient` **只实时扇出 `event: profile_preview` 帧，绝不进重放环**（AC-003：SSE 重连后的 runtime 状态重放不受缩略图事件数量影响）。不复用 Artifact 的事件文件 + 游标模式。
 - `ProfileRuntimeResponse.preview_captured_at`（无预览为 null）供首屏决定显示图片或占位；前端仅在缓存明确允许capture_preview时接受时间严格递增的captured_at（按时间点比较，支持时区偏移），缓存缺失、任一已缓存开关为关闭、无效时间及旧事件均丢弃。`shared/api/sse.ts` 解析 `event:` 行按类型分发（`runtime_state` 走原通道、`profile_preview` 走 `onPreviewEvent`），`useProfilesQuery.ts` 订阅 preview 事件刷新 runtime 缓存，`EnvironmentCard` 以 `?v=<captured_at>` 作为图片 URL 版本参数，404 / onError 回退占位；**无值不请求图片**。
 
 ### 3.4 读取

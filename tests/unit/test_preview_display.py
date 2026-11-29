@@ -191,14 +191,68 @@ async def test_agent_startup_passes_runner_xauthority_to_display_capture(
     )
 
 
-@pytest.mark.parametrize("failure", ["missing", "timeout"])
-def test_strict_decoder_missing_or_timeout_rejects_frame(monkeypatch, failure):
+# t113 AC-003: the two obsolete cases below locked the jpeginfo
+# subprocess contract ("missing"/"timeout" reject). That subprocess was
+# removed; strict validation is now in-process (re-encode ratio), so the
+# cases are deleted rather than repurposed.
+def test_t113_valid_frame_uses_no_subprocess(monkeypatch):
     import subprocess
 
-    def fail(*args, **kwargs):
-        if failure == "missing":
-            raise FileNotFoundError("jpeginfo")
-        raise subprocess.TimeoutExpired("jpeginfo", 2.0)
+    def fail(*_args, **_kwargs):
+        raise AssertionError("valid_frame must not spawn a subprocess")
 
     monkeypatch.setattr(subprocess, "run", fail)
-    assert not preview_capture.valid_frame(jpeg(), (480, 300))
+    assert preview_capture.valid_frame(jpeg(), (480, 300))
+
+
+@pytest.mark.parametrize("cut", [20, 50, 100, 200, 400, 1000])
+def test_t113_small_truncated_frames_are_rejected(cut):
+    """t113 AC-003 / f017: truncated textured OR solid grey JPEGs with repaired EOI fail."""
+    from PIL import Image, ImageDraw
+    import io as _io
+    import random
+
+    # 1) Complex textured JPEG
+    rng = random.Random(42)
+    complex_img = Image.new("RGB", (480, 200))
+    pix = complex_img.load()
+    for y in range(200):
+        for x in range(480):
+            pix[x, y] = (
+                rng.randint(0, 255),
+                rng.randint(0, 255),
+                rng.randint(0, 255),
+            )
+    draw = ImageDraw.Draw(complex_img)
+    draw.rectangle([10, 10, 200, 90], fill=(20, 40, 60))
+    buf_complex = _io.BytesIO()
+    complex_img.save(buf_complex, "JPEG", quality=70)
+    legal_complex = buf_complex.getvalue()
+    assert preview_capture.valid_frame(legal_complex, (480, 200))
+    assert not preview_capture.valid_frame(legal_complex[:-cut] + b"\xff\xd9", (480, 200))
+
+    # 2) Solid neutral grey JPEG
+    grey = Image.new("RGB", (480, 200), (128, 128, 128))
+    buf_grey = _io.BytesIO()
+    grey.save(buf_grey, "JPEG", quality=70)
+    legal_grey = buf_grey.getvalue()
+    assert preview_capture.valid_frame(legal_grey, (480, 200))
+    if cut < len(legal_grey) - 4:
+        assert not preview_capture.valid_frame(legal_grey[:-cut] + b"\xff\xd9", (480, 200))
+
+
+def test_t113_legal_solid_grey_and_grey_footer_frames_accepted():
+    from PIL import Image, ImageDraw
+    import io as _io
+
+    grey = Image.new("RGB", (480, 200), (128, 128, 128))
+    buf = _io.BytesIO()
+    grey.save(buf, "JPEG", quality=70)
+    assert preview_capture.valid_frame(buf.getvalue(), (480, 200))
+
+    # White page with a CSS neutral-grey footer bar must never be false-rejected.
+    footer = Image.new("RGB", (480, 200), (255, 255, 255))
+    ImageDraw.Draw(footer).rectangle([0, 180, 480, 200], fill=(128, 128, 128))
+    buf_footer = _io.BytesIO()
+    footer.save(buf_footer, "JPEG", quality=70)
+    assert preview_capture.valid_frame(buf_footer.getvalue(), (480, 200))

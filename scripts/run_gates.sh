@@ -67,12 +67,6 @@ ensure_selkies_wheel_cache() {
   "$PY" -m scripts.ensure_selkies_wheel_cache --cache-dir "$cache"
 }
 
-ensure_jpeginfo() {
-  local dir
-  dir="$("$PY" -m scripts.ensure_jpeginfo --cache-dir "$REPO_ROOT/.scratch/jpeginfo")" || return 1
-  export PATH="$dir:$PATH"
-}
-
 # run_gate_suite <target> <pythonpath> <junit> <basetemp> [extra pytest args]
 # Phase A runs everything not marked `serial` on WORKERS xdist workers;
 # phase B runs only `serial` items in a single process, so timing-sensitive
@@ -144,6 +138,7 @@ verify_image_packages_all() {
     "CBROWSER_GATEWAY_IMAGE:config/docker/gateway_runtime/requirements.txt"
     "CBROWSER_SUPERVISOR_TEST_IMAGE:config/docker/supervisor_runtime/requirements.txt"
     "CBROWSER_API_TEST_IMAGE:config/docker/api_runtime/requirements.txt"
+    "CBROWSER_NETWORK_POLICY_IMAGE:config/docker/network_policy_runtime/requirements.txt"
   )
   local rc=0 pair var req id
   for pair in "${pairs[@]}"; do
@@ -175,6 +170,13 @@ protocol_drift_check() {
 run_e2e_suite() {
   local junit="$1" basetemp="$2"
   export CBROWSER_E2E_REQUIRED=1
+  if [ -z "${CBROWSER_E2E_UDP_BASE:-}" ]; then
+    CBROWSER_E2E_UDP_BASE="$(
+      env PYTHONPATH=tests/fixtures "$PY" -c \
+        "from e2e_env import select_free_e2e_udp_base; print(select_free_e2e_udp_base())"
+    )"
+    export CBROWSER_E2E_UDP_BASE
+  fi
   if ! env PYTHONPATH=src/backend:tests/fixtures "$PY" -m pytest tests/e2e \
       --collect-only -q -n 0; then
     return 2
@@ -227,7 +229,7 @@ if [ -n "$EVIDENCE_DIR" ]; then
   rm -f "$EVIDENCE_DIR"/suites.d/*.tsv "$EVIDENCE_DIR"/junit/*.xml "$EVIDENCE_DIR"/logs/*.log "$EVIDENCE_DIR"/logs/*.raw.log
   rm -f "$EVIDENCE_DIR/suites.tsv" "$EVIDENCE_DIR/manifest.json"
   : > "$EVIDENCE_DIR/logs/environment.raw.log"
-  if ! { prepare_env && ensure_selkies_wheel_cache && ensure_jpeginfo; } >>"$EVIDENCE_DIR/logs/environment.raw.log" 2>&1; then
+  if ! { prepare_env && ensure_selkies_wheel_cache; } >>"$EVIDENCE_DIR/logs/environment.raw.log" 2>&1; then
     if ! "$PY" scripts/redact_evidence.py <"$EVIDENCE_DIR/logs/environment.raw.log" >"$EVIDENCE_DIR/logs/environment.log" 2>/dev/null; then
       echo "environment log redaction failed; raw log withheld from evidence" > "$EVIDENCE_DIR/logs/environment.log"
     fi
@@ -246,7 +248,6 @@ if [ -n "$EVIDENCE_DIR" ]; then
 else
   prepare_env
   ensure_selkies_wheel_cache
-  ensure_jpeginfo
 fi
 
 cleanup_containers

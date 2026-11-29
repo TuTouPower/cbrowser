@@ -221,6 +221,20 @@ def create_gateway_app(
 
     registry = AgentRegistry()
     viewers: dict[str, ViewerEntry] = {}
+    handshaking_counts: dict[str, int] = {}
+    media_demand_active: set[str] = set()
+
+    async def _release_viewer_media_if_idle(profile_id: str) -> None:
+        if (
+            profile_id in media_demand_active
+            and not any(v.profile_id == profile_id for v in viewers.values())
+            and handshaking_counts.get(profile_id, 0) == 0
+        ):
+            media_demand_active.discard(profile_id)
+            try:
+                await api.request_viewer_media(profile_id, active=False)
+            except Exception:  # noqa: BLE001 - best-effort media demand release
+                pass
     # Most recent registration refusal per profile (t026 AC-008): the
     # Supervisor diagnoses persistent unregistration through the control
     # plane instead of guessing why an Agent never appears.
@@ -340,11 +354,15 @@ def create_gateway_app(
                 f"Agent for profile {profile_id} has not reported yet",
                 retryable=True,
             )
+        active_viewer_sockets = sum(
+            1 for v in viewers.values() if v.profile_id == profile_id
+        )
         return web.json_response(
             {
                 "has_foreground_viewers": agent.unpaused_video_consumers > 0,
                 "unpaused_video_consumers": agent.unpaused_video_consumers,
                 "capture_running": agent.capture_running,
+                "active_viewer_sockets": active_viewer_sockets,
             }
         )
 
@@ -805,37 +823,74 @@ def create_gateway_app(
             authorization_throttle.record_failure(source, profile_id)
             return web.Response(status=403, text="Viewer unauthorized")
 
-        # 3. Agent readiness & API observed_state check
+        # 3. Agent readiness & API observed_state check (on-demand trigger if needed)
         agent = registry.get(profile_id)
-        if agent is None or agent.ws.closed:
-            return web.Response(
-                status=503,
-                text=f"Profile {profile_id} agent is not currently connected",
-            )
-
         runtime_info = await api.get_profile_runtime(profile_id)
-        if not runtime_info or runtime_info.get("observed_state") not in (
-            "running",
-            "ready",
-        ):
-            state = runtime_info.get("observed_state") if runtime_info else "none"
-            return web.Response(
-                status=503,
-                text=f"Profile {profile_id} runtime not running (observed: {state})",
-            )
-
-        ws = web.WebSocketResponse(max_msg_size=MAX_STREAM_FRAME_SIZE)
-        await ws.prepare(request)
-
-        conn_id = str(uuid.uuid4())
-        viewers[conn_id] = ViewerEntry(
-            conn_id=conn_id,
-            profile_id=profile_id,
-            agent_session_id=agent.agent_session_id,
-            ws=ws,
+        needs_media = (
+            agent is None
+            or agent.ws.closed
+            or not runtime_info
+            or runtime_info.get("observed_state") not in ("running", "ready")
         )
-
+        first_viewer = (
+            not any(v.profile_id == profile_id for v in viewers.values())
+            and handshaking_counts.get(profile_id, 0) == 0
+        )
+        handshaking_counts[profile_id] = handshaking_counts.get(profile_id, 0) + 1
+        ws = web.WebSocketResponse(max_msg_size=MAX_STREAM_FRAME_SIZE)
+        conn_id = str(uuid.uuid4())
+        registered_viewer = False
+        open_sent = False
         try:
+            if needs_media or first_viewer:
+                demand = await api.request_viewer_media(profile_id, active=True)
+                media_demand_active.add(profile_id)
+                if (
+                    needs_media
+                    and isinstance(demand, dict)
+                    and demand.get("stream_requested") is True
+                ):
+                    demand_timeout = float(
+                        os.environ.get("CBROWSER_STREAM_DEMAND_TIMEOUT_SEC", "15.0")
+                    )
+                    deadline = time.monotonic() + max(0.5, demand_timeout)
+                    while time.monotonic() < deadline:
+                        agent = registry.get(profile_id)
+                        runtime_info = await api.get_profile_runtime(profile_id)
+                        if (
+                            agent is not None
+                            and not agent.ws.closed
+                            and runtime_info is not None
+                            and runtime_info.get("observed_state") in ("running", "ready")
+                        ):
+                            break
+                        await asyncio.sleep(0.1)
+
+            if agent is None or agent.ws.closed:
+                return web.Response(
+                    status=503,
+                    text=f"Profile {profile_id} agent is not currently connected",
+                )
+
+            if not runtime_info or runtime_info.get("observed_state") not in (
+                "running",
+                "ready",
+            ):
+                state = runtime_info.get("observed_state") if runtime_info else "none"
+                return web.Response(
+                    status=503,
+                    text=f"Profile {profile_id} runtime not running (observed: {state})",
+                )
+
+            await ws.prepare(request)
+            viewers[conn_id] = ViewerEntry(
+                conn_id=conn_id,
+                profile_id=profile_id,
+                agent_session_id=agent.agent_session_id,
+                ws=ws,
+            )
+            registered_viewer = True
+
             # 4. Open tunnel to Agent
             open_env = GatewayTunnelEnvelope(
                 version="v2",
@@ -846,11 +901,11 @@ def create_gateway_app(
                 conn_id=conn_id,
             )
             await agent.ws.send_str(open_env.model_dump_json())
+            open_sent = True
         except Exception as exc:  # noqa: BLE001 - viewer connection handshake error triggers clean teardown
             logger.warning(
                 "Viewer initialization failed: error_type=%s", type(exc).__name__
             )
-            viewers.pop(conn_id, None)
             if not ws.closed:
                 try:
                     await ws.close(code=1011, message=b"Viewer initialization failed")
@@ -858,7 +913,7 @@ def create_gateway_app(
                     logger.debug(
                         "Failed closing viewer ws: %s", type(exc_close).__name__
                     )
-            if not agent.ws.closed:
+            if agent is not None and not agent.ws.closed and registered_viewer:
                 try:
                     await agent.ws.send_str(
                         GatewayTunnelEnvelope(
@@ -877,7 +932,19 @@ def create_gateway_app(
                         "Failed notifying agent of viewer failure: %s",
                         type(exc_notify).__name__,
                     )
-            return ws
+            if registered_viewer or ws.prepared:
+                return ws
+            return web.Response(status=503, text="Viewer handshake failed")
+        finally:
+            remaining_hs = max(0, handshaking_counts.get(profile_id, 0) - 1)
+            if remaining_hs:
+                handshaking_counts[profile_id] = remaining_hs
+            else:
+                handshaking_counts.pop(profile_id, None)
+            if not open_sent:
+                if registered_viewer:
+                    viewers.pop(conn_id, None)
+                await _release_viewer_media_if_idle(profile_id)
 
         try:
             async for m in ws:
@@ -922,6 +989,7 @@ def create_gateway_app(
                     break
         finally:
             viewers.pop(conn_id, None)
+            await _release_viewer_media_if_idle(profile_id)
             if not agent.ws.closed:
                 try:
                     close_env = GatewayTunnelEnvelope(

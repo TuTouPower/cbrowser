@@ -567,6 +567,17 @@ async def serve_supervisor(core: SupervisorCore, host: str, port: int) -> None:
 
     monitor_task = asyncio.create_task(background_monitoring_loop())
 
+    # t113 AC-002: restore preview watermarks once on startup so a
+    # Supervisor restart does not re-POST already-ACKed frames. Scheduled
+    # as a task so startup/shutdown timing is unchanged.
+    async def _restore_watermarks() -> None:
+        try:
+            await core.load_preview_watermarks()
+        except Exception as exc:  # noqa: BLE001 - restore is best-effort
+            logger.warning("Preview watermark restore failed: %s", type(exc).__name__)
+
+    restore_task = asyncio.create_task(_restore_watermarks())
+
     async def resource_loop():
         # Independent, low-frequency and staggered away from the scan loop.
         try:

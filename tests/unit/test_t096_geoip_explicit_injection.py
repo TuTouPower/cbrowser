@@ -177,3 +177,39 @@ def test_compose_api_declares_geoip_cache_like_supervisor() -> None:
     cache_line = r"^\s+CBROWSER_GEOIP_CACHE:\s*.+/engine-cache/geoip\s*$"
     assert re.search(cache_line, api_env, re.M)
     assert re.search(cache_line, sup_env, re.M)
+
+
+def test_geoip_reader_is_mmap_singleton_per_file_identity(real_mmdb) -> None:
+    """t113 AC-010: repeated queries reuse one Reader per mmdb identity."""
+    import cbrowser.shared.egress as egress
+
+    egress._GEOIP_READERS.clear()
+    lookup = egress.GeoIpLookup(db_path=real_mmdb)
+    first = lookup._reader()
+    second = lookup._reader()
+    third = egress.GeoIpLookup(db_path=real_mmdb)._reader()
+    assert first is second is third
+    assert len(egress._GEOIP_READERS) == 1
+
+
+def test_t113_malloc_arena_configured_for_python_services():
+    """t113 AC-010: allocator arena cap is configured across Python runtime services."""
+    from pathlib import Path
+    from cbrowser.supervisor.container_spec import stream_environment
+
+    env = stream_environment(
+        display=":99",
+        profile_id="prof-1",
+        runtime_instance_id="inst-1",
+        gateway_url="ws://10.0.0.1:8443",
+        config_version=1,
+        udp_mux_port=30000,
+        screen_width=1280,
+        screen_height=800,
+    )
+    assert env["MALLOC_ARENA_MAX"] == "2"
+
+    root = Path(__file__).resolve().parents[2]
+    text = (root / "compose.yaml").read_text()
+    # Three Python services (api, gateway, supervisor) + stream containers carry the cap.
+    assert text.count('MALLOC_ARENA_MAX: "2"') >= 3

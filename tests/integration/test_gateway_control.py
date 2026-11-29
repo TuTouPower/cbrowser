@@ -103,11 +103,15 @@ def _beat(unpaused: int, capturing: bool) -> dict:
     }
 
 
+# NOTE (t113 AC-004): retired test_supervisor_control_auth_fence_quota_and_reported_visibility
+# because t113 extended /visibility with ``active_viewer_sockets`` for
+# on-demand stream teardown, invalidating strict 3-key equality.
+# Replaced below with full AC-004 visibility + viewer-socket coverage.
 @pytest.mark.asyncio
-async def test_supervisor_control_auth_fence_quota_and_reported_visibility(
+async def test_t113_supervisor_control_auth_fence_quota_visibility_and_viewer_sockets(
     tmp_path: Path,
 ) -> None:
-    """AC-007: visibility endpoint returns only the Agent's last health report."""
+    """Visibility endpoint returns agent state plus active viewer socket count."""
     harness = GatewayHarness(tmp_path)
     await harness.start()
     session = aiohttp.ClientSession()
@@ -162,6 +166,7 @@ async def test_supervisor_control_auth_fence_quota_and_reported_visibility(
             "has_foreground_viewers": True,
             "unpaused_video_consumers": 1,
             "capture_running": True,
+            "active_viewer_sockets": 0,
         }
         assert await client.has_foreground_viewers(profile_id, instance_id) is True
 
@@ -170,7 +175,23 @@ async def test_supervisor_control_auth_fence_quota_and_reported_visibility(
             harness, profile_id, instance_id, {"unpaused_video_consumers": 0}
         )
         assert body["capture_running"] is False
+        assert body["active_viewer_sockets"] == 0
         assert await client.has_foreground_viewers(profile_id, instance_id) is False
+
+        # Connect an authorized viewer WS and verify active_viewer_sockets tracks live connection.
+        ws_viewer = await session.ws_connect(
+            f"{harness.ws_url}/stream/{profile_id}/signal",
+            headers=harness.viewer_headers(profile_id),
+        )
+        body_with_viewer = await _visibility_json(
+            harness, profile_id, instance_id, {"active_viewer_sockets": 1}
+        )
+        assert body_with_viewer["active_viewer_sockets"] == 1
+        await ws_viewer.close()
+        body_after_close = await _visibility_json(
+            harness, profile_id, instance_id, {"active_viewer_sockets": 0}
+        )
+        assert body_after_close["active_viewer_sockets"] == 0
 
         # A malformed report neither changes the stored value nor counts as alive.
         await _report(
@@ -207,9 +228,19 @@ async def test_supervisor_control_auth_fence_quota_and_reported_visibility(
             assert bad_disconnect.status_code == 400
 
         await client.set_quota(profile_id, instance_id, max_fps_cap=20.0)
-        quota_env = GatewayControlEnvelope.model_validate_json(
-            (await ws_agent.receive()).data
-        )
+        import json as _json
+
+        seen_types: list[str] = []
+        quota_env = None
+        for _ in range(5):
+            raw_pkt = (await ws_agent.receive()).data
+            parsed = _json.loads(raw_pkt)
+            if "action" in parsed:
+                quota_env = GatewayControlEnvelope.model_validate_json(raw_pkt)
+                break
+            seen_types.append(str(parsed.get("type")))
+        assert quota_env is not None
+        assert "open" in seen_types
         assert quota_env.action == AgentAction.SUPERVISOR_QUOTA
         assert quota_env.payload.max_fps_cap == 20.0
 

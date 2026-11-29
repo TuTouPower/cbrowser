@@ -38,6 +38,10 @@ import httpx
 
 GEOIP_DB_FILENAME = "GeoLite2-City.mmdb"
 
+# t113 AC-010: one mmap Reader per mmdb file identity, process-wide.
+# The API process must not reopen the 49 MB database on every lookup.
+_GEOIP_READERS: dict[tuple[int, int, int], object] = {}
+
 #: Plain-text IP echo services (same set as the CloakBrowser SDK).
 ECHO_URLS: tuple[str, ...] = (
     "https://api.ipify.org",
@@ -107,7 +111,14 @@ class GeoIpLookup:
     def __init__(self, db_path: str | Path | None = None) -> None:
         self.db_path: Path | None = Path(db_path) if db_path is not None else None
 
-    def country_code(self, ip: str) -> str | None:
+    def _reader(self):
+        """Process-level mmap Reader, keyed by the mmdb file identity.
+
+        t113 AC-010: reopening the 49 MB database on every query pins a
+        fresh mapping and drives the API heap high-water mark. A single
+        mmap-ext Reader per file identity is reused across all lookups;
+        a replaced/rebuilt database gets a new key and a fresh Reader.
+        """
         if self.db_path is None or not self.db_path.is_file():
             raise GeoIpUnavailableError(
                 "geoip_db_missing",
@@ -120,10 +131,32 @@ class GeoIpLookup:
                 "geoip2_missing",
                 "geoip2 package is not installed in this image",
             ) from None
+        stat = self.db_path.stat()
+        key = (stat.st_dev, stat.st_ino, stat.st_mtime_ns)
+        cached = _GEOIP_READERS.get(key)
+        if cached is not None:
+            return cached
         try:
-            with geoip2.database.Reader(str(self.db_path)) as reader:
-                response = reader.city(ip)
-                code = response.country.iso_code
+            try:
+                reader = geoip2.database.Reader(
+                    str(self.db_path), mode=geoip2.database.MODE_MMAP_EXT
+                )
+            except (TypeError, AttributeError):
+                # Older/test readers accept only the path.
+                reader = geoip2.database.Reader(str(self.db_path))
+        except Exception as exc:
+            raise GeoIpUnavailableError(
+                "geoip_lookup_failed",
+                f"GeoIP lookup failed: {type(exc).__name__}",
+            ) from None
+        _GEOIP_READERS[key] = reader
+        return reader
+
+    def country_code(self, ip: str) -> str | None:
+        reader = self._reader()
+        try:
+            response = reader.city(ip)
+            code = response.country.iso_code
         except Exception as exc:
             raise GeoIpUnavailableError(
                 "geoip_lookup_failed",
@@ -134,24 +167,12 @@ class GeoIpLookup:
     def location(self, ip: str) -> GeoLocation:
         """Full country/city lookup reading ``country.names`` and
         ``city.names`` (t074 / p106): the old lookup discarded both."""
-        if self.db_path is None or not self.db_path.is_file():
-            raise GeoIpUnavailableError(
-                "geoip_db_missing",
-                "GeoLite2 database is unavailable",
-            )
+        reader = self._reader()
         try:
-            import geoip2.database
-        except ImportError:
-            raise GeoIpUnavailableError(
-                "geoip2_missing",
-                "geoip2 package is not installed in this image",
-            ) from None
-        try:
-            with geoip2.database.Reader(str(self.db_path)) as reader:
-                response = reader.city(ip)
-                code = response.country.iso_code
-                name = response.country.name
-                city = response.city.name
+            response = reader.city(ip)
+            code = response.country.iso_code
+            name = response.country.name
+            city = response.city.name
         except Exception as exc:
             raise GeoIpUnavailableError(
                 "geoip_lookup_failed",

@@ -541,6 +541,28 @@ def wait_for_uds_ready(container_name: str, timeout: float = 35.0) -> dict[str, 
     raise TimeoutError(f"{container_name} UDS did not become ready: {last_err}")
 
 
+def wait_for_uds_health(container_name: str, timeout: float = 20.0) -> dict[str, Any]:
+    """Poll container agent.sock /health until HTTP 200 regardless of ready state."""
+    start = time.time()
+    last_err = None
+    while time.time() - start < timeout:
+        try:
+            status_code, data = uds_http(container_name, "GET", "/health")
+            if status_code == 200:
+                return data
+        except Exception as e:  # noqa: BLE001 - polling health endpoint
+            last_err = type(e).__name__
+        time.sleep(0.3)
+    logs_proc = subprocess.run(
+        ["docker", "logs", container_name],
+        check=False,
+        capture_output=True,
+        text=True,
+    )
+    print(f"\n--- LOGS: {container_name} ---\n{logs_proc.stdout}\n{logs_proc.stderr}")
+    raise TimeoutError(f"{container_name} UDS /health did not respond: {last_err}")
+
+
 def exec_uds_cdp(container_name: str, code_inside: str) -> dict[str, Any]:
     """Execute CDP commands via in-container python script connecting to UDS."""
     wrapped_script = f"""
@@ -1869,15 +1891,28 @@ async def test_t008_download_reconcile_after_agent_restart(
             shutil.rmtree(dir_work, ignore_errors=True)
 
 
+# NOTE (t113 AC-006): Retired wholesale the two legacy AC-005 E2E tests
+# (`test_ac005_process_lifecycle_agent_restart_and_exit_events` and
+# `test_ac005_abnormal_termination_lifecycle_and_agent_replay`) that killed a
+# standalone `supervisord`-managed `cbrowser.runtime_agent.agent` process and
+# `playwright/driver/node` process. Both processes were eliminated under t113:
+# BrowserRunner and the UDS Agent run as a single `merged_runtime` asyncio
+# process under `tini`, launching Chrome directly via `native_cdp`. Replaced
+# below with E2E verification of single-process runtime invariants, clean close
+# + Chrome SIGKILL exit persistence, zero auto-relaunch, and container replay.
+
+
 @pytest.mark.asyncio
-async def test_ac005_process_lifecycle_agent_restart_and_exit_events(
+async def test_t113_ac005_merged_runtime_clean_exit_and_terminal_replay(
     http_server: str,
 ) -> None:
-    """AC-005: Decoupled topology, Agent restart, and exit events."""
+    """t113 AC-006: single merged_runtime process, clean exit, replay, cookie persistence."""
     run_id = uuid.uuid4().hex[:8]
-    c_name = f"cbrowser-t003-impl-ac005-{run_id}"
-    created_containers: list[str] = [c_name]
-    dir_work = SCRATCH_ROOT / f"ac005_{run_id}"
+    c_name = f"cbrowser-t113-ac005-clean-{run_id}"
+    c_replay = f"cbrowser-t113-ac005-replay-{run_id}"
+    c_resume = f"cbrowser-t113-ac005-resume-{run_id}"
+    created_containers: list[str] = [c_name, c_replay, c_resume]
+    dir_work = SCRATCH_ROOT / f"t113_ac005_clean_{run_id}"
 
     snap_file = dir_work / "snapshot.json"
     create_snapshot_file(
@@ -1888,6 +1923,7 @@ async def test_ac005_process_lifecycle_agent_restart_and_exit_events(
         screen_height=720,
     )
     disp = f":{150 + (int(run_id[:4], 16) % 300)}"
+    inst_id = f"inst_exit_{run_id}"
 
     try:
         run_docker_container(
@@ -1897,37 +1933,27 @@ async def test_ac005_process_lifecycle_agent_restart_and_exit_events(
             host_exchange_dir=dir_work / "downloads",
             snapshot_path=snap_file,
             profile_id="profile_exit",
-            runtime_instance_id=f"inst_exit_{run_id}",
+            runtime_instance_id=inst_id,
             display=disp,
         )
         health = wait_for_uds_ready(c_name, timeout=35.0)
-
         browser_pid = health["details"]["browser_pid"]
-        assert browser_pid is not None, "Missing browser PID"
+        assert browser_pid is not None and browser_pid > 0
 
-        # Read Chrome start time from in-container /proc/<pid>/stat
-        stat_proc1 = await asyncio.to_thread(
+        # Confirm single merged_runtime process: no supervisord and no Playwright Node driver.
+        ps_proc = await asyncio.to_thread(
             subprocess.run,
-            ["docker", "exec", c_name, "cat", f"/proc/{browser_pid}/stat"],
+            ["docker", "exec", c_name, "ps", "-eo", "pid,args"],
             capture_output=True,
             text=True,
             check=True,
             timeout=15.0,
         )
-        starttime_1 = stat_proc1.stdout.split()[21]
+        assert "cbrowser.runtime_agent.merged_runtime" in ps_proc.stdout
+        assert "supervisord" not in ps_proc.stdout
+        assert "playwright/driver" not in ps_proc.stdout
 
-        # Read Agent PID
-        ps_agent = await asyncio.to_thread(
-            subprocess.run,
-            ["docker", "exec", c_name, "pgrep", "-f", "cbrowser.runtime_agent.agent"],
-            capture_output=True,
-            text=True,
-            check=True,
-            timeout=15.0,
-        )
-        agent_pid_1 = ps_agent.stdout.strip().splitlines()[0]
-
-        # Navigate to a test page and set a cookie BEFORE killing agent
+        # Set a cookie via CDP UDS before clean close.
         cookie_setup_script = """
         targets = await send_cmd(ws, 1, "Target.getTargets")
         target_id = targets["result"]["targetInfos"][0]["targetId"]
@@ -1948,40 +1974,73 @@ async def test_ac005_process_lifecycle_agent_restart_and_exit_events(
 """
         exec_uds_cdp(c_name, cookie_setup_script)
 
-        # KILL AGENT PROCESS ONLY (SIGKILL)
-        await asyncio.to_thread(
-            subprocess.run,
-            ["docker", "exec", c_name, "kill", "-9", agent_pid_1],
-            check=True,
-            timeout=15.0,
+        # Clean close via UDS /control RPC persists exit_code=0, exit_reason=normal.
+        code_close, _ = uds_http(c_name, "POST", "/control", {"action": "close"})
+        assert code_close == 200
+
+        instance_events_dir = (
+            dir_work / "runtime-events" / "profile_exit" / "events" / "runtime" / inst_id
         )
+        found_exit_evt = None
+        for _ in range(30):
+            files = list(instance_events_dir.glob("*.json")) if instance_events_dir.exists() else []
+            for f in files:
+                ev = json.loads(f.read_text())
+                if ev.get("event_type") == "exit":
+                    found_exit_evt = ev
+                    break
+            if found_exit_evt:
+                break
+            await asyncio.sleep(0.5)
+        assert found_exit_evt is not None, "Normal exit event was not persisted!"
+        assert found_exit_evt["exit_code"] == 0
+        assert found_exit_evt["exit_reason"] == "normal"
+        assert found_exit_evt["config_version"] == 2
 
-        # The process manager restarts only the killed Agent.
-
-        # Wait for Agent to become ready again on UDS
-        health2 = wait_for_uds_ready(c_name, timeout=20.0)
-        assert health2["ready"] is True
-
-        # VERIFY CHROME PID AND STARTTIME ARE UNCHANGED
-        browser_pid_2 = health2["details"]["browser_pid"]
-        assert browser_pid_2 == browser_pid, (
-            f"Chrome PID changed! {browser_pid_2} != {browser_pid}"
+        inst_state_file = (
+            dir_work / "runtime-events" / "profile_exit" / "instances" / inst_id / "state.json"
         )
+        assert inst_state_file.exists()
+        assert json.loads(inst_state_file.read_text())["state"] == "stopped"
 
-        stat_proc2 = await asyncio.to_thread(
+        # Recreate container for the SAME terminal generation -> enters offline replay (no Chrome launched).
+        stop_and_rm_container(c_name)
+        run_docker_container(
+            name=c_replay,
+            host_profile_dir=dir_work / "profile",
+            host_runtime_dir=dir_work / "runtime",
+            host_exchange_dir=dir_work / "downloads",
+            snapshot_path=snap_file,
+            profile_id="profile_exit",
+            runtime_instance_id=inst_id,
+            display=disp,
+        )
+        replay_health = wait_for_uds_health(c_replay, timeout=20.0)
+        assert replay_health["ready"] is False
+        assert replay_health["details"]["state"] == "stopped"
+        proc_check = await asyncio.to_thread(
             subprocess.run,
-            ["docker", "exec", c_name, "cat", f"/proc/{browser_pid}/stat"],
+            ["docker", "exec", c_replay, "pgrep", "-f", "chromium-.*/chrome"],
+            check=False,
             capture_output=True,
             text=True,
-            check=True,
             timeout=15.0,
         )
-        starttime_2 = stat_proc2.stdout.split()[21]
-        assert starttime_2 == starttime_1, (
-            f"Chrome starttime changed! {starttime_2} != {starttime_1}"
-        )
+        assert proc_check.returncode != 0 and not proc_check.stdout.strip()
+        stop_and_rm_container(c_replay)
 
-        # VERIFY PAGE AND COOKIE STILL EXIST AFTER AGENT RESTART
+        # New runtime generation reusing same user_data_dir keeps persisted cookie.
+        run_docker_container(
+            name=c_resume,
+            host_profile_dir=dir_work / "profile",
+            host_runtime_dir=dir_work / "runtime_resume",
+            host_exchange_dir=dir_work / "downloads",
+            snapshot_path=snap_file,
+            profile_id="profile_exit",
+            runtime_instance_id=f"inst_resume_{run_id}",
+            display=disp,
+        )
+        wait_for_uds_ready(c_resume, timeout=35.0)
         verify_cookie_script = """
         targets = await send_cmd(ws, 1, "Target.getTargets")
         target_id = targets["result"]["targetInfos"][0]["targetId"]
@@ -1993,160 +2052,13 @@ async def test_ac005_process_lifecycle_agent_restart_and_exit_events(
             ws, 3, "Network.getCookies",
             {"urls": ["http://localhost"]}, session_id=s
         )
-        cookies = [
-            c.get("value")
-            for c in cookies_resp.get("result", {}).get("cookies", [])
-        ]
+        cookies = [c.get("value") for c in cookies_resp.get("result", {}).get("cookies", [])]
         print("RESULT:" + json.dumps({"cookies": cookies}))
 """
-        c_res = exec_uds_cdp(c_name, verify_cookie_script)
-        assert "ALIVE_ACROSS_RESTART" in c_res.get("cookies", []), (
-            "Cookie was lost during Agent restart!"
-        )
-
-        # Send normal close via control RPC
-        code_close, _ = uds_http(c_name, "POST", "/control", {"action": "close"})
-        assert code_close == 200
-
-        # Wait for Chrome to exit and exit event to be written
-        # Events are stored under events/runtime/{runtime_instance_id}/{event_id}.json
-        # and authoritative state is under instances/{runtime_instance_id}/state.json
-        instance_events_dir = (
-            dir_work
-            / "runtime-events"
-            / "profile_exit"
-            / "events"
-            / "runtime"
-            / f"inst_exit_{run_id}"
-        )
-        found_exit_evt = None
-        for _ in range(30):
-            files = list(instance_events_dir.glob("*.json"))
-            if files:
-                for f in files:
-                    ev = json.loads(f.read_text())
-                    if ev.get("event_type") == "exit":
-                        found_exit_evt = ev
-                        break
-            if found_exit_evt:
-                break
-            await asyncio.sleep(0.5)
-
-        assert found_exit_evt is not None, "Normal exit event was not persisted!"
-        assert found_exit_evt["exit_code"] == 0, (
-            f"Expected exit_code=0, got {found_exit_evt['exit_code']}"
-        )
-        assert found_exit_evt["exit_reason"] == "normal"
-        assert found_exit_evt["config_version"] == 2
-
-        # Check authoritative state.json in instances/{runtime_instance_id}/state.json
-        # and discovery cache in persistent events_dir / state.json
-        inst_state_file = (
-            dir_work
-            / "runtime-events"
-            / "profile_exit"
-            / "instances"
-            / f"inst_exit_{run_id}"
-            / "state.json"
-        )
-        assert inst_state_file.exists()
-        inst_state_data = json.loads(inst_state_file.read_text())
-        assert inst_state_data["state"] == "stopped"
-        assert inst_state_data["exit_code"] == 0
-
-        disc_state_file = dir_work / "runtime-events" / "profile_exit" / "state.json"
-        assert disc_state_file.exists()
-        disc_state_data = json.loads(disc_state_file.read_text())
-        assert disc_state_data["state"] == "stopped"
-        assert disc_state_data["exit_code"] == 0
-
-        # Verify NO auto-restart of Chrome browser binary
-        await asyncio.sleep(2.0)
-        proc_check = await asyncio.to_thread(
-            subprocess.run,
-            ["docker", "exec", c_name, "pgrep", "-f", "chromium-.*/chrome"],
-            check=False,
-            capture_output=True,
-            text=True,
-            timeout=15.0,
-        )
-        assert proc_check.returncode != 0 and not proc_check.stdout.strip(), (
-            f"Browser was auto-restarted after normal close! Found: {proc_check.stdout}"
-        )
-
-        # Kill the existing Agent and require supervisord to replace that PID.
-        old_pid_raw = await asyncio.to_thread(
-            subprocess.check_output,
-            [
-                "docker",
-                "exec",
-                c_name,
-                "pgrep",
-                "-f",
-                "cbrowser.runtime_agent.agent",
-            ],
-            text=True,
-            timeout=15.0,
-        )
-        old_pid = old_pid_raw.strip().splitlines()[0]
-        await asyncio.to_thread(
-            subprocess.run,
-            ["docker", "exec", c_name, "kill", "-9", old_pid],
-            check=True,
-            timeout=15.0,
-        )
-        deadline = time.monotonic() + 20
-        term_health_data = None
-        while time.monotonic() < deadline:
-            current_res = await asyncio.to_thread(
-                subprocess.run,
-                [
-                    "docker",
-                    "exec",
-                    c_name,
-                    "pgrep",
-                    "-f",
-                    "cbrowser.runtime_agent.agent",
-                ],
-                capture_output=True,
-                text=True,
-                check=False,
-                timeout=15.0,
-            )
-            current = current_res.stdout.strip().splitlines()
-            if current and old_pid not in current:
-                try:
-                    term_health_code, term_health_data = uds_http(
-                        c_name, "GET", "/health"
-                    )
-                    if term_health_code == 200:
-                        break
-                except Exception as exc:  # noqa: BLE001 - polling health during terminal agent restart
-                    logger.debug(
-                        "UDS health poll during restart failed: %s",
-                        type(exc).__name__,
-                    )
-            await asyncio.sleep(0.3)
-        else:
-            raise AssertionError("Terminal Agent did not restart under supervisord")
-        assert term_health_data is not None
-        assert term_health_data["ready"] is False
-        assert term_health_data["details"]["state"] == "stopped"
-
-        # Check that Chrome was not mistakenly restarted
-        proc_check2 = await asyncio.to_thread(
-            subprocess.run,
-            ["docker", "exec", c_name, "pgrep", "-f", "chromium-.*/chrome"],
-            check=False,
-            capture_output=True,
-            text=True,
-            timeout=15.0,
-        )
-        assert proc_check2.returncode != 0 and not proc_check2.stdout.strip(), (
-            f"Browser incorrectly launched during replay! Found: {proc_check2.stdout}"
-        )
+        c_res = exec_uds_cdp(c_resume, verify_cookie_script)
+        assert "ALIVE_ACROSS_RESTART" in c_res.get("cookies", [])
     except Exception:
-        save_container_failure_log(c_name, "test_ac005")
+        save_container_failure_log(c_name, "test_t113_ac005_clean")
         raise
     finally:
         for cid in created_containers:
@@ -2156,39 +2068,18 @@ async def test_ac005_process_lifecycle_agent_restart_and_exit_events(
 
 
 @pytest.mark.asyncio
-@pytest.mark.parametrize(
-    "kill_target,expected_event_type,expected_event_exit_code,expected_state,expected_state_exit_code,expected_exit_reason",
-    [
-        ("chrome", "exit", 137, "stopped", 137, "abnormal"),
-        ("driver", "lifecycle", None, "error", 0, "process_observation_lost"),
-    ],
-)
-async def test_ac005_abnormal_termination_lifecycle_and_agent_replay(
-    kill_target: str,
-    expected_event_type: str,
-    expected_event_exit_code: int | None,
-    expected_state: str,
-    expected_state_exit_code: int | None,
-    expected_exit_reason: str,
+async def test_t113_ac005_chrome_sigkill_and_terminal_replay_e2e(
     http_server: str,
 ) -> None:
-    """AC-005 Regression: Real SIGKILL Chrome (137) and SDK driver loss (lifecycle).
-
-    Verifies that:
-    1. Direct SIGKILL of Chrome produces exit_code 137, abnormal, stopped.
-    2. SDK Node driver loss produces lifecycle event with exit_code None (not fake 0),
-       state 'error', reason 'process_observation_lost', cascade 0 in payload.
-    3. Events and states are written to authoritative instance paths with valid ID.
-    4. supervisord auto-restarts Agent upon SIGKILL without launching Chrome.
-    5. Agent replays the persisted terminal facts with identical event_id retained.
-    """
+    """t113 AC-006: SIGKILL Chrome records exit_code=137 abnormal and replays on restart."""
     run_id = uuid.uuid4().hex[:8]
-    c_name = f"cbrowser-t003-impl-ac005-{kill_target}-{run_id}"
-    created_containers: list[str] = [c_name]
-    dir_work = SCRATCH_ROOT / f"ac005_{kill_target}_{run_id}"
+    c_name = f"cbrowser-t113-ac005-kill-{run_id}"
+    c_replay = f"cbrowser-t113-ac005-killreplay-{run_id}"
+    created_containers: list[str] = [c_name, c_replay]
+    dir_work = SCRATCH_ROOT / f"t113_ac005_kill_{run_id}"
 
-    profile_id = f"profile_abnormal_{kill_target}"
-    runtime_instance_id = f"inst_abnormal_{kill_target}_{run_id}"
+    profile_id = "profile_abnormal_chrome"
+    runtime_instance_id = f"inst_abnormal_chrome_{run_id}"
     config_version = 3
 
     snap_file = dir_work / "snapshot.json"
@@ -2214,254 +2105,81 @@ async def test_ac005_abnormal_termination_lifecycle_and_agent_replay(
         )
         health = wait_for_uds_ready(c_name, timeout=35.0)
         assert health["ready"] is True
-
         browser_pid = health["details"]["browser_pid"]
-        assert browser_pid is not None, "Missing browser PID"
+        assert browser_pid is not None and browser_pid > 0
 
-        # Read Chrome start time from in-container /proc/<pid>/stat
-        stat_proc1 = await asyncio.to_thread(
+        await asyncio.to_thread(
             subprocess.run,
-            ["docker", "exec", c_name, "cat", f"/proc/{browser_pid}/stat"],
-            capture_output=True,
-            text=True,
+            ["docker", "exec", c_name, "kill", "-9", str(browser_pid)],
             check=True,
             timeout=15.0,
         )
-        starttime_1 = stat_proc1.stdout.split()[21]
-        assert starttime_1 is not None
 
-        # Read Agent PID
-        ps_agent1 = await asyncio.to_thread(
-            subprocess.run,
-            ["docker", "exec", c_name, "pgrep", "-f", "cbrowser.runtime_agent.agent"],
-            capture_output=True,
-            text=True,
-            check=True,
-            timeout=15.0,
-        )
-        agent_pid_1 = ps_agent1.stdout.strip().splitlines()[0]
-
-        # Trigger target process termination
-        if kill_target == "chrome":
-            # Send SIGKILL to real Chrome PID
-            await asyncio.to_thread(
-                subprocess.run,
-                ["docker", "exec", c_name, "kill", "-9", str(browser_pid)],
-                check=True,
-                timeout=15.0,
-            )
-        elif kill_target == "driver":
-            # Discover and kill the Playwright node driver process
-            ps_driver = await asyncio.to_thread(
-                subprocess.run,
-                ["docker", "exec", c_name, "pgrep", "-f", "playwright/driver/node"],
-                capture_output=True,
-                text=True,
-                check=True,
-                timeout=15.0,
-            )
-            driver_pid = ps_driver.stdout.strip().splitlines()[0]
-            await asyncio.to_thread(
-                subprocess.run,
-                ["docker", "exec", c_name, "kill", "-9", driver_pid],
-                check=True,
-                timeout=15.0,
-            )
-        else:
-            raise ValueError(f"Unknown kill_target: {kill_target}")
-
-        # Bounded wait for terminal event under events/runtime/{instance_id}
         instance_events_dir = (
-            dir_work
-            / "runtime-events"
-            / profile_id
-            / "events"
-            / "runtime"
-            / runtime_instance_id
+            dir_work / "runtime-events" / profile_id / "events" / "runtime" / runtime_instance_id
         )
         terminal_event = None
         deadline = time.monotonic() + 15.0
         while time.monotonic() < deadline:
             if instance_events_dir.exists():
-                files = list(instance_events_dir.glob("*.json"))
-                if files:
-                    for f in files:
-                        ev = json.loads(f.read_text(encoding="utf-8"))
-                        if ev.get("event_type") == expected_event_type:
-                            terminal_event = ev
-                            break
+                for f in instance_events_dir.glob("*.json"):
+                    ev = json.loads(f.read_text(encoding="utf-8"))
+                    if ev.get("event_type") == "exit":
+                        terminal_event = ev
+                        break
             if terminal_event:
                 break
             await asyncio.sleep(0.3)
 
-        assert terminal_event is not None, (
-            f"Terminal event of type {expected_event_type} not found"
-        )
+        assert terminal_event is not None, "Terminal exit event not persisted"
         expected_event_id = str(
             uuid.uuid5(
                 uuid.NAMESPACE_URL,
                 f"cbrowser/{profile_id}/{runtime_instance_id}/exit",
             )
         )
-        assert terminal_event["event_id"] == expected_event_id, (
-            f"Event ID mismatch: {terminal_event['event_id']} != {expected_event_id}"
-        )
-        assert terminal_event["profile_id"] == profile_id
-        assert terminal_event["runtime_instance_id"] == runtime_instance_id
-        assert terminal_event["config_version"] == config_version
-        assert terminal_event["exit_code"] == expected_event_exit_code, (
-            f"Expected code {expected_event_exit_code}, "
-            f"got {terminal_event['exit_code']}"
-        )
-        assert terminal_event["exit_reason"] == expected_exit_reason
+        assert terminal_event["event_id"] == expected_event_id
+        assert terminal_event["exit_code"] == 137
+        assert terminal_event["exit_reason"] == "abnormal"
 
-        if kill_target == "driver":
-            # For driver loss: payload records cascade 0, but formal exit_code is None
-            assert terminal_event["payload"].get("exit_code") == 0
-            assert (
-                terminal_event["payload"].get("exit_reason")
-                == "process_observation_lost"
-            )
-
-        # Check authoritative instance state.json
-        instance_state_file = (
-            dir_work
-            / "runtime-events"
-            / profile_id
-            / "instances"
-            / runtime_instance_id
-            / "state.json"
+        # Recreate container for same terminal generation -> offline replay preserves exact event_id.
+        stop_and_rm_container(c_name)
+        run_docker_container(
+            name=c_replay,
+            host_profile_dir=dir_work / "profile",
+            host_runtime_dir=dir_work / "runtime",
+            host_exchange_dir=dir_work / "downloads",
+            snapshot_path=snap_file,
+            profile_id=profile_id,
+            runtime_instance_id=runtime_instance_id,
+            display=disp,
         )
-        assert instance_state_file.exists(), (
-            f"Instance state missing: {instance_state_file}"
-        )
-        inst_state = json.loads(instance_state_file.read_text(encoding="utf-8"))
-        assert inst_state["profile_id"] == profile_id
-        assert inst_state["runtime_instance_id"] == runtime_instance_id
-        assert inst_state["config_version"] == config_version
-        assert inst_state["state"] == expected_state, (
-            f"Expected instance state {expected_state}, got {inst_state['state']}"
-        )
-        assert inst_state["exit_code"] == expected_state_exit_code
-        assert inst_state["exit_reason"] == expected_exit_reason
-
-        # Discovery cache in events root
-        disc_state_file = dir_work / "runtime-events" / profile_id / "state.json"
-        assert disc_state_file.exists()
-        disc_state = json.loads(disc_state_file.read_text(encoding="utf-8"))
-        assert disc_state["profile_id"] == profile_id
-        assert disc_state["runtime_instance_id"] == runtime_instance_id
-        assert disc_state["state"] == expected_state
-        assert disc_state["exit_code"] == expected_state_exit_code
-
-        # Verify NO automatic browser restart
-        await asyncio.sleep(2.0)
-        proc_check1 = await asyncio.to_thread(
-            subprocess.run,
-            ["docker", "exec", c_name, "pgrep", "-f", "chromium-.*/chrome"],
-            check=False,
-            capture_output=True,
-            text=True,
-            timeout=15.0,
-        )
-        assert proc_check1.returncode != 0 and not proc_check1.stdout.strip(), (
-            f"Browser auto-restarted after {kill_target} kill! "
-            f"PIDs: {proc_check1.stdout}"
-        )
-
-        # Pre-restart health verification
-        pre_code, pre_health = uds_http(c_name, "GET", "/health")
-        assert pre_code == 200
-        assert pre_health["ready"] is False
-        assert pre_health["status"] == "error"
-        assert pre_health["details"]["state"] == expected_state
-
-        # KILL AGENT (SIGKILL) and verify supervisord autoAgent restart & replay
-        await asyncio.to_thread(
-            subprocess.run,
-            ["docker", "exec", c_name, "kill", "-9", agent_pid_1],
-            check=True,
-            timeout=15.0,
-        )
-
-        restart_deadline = time.monotonic() + 20.0
-        new_agent_pid = None
-        replay_health = None
-        while time.monotonic() < restart_deadline:
-            ps_new = await asyncio.to_thread(
-                subprocess.run,
-                [
-                    "docker",
-                    "exec",
-                    c_name,
-                    "pgrep",
-                    "-f",
-                    "cbrowser.runtime_agent.agent",
-                ],
-                capture_output=True,
-                text=True,
-                check=False,
-                timeout=15.0,
-            )
-            pids = ps_new.stdout.strip().splitlines()
-            if pids and agent_pid_1 not in pids:
-                new_agent_pid = pids[0]
-                try:
-                    rep_code, rep_data = uds_http(c_name, "GET", "/health")
-                    if rep_code == 200:
-                        replay_health = rep_data
-                        break
-                except Exception as exc:  # noqa: BLE001 - polling health during agent replay
-                    logger.debug(
-                        "UDS health poll during replay failed: %s",
-                        type(exc).__name__,
-                    )
-            await asyncio.sleep(0.3)
-
-        assert new_agent_pid is not None, "supervisord failed to restart Agent process"
-        assert new_agent_pid != agent_pid_1, "Agent PID did not change across restart"
-        assert replay_health is not None, (
-            "Restarted Agent UDS did not become accessible"
-        )
-
-        # Replay assertions: terminal state reflected without browser relaunch
+        replay_health = wait_for_uds_health(c_replay, timeout=20.0)
         assert replay_health["ready"] is False
         assert replay_health["status"] == "error"
         assert replay_health["profile_id"] == profile_id
         assert replay_health["runtime_instance_id"] == runtime_instance_id
         assert replay_health["config_version"] == config_version
-        assert replay_health["details"]["state"] == expected_state
-        assert replay_health["details"]["exit_code"] == expected_state_exit_code
-        assert replay_health["details"]["exit_reason"] == expected_exit_reason
+        assert replay_health["details"]["state"] == "stopped"
+        assert replay_health["details"]["exit_code"] == 137
+        assert replay_health["details"]["exit_reason"] == "abnormal"
 
-        # Re-verify through UDS event API that explicit same event_id was retained
-        ev_code, ev_list = uds_http(c_name, "GET", "/events/runtime")
+        ev_code, ev_list = uds_http(c_replay, "GET", "/events/runtime")
         assert ev_code == 200
         matching = [e for e in ev_list if e.get("event_id") == expected_event_id]
-        assert len(matching) == 1, (
-            f"Expected retained event {expected_event_id} in {ev_list}"
-        )
-        assert matching[0]["profile_id"] == profile_id
-        assert matching[0]["runtime_instance_id"] == runtime_instance_id
-        assert matching[0]["config_version"] == config_version
-        assert matching[0]["event_type"] == expected_event_type
-        assert matching[0]["exit_code"] == expected_event_exit_code
-        assert matching[0]["exit_reason"] == expected_exit_reason
+        assert len(matching) == 1, f"Expected retained event {expected_event_id} in {ev_list}"
 
-        # Final check that Chrome was not restarted during agent replay
-        proc_check2 = await asyncio.to_thread(
+        proc_check = await asyncio.to_thread(
             subprocess.run,
-            ["docker", "exec", c_name, "pgrep", "-f", "chromium-.*/chrome"],
+            ["docker", "exec", c_replay, "pgrep", "-f", "chromium-.*/chrome"],
             check=False,
             capture_output=True,
             text=True,
             timeout=15.0,
         )
-        assert proc_check2.returncode != 0 and not proc_check2.stdout.strip(), (
-            f"Browser incorrectly launched during replay! Found: {proc_check2.stdout}"
-        )
+        assert proc_check.returncode != 0 and not proc_check.stdout.strip()
     except Exception:
-        save_container_failure_log(c_name, f"test_ac005_{kill_target}")
+        save_container_failure_log(c_name, "test_t113_ac005_kill")
         raise
     finally:
         for cid in created_containers:

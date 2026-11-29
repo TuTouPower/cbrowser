@@ -17,6 +17,7 @@ import httpx
 import pytest
 from cbrowser.domain.models import Profile, ProfileConfig, ProfileRuntime
 from cbrowser.font_sets import import_font_set
+from cbrowser.runtime_agent import agent as agent_module
 
 WINDOWS_DETECTION_FONTS = (
     "arial.ttf",
@@ -427,6 +428,18 @@ async def test_health_ready_is_gated_by_font_verdict(
         agent_module, "check_browser", lambda *a, **k: (True, "ok")
     )
     _fonts_root, set_id = _make_font_set(tmp_path)
+
+    # t113 AC-001: /health now uses fork-free liveness probes. This test
+    # is about font gating, so treat the three subsystem probes as healthy.
+    monkeypatch.setattr(
+        agent_module, "liveness_display", lambda *a, **k: (True, "ok")
+    )
+    monkeypatch.setattr(
+        agent_module, "liveness_audio", lambda *a, **k: (True, "ok")
+    )
+    monkeypatch.setattr(
+        agent_module, "liveness_browser", lambda *a, **k: (True, "ok")
+    )
 
     async def _ready(verdict: dict | None) -> bool:
         run_dir = tmp_path / ("run-" + (verdict["status"] if verdict else "none"))

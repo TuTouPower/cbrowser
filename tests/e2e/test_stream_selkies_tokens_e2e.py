@@ -604,19 +604,25 @@ async def test_e2e_ac010_gateway_topology_runtime_in_secure_mode_with_chrome(
             stream_url = f"{harness.origin}/?profile_id={profile_id}#primary"
             await page.goto(stream_url, wait_until="domcontentloaded")
 
-            # Wait for WebRTC decode
+            # Wait for WebRTC decode and open input DataChannel before key input.
             await poll_until(
                 lambda: page.evaluate(
-                    "window.__getWebRTCStats ? window.__getWebRTCStats() : null"
+                    """async () => {
+                        const stats = window.__getWebRTCStats
+                            ? await window.__getWebRTCStats()
+                            : null;
+                        const sent = window.__sentDataChannelMessages || [];
+                        return {stats, sent};
+                    }"""
                 ),
-                lambda stats: bool(
-                    stats
-                    and stats.get("video")
-                    and stats["video"].get("framesDecoded", 0) > 0
+                lambda state: bool(
+                    state
+                    and ((state.get("stats") or {}).get("video") or {}).get("framesDecoded", 0) > 0
+                    and any(isinstance(m, str) and m.startswith("PAGE_SHOWN") for m in (state.get("sent") or []))
                 ),
                 timeout=25.0,
                 interval=0.3,
-                description="WebRTC video decode",
+                description="WebRTC video decode and input data channel",
             )
 
             # Verify input through overlayInput to remote browser probe_input
@@ -639,7 +645,11 @@ async def test_e2e_ac010_gateway_topology_runtime_in_secure_mode_with_chrome(
                 return res.get("value")
 
             await prepare_remote_input()
+            await page.bring_to_front()
             await page.locator("#overlayInput").focus()
+            await page.wait_for_function(
+                "document.hasFocus() && document.activeElement && document.activeElement.id === 'overlayInput'"
+            )
             await page.keyboard.press("Digit1")
             try:
                 value = await poll_until(

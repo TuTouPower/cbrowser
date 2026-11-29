@@ -38,7 +38,12 @@ from cbrowser.extensions.manifest import (
 from cloakbrowser.browser import seed_widevine_hint
 
 from .cdp_guard import CdpGuard
-from .stealth_launch import launch_stealth_persistent_context
+from cloakbrowser.browser import _VIEWPORT_UNSET
+
+from .stealth_launch import (
+    build_stealth_launch_spec,
+    launch_stealth_native,
+)
 from .event_storage import EventStorage, atomic_write_json
 from .fontconfig import (
     FONT_SET_MOUNT_ROOT,
@@ -169,6 +174,9 @@ class BrowserRunner:
         self.browser_ws_url: str | None = None
         self.browser_context: Any = None
         self.browser_version: str | None = None
+        # t113 AC-006: license key for the shared native launch spec; the
+        # Playwright path reads it from env internally.
+        self._license_key: str | None = os.environ.get("CLOAKBROWSER_LICENSE_KEY")
         self.engine_artifact_info: dict[str, Any] | None = None
         self.is_running = False
         self.exit_task: asyncio.Task[None] | None = None
@@ -387,6 +395,7 @@ class BrowserRunner:
             env=dict(os.environ),
             stdout=subprocess.DEVNULL,
             stderr=subprocess.PIPE,
+            start_new_session=True,
         )
         logger.info("Started Xvfb on %s (pid %d)", self.display, self.xvfb_proc.pid)
 
@@ -430,6 +439,7 @@ class BrowserRunner:
             env=env,
             stdout=subprocess.DEVNULL,
             stderr=subprocess.DEVNULL,
+            start_new_session=True,
         )
         logger.info(
             "Started Openbox on %s (pid %d)", self.display, self.openbox_proc.pid
@@ -539,13 +549,18 @@ class BrowserRunner:
         """
         try:
             context = self.browser_context
-            pages = list(context.pages)
-            page = pages[0] if pages else await context.new_page()
-            session = await context.new_cdp_session(page)
-            try:
-                info = await session.send("Browser.getVersion")
-            finally:
-                await session.detach()
+            if hasattr(context, "version"):
+                # t113 AC-006: native CDP context exposes browser-level
+                # commands directly; no Playwright driver needed.
+                info = await context.version()
+            else:
+                pages = list(context.pages)
+                page = pages[0] if pages else await context.new_page()
+                session = await context.new_cdp_session(page)
+                try:
+                    info = await session.send("Browser.getVersion")
+                finally:
+                    await session.detach()
             product = info.get("product")
             user_agent = info.get("userAgent")
             return (
@@ -697,7 +712,6 @@ class BrowserRunner:
 
         extra_args: list[str] = [
             "--no-sandbox",
-            "--disable-dev-shm-usage",
             "--window-position=0,0",
             f"--window-size={width},{height}",
             "--force-device-scale-factor=1",
@@ -725,36 +739,101 @@ class BrowserRunner:
         if cfg.restore_session:
             extra_args.append("--restore-last-session")
 
+        # t113 AC-008: bound Chromium renderer processes per profile container.
+        raw_renderer_limit = os.environ.get("CBROWSER_RENDERER_PROCESS_LIMIT", "2").strip()
+        try:
+            renderer_limit = int(raw_renderer_limit)
+        except ValueError:
+            renderer_limit = 2
+        if renderer_limit > 0:
+            extra_args.append(f"--renderer-process-limit={renderer_limit}")
+
         extra_args.extend(egress_plan.extra_browser_args)
 
+        active_port_file = self.user_data_dir / "DevToolsActivePort"
+        active_port_file.unlink(missing_ok=True)
+
+        async def _await_browser_ws_url(proc: Any | None = None) -> str:
+            for _ in range(100):
+                if proc is not None and proc.returncode is not None:
+                    raise RuntimeError(
+                        f"Browser wrapper exited prematurely (rc={proc.returncode})"
+                    )
+                if pid_file.exists():
+                    try:
+                        parsed_pid = int(pid_file.read_text().strip())
+                        if parsed_pid > 0:
+                            self.chrome_pid = parsed_pid
+                            break
+                    except (OSError, ValueError):
+                        pass
+                await asyncio.sleep(0.1)
+            if not self.chrome_pid:
+                raise RuntimeError("Failed to resolve Chrome PID from wrapper")
+
+            for _ in range(100):
+                if proc is not None and proc.returncode is not None:
+                    raise RuntimeError(
+                        f"Browser wrapper exited before writing CDP port (rc={proc.returncode})"
+                    )
+                if active_port_file.exists():
+                    try:
+                        lines = active_port_file.read_text().splitlines()
+                        if lines:
+                            parsed_port = int(lines[0])
+                            if parsed_port > 0:
+                                self._chrome_port = parsed_port
+                                break
+                    except (OSError, ValueError, IndexError):
+                        pass
+                await asyncio.sleep(0.1)
+            if not self._chrome_port:
+                raise RuntimeError(f"Failed to resolve CDP port from {active_port_file}")
+
+            ws_url = await self._discover_browser_ws_url()
+            if not ws_url:
+                raise RuntimeError("Failed to obtain webSocketDebuggerUrl from Chrome")
+            self.browser_ws_url = ws_url
+            return ws_url
+
         logger.info(
-            "Launching CloakBrowser (profile=%s, instance=%s)...",
+            "Launching CloakBrowser natively (profile=%s, instance=%s)...",
             self.profile_id,
             self.runtime_instance_id,
         )
 
-        # CloakBrowser resolves the binary/cache from process environment before
-        # spawning Playwright. Scope the mutation to this launch and restore it,
-        # so no other subsystem observes runner-specific paths.
+        # CloakBrowser resolves binary/cache/license from launch env before
+        # spawning the wrapper. Scope the process-wide mutation to spec + spawn.
         previous_binary = os.environ.get("CLOAKBROWSER_BINARY_PATH")
         previous_cache = os.environ.get("CLOAKBROWSER_CACHE_DIR")
         os.environ["CLOAKBROWSER_BINARY_PATH"] = str(wrapper_path)
         os.environ["CLOAKBROWSER_CACHE_DIR"] = str(self.engine_cache_dir)
         try:
-            self.browser_context = await launch_stealth_persistent_context(
+            spec = await build_stealth_launch_spec(
                 user_data_dir=str(self.user_data_dir),
                 headless=False,
                 proxy=egress_plan.proxy_url,
                 args=extra_args,
-                timezone=cfg.timezone,
+                stealth_args=True,
+                user_agent=None,
+                viewport=_VIEWPORT_UNSET,
                 locale=cfg.locale,
-                geoip=cfg.geoip,
+                timezone=cfg.timezone,
                 color_scheme=cfg.color_scheme,
+                geoip=cfg.geoip,
                 allow_extensions=cfg.allow_extensions,
                 extension_paths=resolved_extension_paths,
-                no_viewport=True,
+                license_key=self._license_key,
                 browser_version=self.browser_version,
+                release_channel=None,
+                kwargs={"env": browser_env},
+            )
+            self.browser_context = await launch_stealth_native(
+                wrapper_path=wrapper_path,
+                user_data_dir=str(self.user_data_dir),
+                spec=spec,
                 env=browser_env,
+                browser_ws_url_ready=_await_browser_ws_url,
             )
         finally:
             if previous_binary is None:
@@ -765,55 +844,10 @@ class BrowserRunner:
                 os.environ.pop("CLOAKBROWSER_CACHE_DIR", None)
             else:
                 os.environ["CLOAKBROWSER_CACHE_DIR"] = previous_cache
-        logger.info("CloakBrowser persistent context initialized")
+        logger.info("CloakBrowser native CDP context initialized")
 
-        # Discover true Chrome PID from wrapper
-        for _ in range(50):
-            if pid_file.exists():
-                try:
-                    self.chrome_pid = int(pid_file.read_text().strip())
-                    break
-                except (OSError, ValueError):
-                    pass
-            await asyncio.sleep(0.1)
-
-        if not self.chrome_pid:
-            raise RuntimeError("Failed to resolve Chrome PID from wrapper")
-
-        # Discover CDP port from user_data_dir / DevToolsActivePort
-        active_port_file = self.user_data_dir / "DevToolsActivePort"
-        for _ in range(100):
-            if active_port_file.exists():
-                try:
-                    lines = active_port_file.read_text().splitlines()
-                    if lines:
-                        self._chrome_port = int(lines[0])
-                        break
-                except (OSError, ValueError, IndexError):
-                    pass
-            await asyncio.sleep(0.1)
-
-        if not self._chrome_port:
-            raise RuntimeError(f"Failed to resolve CDP port from {active_port_file}")
-
-        # Discover webSocketDebuggerUrl
-        url = f"http://127.0.0.1:{self._chrome_port}/json/version"
-
-        def _get_ws_url() -> str | None:
-            with urllib.request.urlopen(url, timeout=1.0) as resp:
-                data = json.loads(resp.read().decode())
-                return data.get("webSocketDebuggerUrl")
-
-        for _ in range(50):
-            try:
-                self.browser_ws_url = await asyncio.to_thread(_get_ws_url)
-                if self.browser_ws_url:
-                    break
-            except Exception:  # noqa: BLE001 - CDP HTTP discovery poll catches connection error until ready
-                await asyncio.sleep(0.1)
-
-        if not self.browser_ws_url:
-            raise RuntimeError("Failed to obtain webSocketDebuggerUrl from Chrome")
+        if not self.chrome_pid or not self._chrome_port or not self.browser_ws_url:
+            await _await_browser_ws_url(None)
 
         self._cdp_guard = CdpGuard(self._chrome_port)
         self.cdp_port = await self._cdp_guard.start()
@@ -927,6 +961,25 @@ class BrowserRunner:
                 )
             await asyncio.sleep(0.5)
 
+    async def _discover_browser_ws_url(self) -> str | None:
+        """Poll Chrome's /json/version for the browser-level WS endpoint."""
+        url = f"http://127.0.0.1:{self._chrome_port}/json/version"
+
+        def _get_ws_url() -> str | None:
+            with urllib.request.urlopen(url, timeout=1.0) as resp:
+                data = json.loads(resp.read().decode())
+                return data.get("webSocketDebuggerUrl")
+
+        for _ in range(50):
+            try:
+                found = await asyncio.to_thread(_get_ws_url)
+                if found:
+                    return found
+            except Exception:  # noqa: BLE001 - poll until Chrome is ready
+                pass
+            await asyncio.sleep(0.1)
+        return None
+
     async def _configure_window(self, width: int, height: int) -> None:
         """Resize the actual Chrome window before publishing readiness."""
         env = dict(
@@ -1018,14 +1071,12 @@ class BrowserRunner:
         if exit_code is None and exit_reason is None:
             exit_reason = ExitReason.ABNORMAL_LOST.value
 
-        # The pinned SDK owns a Playwright driver process. Losing that control
-        # pipe can make Chrome exit zero (d016); zero alone is not a user close.
+        # t113 AC-006: no Playwright Node driver exists; the wrapper records
+        # the direct Chrome exit code so zero (with Xvfb alive) is genuine.
         infrastructure_failure = exit_code is None or (
             exit_code == 0
-            and (
-                not self._sdk_driver_alive()
-                or (self.xvfb_proc is not None and self.xvfb_proc.poll() is not None)
-            )
+            and self.xvfb_proc is not None
+            and self.xvfb_proc.poll() is not None
         )
         if infrastructure_failure:
             exit_reason = ExitReason.PROCESS_OBSERVATION_LOST.value
@@ -1070,17 +1121,6 @@ class BrowserRunner:
         if infrastructure_failure:
             raise RuntimeError("Browser process observation failed")
 
-    def _sdk_driver_alive(self) -> bool:
-        """Observe the pinned Playwright transport, rather than infer from CDP."""
-        try:
-            process = self.browser_context._impl_obj._connection._transport._proc
-            if process is None or process.returncode is not None:
-                return False
-            process_stat = Path(f"/proc/{process.pid}/stat").read_text()
-            return process_stat.rsplit(")", 1)[1].split()[0] not in ("Z", "X")
-        except (AttributeError, OSError, IndexError):
-            return False
-
     async def stop(self) -> None:
         """Gracefully stop browser context, Xvfb and Openbox."""
         if (
@@ -1110,23 +1150,21 @@ class BrowserRunner:
                     type(exc).__name__,
                 )
 
-        if self.openbox_proc and self.openbox_proc.poll() is None:
-            self.openbox_proc.terminate()
-            try:
-                self.openbox_proc.wait(timeout=1)
-            except Exception as exc:  # noqa: BLE001 - openbox process wait timeout during stop logged
-                logger.debug(
-                    "Openbox wait failed during stop: %s", type(exc).__name__
-                )
-
-        if self.xvfb_proc and self.xvfb_proc.poll() is None:
-            self.xvfb_proc.terminate()
-            try:
-                self.xvfb_proc.wait(timeout=1)
-            except Exception as exc:  # noqa: BLE001 - xvfb process wait timeout during stop logged
-                logger.debug(
-                    "Xvfb wait failed during stop: %s", type(exc).__name__
-                )
+        for label, proc in (("Openbox", self.openbox_proc), ("Xvfb", self.xvfb_proc)):
+            if proc and proc.poll() is None:
+                proc.terminate()
+                try:
+                    proc.wait(timeout=1)
+                except subprocess.TimeoutExpired:
+                    proc.kill()
+                    try:
+                        proc.wait(timeout=1)
+                    except Exception as exc:  # noqa: BLE001
+                        logger.debug("%s kill wait failed during stop: %s", label, type(exc).__name__)
+                except Exception as exc:  # noqa: BLE001 - display process wait timeout during stop logged
+                    logger.debug(
+                        "%s wait failed during stop: %s", label, type(exc).__name__
+                    )
         self.is_running = False
         logger.info("Runner stopped cleanly")
 

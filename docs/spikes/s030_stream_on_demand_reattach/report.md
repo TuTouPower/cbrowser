@@ -10,9 +10,9 @@ status: completed
 - 状态：completed
 - 方法：在已部署真实栈（production compose，6 套空闲 Profile）上对 Profile `0084`（`e2d42b01-1ad2-407e-a603-f906c4e573dc`）做幂等 spike：保持 browser 容器不动，删除其 stream 容器，观察 Supervisor 自愈重建，并用官方 Chrome viewer 测量重连首帧。
 
-## 判定结论
+## 结论
 
-**按需 Stream 可行**：stream 是无状态可替换媒体层；停止并重建后复用同一 browser 的 X11/Pulse/IPC 通道，实例身份稳定，重连首帧在约定阈值内。t113 的按需媒体层方案不须改为常驻兜底。
+- 决定：是，按需 Stream 可行：stream 是无状态可替换媒体层；停止并重建后复用同一 browser 的 X11/Pulse/IPC 通道，实例身份稳定，重连首帧在约定阈值内。t113 的按需媒体层方案不须改为常驻兜底。
 
 ## 证据
 
@@ -44,5 +44,5 @@ status: completed
 ## 后续
 
 - 回填 t113 `task.md` 的 UNVERIFIED-BLOCKING 为已核实结论（含首帧时延与隔离复核判定）。
-- 结论写入 `docs/findings/`。
-- t113 实施时保留 spike 证据：`IpcMode` 绑定、挂载 ro、instance 稳定、首帧阈值断言。
+- 结论沉淀至 `d056`：[`d056_stream_on_demand_reattach_feasible.md`](../../findings/d056_stream_on_demand_reattach_feasible.md)。
+- 后续 task：t113（t113 实施时保留 spike 证据：`IpcMode` 绑定、挂载 ro、instance 稳定、首帧阈值断言，并已补齐首连拉起 E2E）。

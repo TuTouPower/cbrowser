@@ -48,6 +48,7 @@ from supervisor_recovery_probe.gateway_service import (
     ApiRuntimeLookup,
     ProductionGatewayService,
 )
+from supervisor_recovery_probe import offline_fixture
 from supervisor_recovery_probe.offline_fixture import (
     RealSupervisorContainer,
     SpoolDirectoryWatcher,
@@ -312,7 +313,7 @@ async def test_supervisor_sigkill_reconciliation_and_event_persistence(
             f"/api/v1/profiles/{profile_id}/runtime/desired-state",
             json={"desired_state": "running"},
         )
-        assert r_des.status_code == 200
+        assert r_des.status_code == 202
 
     # 2. Spawn Supervisor container
     udp_base = free_udp_port_span(2)
@@ -337,6 +338,7 @@ async def test_supervisor_sigkill_reconciliation_and_event_persistence(
         udp_mux_min_port=udp_base,
         udp_mux_max_port=udp_base + 1,
         fonts_root=real_api_and_sup["fonts_root"],
+        env_extra={"CBROWSER_STREAM_IDLE_GRACE_SEC": "600"},
     )
     async with contextlib.AsyncExitStack() as cleanup:
         cleanup.callback(d_client.close)
@@ -363,15 +365,19 @@ async def test_supervisor_sigkill_reconciliation_and_event_persistence(
                     pass
                 await asyncio.sleep(0.1)
 
-            # Start Profile via Supervisor control server
-            r_start = await sup_client.post(
-                "/supervisor/v1/profiles/start",
-                json={"profile_id": profile_id, "config_version": 1, "profile_number": profile_number},
+            # Wait for Supervisor autonomous convergence on desired_state=running (pure-browser default -> demand Stream)
+            async with httpx.AsyncClient(
+                base_url=api_url, headers=api_headers, trust_env=False
+            ) as api_sync:
+                await offline_fixture.sync_supervisor_state_notice(api_sync, sup_client)
+            start_info = await offline_fixture.wait_profile_started_via_intent(
+                sup_client, d_client, profile_id
             )
-            assert r_start.status_code == 200
-            start_info = r_start.json()
             b_cname = start_info["browser_container"]
-            s_cname = start_info["stream_container"]
+            assert start_info["stream_container"] is None
+            s_cname = await offline_fixture.ensure_stream_via_demand(
+                sup_client, d_client, profile_id
+            )
 
         # Verify both containers running
         b_c = d_client.containers.get(b_cname)
@@ -476,16 +482,13 @@ async def test_supervisor_sigkill_reconciliation_and_event_persistence(
                     f"API desired_state did not converge to stopped: {r_rt.text}"
                 )
 
-            # Stop Profile cleanly via revived supervisor
-            r_stop = await sup_client2.post(
-                "/supervisor/v1/profiles/stop",
-                json={
-                    "profile_id": profile_id,
-                    "runtime_instance_id": start_info["runtime_instance_id"],
-                    "operation_id": f"stop-{profile_id}",
-                },
-            )
-            assert r_stop.status_code == 200
+            # Stop Profile cleanly via revived supervisor intent convergence
+            async with httpx.AsyncClient(
+                base_url=api_url, headers=api_headers, trust_env=False
+            ) as api_stop:
+                await offline_fixture.stop_profile_via_intent(
+                    api_stop, sup_client2, d_client, profile_id
+                )
 
 
 
@@ -557,10 +560,6 @@ async def test_supervisor_dual_profile_port_invariance_on_sigkill(
         assert r_b.status_code == 201
         p_b = r_b.json()["id"]
         p_b_number = r_b.json()["display_number"]
-        await api_client.patch(
-            f"/api/v1/profiles/{p_b}/runtime/desired-state",
-            json={"desired_state": "running"},
-        )
 
     udp_base = free_udp_port_span(2)
     sup_log = tmp_path / "supervisor_inv.log"
@@ -584,6 +583,7 @@ async def test_supervisor_dual_profile_port_invariance_on_sigkill(
         udp_mux_min_port=udp_base,
         udp_mux_max_port=udp_base + 1,
         fonts_root=real_api_and_sup["fonts_root"],
+        env_extra={"CBROWSER_STREAM_IDLE_GRACE_SEC": "600"},
     )
     created_containers = []
     async with contextlib.AsyncExitStack() as cleanup:
@@ -616,33 +616,44 @@ async def test_supervisor_dual_profile_port_invariance_on_sigkill(
                 description="supervisor health before first profile start",
             )
 
-            # Start Profile A (allocates the run-local base port)
-            res_a = await sup_client.post(
-                "/supervisor/v1/profiles/start",
-                json={"profile_id": p_a, "config_version": 1, "profile_number": p_a_number},
+            # Wait for Profile A first so udp_base allocation is deterministic
+            async with httpx.AsyncClient(
+                base_url=api_url, headers=api_headers, trust_env=False
+            ) as api_sync:
+                await offline_fixture.sync_supervisor_state_notice(api_sync, sup_client)
+            start_a = await offline_fixture.wait_profile_started_via_intent(
+                sup_client, d_client, p_a
             )
-            assert res_a.status_code == 200
-            start_a = res_a.json()
             port_a = start_a["udp_mux_port"]
             inst_a = start_a["runtime_instance_id"]
             assert port_a == udp_base
-            created_containers.extend(
-                [start_a["browser_container"], start_a["stream_container"]]
+            assert start_a["stream_container"] is None
+            s_cname_a = await offline_fixture.ensure_stream_via_demand(
+                sup_client, d_client, p_a
             )
+            created_containers.extend([start_a["browser_container"], s_cname_a])
 
-            # Start Profile B (allocates base + 1)
-            res_b = await sup_client.post(
-                "/supervisor/v1/profiles/start",
-                json={"profile_id": p_b, "config_version": 1, "profile_number": p_b_number},
+            # Now set Profile B to running (allocates base + 1)
+            async with httpx.AsyncClient(
+                base_url=api_url, headers=api_headers, trust_env=False
+            ) as api_sync_b:
+                r_b_des = await api_sync_b.patch(
+                    f"/api/v1/profiles/{p_b}/runtime/desired-state",
+                    json={"desired_state": "running"},
+                )
+                assert r_b_des.status_code == 202
+                await offline_fixture.sync_supervisor_state_notice(api_sync_b, sup_client)
+            start_b = await offline_fixture.wait_profile_started_via_intent(
+                sup_client, d_client, p_b
             )
-            assert res_b.status_code == 200
-            start_b = res_b.json()
             port_b = start_b["udp_mux_port"]
             inst_b = start_b["runtime_instance_id"]
             assert port_b == udp_base + 1
-            created_containers.extend(
-                [start_b["browser_container"], start_b["stream_container"]]
+            assert start_b["stream_container"] is None
+            s_cname_b = await offline_fixture.ensure_stream_via_demand(
+                sup_client, d_client, p_b
             )
+            created_containers.extend([start_b["browser_container"], s_cname_b])
 
         # SIGKILL supervisor container!
         await asyncio.to_thread(sup.sigkill)
@@ -696,23 +707,16 @@ async def test_supervisor_dual_profile_port_invariance_on_sigkill(
             assert stat_b["observed_state"] == "running"
             assert stat_b["udp_mux_port"] == udp_base + 1
 
-            # Stop both cleanly
-            await sup_client2.post(
-                "/supervisor/v1/profiles/stop",
-                json={
-                    "profile_id": p_a,
-                    "runtime_instance_id": inst_a,
-                    "operation_id": f"stop-{p_a}",
-                },
-            )
-            await sup_client2.post(
-                "/supervisor/v1/profiles/stop",
-                json={
-                    "profile_id": p_b,
-                    "runtime_instance_id": inst_b,
-                    "operation_id": f"stop-{p_b}",
-                },
-            )
+            # Stop both cleanly via intent convergence
+            async with httpx.AsyncClient(
+                base_url=api_url, headers=api_headers, trust_env=False
+            ) as api_stop2:
+                await offline_fixture.stop_profile_via_intent(
+                    api_stop2, sup_client2, d_client, p_a
+                )
+                await offline_fixture.stop_profile_via_intent(
+                    api_stop2, sup_client2, d_client, p_b
+                )
 
 
 
@@ -852,6 +856,7 @@ async def test_supervisor_replays_diagnostic_spool_without_stopping_live_runtime
         udp_mux_min_port=udp_base,
         udp_mux_max_port=udp_base + 1,
         fonts_root=real_api_and_sup["fonts_root"],
+        env_extra={"CBROWSER_STREAM_IDLE_GRACE_SEC": "600"},
     )
     try:
         await gateway.attach_docker_relay(d_client, prefix)
@@ -873,15 +878,19 @@ async def test_supervisor_replays_diagnostic_spool_without_stopping_live_runtime
                     pass
                 await asyncio.sleep(0.1)
 
-            # Start Profile via Supervisor control server
-            res = await sup_client.post(
-                "/supervisor/v1/profiles/start",
-                json={"profile_id": profile_id, "config_version": 1, "profile_number": profile_number},
+            # Wait for Supervisor autonomous convergence (pure-browser default -> demand Stream)
+            async with httpx.AsyncClient(
+                base_url=api_url, headers=api_headers, trust_env=False
+            ) as api_sync3:
+                await offline_fixture.sync_supervisor_state_notice(api_sync3, sup_client)
+            start_payload = await offline_fixture.wait_profile_started_via_intent(
+                sup_client, d_client, profile_id
             )
-            assert res.status_code == 200
-            start_payload = res.json()
             b_cname = start_payload["browser_container"]
-            s_cname = start_payload["stream_container"]
+            assert start_payload["stream_container"] is None
+            s_cname = await offline_fixture.ensure_stream_via_demand(
+                sup_client, d_client, profile_id
+            )
             inst_id = start_payload["runtime_instance_id"]
             initial_udp_mux_port = start_payload["udp_mux_port"]
             assert initial_udp_mux_port is not None
@@ -1091,19 +1100,15 @@ async def test_supervisor_replays_diagnostic_spool_without_stopping_live_runtime
         assert health_final["details"]["browser_pid"] == browser_pid_pre
         assert health_final["details"]["cdp_port"] == cdp_port_pre
 
-        # 10. Cleanly stop Profile via resurrected supervisor
+        # 10. Cleanly stop Profile via resurrected supervisor intent convergence
         async with httpx.AsyncClient(
             base_url=sup_url, headers=sup_headers, timeout=60.0, trust_env=False
-        ) as sup_client_stop:
-            r_stop = await sup_client_stop.post(
-                "/supervisor/v1/profiles/stop",
-                json={
-                    "profile_id": profile_id,
-                    "runtime_instance_id": inst_id,
-                    "operation_id": f"stop-{profile_id}",
-                },
+        ) as sup_client_stop, httpx.AsyncClient(
+            base_url=api_url, headers=api_headers, trust_env=False
+        ) as api_stop3:
+            await offline_fixture.stop_profile_via_intent(
+                api_stop3, sup_client_stop, d_client, profile_id
             )
-            assert r_stop.status_code == 200
 
     finally:
         cleanup_errors: list[BaseException] = []
