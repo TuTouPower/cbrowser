@@ -475,3 +475,36 @@ async def test_t113_scan_does_not_clobber_concurrent_or_stale_on_demand_stream(t
     await scan_task
     assert len(stream_starts) == 1
     assert len(stream_cleanups) == 1
+
+
+async def test_t113_consumer_state_control_maps_non_ok_outcomes_to_error(tmp_path):
+    """t113 f031: /control consumer_state only reports ok when
+    set_consumer_active actually succeeded; every other outcome (including
+    'disconnected') is an error so SupervisorCore never caches an
+    unapplied consumer state."""
+    from unittest.mock import AsyncMock, MagicMock
+
+    import httpx
+    from cbrowser.runtime_agent.agent import create_agent_app
+
+    fake_cdp = MagicMock()
+    for outcome, expected in (
+        ({"status": "ok", "active": True, "targets": 1}, "ok"),
+        ({"status": "error", "error": "TimeoutError", "targets": 0}, "error"),
+        ({"status": "disconnected", "targets": 0}, "error"),
+    ):
+        fake_cdp.set_consumer_active = AsyncMock(return_value=outcome)
+        app = create_agent_app(
+            run_dir=tmp_path,
+            default_download_dir=tmp_path / "downloads",
+            cdp_proxy=fake_cdp,
+        )
+        async with httpx.AsyncClient(
+            transport=httpx.ASGITransport(app=app), base_url="http://agent"
+        ) as client:
+            resp = await client.post(
+                "/control",
+                json={"action": "consumer_state", "params": {"active": True}},
+            )
+        assert resp.status_code == 200
+        assert resp.json()["status"] == expected, outcome
