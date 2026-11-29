@@ -3302,3 +3302,59 @@ async def test_p102_authenticated_proxy_sdk_hardening_e2e(
         stop_and_rm_container(c_name)
         stop_and_rm_container(proxy_name)
         shutil.rmtree(dir_work, ignore_errors=True)
+
+
+@pytest.mark.asyncio
+async def test_native_last_tab_close_keeps_browser_window(http_server: str) -> None:
+    """The native close shortcut replaces the last tab in the same window."""
+    run_id = uuid.uuid4().hex[:8]
+    container = f"cbrowser-t114-last-tab-{run_id}"
+    work = SCRATCH_ROOT / f"last_tab_{run_id}"
+    snapshot = work / "snapshot.json"
+    create_snapshot_file(snapshot, profile_id="last_tab", restore_session=False)
+    targets = """
+        response = await send_cmd(ws, 1, "Target.getTargets")
+        pages = []
+        for index, target in enumerate(response["result"]["targetInfos"], start=2):
+            if target["type"] == "page":
+                window = await send_cmd(ws, index, "Browser.getWindowForTarget",
+                                        {"targetId": target["targetId"]})
+                pages.append({"target": target["targetId"], "window": window["result"]["windowId"]})
+        print("RESULT:" + json.dumps({"pages": pages}))
+"""
+    try:
+        run_docker_container(
+            name=container,
+            host_profile_dir=work / "profile",
+            host_runtime_dir=work / "runtime",
+            host_exchange_dir=work / "downloads",
+            snapshot_path=snapshot,
+            profile_id="last_tab",
+            runtime_instance_id=f"inst_{run_id}",
+        )
+        health = wait_for_uds_ready(container, timeout=35.0)
+        [original] = exec_uds_cdp(container, targets)["pages"]
+        subprocess.run(
+            ["docker", "exec", "-e", "DISPLAY=:99", "-e",
+             "XAUTHORITY=/run/cbrowser/runtime/Xauthority",
+             container, "xdotool", "key", "--clearmodifiers", "ctrl+w"],
+            check=True,
+            timeout=5,
+        )
+
+        async def read_pages() -> list[dict[str, Any]]:
+            return (await asyncio.to_thread(exec_uds_cdp, container, targets))["pages"]
+
+        [replacement] = await poll_until(
+            read_pages,
+            lambda pages: len(pages) == 1 and pages[0]["target"] != original["target"],
+            timeout=5,
+            interval=0.1,
+            description="replacement of the only native tab",
+        )
+        assert replacement["window"] == original["window"]
+        after = wait_for_uds_ready(container, timeout=5.0)
+        assert after["details"]["browser_pid"] == health["details"]["browser_pid"]
+    finally:
+        stop_and_rm_container(container)
+        shutil.rmtree(work, ignore_errors=True)
