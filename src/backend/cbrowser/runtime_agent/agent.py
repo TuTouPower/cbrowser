@@ -584,7 +584,7 @@ def create_agent_app(
             outcome = await active_cdp_proxy.set_consumer_active(
                 bool(req.params.get("active", True))
             )
-            status_val = "error" if outcome.get("status") == "error" else "ok"
+            status_val = "ok" if outcome.get("status") == "ok" else "error"
             return ControlResponse(
                 status=status_val,
                 action="consumer_state",
