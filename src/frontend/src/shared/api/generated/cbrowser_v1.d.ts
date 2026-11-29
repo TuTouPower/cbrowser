@@ -69,8 +69,9 @@ export interface paths {
          *     run against the full set; page_size is clamped to 1..100).
          *
          *     t098: every row carries its runtime projection, resolved for the
-         *     page's ids only. The coordinator error is filled in here, bounded
-         *     by the page — it lives in coordinator memory, not the DB row.
+         *     page's ids only. The coordinator error is a field on that runtime
+         *     row, read with the intent-bound, convergence-aware predicate and
+         *     bounded by the page.
          */
         get: operations["list_profiles_collection_api_v1_profiles_collection_get"];
         put?: never;
