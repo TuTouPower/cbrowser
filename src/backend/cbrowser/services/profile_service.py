@@ -688,9 +688,9 @@ class ProfileService:
                 else None
             )
             if projection is not None and coordinator is not None:
-                # The coordinator error lives in coordinator memory;
-                # fill it from the same runtime row (convergence-aware
-                # read), bounded by the page.
+                # t115: the error is a field on the runtime row; the
+                # coordinator applies the intent-bound, convergence-aware
+                # read. Bounded by the page.
                 projection.last_coordinator_error = (
                     coordinator.get_last_error(p.id, runtime=rt)
                 )
@@ -716,10 +716,10 @@ class ProfileService:
         self, coordinator: Any
     ) -> list[CoordinatorErrorEntry]:
         """t098 compact read model for the global coordinator-error
-        banner: the coordinator names the (few) errored profiles; only
-        those runtime rows are read, and converged errors drop out via
-        the coordinator's own read."""
-        ids = coordinator.last_error_profile_ids()
+        banner: the repository names the (few) profiles whose runtime row
+        carries an error; only those rows are read, and settled errors drop
+        out via the coordinator's intent-bound read."""
+        ids = await self._repo.list_runtime_error_profile_ids()
         if not ids:
             return []
         try:
@@ -1475,6 +1475,24 @@ class ProfileService:
             )
             if not rt:
                 raise StaleInstanceError(profile_id, runtime_instance_id)
+            return rt
+        except DBAPIError as e:
+            self._handle_db_error(e)
+
+    async def set_runtime_error(
+        self,
+        profile_id: str,
+        message: str,
+        *,
+        config_version: int | None = None,
+    ) -> ProfileRuntime:
+        try:
+            await self.get_profile(profile_id)
+            rt = await self._repo.set_runtime_error(
+                profile_id, message, config_version=config_version
+            )
+            if not rt:
+                raise ProfileNotFoundError(profile_id)
             return rt
         except DBAPIError as e:
             self._handle_db_error(e)

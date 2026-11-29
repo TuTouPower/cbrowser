@@ -610,6 +610,40 @@ class ProfileRepository:
             ).all()
             return [CandidateEntry(id=r[0], name=r[1]) for r in rows]
 
+    async def list_runtime_error_profile_ids(self) -> list[str]:
+        """Ids whose runtime row carries an error (t115): replaces the
+        former in-memory candidate set for the compact alerts read model."""
+        async with self._session_maker() as session:
+            rows = (
+                await session.execute(
+                    select(ProfileRuntimeModel.profile_id).where(
+                        ProfileRuntimeModel.last_error.is_not(None)
+                    )
+                )
+            ).scalars().all()
+        return sorted(rows)
+
+    async def set_runtime_error(
+        self,
+        profile_id: str,
+        message: str,
+        *,
+        config_version: int | None = None,
+    ) -> ProfileRuntime | None:
+        """Bind a business-level error to the current intent (t115)."""
+        now = utc_now_iso()
+        async with self._session_maker() as session, write_transaction(session):
+            m = await session.get(ProfileRuntimeModel, profile_id)
+            if not m:
+                return None
+            m.last_error = message
+            m.last_error_intent_generation = m.intent_generation
+            m.last_error_config_version = (
+                config_version if config_version is not None else m.config_version
+            )
+            m.updated_at = now
+            return await self._runtime_with_number(session, m)
+
     async def list_runtimes_by_ids(
         self, profile_ids: list[str]
     ) -> dict[str, ProfileRuntime]:
@@ -1340,6 +1374,14 @@ class ProfileRepository:
                 m.last_exit_event_id = f"observed_error:{runtime_instance_id}"
                 if m.failure_count >= BLOCK_AFTER_RUNTIME_FAILURES:
                     m.restart_blocked = True
+                if m.desired_state == "running":
+                    m.last_error = (
+                        "Runtime start failed; retry required"
+                        if m.restart_blocked
+                        else "Runtime start failed"
+                    )
+                    m.last_error_intent_generation = m.intent_generation
+                    m.last_error_config_version = m.config_version
                 m.runtime_instance_id = None
                 m.backoff_started_at = now
                 if m.failure_count <= len(AUTO_RETRY_DELAYS):
@@ -1456,8 +1498,10 @@ class ProfileRepository:
             # Fresh manual user intent: an errored profile with no bound
             # instance converges to stopped when the user asks it to stop
             # (t035 AC-011).
-            if m.desired_state != desired_state:
-                m.intent_generation = (m.intent_generation or 0) + 1
+            # t115: every user intent write advances the generation, so a
+            # retry is a fresh intent and the previous intent's error becomes
+            # invisible on read. There is no explicit error clear path.
+            m.intent_generation = (m.intent_generation or 0) + 1
             m.desired_state = desired_state
             m.desired_state_source = source
             if desired_state == "running":
@@ -1586,6 +1630,9 @@ class ProfileRepository:
             state_revision=m.state_revision or 0,
             intent_generation=m.intent_generation or 0,
             desired_state_source=getattr(m, "desired_state_source", "manual"),
+            last_error=m.last_error,
+            last_error_intent_generation=m.last_error_intent_generation,
+            last_error_config_version=m.last_error_config_version,
             updated_at=m.updated_at,
         )
 

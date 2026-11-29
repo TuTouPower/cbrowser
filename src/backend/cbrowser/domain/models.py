@@ -418,6 +418,11 @@ class ProfileRuntime(BaseModel):
     # t083: monotonic per-Profile revision fencing state sync.
     state_revision: int = 0
     intent_generation: int = 0
+    # t115: an error belongs to the intent that produced it. A new intent
+    # generation makes it invisible without any explicit clear path.
+    last_error: str | None = None
+    last_error_intent_generation: int | None = None
+    last_error_config_version: int | None = None
     desired_state_source: str = "manual"
     updated_at: str
 

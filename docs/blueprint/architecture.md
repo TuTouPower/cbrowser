@@ -174,11 +174,11 @@ API 通过 `ExtensionCatalogService`（`services/extension_catalog.py`）与中�
 
 ### 5.4 运行意愿协调（Runtime Coordinator）
 
-- 用户只经 `/api/v1` 修改运行意愿（`PATCH /api/v1/profiles/{id}/runtime/desired-state` 或 stop）。API 先持久化意愿，再由进程内 Runtime Coordinator 经内部认证 RPC 请求 Supervisor 启动/停止该 Profile 的 Browser/Stream；前端与测试都不直调 Supervisor。
-- Supervisor 不可达或 RPC 失败时意愿保留，错误写入 `last_coordinator_error` 并经 API 响应与 SSE `runtime_state` 事件显式报告；Coordinator 按指数退避重试直至收敛，成功即清空错误；API 启动时对意愿与观测不一致的 Profile 同样发起收敛。
+- 用户只经 `/api/v1` 修改持久化运行意愿（`PATCH /api/v1/profiles/{id}/runtime/desired-state`）。Supervisor 是唯一收敛引擎，读该意愿自主启停 Browser/Stream；Runtime Coordinator 只观察权威状态并向 API/SSE 投影，不发起启动/停止命令（t112）。
+- 用户可见错误是绑定意图的领域事实（t115）：权威 `observed_state=error` 上报或业务级收敛超时把错误写入 runtime 行，连同 `intent_generation` 与目标 `config_version`。新意图写入即使之失效，目标版本（或更新）running 即收敛；没有独立错误存储、没有清除路径。重试预算 `failure_count` 只服务退避，不产生用户可见错误；仅预算耗尽（`restart_blocked`）才附带 `retry required` 文案。紧凑读模型 `GET /api/v1/profiles/runtime-alerts` 与 SSE `runtime_state` 共用同一读取判定。
 - Profile 拥有部署内唯一、永不复用的 `display_number`（0001…）；Supervisor 用它命名沙箱容器 `<prefix>-<NNNN>-browser|stream`，写 `com.cbrowser.profile-number` 与聚合标签 `com.docker.compose.project=<prefix>-profiles` / `service=<NNNN>-browser|<NNNN>-stream`（t051 前为 `service=browser|stream`），使 Docker UI 单组展示全部沙箱且与产品编号对应（t050）。
 - 存量沙箱恢复（Supervisor 重启或部署升级重建 Gateway/Supervisor）不依赖 Gateway 可见性或注册读数：按容器 label 与 API instance fence 判定实例一致后恢复端口与 session，并在同一轮扫描内完成媒体网络附着；Gateway 按 label 动态解析，媒体挂载收敛与内存 session 解耦（t049）。
-- Coordinator 需显式配置 `CBROWSER_SUPERVISOR_URL` 与 `CBROWSER_SUPERVISOR_TOKEN_FILE`。缺失时 API 仍可启动但 Coordinator 显式禁用：启动警告一次，且每次意愿变更以 `last_coordinator_error="Supervisor is not configured"` 报告。设置 `CBROWSER_REQUIRE_SUPERVISOR=1` 时缺失配置使 API 启动失败；生产部署（t012）必须启用该模式。
+- Coordinator 需显式配置 `CBROWSER_SUPERVISOR_URL` 与 `CBROWSER_SUPERVISOR_TOKEN_FILE`。缺失时 API 仍可启动但 Coordinator 显式禁用：启动警告一次；传输异常与配置缺失都不产生用户可见错误（t112/t115）。设置 `CBROWSER_REQUIRE_SUPERVISOR=1` 时缺失配置使 API 启动失败；生产部署（t012）必须启用该模式。
 
 ### 5.5 协议兼容与 API 演进
 

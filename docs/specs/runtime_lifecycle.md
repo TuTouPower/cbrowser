@@ -1,7 +1,7 @@
 ---
 slug: runtime_lifecycle
 status: active
-tasks: [baseline, t075, t076, t078, t082, t083, t091, t097, t098, t107, t112, t113, t114]
+tasks: [baseline, t075, t076, t078, t082, t083, t091, t097, t098, t107, t112, t113, t114, t115]
 ---
 # 需求规范：Runtime 生命周期协调
 
@@ -91,10 +91,10 @@ tasks: [baseline, t075, t076, t078, t082, t083, t091, t097, t098, t107, t112, t1
 
 ## 运行错误收敛与控制发布（t056）
 
-- **读错误不清错误（A26）**：读取运行错误（`get_last_error` / runtime 响应 / SSE 的 `last_coordinator_error`）是纯读，不清除已存错误；错误只在写路径清除。
-- **清除绑定目标版本（A26）**：错误清除只发生在同一 `config_version` 的实例成功到达 running 时；清除判定为 `runtime.config_version >= 错误目标版本`（新版本成功可 supersede 旧版本错误，旧版本运行中不结算新版本错误；无目标版本的错误在任意 running 到达时清除）。失败时记录的错误带目标版本（启动失败的目标版本为当时最新版本）；后续同版本重试失败不丢弃已记录的目标版本。
+- **错误绑定意图代际（t115，取代 A26 的粘性内存语义）**：用户可见错误是 runtime 行上的领域事实，连同 `intent_generation` 与目标 `config_version` 持久化。读取（`get_last_error` / runtime 响应 / SSE 的 `last_coordinator_error`）是纯判定：新意图写入即使错误不可见，没有写路径清除；同一意图内仅目标版本（或更新）实例 running 才消除，旧版本 running 不结算新版本错误；无目标版本的错误在 running 到达时消除。没有独立错误存储，也没有清除路径。
+- **重试预算不是错误（t115）**：`failure_count` / `restart_blocked` 只服务自动重试退避，不产生用户可见错误；仅预算耗尽时在权威失败文案上追加 `retry required`。
 - **控制续期先提交后发布（A2）**：控制租约续期升级（renew-upgrade）在事务提交成功后才发布控制变更事件；提交失败时不发布、不持久化升级。
-- **下游错误严格解析（A15，t069 收紧）**：Coordinator 记录的下游错误只在响应体为合法 `ErrorResponse` 时保留其 `error` 与 `message`（格式 `"<error>: <message>"`），经 `last_coordinator_error` 呈现；旧形状 `detail`、纯文本体与缺字段响应判为协议错误并记稳定标记，不再解析为业务错误。observed-state 上报 422 单次定论，不再去字段降级重发。
+- **observed-state 上报单次定论**：422 不再触发去字段降级重发，失败不伪报收敛。
 
 ## 资源策略
 
@@ -106,7 +106,7 @@ Gateway 与 Supervisor 的双向依赖已删除：端点/Origin、Agent 凭证�
 
 ## 控制面严格契约（t069）
 
-- 错误响应只有 `ErrorResponse` 一种合法形状，解析唯一落点 `cbrowser/shared/error_response.py`：coordinator 下游透传、Supervisor 的 Gateway 可见性判定、agent_executor 控制调用全部经它；旧 `detail` 形状、裸文本与缺字段响应是协议错误，不作业务结果（可见性判未知、控制调用抛 `control_protocol_error`）。
+- 错误响应只有 `ErrorResponse` 一种合法形状，解析唯一落点 `cbrowser/shared/error_response.py`：Supervisor 的 Gateway 可见性判定与 agent_executor 控制调用经它；旧 `detail` 形状、裸文本与缺字段响应是协议错误，不作业务结果（可见性判未知、控制调用抛 `control_protocol_error`）。t112 删除命令式生命周期 RPC 后，Coordinator 不再有下游错误透传路径。
 - observed-state 上报单次定论：422 不再触发去掉 `browser_product`/`browser_user_agent` 的降级重发，失败不伪报收敛。
 - 资源归属只认 `com.cbrowser.instance-id` 标签与配置的部署实例 ID 相等；未配置部署身份时不认领任何容器/网络，名称与前缀不再参与归属判定。
 

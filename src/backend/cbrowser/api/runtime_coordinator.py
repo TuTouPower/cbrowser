@@ -32,7 +32,6 @@ from cbrowser.api.v1.runtime_views import make_runtime_event_data
 from cbrowser.font_sets.manifest import PLATFORM_DETECTION_LABELS
 from cbrowser.services.pending_delivery import PendingDeliveryDriver
 from cbrowser.services.profile_service import ProfileNotFoundError, ProfileService
-from cbrowser.shared.error_response import parse_error_response
 from cbrowser.shared.fencing import fence_by_instance
 from cbrowser.api.state_projection import profile_state_from_runtime
 from cbrowser.shared.state_protocol import (
@@ -77,51 +76,6 @@ class SearchDefaultsConflictError(RuntimeError):
 
 class SearchDefaultsUnavailableError(RuntimeError):
     """The search-defaults operation cannot reach the runtime (HTTP 503)."""
-
-
-@dataclass
-class _LastError:
-    """A recorded coordinator error plus the config version it targets.
-
-    t056 A26: an error is recorded against the version the failed
-    operation targeted.  Clearing is bound to that version: only an
-    instance of the same (or a newer, superseding) version reaching
-    running clears it, so a new version's failure is never hidden by
-    an old version still running.
-    """
-
-    message: str
-    config_version: int | None = None
-
-
-#: Stable text recorded when a downstream body is not a valid
-#: ErrorResponse (t069): the failure stays observable on the runtime
-#: view as a protocol error instead of being parsed as a business
-#: result or silently replaced by raw body text.
-DOWNSTREAM_PROTOCOL_ERROR = (
-    "protocol_error: downstream response is not a valid ErrorResponse"
-)
-
-
-def _downstream_error_text(resp: Any) -> str:
-    """Extract the downstream failure reason from a Supervisor response.
-
-    The Supervisor answers in the unified ErrorResponse shape, so
-    ``error`` and ``message`` are preserved together (``error:
-    message``) and stored as the coordinator's last error for the
-    profile — surfaced on the runtime view as ``last_coordinator_error``,
-    the Profile's error_reason. Only that shape is parsed (t069): a
-    legacy ``detail`` body, raw text, or a body with missing fields is
-    a protocol error, recorded as :data:`DOWNSTREAM_PROTOCOL_ERROR`.
-    """
-    try:
-        body = resp.json()
-    except Exception:  # noqa: BLE001 - non-JSON body is non-conforming
-        body = None
-    parsed = parse_error_response(body)
-    if parsed is None:
-        return DOWNSTREAM_PROTOCOL_ERROR
-    return f"{parsed.error}: {parsed.message}"
 
 
 class RuntimeEventBroadcaster:
@@ -362,10 +316,8 @@ class RuntimeCoordinator:
         # handed to the probe runner; never read from env inside probe I/O.
         self.geoip_db_path = geoip_db_path
 
-        self._last_errors: dict[str, _LastError] = {}
-        # t112: (state_revision, started_monotonic); keyed by persisted
-        # generation so a new intent resets the deadline and a stale
-        # generation's timeout never leaks into the new one.
+        # t115: (intent_generation, started_monotonic); keyed by persisted
+        # generation so a new intent resets the deadline.
         self._intent_since: dict[str, tuple[int, float]] = {}
         self._clock = convergence_clock or time.monotonic
         self._search_defaults: dict[str, SearchDefaultsStatusData | None] = {}
@@ -402,99 +354,37 @@ class RuntimeCoordinator:
             and getattr(runtime, "runtime_instance_id", None) is not None
         )
 
-    @staticmethod
-    def _is_error_converged(runtime: Any, error: _LastError) -> bool:
-        """Whether *runtime* shows the error's target version running.
-
-        t056 A26: an error is settled only when an instance of its
-        target version (or a newer, superseding one) is running.  A
-        version-less error (no known target) settles on any running
-        instance.  A runtime without a config_version cannot prove the
-        target version runs, so it never settles a versioned error.
-        """
-        if not RuntimeCoordinator._is_running_converged(runtime):
-            return False
-        if error.config_version is None:
-            return True
-        runtime_version = getattr(runtime, "config_version", None)
-        return (
-            isinstance(runtime_version, int)
-            and runtime_version >= error.config_version
-        )
-
-    def last_error_profile_ids(self) -> list[str]:
-        """Profile ids with a stored coordinator error (t098): the
-        compact alerts read model starts from this small candidate
-        set instead of scanning every profile's runtime."""
-        return sorted(self._last_errors)
-
     def get_last_error(
         self, profile_id: str, runtime: Any = None
     ) -> str | None:
-        """Read the last coordinator error.  A pure read: it never
-        clears (t056 A26).  When a runtime record is supplied and it
-        shows the error's target version running, there is nothing to
-        report; the stored entry itself is cleared only by a write
-        path (see clear_last_error_if_converged)."""
-        entry = self._last_errors.get(profile_id)
-        if entry is None:
-            return None
-        if runtime is not None and self._is_error_converged(runtime, entry):
-            return None
-        return entry.message
+        """Read the intent-bound error (t115).
 
-    def set_last_error(
-        self,
-        profile_id: str,
-        error: str | None,
-        *,
-        config_version: int | None = None,
-    ) -> None:
-        """Record (or clear, when *error* is None) the last error.
-
-        When *config_version* is omitted, a previously recorded target
-        version is kept: a follow-up message about the same failure
-        (e.g. the retry-limit suffix) must not drop the version the
-        original error targeted.
+        Pure read: an error settles when a new intent generation supersedes
+        it or when an instance of its target version (or newer) is running.
+        There is no independent error store and no clear path.
         """
-        if error is None:
-            self._last_errors.pop(profile_id, None)
-            return
-        previous = self._last_errors.get(profile_id)
-        target = (
-            config_version
-            if config_version is not None
-            else (previous.config_version if previous is not None else None)
-        )
-        self._last_errors[profile_id] = _LastError(error, target)
-
-    def clear_last_error(
-        self, profile_id: str, *, config_version: int | None = None
-    ) -> None:
-        """Clear the recorded error.
-
-        Without *config_version* the clear is unconditional (profile
-        gone, stopped intent converged).  With one, only an error whose
-        target is that version or older is cleared: a newer version's
-        failure is not erased by an older version's success.
-        """
-        if config_version is None:
-            self._last_errors.pop(profile_id, None)
-            return
-        entry = self._last_errors.get(profile_id)
-        if entry is None or entry.config_version is None:
-            self._last_errors.pop(profile_id, None)
-        elif config_version >= entry.config_version:
-            self._last_errors.pop(profile_id, None)
-
-    def clear_last_error_if_converged(
-        self, profile_id: str, runtime: Any
-    ) -> None:
-        """Write-path clear (t056 A26): drop the error only when the
-        supplied runtime record shows its target version running."""
-        entry = self._last_errors.get(profile_id)
-        if entry is not None and self._is_error_converged(runtime, entry):
-            self._last_errors.pop(profile_id, None)
+        del profile_id
+        if runtime is None:
+            return None
+        if getattr(runtime, "desired_state", None) != "running":
+            return None
+        message = getattr(runtime, "last_error", None)
+        if not message:
+            return None
+        bound_generation = getattr(runtime, "last_error_intent_generation", None)
+        if bound_generation is None or bound_generation != getattr(
+            runtime, "intent_generation", None
+        ):
+            return None
+        if not self._is_running_converged(runtime):
+            return message
+        bound_version = getattr(runtime, "last_error_config_version", None)
+        if bound_version is None:
+            return None
+        runtime_version = getattr(runtime, "config_version", None)
+        if isinstance(runtime_version, int) and runtime_version >= bound_version:
+            return None
+        return message
 
     def egress_probe_runner(self):
         """Production egress-probe runner (t094, injection made explicit in
@@ -1420,7 +1310,6 @@ class RuntimeCoordinator:
         try:
             runtime = await self.profile_service.get_runtime(profile_id)
         except ProfileNotFoundError:
-            self.clear_last_error(profile_id)
             return ReconcileOutcome.CONVERGED
 
         converged = (
@@ -1445,34 +1334,22 @@ class RuntimeCoordinator:
             current = self._intent_since.get(profile_id)
             now = self._clock()
             if current is None or current[0] != generation:
-                # New persisted intent generation: reset the deadline and
-                # drop the previous generation's timeout error.
-                previous = self._last_errors.get(profile_id)
-                if previous is not None and "deadline" in previous.message:
-                    self.clear_last_error(profile_id)
                 self._intent_since[profile_id] = (generation, now)
             elif now - current[1] > CONVERGENCE_DEADLINE_SECONDS:
                 if (
                     runtime.failure_count == 0
                     and not runtime.restart_blocked
                 ):
-                    self.set_last_error(
+                    await self.profile_service.set_runtime_error(
                         profile_id,
                         "Runtime convergence deadline exceeded",
                         config_version=runtime.config_version,
                     )
                     await self.publish_profile_change(profile_id)
 
-        # t112: user-visible errors come only from authoritative runtime
-        # facts. Transport failures stay out of the banner; a recorded
-        # Supervisor failure observation or a blocked restart is a fact.
-        if runtime.restart_blocked or runtime.failure_count > 0:
-            self.set_last_error(
-                profile_id,
-                "Runtime start failed; retry required",
-                config_version=runtime.config_version,
-            )
-
+        # t115: the retry budget is never an error source. An authoritative
+        # error observation writes the error itself on the runtime row,
+        # bound to the intent that produced it.
         if runtime.desired_state == "running":
             return await self._reconcile_running(profile_id, runtime)
         if runtime.desired_state == "stopped":
@@ -1494,7 +1371,6 @@ class RuntimeCoordinator:
             runtime.observed_state == "running"
             and runtime.runtime_instance_id is not None
         ):
-            self.clear_last_error_if_converged(profile_id, runtime)
             return ReconcileOutcome.CONVERGED
         await self.publish_profile_change(profile_id)
         return ReconcileOutcome.RETRYABLE
@@ -1508,7 +1384,6 @@ class RuntimeCoordinator:
             runtime.observed_state == "stopped"
             and runtime.runtime_instance_id is None
         ):
-            self.clear_last_error(profile_id)
             return ReconcileOutcome.CONVERGED
         await self.publish_profile_change(profile_id)
         return ReconcileOutcome.RETRYABLE

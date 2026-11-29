@@ -24,23 +24,12 @@ from cbrowser.adapters.database.models import ProfileRuntimeModel
 from cbrowser.adapters.database.repository import ProfileRepository
 from cbrowser.adapters.database.session import create_engine_and_maker
 from cbrowser.api.app import create_app
+from cbrowser.api.runtime_coordinator import RuntimeCoordinator
 from cbrowser.domain.models import ProfileConfig
 from fastapi.testclient import TestClient
+from pydantic import SecretStr
 
 ORIGIN = "https://127.0.0.1:56661"
-
-
-class _StubCoordinator:
-    """Minimal coordinator surface the router/service read."""
-
-    def __init__(self) -> None:
-        self.errors: dict[str, str] = {}
-
-    def last_error_profile_ids(self) -> list[str]:
-        return sorted(self.errors)
-
-    def get_last_error(self, profile_id, runtime=None):
-        return self.errors.get(profile_id)
 
 
 @pytest.fixture
@@ -68,6 +57,7 @@ def api_env(tmp_path: Path):
         p_run = await repo.create_profile(
             ProfileConfig(name="env-run", proxy_id=proxy.id)
         )
+        await repo.set_desired_state(p_run.id, "running")
         await repo.bind_runtime_instance(
             p_run.id, "inst-run", config_version=1
         )
@@ -95,6 +85,7 @@ def api_env(tmp_path: Path):
             "app": app,
             "client": client,
             "headers": headers,
+            "db_file": db_file,
             **seeded,
         }
 
@@ -125,34 +116,54 @@ def test_runtime_summary_endpoint_removed(api_env):
     assert resp.status_code == 404
 
 
+def _set_row_error(api_env, profile_id: str, message: str | None) -> None:
+    async def _write() -> None:
+        engine, maker = create_engine_and_maker(api_env["db_file"])
+        async with maker() as session:
+            row = await session.get(ProfileRuntimeModel, profile_id)
+            row.last_error = message
+            row.last_error_intent_generation = (
+                row.intent_generation if message is not None else None
+            )
+            row.last_error_config_version = (
+                row.config_version + 1 if message is not None else None
+            )
+            await session.commit()
+        await engine.dispose()
+
+    asyncio.run(_write())
+
+
 def test_runtime_alerts_and_row_error(api_env):
-    stub = _StubCoordinator()
-    stub.errors[api_env["p_idle"]] = "coordinator exploded"
-    api_env["app"].state.coordinator = stub
+    api_env["app"].state.coordinator = RuntimeCoordinator(
+        supervisor_url="http://127.0.0.1:9",
+        supervisor_token=SecretStr("A" * 32),
+        profile_service=None,
+    )
+    _set_row_error(api_env, api_env["p_run"], "coordinator exploded")
 
     resp = api_env["client"].get(
         "/api/v1/profiles/runtime-alerts", headers=api_env["headers"]
     )
     assert resp.status_code == 200
-    entries = resp.json()["entries"]
-    assert entries == [
+    assert resp.json()["entries"] == [
         {
-            "profile_id": api_env["p_idle"],
+            "profile_id": api_env["p_run"],
             "last_coordinator_error": "coordinator exploded",
         }
     ]
 
     by_id = _collection_by_id(api_env)
     assert (
-        by_id[api_env["p_idle"]]["runtime"]["last_coordinator_error"]
+        by_id[api_env["p_run"]]["runtime"]["last_coordinator_error"]
         == "coordinator exploded"
     )
     assert (
-        by_id[api_env["p_run"]]["runtime"]["last_coordinator_error"]
+        by_id[api_env["p_idle"]]["runtime"]["last_coordinator_error"]
         is None
     )
 
-    stub.errors.clear()
+    _set_row_error(api_env, api_env["p_run"], None)
     resp = api_env["client"].get(
         "/api/v1/profiles/runtime-alerts", headers=api_env["headers"]
     )
