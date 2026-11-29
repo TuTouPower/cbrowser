@@ -2,20 +2,23 @@
 
 ## 背景
 
-p178 在生产复现：US-zkc、Japan-td、Japan-ttp 三个经 idle_sleep 停止的 profile 持续显示全局「运行时协调错误：Runtime start failed; retry required」≥2.5 小时，而权威状态均为 stopped/stopped、无实例、failure_count>0。t112 移除命令式 start RPC 后错误只来自权威领域事实；t113 引入 idle_sleep 停止路径，但停止不清零历史 failure_count，协调器又把该计数当作当前错误且不认 stopped 为收敛。retry-limit 终止观察循环后，error 失去清除路径，领域事实投影退化为永久假错误。需从根因修正 failure_count 语义与 error 清除路径，不做局部补丁。
+p178 在生产复现：US-zkc、Japan-td、Japan-ttp 经 idle_sleep 停止后仍永久显示「运行时协调错误：Runtime start failed; retry required」，而权威状态为 stopped/stopped、无实例。根因不是某条清除路径漏写，而是错误模型的架构缺陷：`last_coordinator_error` 是独立存活的粘性内存状态（`_last_errors`），由重试预算计数 `failure_count` 写入、用 `config_version` 判定收敛、靠某个 reconcile 恰好跑过清除。它既没绑定 `intent_generation`（用户意图代际），也没绑定任何自有生命周期。意图停止后错误不失效；retry-limit 终止观察循环后清除路径消失；观察上报不触发 reconcile。永久残留是该结构的必然结果。
+
+按开发铁律不做局部修补：不在 stopped 分支加豁免、不在 retry-limit 后补清除口子。直接重构错误模型——**错误是"当前意图"的领域属性，不是独立实体**。
 
 ## 契约区
 
 ### 范围
 
-- 已收敛到 stopped（无实例）的 profile 不再出现在 `runtime-alerts`、不展示协调错误横幅，即使历史 failure_count>0 或曾 restart_blocked。
-- 保持 running 意图下的真实失败可见：权威上报 observed_state=error 或业务级收敛超时仍产生横幅。
-- 覆盖 idle_sleep 停止、手动停止、Supervisor 观察上报三条路径，以及观察循环达 retry-limit 后的清除语义。
+- 把协调错误建模为 runtime 状态中与 `intent_generation` 绑定的字段，随新意图自动失效；删除独立的错误存储与全部清除路径。
+- `failure_count` / `restart_blocked` 退出错误投影，回归自动重试预算的单一职责；进行中状态由 `observed_state=starting` 与 `next_retry_at` 表达。
+- 统一全局 Banner、`runtime-alerts`、SSE 事件与 runtime 视图 `error_reason` 的错误判定出口。
+- 保留 t056 A26 的配置版本栅栏（旧版本 running 不得掩盖新版本失败）与 t069 下游错误透传语义。
 
 ### 非范围
 
 - t112 已删除的命令式 start/stop RPC 与 TransportError 误报路径，不重新引入。
-- 前端 Banner 组件视觉改版、dismiss 交互与 i18n 文案变更。
+- 前端 Banner 组件视觉、dismiss 交互与 i18n 文案变更。
 - idle_sleep 的触发阈值与时机。
 - 底层启动失败成因（Docker、代理、字体、端口）的诊断与修复。
 
@@ -27,11 +30,12 @@ p178 在生产复现：US-zkc、Japan-td、Japan-ttp 三个经 idle_sleep 停止
 
 <!-- /规范 -->
 
-- [ ] AC-001：`GET /api/v1/profiles/runtime-alerts` 对 `desired_state=stopped`、`observed_state=stopped`、`runtime_instance_id=None`、`failure_count>0` 的 profile 不返回条目；对 `restart_blocked` 但已 stopped 收敛的同类 profile 同样不返回。
-- [ ] AC-002：对 running 意图且权威上报 `observed_state=error` 的 profile，`runtime-alerts` 仍返回 `Runtime start failed; retry required`；业务级收敛超时错误同样保留。真实失败不因本变更丢失。
-- [ ] AC-003：经 idle_sleep 或手动停止一个带失败历史的 profile 后，全局错误横幅不出现该 profile 的错误；停止前已存在的该错误横幅在停止收敛后自动消失，无需用户手动干预。
-- [ ] AC-004：协调器观察循环因 `stop_max_retries` 达上限终止后，后续针对该 profile 的权威状态上报或意图变更仍能清除残留 error，retry-limit 不再造成永久残留。
-- [ ] AC-005：[deploy] 在真实部署重放 p178 场景（`container_exit` 累加 failure_count → idle_sleep 停止），环境列表页全局 Banner 不显示该启动失败错误；切到 running 意图且真实启动失败时横幅仍显示。
+- [ ] AC-001：任一 profile 的协调错误随用户意图代际失效。desired_state 从 running 变为 stopped（含 idle_sleep）后，无论历史 `failure_count` / `restart_blocked` 取何值，`GET /api/v1/profiles/runtime-alerts` 不含该 profile，全局 Banner 不显示该错误；无需额外 reconcile、观察上报或人工干预。
+- [ ] AC-002：running 意图下权威上报 `observed_state=error` 时 `runtime-alerts` 返回该失败；同一意图代际内，仅目标 config_version（或更新）的实例 running 后错误才消除，旧版本 running 不消除新版本失败。
+- [ ] AC-003：running 意图下 `failure_count>0` 但未达阻塞阈值（自动重试进行中）时，`runtime-alerts` 不返回 `Runtime start failed; retry required`；进行中由 `observed_state=starting` 或 `next_retry_at` 表达。
+- [ ] AC-004：running 意图下自动重试预算耗尽（`restart_blocked`）时 `runtime-alerts` 返回 `retry required`；用户发起新的 running 意图后该错误立即失效，与新意图的启动结果独立判定。
+- [ ] AC-005：协调错误持久化于 runtime 状态且与意图同事务写入；API 进程重启后，意图代际未变的 profile 其用户可见错误与消除结果保持不变，不因内存状态丢失而改变。
+- [ ] AC-006：[deploy] 在真实部署重放 p178 场景（`container_exit` 累加 failure_count → idle_sleep 停止），环境列表页全局 Banner 在停止后立即消失；同一 profile 再次真实启动失败时 Banner 重新显示，修复后启动成功时再次消失。
 
 ### 可测试性声明
 
@@ -41,23 +45,23 @@ p178 在生产复现：US-zkc、Japan-td、Japan-ttp 三个经 idle_sleep 停止
 
 <!-- /规范 -->
 
-全部 AC 可自动测试，AC-005 需在真实部署或隔离 Docker 栈上执行。
+全部 AC 可自动测试，AC-006 需在真实部署或隔离 Docker 栈上执行。
 
 ## 上下文区
 
 - 关联 spec：docs/specs/runtime_lifecycle.md
-- 来源：[p178](../../pending/p178_idle_sleep_stopped_keeps_start_error.md)（2026-11-29 用生产 runtime-alerts 与 DB 状态复现：3 个 stopped/stopped + failure_count>0 的 profile 持续报错；最小复现证明 reconcile 本身能清除，缺陷在清除路径中断）
+- 来源：[p178](../../pending/p178_idle_sleep_stopped_keeps_start_error.md)（2026-11-29 用生产 runtime-alerts 与 DB 状态复现：3 个 stopped/stopped + failure_count>0 的 profile 持续报错；最小复现证明 reconcile 本身能清除，缺陷在错误无自有生命周期）
 
 ### 有意不测
 
 - 纯 UI 横幅样式与文案本地化：沿用现有 i18n key，不在本 task 变更。
-- 引擎或 Docker 层启动失败的具体原因分类：不属于协调错误投影语义。
+- 引擎或 Docker 层启动失败的具体原因分类：不属于协调错误模型。
 
 ### 测试策略
 
-- 单元层：构造 stopped/stopped + failure_count>0 与 restart_blocked 的 runtime，断言 reconcile 后 `get_last_error` 为 `None`；构造 running + observed_state=error，断言仍写入错误。
-- 集成层：idle_sleep 停止带失败历史的 profile 后 `GET /api/v1/profiles/runtime-alerts` 不含该 profile；retry-limit break 后上报权威观察或新意图仍能清除残留 error。
-- E2E 层：[deploy] 重放 `container_exit` → idle_sleep 停止，订阅 SSE 并轮询 runtime-alerts，断言全局 Banner 从未出现或自动消失；对照真实启动失败时仍显示。
+- 单元层：错误写入与读取的意图代际判定；`failure_count>0` 未阻塞时不写错误；`restart_blocked` 写错误；A26 配置版本栅栏；t069 非法下游响应仍记录协议错误。
+- 集成层：idle_sleep 停止带失败历史的 profile 后 alerts 不含该 profile；API 重启后错误状态与意图代际一致；同一意图代际内目标版本 running 后错误消除。
+- E2E 层：[deploy] 重放 `container_exit` → idle_sleep 停止，订阅 SSE 并轮询 runtime-alerts，断言 Banner 立即消失；再触发真实失败与恢复，断言 Banner 重现与消失。`test_t056_coordinator_errors.py` 基于旧的内存粘性语义，整体删除并在新模型下重写，不就地改预期。
 
 ### 未知契约清单
 
@@ -71,14 +75,15 @@ p178 在生产复现：US-zkc、Japan-td、Japan-ttp 三个经 idle_sleep 停止
 
 ### 风险与回退
 
-- 风险：放宽 stopped 意图下的错误判定可能掩盖真实失败；须以 running 意图的权威失败可见性（AC-002）对冲。
-- 回退：撤回实现提交；错误判定回退到当前 `failure_count>0` 无条件写入逻辑。
+- 风险：删除内存错误存储与清除 API 触及 SSE 事件契约与 t056 A26 / t069 透传语义；DB 迁移须保证存量错误不误显为新意图的错误。
+- 回退：撤回实现提交；schema 变更须连同迁移一并回退，禁止留下孤儿列或半迁移状态。
 
 ### 依赖与约束
 
-- 无前置 task。t112、t113 已合并且本 task 修正其交互缺口，不重新引入命令式生命周期 RPC。
+- 无前置 task。t112、t113 已合并且本 task 从根因修正其交互缺口，不重新引入命令式生命周期 RPC。
 
 ### Finalization 时更新的 blueprint
 
-- `docs/specs/runtime_lifecycle.md`：登记 coordinator error 在 stopped 意图下的收敛语义。
+- `docs/specs/runtime_lifecycle.md`：登记协调错误与意图代际绑定的收敛语义。
 - `docs/blueprint/architecture.md`：补充 idle_sleep 与协调错误投影的职责边界。
+- `docs/blueprint/decisions/`：新增 ADR 记录"错误为意图属性、无独立清除路径"的决策与对 t056/t069 语义的保留。
