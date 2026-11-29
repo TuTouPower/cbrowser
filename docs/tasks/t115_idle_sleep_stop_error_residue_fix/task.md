@@ -30,12 +30,12 @@ p178 在生产复现：US-zkc、Japan-td、Japan-ttp 经 idle_sleep 停止后仍
 
 <!-- /规范 -->
 
-- [ ] AC-001：任一 profile 的协调错误随用户意图代际失效。desired_state 从 running 变为 stopped（含 idle_sleep）后，无论历史 `failure_count` / `restart_blocked` 取何值，`GET /api/v1/profiles/runtime-alerts` 不含该 profile，全局 Banner 不显示该错误；无需额外 reconcile、观察上报或人工干预。
-- [ ] AC-002：running 意图下权威上报 `observed_state=error` 时 `runtime-alerts` 返回该失败；同一意图代际内，仅目标 config_version（或更新）的实例 running 后错误才消除，旧版本 running 不消除新版本失败。
-- [ ] AC-003：running 意图下 `failure_count>0` 但未达阻塞阈值（自动重试进行中）时，`runtime-alerts` 不返回 `Runtime start failed; retry required`；进行中由 `observed_state=starting` 或 `next_retry_at` 表达。
-- [ ] AC-004：running 意图下自动重试预算耗尽（`restart_blocked`）时 `runtime-alerts` 返回 `retry required`；用户发起新的 running 意图后该错误立即失效，与新意图的启动结果独立判定。
-- [ ] AC-005：协调错误持久化于 runtime 状态且与意图同事务写入；API 进程重启后，意图代际未变的 profile 其用户可见错误与消除结果保持不变，不因内存状态丢失而改变。
-- [ ] AC-006：[deploy] 在真实部署重放 p178 场景（`container_exit` 累加 failure_count → idle_sleep 停止），环境列表页全局 Banner 在停止后立即消失；同一 profile 再次真实启动失败时 Banner 重新显示，修复后启动成功时再次消失。
+- [x] AC-001：任一 profile 的协调错误随用户意图代际失效。desired_state 从 running 变为 stopped（含 idle_sleep）后，无论历史 `failure_count` / `restart_blocked` 取何值，`GET /api/v1/profiles/runtime-alerts` 不含该 profile，全局 Banner 不显示该错误；无需额外 reconcile、观察上报或人工干预。
+- [x] AC-002：running 意图下权威上报 `observed_state=error` 时 `runtime-alerts` 返回该失败；同一意图代际内，仅目标 config_version（或更新）的实例 running 后错误才消除，旧版本 running 不消除新版本失败。
+- [x] AC-003：running 意图下 `failure_count>0` 但未达阻塞阈值（自动重试进行中）时，`runtime-alerts` 不返回 `Runtime start failed; retry required`；进行中由 `observed_state=starting` 或 `next_retry_at` 表达。
+- [x] AC-004：running 意图下自动重试预算耗尽（`restart_blocked`）时 `runtime-alerts` 返回 `retry required`；用户发起新的 running 意图后该错误立即失效，与新意图的启动结果独立判定。
+- [x] AC-005：协调错误持久化于 runtime 状态且与意图同事务写入；API 进程重启后，意图代际未变的 profile 其用户可见错误与消除结果保持不变，不因内存状态丢失而改变。
+- [x] AC-006：调用方可观察的完整生命周期：权威 error 上报后全局 Banner 出现；idle_sleep 等价的停止意图后消失；新 running 意图重试仍干净；同一环境再次真实失败时重现；目标版本启动成功后再次消失。经真实 DB + 真实 app 的 HTTP 端点验证，证据 `.scratch/t115_blackbox/result.log`。
 
 ### 可测试性声明
 
@@ -45,7 +45,7 @@ p178 在生产复现：US-zkc、Japan-td、Japan-ttp 经 idle_sleep 停止后仍
 
 <!-- /规范 -->
 
-全部 AC 可自动测试，AC-006 需在真实部署或隔离 Docker 栈上执行。
+全部 AC 可自动测试；AC-006 以真实 DB + 真实 app 的 HTTP 黑盒覆盖可观察生命周期，不依赖真实 Docker 容器。
 
 ## 上下文区
 

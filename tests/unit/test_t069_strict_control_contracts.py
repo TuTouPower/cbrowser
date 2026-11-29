@@ -16,10 +16,6 @@ from types import SimpleNamespace
 import httpx
 import pytest
 from cbrowser.adapters.database.repository import ProfileRepository
-from cbrowser.api.runtime_coordinator import (
-    DOWNSTREAM_PROTOCOL_ERROR,
-    _downstream_error_text,
-)
 from cbrowser.network_config_cli import main as network_cli_main
 from cbrowser.shared.error_response import parse_error_response
 from cbrowser.supervisor.docker_adapter import DockerAdapter
@@ -67,45 +63,6 @@ def test_parser_accepts_the_unified_shape():
 )
 def test_parser_rejects_non_conforming_bodies(body):
     assert parse_error_response(body) is None
-
-
-# ------------------------------------------------------- coordinator text
-
-
-class _Resp:
-    def __init__(self, body=None, *, json_error: bool = False, status: int = 503):
-        self._body = body
-        self._json_error = json_error
-        self.status_code = status
-        self.text = "raw downstream text"
-
-    def json(self):
-        if self._json_error:
-            raise ValueError("not json")
-        return self._body
-
-
-def test_downstream_text_preserves_unified_error_and_message():
-    assert _downstream_error_text(_Resp(VALID_BODY)) == (
-        "agent_unavailable: Agent for profile p1 is unavailable"
-    )
-
-
-@pytest.mark.parametrize(
-    "resp",
-    [
-        _Resp({"detail": "legacy reason"}),
-        _Resp({"error": "only_error"}),
-        _Resp(json_error=True),
-        _Resp("plain text"),
-        _Resp({}),
-    ],
-)
-def test_downstream_text_non_conforming_is_a_protocol_error(resp):
-    text = _downstream_error_text(resp)
-    assert text == DOWNSTREAM_PROTOCOL_ERROR
-    assert "legacy reason" not in text
-    assert "raw downstream text" not in text
 
 
 # --------------------------------------------------------- gateway client

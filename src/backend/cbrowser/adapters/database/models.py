@@ -347,6 +347,15 @@ class ProfileRuntimeModel(Base):
     desired_state_source: Mapped[str] = mapped_column(
         String(32), default="manual", nullable=False
     )
+    # t115: intent-bound coordinator error. Stored with the domain row so
+    # no independent lifetime (and no clear path) exists.
+    last_error: Mapped[str | None] = mapped_column(String(1024), nullable=True)
+    last_error_intent_generation: Mapped[int | None] = mapped_column(
+        Integer, nullable=True
+    )
+    last_error_config_version: Mapped[int | None] = mapped_column(
+        Integer, nullable=True
+    )
     updated_at: Mapped[str] = mapped_column(
         String(64), default=utc_now_iso, onupdate=utc_now_iso, nullable=False
     )

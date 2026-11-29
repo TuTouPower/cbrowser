@@ -23,10 +23,21 @@ async def _wait_until(predicate, timeout: float = 5.0) -> None:
     """Yield to the loop until predicate is true, without fixed sleeps."""
 
     async def poll() -> None:
-        while not predicate():
+        while True:
+            result = predicate()
+            if asyncio.iscoroutine(result):
+                result = await result
+            if result:
+                return
             await asyncio.sleep(0)
 
     await asyncio.wait_for(poll(), timeout)
+
+
+async def _no_error(coord, svc, pid: str) -> bool:
+    return coord.get_last_error(
+        pid, runtime=await svc.get_runtime(pid)
+    ) is None
 
 
 class ManualClock:
@@ -142,9 +153,9 @@ async def test_reconcile_loop_keeps_retrying_until_convergence(
     await coord.start()
     try:
         await asyncio.wait_for(converged.wait(), timeout=5.0)
-        await _wait_until(lambda: coord.get_last_error(p.id) is None)
+        await _wait_until(lambda: _no_error(coord, profile_service, p.id))
         assert attempts >= 15, f"expected continued retries, saw {attempts}"
-        assert coord.get_last_error(p.id) is None
+        assert await _no_error(coord, profile_service, p.id)
         assert clock.delays
     finally:
         await coord.stop()
@@ -225,7 +236,7 @@ async def test_t112_coordinator_never_commands_start_or_stop(profile_service):
         in ("/supervisor/v1/profiles/start", "/supervisor/v1/profiles/stop")
         for r in recorded
     )
-    assert coord.get_last_error(p.id) is None
+    assert await _no_error(coord, profile_service, p.id)
 
 
 @pytest.mark.asyncio
@@ -256,12 +267,12 @@ async def test_t112_slow_success_never_surfaces_error(profile_service):
     )
     assert await coord.reconcile_profile_now(p.id) is ReconcileOutcome.RETRYABLE
     assert sum(delays) > 0.0, "slow authoritative read must actually happen"
-    assert coord.get_last_error(p.id) is None
+    assert await _no_error(coord, profile_service, p.id)
     assert (await original_get_runtime(p.id)).failure_count == 0
 
     await profile_service.report_observed_state(p.id, "inst-slow", "running")
     assert await coord.reconcile_profile_now(p.id) is ReconcileOutcome.CONVERGED
-    assert coord.get_last_error(p.id) is None
+    assert await _no_error(coord, profile_service, p.id)
 
 
 @pytest.mark.asyncio
@@ -329,23 +340,28 @@ async def test_t112_convergence_deadline_generation_fenced(profile_service):
     rt = await profile_service.get_runtime(p.id)
     gen1 = rt.state_revision
 
+    async def visible_error() -> str | None:
+        return coord.get_last_error(
+            p.id, runtime=await profile_service.get_runtime(p.id)
+        )
+
     # Before deadline: no visible error.
     assert await coord.reconcile_profile_now(p.id) is ReconcileOutcome.RETRYABLE
-    assert coord.get_last_error(p.id) is None
+    assert await visible_error() is None
 
     # Cross deadline: visible error for the current generation.
     now[0] += 400.0
     await coord.reconcile_profile_now(p.id)
-    assert coord.get_last_error(p.id) is not None
-    assert "deadline" in coord.get_last_error(p.id)
+    assert await visible_error() is not None
+    assert "deadline" in await visible_error()
 
-    # A newer intent generation resets the timer and clears the stale error.
+    # A newer intent generation resets the timer and invalidates the stale error.
     await profile_service.set_desired_state(p.id, "stopped")
     now[0] += 1.0
     rt2 = await profile_service.get_runtime(p.id)
     assert rt2.state_revision > gen1
     await coord.reconcile_profile_now(p.id)
-    assert coord.get_last_error(p.id) is None
+    assert await visible_error() is None
 
 
 @pytest.mark.asyncio
