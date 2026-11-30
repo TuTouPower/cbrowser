@@ -9,6 +9,7 @@ import type {
 } from "../../shared/api/types";
 import { Banner, Button, ConfigPendingNotice, MonoValue } from "../../shared/ui";
 import { proxyProbeErrorLabelKey } from "../../shared/presentation";
+import { ProfileFilesTab } from "../artifacts/ProfileFilesTab";
 import { formatFontSetDisplayName } from "../settings/SettingsPage";
 import { formatPlatformLabel } from "../profiles/EnvironmentTable";
 import { SESS_COPY_VALUE, SESS_DETAILS_PANEL, sessId } from "./session_keys";
@@ -300,6 +301,13 @@ export function SessionDetailsPanel(props: SessionDetailsPanelProps): JSX.Elemen
             />
           }
         />
+
+        <section
+          data-testid={sessId("details-section", "files")}
+          className="flex flex-col gap-sm"
+        >
+          <ProfileFilesTab profileId={profile.id} />
+        </section>
       </div>
     </aside>
   );
