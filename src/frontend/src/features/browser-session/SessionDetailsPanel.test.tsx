@@ -1,7 +1,13 @@
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import "@testing-library/jest-dom/vitest";
 import { render, screen } from "@testing-library/react";
-import { I18nProvider, en } from "../../i18n";
+import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
+import { I18nProvider, en, zh } from "../../i18n";
+import { ThemeProvider } from "../../theme";
+import { ToastProvider } from "../../shared/ui";
+import type { ApiClient } from "../../shared/api/client";
+import { ApiClientContext } from "../../shared/api/client_context";
+import type { ArtifactResponse } from "../../shared/api/types";
 import type {
   FontSetInfo,
   GroupResponse,
@@ -14,6 +20,47 @@ import {
   type SessionDetailsPanelProps,
 } from "./SessionDetailsPanel";
 import { SESS_COPY_VALUE, SESS_DETAILS_PANEL, SESS_DETAILS_TOGGLE } from "./session_keys";
+
+const artifact: ArtifactResponse = {
+  id: "a1",
+  profile_id: "p1",
+  name: "report.csv",
+  size: 2048,
+  kind: "upload",
+  state: "ready",
+  content_type: "text/csv",
+  sha256: "0".repeat(64),
+  container_path: "/exchange/uploads/a1/report.csv",
+  created_at: "2026-01-01T00:00:00Z",
+};
+
+function makeStubClient() {
+  return {
+    artifacts: {
+      list: vi.fn(async () => [artifact]),
+      upload: vi.fn(async (_profileId: string, file: File) => ({
+        ...artifact,
+        id: "a2",
+        name: file.name,
+        size: file.size,
+      })),
+      delete: vi.fn(async () => undefined),
+      downloadUrl: vi.fn(
+        (profileId: string, artifactId: string) =>
+          `/api/v1/profiles/${profileId}/artifacts/${artifactId}`,
+      ),
+    },
+  } as unknown as ApiClient & {
+    artifacts: {
+      list: ReturnType<typeof vi.fn>;
+      upload: ReturnType<typeof vi.fn>;
+      delete: ReturnType<typeof vi.fn>;
+      downloadUrl: ReturnType<typeof vi.fn>;
+    };
+  };
+}
+
+let stub: ReturnType<typeof makeStubClient>;
 
 function profile(overrides: Partial<ProfileResponse> = {}): ProfileResponse {
   return {
@@ -152,10 +199,21 @@ function renderPanel(overrides: Partial<SessionDetailsPanelProps> = {}) {
     onApplyConfig: vi.fn(),
     ...overrides,
   };
+  const queryClient = new QueryClient({
+    defaultOptions: { queries: { retry: false } },
+  });
   const view = render(
-    <I18nProvider>
-      <SessionDetailsPanel {...props} />
-    </I18nProvider>,
+    <QueryClientProvider client={queryClient}>
+      <I18nProvider>
+        <ThemeProvider>
+          <ToastProvider>
+            <ApiClientContext.Provider value={stub}>
+              <SessionDetailsPanel {...props} />
+            </ApiClientContext.Provider>
+          </ToastProvider>
+        </ThemeProvider>
+      </I18nProvider>
+    </QueryClientProvider>,
   );
   return { ...view, props };
 }
@@ -163,6 +221,7 @@ function renderPanel(overrides: Partial<SessionDetailsPanelProps> = {}) {
 beforeEach(() => {
   localStorage.clear();
   makeClipboard();
+  stub = makeStubClient();
 });
 
 describe("SessionDetailsPanel", () => {
@@ -236,5 +295,45 @@ describe("SessionDetailsPanel", () => {
     const panel = screen.getByTestId(SESS_DETAILS_PANEL);
     expect(panel.textContent).toContain(en.proxyCountryProbing);
     expect(panel.textContent).not.toContain(en.proxyCountryUnknown);
+  });
+
+  it("renders the shared file management in the expanded sidebar (AC-001)", async () => {
+    renderPanel();
+    const panel = screen.getByTestId(SESS_DETAILS_PANEL);
+    expect(panel.textContent).toContain(en.profileFiles);
+    expect(screen.getByTestId("profile-files-tab")).toBeInTheDocument();
+    expect(await screen.findByTestId("artifact-item")).toHaveTextContent("report.csv");
+    expect(screen.getByTestId("files-layout-list")).toBeInTheDocument();
+    expect(screen.getByTestId("files-layout-card")).toBeInTheDocument();
+    expect(screen.getByTestId("artifact-upload")).toBeInTheDocument();
+  });
+
+  it("binds file management to the current session profile (AC-002)", async () => {
+    renderPanel({ profile: profile({ id: "p2" }) });
+    await screen.findByTestId("artifact-item");
+    expect(stub.artifacts.list).toHaveBeenCalledWith("p2");
+    expect(screen.getByTestId("artifact-download")).toHaveAttribute(
+      "href",
+      "/api/v1/profiles/p2/artifacts/a1",
+    );
+  });
+
+  it("renders no file management while the sidebar is closed (AC-003)", () => {
+    renderPanel({ open: false });
+    expect(screen.queryByTestId("profile-files-tab")).toBeNull();
+  });
+
+  it("uses localized file labels in both locales (AC-004)", async () => {
+    const enView = renderPanel();
+    expect((await enView.findByTestId("profile-files-tab")).textContent).toContain(
+      en.profileFiles,
+    );
+    enView.unmount();
+
+    localStorage.setItem("cbrowser.locale", "zh");
+    const zhView = renderPanel();
+    expect((await zhView.findByTestId("profile-files-tab")).textContent).toContain(
+      zh.profileFiles,
+    );
   });
 });
