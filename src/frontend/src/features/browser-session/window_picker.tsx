@@ -1,7 +1,7 @@
 import { useState } from "react";
 import { PanelsTopLeft } from "lucide-react";
 import { useI18n } from "../../i18n";
-import { Button, Dialog, SearchField } from "../../shared/ui";
+import { Button, Dialog, IconButton, SearchField } from "../../shared/ui";
 import type { ProfileCollectionItem } from "../../shared/api/types";
 
 interface Props {
@@ -45,18 +45,16 @@ export function WindowPicker({ profiles, selected, onApply }: Props) {
         setOpen(next);
       }}
       trigger={
-        <Button
-          size="sm"
-          aria-label={label}
+        <IconButton
+          label={label}
           title={label}
           data-testid="wb-picker"
         >
           <PanelsTopLeft
             aria-hidden="true"
-            className="size-(--component-icon-sm-size)"
+            className="size-(--component-icon-md-size)"
           />
-          <span className="hidden sm:inline">{label}</span>
-        </Button>
+        </IconButton>
       }
     >
       <div className="flex flex-col gap-md">
