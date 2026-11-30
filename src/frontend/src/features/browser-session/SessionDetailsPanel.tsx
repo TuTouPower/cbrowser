@@ -1,4 +1,4 @@
-import { useState, type JSX, type ReactNode } from "react";
+import { useEffect, useRef, useState, type JSX, type ReactNode } from "react";
 import { useI18n } from "../../i18n";
 import type {
   FontSetInfo,
@@ -7,7 +7,7 @@ import type {
   ProfileRuntimeResponse,
   ProxyResponse,
 } from "../../shared/api/types";
-import { Banner, Button, ConfigPendingNotice, MonoValue } from "../../shared/ui";
+import { Banner, ConfigPendingNotice, MonoValue } from "../../shared/ui";
 import { proxyProbeErrorLabelKey } from "../../shared/presentation";
 import { ProfileFilesTab } from "../artifacts/ProfileFilesTab";
 import { formatFontSetDisplayName } from "../settings/SettingsPage";
@@ -41,6 +41,50 @@ interface ValueRowProps {
   copiedLabel: string;
 }
 
+interface CopyableValueProps {
+  value: string;
+  copyKey: string;
+  onCopy: (key: string, value: string) => void;
+  copied: boolean;
+  copyLabel: string;
+  copiedLabel: string;
+  className?: string;
+  children?: ReactNode;
+}
+
+function CopyableValue({
+  value,
+  copyKey,
+  onCopy,
+  copied,
+  copyLabel,
+  copiedLabel,
+  className = "",
+  children,
+}: CopyableValueProps) {
+  return (
+    <button
+      type="button"
+      data-testid={SESS_COPY_VALUE}
+      data-copy-key={copyKey}
+      aria-label={`${copyLabel}: ${value}`}
+      title={copyLabel}
+      onClick={() => onCopy(copyKey, value)}
+      className={`relative min-w-none cursor-pointer rounded-sm transition-colors hover:bg-surface-hover focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-focus ${className}`}
+    >
+      <span className={copied ? "invisible" : ""}>{children ?? value}</span>
+      {copied && (
+        <span
+          aria-live="polite"
+          className="absolute inset-none flex items-center justify-center rounded-sm bg-surface font-ui text-label-sm text-accent"
+        >
+          {copiedLabel}
+        </span>
+      )}
+    </button>
+  );
+}
+
 function ValueRow({
   label,
   value,
@@ -54,31 +98,22 @@ function ValueRow({
   return (
     <div className="flex items-start justify-between gap-sm">
       <dt className="font-ui text-label-sm text-on-surface-muted">{label}</dt>
-      <dd className="flex items-center gap-sm">
-        {mono ? (
-          <MonoValue>{value}</MonoValue>
-        ) : (
-          <span className="font-ui text-body-sm text-on-surface">{value}</span>
-        )}
-        <Button
-          type="button"
-          variant="ghost"
-          size="sm"
-          data-testid={SESS_COPY_VALUE}
-          data-copy-key={copyKey}
-          aria-label={copyLabel}
-          onClick={() => onCopy(copyKey, value)}
+      <dd className="min-w-none flex-1 text-right">
+        <CopyableValue
+          value={value}
+          copyKey={copyKey}
+          onCopy={onCopy}
+          copied={copied}
+          copyLabel={copyLabel}
+          copiedLabel={copiedLabel}
+          className="block w-full break-words text-right"
         >
-          {copyLabel}
-        </Button>
-        {copied && (
-          <span
-            aria-live="polite"
-            className="font-ui text-label-sm text-on-surface-muted"
-          >
-            {copiedLabel}
-          </span>
-        )}
+          {mono ? (
+            <MonoValue>{value}</MonoValue>
+          ) : (
+            <span className="font-ui text-body-sm text-on-surface">{value}</span>
+          )}
+        </CopyableValue>
       </dd>
     </div>
   );
@@ -110,13 +145,25 @@ function Section({
 export function SessionDetailsPanel(props: SessionDetailsPanelProps): JSX.Element {
   const { t } = useI18n();
   const [copiedKey, setCopiedKey] = useState<string | null>(null);
+  const copyTimerRef = useRef<number | null>(null);
   const { profile, runtime, groups, proxies, fontSets, open, onApplyConfig, applyPending } = props;
+
+  useEffect(
+    () => () => {
+      if (copyTimerRef.current !== null) window.clearTimeout(copyTimerRef.current);
+    },
+    [],
+  );
 
   const copyValue = (key: string, value: string) => {
     const clipboard = navigator.clipboard;
     if (!clipboard?.writeText) return;
     void clipboard.writeText(value).then(
-      () => setCopiedKey(key),
+      () => {
+        setCopiedKey(key);
+        if (copyTimerRef.current !== null) window.clearTimeout(copyTimerRef.current);
+        copyTimerRef.current = window.setTimeout(() => setCopiedKey(null), 1500);
+      },
       () => setCopiedKey(null),
     );
   };
@@ -240,23 +287,19 @@ export function SessionDetailsPanel(props: SessionDetailsPanelProps): JSX.Elemen
                 tone="warning"
                 testId={sessId("details", "missing-fonts")}
               >
-                <div className="flex items-center justify-between gap-sm">
-                  <span className="font-ui text-body-sm">
-                    {t("fontSetDetectionMissing")}: {missingFonts.join(", ")}
-                  </span>
-                  <Button
-                    type="button"
-                    variant="ghost"
-                    size="sm"
-                    data-testid={SESS_COPY_VALUE}
-                    onClick={() =>
-                      copyValue("missing_fonts", missingFonts.join(", "))
-                    }
+                <div className="flex flex-wrap items-center gap-sm font-ui text-body-sm">
+                  <span>{t("fontSetDetectionMissing")}:</span>
+                  <CopyableValue
+                    value={missingFonts.join(", ")}
+                    copyKey="missing_fonts"
+                    onCopy={copyValue}
+                    copied={copiedKey === "missing_fonts"}
+                    copyLabel={t("sessCopy")}
+                    copiedLabel={t("sessCopied")}
+                    className="whitespace-nowrap text-accent"
                   >
-                    {copiedKey === "missing_fonts"
-                      ? t("sessCopied")
-                      : t("sessCopy")}
-                  </Button>
+                    {missingFonts.join(", ")}
+                  </CopyableValue>
                 </div>
               </Banner>
             ) : undefined

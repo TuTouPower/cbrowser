@@ -1,6 +1,6 @@
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import "@testing-library/jest-dom/vitest";
-import { render, screen } from "@testing-library/react";
+import { render, screen, fireEvent, waitFor } from "@testing-library/react";
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import { I18nProvider, en, zh } from "../../i18n";
 import { ThemeProvider } from "../../theme";
@@ -218,9 +218,15 @@ function renderPanel(overrides: Partial<SessionDetailsPanelProps> = {}) {
   return { ...view, props };
 }
 
+function copyable(view: ReturnType<typeof renderPanel>, key: string): HTMLElement {
+  return view.container.querySelector(`[data-copy-key="${key}"]`) as HTMLElement;
+}
+
+let clipboardWriteText: ReturnType<typeof makeClipboard>;
+
 beforeEach(() => {
   localStorage.clear();
-  makeClipboard();
+  clipboardWriteText = makeClipboard();
   stub = makeStubClient();
 });
 
@@ -334,6 +340,38 @@ describe("SessionDetailsPanel", () => {
     const zhView = renderPanel();
     expect((await zhView.findByTestId("profile-files-tab")).textContent).toContain(
       zh.profileFiles,
+    );
+  });
+
+  it("copies the displayed value on a single click with no standalone copy button", async () => {
+    const view = renderPanel();
+    const buttons = screen.getAllByTestId(SESS_COPY_VALUE);
+    expect(buttons.length).toBeGreaterThan(0);
+    for (const button of buttons) expect(button.textContent).not.toBe(en.sessCopy);
+
+    fireEvent.click(copyable(view, "profile.name"));
+    await waitFor(() => expect(clipboardWriteText).toHaveBeenCalledWith("Alpha"));
+  });
+
+  it("shows transient feedback in place while keeping the value in the DOM", async () => {
+    const view = renderPanel();
+    const nameValue = copyable(view, "profile.name");
+    fireEvent.click(nameValue);
+
+    expect(await screen.findByText(en.sessCopied)).toBeInTheDocument();
+    expect(nameValue.textContent).toContain("Alpha");
+    await waitFor(() => expect(screen.queryByText(en.sessCopied)).toBeNull(), {
+      timeout: 2500,
+    });
+  });
+
+  it("copies missing fonts by clicking the text rather than a button", async () => {
+    const view = renderPanel({
+      runtime: runtime({ missing_fonts: ["Noto Sans CJK SC"] }),
+    });
+    fireEvent.click(copyable(view, "missing_fonts"));
+    await waitFor(() =>
+      expect(clipboardWriteText).toHaveBeenCalledWith("Noto Sans CJK SC"),
     );
   });
 });
