@@ -395,6 +395,61 @@ async def test_t117_consumer_during_slow_idle_write_prevents_stopped(db_context)
     await service.note_consumer_demand("p1")
     runtime = await write
     assert runtime.desired_state == "running"
+
+
+@pytest.mark.asyncio
+async def test_p190_consumer_during_commit_await_compensates_to_running(db_context):
+    """p190: demand arriving during the final session.commit() await must not leave desired_state=stopped."""
+    from cbrowser.adapters.database.repository import ProfileRepository
+    from cbrowser.domain.models import ProfileConfig
+    from cbrowser.services.profile_service import ProfileService
+
+    repo = ProfileRepository(db_context[1])
+    await repo.create_profile(ProfileConfig(name="commit await guard"), profile_id="p1")
+    service = ProfileService(repo)
+    await service.set_desired_state("p1", "running")
+    generation = (await service.get_runtime("p1")).intent_generation
+
+    orig_session_maker = repo._session_maker
+    commit_entered = asyncio.Event()
+    demand_recorded = asyncio.Event()
+
+    class _SessionProxy:
+        def __init__(self, inner):
+            self._inner = inner
+
+        async def __aenter__(self):
+            await self._inner.__aenter__()
+            return self
+
+        async def __aexit__(self, exc_type, exc, tb):
+            return await self._inner.__aexit__(exc_type, exc, tb)
+
+        async def commit(self):
+            if commit_entered.is_set() and not demand_recorded.is_set():
+                await service.note_consumer_demand("p1")
+                demand_recorded.set()
+            return await self._inner.commit()
+
+        def __getattr__(self, name):
+            return getattr(self._inner, name)
+
+    def wrapped_maker():
+        return _SessionProxy(orig_session_maker())
+
+    repo._session_maker = wrapped_maker  # type: ignore[method-assign]
+    decision_at = time.time()
+    commit_entered.set()
+    runtime = await service.set_desired_state(
+        "p1",
+        "stopped",
+        source="idle_sleep",
+        expected_intent_generation=generation,
+        decision_at=decision_at,
+    )
+    assert demand_recorded.is_set()
+    assert runtime.desired_state == "running"
+    assert (await service.get_runtime("p1")).desired_state == "running"
     assert (await service.get_runtime("p1")).desired_state == "running"
 
 
@@ -423,3 +478,58 @@ async def test_t117_later_consumer_blocks_idle_sleep_decision(db_context):
     )
 
     assert runtime.desired_state == "running"
+
+
+@pytest.mark.asyncio
+async def test_p190_consumer_during_commit_await_compensates_to_running(db_context):
+    """p190: demand arriving during the final session.commit() await must not leave desired_state=stopped."""
+    from cbrowser.adapters.database.repository import ProfileRepository
+    from cbrowser.domain.models import ProfileConfig
+    from cbrowser.services.profile_service import ProfileService
+
+    repo = ProfileRepository(db_context[1])
+    await repo.create_profile(ProfileConfig(name="commit await guard"), profile_id="p1")
+    service = ProfileService(repo)
+    await service.set_desired_state("p1", "running")
+    generation = (await service.get_runtime("p1")).intent_generation
+
+    orig_session_maker = repo._session_maker
+    commit_entered = asyncio.Event()
+    demand_recorded = asyncio.Event()
+
+    class _SessionProxy:
+        def __init__(self, inner):
+            self._inner = inner
+
+        async def __aenter__(self):
+            await self._inner.__aenter__()
+            return self
+
+        async def __aexit__(self, exc_type, exc, tb):
+            return await self._inner.__aexit__(exc_type, exc, tb)
+
+        async def commit(self):
+            if commit_entered.is_set() and not demand_recorded.is_set():
+                await service.note_consumer_demand("p1")
+                demand_recorded.set()
+            return await self._inner.commit()
+
+        def __getattr__(self, name):
+            return getattr(self._inner, name)
+
+    def wrapped_maker():
+        return _SessionProxy(orig_session_maker())
+
+    repo._session_maker = wrapped_maker  # type: ignore[method-assign]
+    decision_at = time.time()
+    commit_entered.set()
+    runtime = await service.set_desired_state(
+        "p1",
+        "stopped",
+        source="idle_sleep",
+        expected_intent_generation=generation,
+        decision_at=decision_at,
+    )
+    assert demand_recorded.is_set()
+    assert runtime.desired_state == "running"
+    assert (await service.get_runtime("p1")).desired_state == "running"

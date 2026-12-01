@@ -1591,6 +1591,23 @@ class ProfileService:
                 )
                 if not rt:
                     raise ProfileNotFoundError(profile_id)
+                if (
+                    commit_guard is not None
+                    and rt.desired_state == "stopped"
+                    and rt.desired_state_source == "idle_sleep"
+                    and not commit_guard()
+                ):
+                    # p190: consumer demand arrived during the final
+                    # session.commit() await after the pre-commit guard ran.
+                    # Compensate under the same per-profile lock before
+                    # releasing it.
+                    compensated = await self._repo.set_desired_state(
+                        profile_id,
+                        "running",
+                        source="wake",
+                    )
+                    if compensated is not None:
+                        return compensated
                 return rt
         except DBAPIError as e:
             self._handle_db_error(e)
