@@ -4,7 +4,6 @@ from __future__ import annotations
 
 import asyncio
 import datetime
-import time
 from pathlib import Path
 
 import pytest
@@ -33,6 +32,51 @@ class _StubProbe:
             return ("failed", "probe_unreachable") if self.fail else ("ok", None)
         finally:
             self.active -= 1
+
+
+class _GatedProbe:
+    """受控阻塞探针：成员进入后停在门控上，由测试按波次释放。
+
+    进入次数和峰值并发是真实调度结果，不是耗时推断：串行驱动永远
+    凑不齐同一波次的多名成员，无信号量的驱动会突破峰值。
+    """
+
+    def __init__(self) -> None:
+        self._entered: asyncio.Queue[str] = asyncio.Queue()
+        self._gate = asyncio.Event()
+        self.active = 0
+        self.peak = 0
+        self.entered = 0
+
+    async def __call__(self, job_id: str, proxy_id: str) -> tuple[str, str | None]:
+        self.entered += 1
+        self.active += 1
+        self.peak = max(self.peak, self.active)
+        self._entered.put_nowait(proxy_id)
+        gate = self._gate
+        try:
+            await gate.wait()
+            return ("ok", None)
+        finally:
+            self.active -= 1
+
+    async def wait_entered(self, total: int) -> None:
+        """等待累计进入次数达到 total；超时只用于避免死等，不用于性能判断。"""
+        while total > 0:
+            await asyncio.wait_for(self._entered.get(), timeout=5.0)
+            total -= 1
+
+    def release_wave(self) -> None:
+        previous = self._gate
+        self._gate = asyncio.Event()
+        previous.set()
+
+
+async def _settle_probe(probe: _GatedProbe, expected: int) -> None:
+    """让所有可运行的驱动任务推进到各自的阻塞点，再断言进入数。"""
+    for _ in range(20):
+        await asyncio.sleep(0)
+    assert probe.entered == expected, (probe.entered, expected)
 
 
 @pytest_asyncio.fixture
@@ -130,26 +174,50 @@ async def test_observation_history_kept_without_expiry(repo, tmp_path):
     assert all(item.observed_at is not None for item in history)
 
 
+# NOTE (t118 AC-006, p180): the wall-clock test
+# ``test_members_run_within_concurrency_and_faster_than_serial`` is retired
+# wholesale. Its ``elapsed < delay * total * 0.6`` assertion counted DB
+# transaction and SQLite write time into the "concurrency benefit" and
+# flaked under the 4-worker gate (elapsed=0.587s vs a 0.324s threshold on
+# an otherwise passing run). The replacement below proves the same t095
+# AC-003 claim — limit-bounded parallel progress plus queueing beyond the
+# limit — from controlled block/release events: a serial driver can never
+# admit the second member of a wave, and a driver without the semaphore
+# would exceed the peak. No assertion reads elapsed time.
 @pytest.mark.asyncio
-async def test_members_run_within_concurrency_and_faster_than_serial(repo, tmp_path):
-    """受配额并发：峰值受限于上限，总耗时显著低于串行基线（AC-003）。"""
-    delay = 0.06
+async def test_members_run_concurrently_and_queue_beyond_limit(repo, tmp_path):
+    """受配额并发：上限内成员同时推进，超限成员排队，不靠耗时阈值（AC-003）。"""
     total = 9
     limit = 3
-    probe = _StubProbe(delay=delay)
+    probe = _GatedProbe()
     service = _service(repo, tmp_path, concurrency=limit)
     service._probe_one_member = probe  # type: ignore[assignment]
 
-    started = time.monotonic()
     accepted = await service.request_probe_jobs([f"p{i}" for i in range(total)])
-    await service.await_probe_jobs()
-    elapsed = time.monotonic() - started
 
-    assert probe.peak <= limit, probe.peak
-    assert probe.peak >= 2, probe.peak
-    assert elapsed < delay * total * 0.6, elapsed
+    # 第一波：恰好 limit 名成员进入并阻塞；其余成员必须停在配额之外。
+    await probe.wait_entered(limit)
+    await _settle_probe(probe, limit)
+    assert probe.active == limit
+    assert probe.peak == limit
+
+    # 释放第一波后，第二波才被允许进入，峰值仍不超过上限。
+    probe.release_wave()
+    await probe.wait_entered(limit)
+    await _settle_probe(probe, limit * 2)
+    assert probe.active == limit
+    assert probe.peak == limit
+
+    # 第三波收尾：所有已受理成员最终收敛，没有任务被丢弃。
+    probe.release_wave()
+    await probe.wait_entered(limit)
+    await _settle_probe(probe, total)
+    assert probe.peak == limit
+    probe.release_wave()
+    await service.await_probe_jobs()
+
     job = await repo.get_probe_job(accepted.job_id)
-    assert job.processed == total and job.state == "done"
+    assert job.processed == total and job.failed == 0 and job.state == "done"
 
 
 @pytest.mark.asyncio

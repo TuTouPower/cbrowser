@@ -1,7 +1,7 @@
 ---
 slug: runtime_lifecycle
 status: active
-tasks: [baseline, t075, t076, t078, t082, t083, t091, t097, t098, t107, t112, t113, t114, t115, t117]
+tasks: [t118, baseline, t075, t076, t078, t082, t083, t091, t097, t098, t107, t112, t113, t114, t115, t117]
 ---
 # 需求规范：Runtime 生命周期协调
 
@@ -132,3 +132,8 @@ Gateway 与 Supervisor 的双向依赖已删除：端点/Origin、Agent 凭证�
 - 按需 Stream 的全部启动、重建、拓扑修复与空闲回收共享同一 singleflight、替换预算和退避；替换既有 Stream 的每次启动尝试扣预算，fresh 按需仅失败时扣预算；媒体拓扑修复与空闲回收不单独扣。无 Viewer 时也必须在扫描周期内检测并修复媒体网/Gateway 固定端点，不拉起 Stream、不重启 Browser；预算耗尽时保留拓扑修复机会，等待窗口到期后无需重启继续。
 - 预览策略与预览订阅分离：DB `capture_preview`/epoch 与实例绑定 policy 文件是持久策略权威，API 重启/投递过期从权威状态重建；订阅兴趣是有限期租约，API 重启不假定未过期兴趣仍有效，Supervisor 自己按租约到期清除，合法新请求重新建立；兴趣按观察者（用户会话）独立持有有限期租约；单个观察者释放/过期不取消其他观察者，最后一个归零才释放 Profile 级兴趣。
 - idle_sleep 写入必须携带当前 `intent_generation`；状态缓存不权威、代次缺失/陈旧时不写意图。同一权威代次、无消费者且满足阈值的 Profile（包括手动启动）仍可正常休眠；新 manual start/stop 代次优先，旧 wake/休眠决策不得覆盖新实例。
+
+## 操作日志保留（t118）
+
+- 内部 idle_sleep/reconcile stop 与用户可重放操作分属不同保留规则；内部 stop 按 `CBROWSER_STOP_JOURNAL_PER_PROFILE`（默认 4）与 `CBROWSER_STOP_JOURNAL_GLOBAL`（默认 256）回收，文件数量不随实例代次无界增长。
+- 保留期内同 operation ID+请求返回同一结果；保留期外旧请求不得触碰新实例，只返回与权威观测一致的 `already_absent`/`superseded_noop` 或明确过期结果。

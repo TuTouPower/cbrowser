@@ -30,17 +30,119 @@ from __future__ import annotations
 
 import ipaddress
 import os
+import threading
 import time
+from collections import OrderedDict
+from contextlib import suppress
 from dataclasses import dataclass
 from pathlib import Path
+from typing import Any
 
 import httpx
 
 GEOIP_DB_FILENAME = "GeoLite2-City.mmdb"
 
-# t113 AC-010: one mmap Reader per mmdb file identity, process-wide.
-# The API process must not reopen the 49 MB database on every lookup.
-_GEOIP_READERS: dict[tuple[int, int, int], object] = {}
+# t113 AC-010 / t118 AC-001: one mmap Reader per mmdb file identity,
+# process-wide. A replaced database retires the old Reader, which is closed
+# only after every in-flight lease finishes. The cache itself keeps at most
+# one current identity per path; retired Readers are owned by their leases.
+_GEOIP_READER_CACHE_MAX = 4
+_GEOIP_READERS: OrderedDict[tuple[str, int, int, int], "_GeoIpReaderEntry"] = (
+    OrderedDict()
+)
+_GEOIP_LOCK = threading.Lock()
+
+
+@dataclass
+class _GeoIpReaderEntry:
+    reader: Any
+    path: str
+    inflight: int = 0
+    retired: bool = False
+    closed: bool = False
+
+
+class _GeoIpReaderLease:
+    """Borrowed Reader; the cache closes retired Readers after release."""
+
+    def __init__(self, entry: _GeoIpReaderEntry) -> None:
+        self._entry = entry
+        self._released = False
+
+    def __enter__(self) -> Any:
+        return self._entry.reader
+
+    def __exit__(self, *_exc: object) -> bool:
+        self.release()
+        return False
+
+    def release(self) -> None:
+        if self._released:
+            return
+        self._released = True
+        _release_geoip_entry(self._entry)
+
+
+def _close_geoip_reader(reader: Any) -> None:
+    close = getattr(reader, "close", None)
+    if callable(close):
+        with suppress(Exception):
+            close()
+
+
+def _retire_geoip_entries_locked(
+    path: str, keep_key: tuple[str, int, int, int] | None = None
+) -> list[Any]:
+    """Remove stale entries for one path; return Readers safe to close now."""
+    close_now: list[Any] = []
+    for old_key in [
+        key
+        for key, entry in _GEOIP_READERS.items()
+        if entry.path == path and key != keep_key
+    ]:
+        old = _GEOIP_READERS.pop(old_key)
+        old.retired = True
+        if old.inflight == 0 and not old.closed:
+            old.closed = True
+            close_now.append(old.reader)
+    return close_now
+
+
+def _enforce_geoip_cache_bound_locked() -> list[Any]:
+    close_now: list[Any] = []
+    while len(_GEOIP_READERS) > _GEOIP_READER_CACHE_MAX:
+        _, old = _GEOIP_READERS.popitem(last=False)
+        old.retired = True
+        if old.inflight == 0 and not old.closed:
+            old.closed = True
+            close_now.append(old.reader)
+    return close_now
+
+
+def _release_geoip_entry(entry: _GeoIpReaderEntry) -> None:
+    reader = None
+    with _GEOIP_LOCK:
+        entry.inflight = max(0, entry.inflight - 1)
+        if entry.inflight == 0 and entry.retired and not entry.closed:
+            entry.closed = True
+            reader = entry.reader
+    if reader is not None:
+        _close_geoip_reader(reader)
+
+
+def _reset_geoip_reader_cache() -> None:
+    """Drop the process-wide cache (test isolation / diagnostics)."""
+    close_now: list[Any] = []
+    with _GEOIP_LOCK:
+        entries = list(_GEOIP_READERS.values())
+        _GEOIP_READERS.clear()
+        for entry in entries:
+            entry.retired = True
+            if entry.inflight == 0 and not entry.closed:
+                entry.closed = True
+                close_now.append(entry.reader)
+    for reader in close_now:
+        _close_geoip_reader(reader)
 
 #: Plain-text IP echo services (same set as the CloakBrowser SDK).
 ECHO_URLS: tuple[str, ...] = (
@@ -111,73 +213,105 @@ class GeoIpLookup:
     def __init__(self, db_path: str | Path | None = None) -> None:
         self.db_path: Path | None = Path(db_path) if db_path is not None else None
 
-    def _reader(self):
-        """Process-level mmap Reader, keyed by the mmdb file identity.
+    def _acquire_reader(self) -> _GeoIpReaderLease:
+        """Borrow the process-level mmap Reader for the current file identity.
 
-        t113 AC-010: reopening the 49 MB database on every query pins a
-        fresh mapping and drives the API heap high-water mark. A single
-        mmap-ext Reader per file identity is reused across all lookups;
-        a replaced/rebuilt database gets a new key and a fresh Reader.
+        Construction happens under the cache lock, so concurrent first
+        lookups build exactly one Reader. A replaced/rebuilt database is a
+        new identity: the old entry leaves the cache immediately but stays
+        open until every query holding a lease has finished. A failed open
+        of the new database retires stale entries the same way and surfaces
+        ``geoip_lookup_failed``; it never closes a Reader underneath an
+        in-flight query.
         """
-        if self.db_path is None or not self.db_path.is_file():
+        spec = self.db_path
+        if spec is None or not spec.is_file():
             raise GeoIpUnavailableError(
                 "geoip_db_missing",
                 "GeoLite2 database is unavailable",
             )
         try:
-            import geoip2.database
+            import geoip2.database as database
         except ImportError:
             raise GeoIpUnavailableError(
                 "geoip2_missing",
                 "geoip2 package is not installed in this image",
             ) from None
-        stat = self.db_path.stat()
-        key = (stat.st_dev, stat.st_ino, stat.st_mtime_ns)
-        cached = _GEOIP_READERS.get(key)
-        if cached is not None:
-            return cached
         try:
+            stat = spec.stat()
+        except OSError:
+            raise GeoIpUnavailableError(
+                "geoip_db_missing",
+                "GeoLite2 database is unavailable",
+            ) from None
+        path = str(spec)
+        key = (path, stat.st_dev, stat.st_ino, stat.st_mtime_ns)
+        close_now: list[Any] = []
+        error: Exception | None = None
+        entry: _GeoIpReaderEntry | None = None
+        with _GEOIP_LOCK:
+            entry = _GEOIP_READERS.get(key)
+            if entry is not None:
+                entry.inflight += 1
+                return _GeoIpReaderLease(entry)
             try:
-                reader = geoip2.database.Reader(
-                    str(self.db_path), mode=geoip2.database.MODE_MMAP_EXT
+                try:
+                    reader = database.Reader(
+                        path, mode=database.MODE_MMAP_EXT
+                    )
+                except (TypeError, AttributeError):
+                    # Older/test readers accept only the path.
+                    reader = database.Reader(path)
+            except Exception as exc:
+                error = exc
+            if error is None:
+                entry = _GeoIpReaderEntry(reader=reader, path=path, inflight=1)
+                _GEOIP_READERS[key] = entry
+                close_now.extend(
+                    _retire_geoip_entries_locked(path, keep_key=key)
                 )
-            except (TypeError, AttributeError):
-                # Older/test readers accept only the path.
-                reader = geoip2.database.Reader(str(self.db_path))
-        except Exception as exc:
+                close_now.extend(_enforce_geoip_cache_bound_locked())
+            else:
+                # The configured path now resolves to an unreadable database.
+                # Retire the old identity; active leases keep it alive until
+                # their queries finish, but no new query may reuse stale data.
+                close_now.extend(_retire_geoip_entries_locked(path))
+        for stale_reader in close_now:
+            _close_geoip_reader(stale_reader)
+        if error is not None:
             raise GeoIpUnavailableError(
                 "geoip_lookup_failed",
-                f"GeoIP lookup failed: {type(exc).__name__}",
+                f"GeoIP lookup failed: {type(error).__name__}",
             ) from None
-        _GEOIP_READERS[key] = reader
-        return reader
+        assert entry is not None
+        return _GeoIpReaderLease(entry)
 
     def country_code(self, ip: str) -> str | None:
-        reader = self._reader()
-        try:
-            response = reader.city(ip)
-            code = response.country.iso_code
-        except Exception as exc:
-            raise GeoIpUnavailableError(
-                "geoip_lookup_failed",
-                f"GeoIP lookup failed: {type(exc).__name__}",
-            ) from None
+        with self._acquire_reader() as reader:
+            try:
+                response = reader.city(ip)
+                code = response.country.iso_code
+            except Exception as exc:
+                raise GeoIpUnavailableError(
+                    "geoip_lookup_failed",
+                    f"GeoIP lookup failed: {type(exc).__name__}",
+                ) from None
         return code.upper() if code else None
 
     def location(self, ip: str) -> GeoLocation:
         """Full country/city lookup reading ``country.names`` and
         ``city.names`` (t074 / p106): the old lookup discarded both."""
-        reader = self._reader()
-        try:
-            response = reader.city(ip)
-            code = response.country.iso_code
-            name = response.country.name
-            city = response.city.name
-        except Exception as exc:
-            raise GeoIpUnavailableError(
-                "geoip_lookup_failed",
-                f"GeoIP lookup failed: {type(exc).__name__}",
-            ) from None
+        with self._acquire_reader() as reader:
+            try:
+                response = reader.city(ip)
+                code = response.country.iso_code
+                name = response.country.name
+                city = response.city.name
+            except Exception as exc:
+                raise GeoIpUnavailableError(
+                    "geoip_lookup_failed",
+                    f"GeoIP lookup failed: {type(exc).__name__}",
+                ) from None
         return GeoLocation(
             country_code=code.upper() if code else None,
             country_name=name if name else None,

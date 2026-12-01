@@ -291,3 +291,7 @@ API 通过 `ExtensionCatalogService`（`services/extension_catalog.py`）与中�
 - 按需 Stream 的所有启动/重建共享 singleflight、替换预算和退避；替换既有 Stream 的每次启动尝试扣预算，fresh 按需仅失败时扣预算；媒体拓扑修复与空闲回收不单独扣。无 Viewer 时仍执行媒体网/Gateway 固定端点修复，但不创建 Stream、不重启 Browser。
 - 预览持久策略与有限期订阅兴趣分离：API 重启从 DB/实例文件重建策略；Supervisor 自己持有兴趣租约并在到期时清除，合法新请求重新建立；Agent 以当前 epoch 策略为准。
 - idle_sleep 只在权威状态缓存与当前 intent generation 下写入；缺失/陈旧代次 no-op，手动意图优先，但同一权威代次下满足阈值的正常休眠仍允许。
+
+## 进程级有界资源（t118）
+
+- GeoIP Reader 按文件身份单例，替换后在途查询结束再 close，缓存有界；Native CDP auth/session 状态按终态清理并设容量/TTL 上界；自动与作业探测共享并发预算和排队上界；pending 观测与内部 stop 日志都有持久终态/回收上界。

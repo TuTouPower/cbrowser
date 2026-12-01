@@ -33,7 +33,7 @@ from tests.unit.test_t104_extensions_manifest import (
 )
 
 REVISION_0016 = "a10300160001"
-REVISION_HEAD = "a11500210001"
+REVISION_HEAD = "a11800220001"
 
 
 def _insert_0016_profile(

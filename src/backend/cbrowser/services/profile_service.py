@@ -73,6 +73,11 @@ logger = logging.getLogger("cbrowser.services.profile_service")
 #: 超限成员在 asyncio.Semaphore 上排队，不丢弃、不拒绝。
 DEFAULT_PROBE_JOB_CONCURRENCY = 8
 
+#: 自动探测排队上界（t118 AC-003）：并发配额之外最多再接纳这么多等待
+#: 者；超出的自动探测写入明确 failed 终态（probe_queue_overflow），
+#: 已接纳的探测则保证收敛到 ok/failed。
+DEFAULT_PROBE_QUEUE_LIMIT = 32
+
 
 def _probe_job_concurrency() -> int:
     """从环境读取并发上限；非法/小于 1 的配置拒绝并回退默认值。"""
@@ -93,6 +98,28 @@ def _probe_job_concurrency() -> int:
             DEFAULT_PROBE_JOB_CONCURRENCY,
         )
         return DEFAULT_PROBE_JOB_CONCURRENCY
+    return value
+
+
+def _probe_queue_limit() -> int:
+    """从环境读取自动探测排队上界；非法/小于 0 的配置回退默认值。"""
+    raw = os.environ.get("CBROWSER_PROBE_QUEUE_LIMIT")
+    if raw is None:
+        return DEFAULT_PROBE_QUEUE_LIMIT
+    try:
+        value = int(raw)
+    except ValueError:
+        logger.warning(
+            "Invalid CBROWSER_PROBE_QUEUE_LIMIT=%r; using %s",
+            raw, DEFAULT_PROBE_QUEUE_LIMIT,
+        )
+        return DEFAULT_PROBE_QUEUE_LIMIT
+    if value < 0:
+        logger.warning(
+            "CBROWSER_PROBE_QUEUE_LIMIT must be >= 0; using %s",
+            DEFAULT_PROBE_QUEUE_LIMIT,
+        )
+        return DEFAULT_PROBE_QUEUE_LIMIT
     return value
 
 
@@ -317,6 +344,7 @@ class ProfileService:
         data_root: Path | None = None,
         egress_probe_runner: EgressProbeRunner | None = None,
         probe_concurrency: int | None = None,
+        probe_queue_limit: int | None = None,
     ):
         self._repo = repo
         self.runtime_uid = runtime_uid
@@ -339,6 +367,19 @@ class ProfileService:
             else max(1, probe_concurrency)
         )
         self._probe_semaphore = asyncio.Semaphore(self._probe_concurrency)
+        # t118 AC-003: one shared budget.  Auto probes (create/update) use
+        # the same semaphore as job members; admission is bounded by the
+        # configured queue limit so a burst cannot grow ``_probe_tasks`` or
+        # the wait queue without bound.  Counted on the event-loop thread
+        # before any await, so admission is race-free.
+        self._probe_queue_limit = (
+            _probe_queue_limit() if probe_queue_limit is None
+            else max(0, probe_queue_limit)
+        )
+        self._probe_admission_limit = (
+            self._probe_concurrency + self._probe_queue_limit
+        )
+        self._auto_probe_admitted = 0
         # Long-operation timeout budget is centralized in the runner's
         # ``timeout`` (wired into the HTTP client in shared.egress), not
         # re-declared here.
@@ -2033,7 +2074,12 @@ class ProfileService:
             )
         else:
             try:
-                result = await runner.probe(proxy_id, endpoint, revision)
+                # t118 AC-003/AC-004: every probe execution (auto and manual)
+                # draws from the same global budget as job members.  A
+                # queued probe holds a task but its observation stays
+                # pending until it actually runs or is rejected.
+                async with self._probe_semaphore:
+                    result = await runner.probe(proxy_id, endpoint, revision)
             except EgressProbeError as exc:
                 await self._record_failed_observation(
                     proxy_id,
@@ -2139,7 +2185,14 @@ class ProfileService:
         Members already terminal are skipped by the repository fence, so a
         resumed job converges without re-running finished work. A job stuck
         with no driver and no terminal members is driven to completion here.
+
+        t118 AC-004: a probe pending at process death has no live owner.
+        Before any driver starts, the newest pending observation per proxy
+        is converged to a terminal failed row; resumed jobs then record a
+        fresh terminal observation. This also covers auto probes, which are
+        not durable jobs.
         """
+        await self._repo.converge_orphaned_pending_observations()
         for job_id in await self._repo.list_unfinished_jobs():
             if job_id in self._probe_job_tasks:
                 continue
@@ -2180,6 +2233,18 @@ class ProfileService:
                         "Probe job member fault: job=%s proxy=%s type=%s",
                         job_id, member.proxy_id, type(exc).__name__,
                     )
+                    try:
+                        await self._repo.fail_latest_pending_observation(
+                            member.proxy_id,
+                            error_code="driver_member_fault",
+                        )
+                    except Exception:  # noqa: BLE001 - best effort terminal record
+                        logger.warning(
+                            "Probe member terminal record failed: job=%s "
+                            "proxy=%s",
+                            job_id,
+                            member.proxy_id,
+                        )
                     status, error_code = "failed", "driver_member_fault"
             async with counter_lock:
                 if status == "ok":
@@ -2409,12 +2474,35 @@ class ProfileService:
 
     def _schedule_probe(self, proxy_id: str) -> None:
         """Fire-and-forget auto-probe after save / endpoint change (AC-006).
-        The pending observation is already recorded; the task only upgrades
-        it to ok/failed.  Failures are recorded, never raised to the API
-        caller."""
+
+        The pending observation is already recorded; an admitted task only
+        upgrades it to ok/failed.  Admission shares the global probe budget
+        with job members and is explicitly bounded: past the queue limit the
+        task is not started and a terminal failed observation is written
+        instead, so no accepted work is silently dropped (t118 AC-003).
+        Failures are recorded, never raised to the API caller.
+        """
+        if self._auto_probe_admitted >= self._probe_admission_limit:
+            logger.warning(
+                "Auto probe rejected: proxy=%s admitted=%s limit=%s",
+                proxy_id,
+                self._auto_probe_admitted,
+                self._probe_admission_limit,
+            )
+            task = asyncio.create_task(
+                self._record_rejected_probe_safely(proxy_id)
+            )
+            self._probe_tasks.add(task)
+            task.add_done_callback(self._probe_tasks.discard)
+            return
+        self._auto_probe_admitted += 1
         task = asyncio.create_task(self._probe_safely(proxy_id))
         self._probe_tasks.add(task)
-        task.add_done_callback(self._probe_tasks.discard)
+        task.add_done_callback(self._release_auto_probe_slot)
+
+    def _release_auto_probe_slot(self, task: asyncio.Task) -> None:
+        self._auto_probe_admitted -= 1
+        self._probe_tasks.discard(task)
 
     async def _probe_safely(self, proxy_id: str) -> None:
         try:
@@ -2427,6 +2515,30 @@ class ProfileService:
                 exc,
                 exc_info=True,
             )
+            try:
+                await self._repo.fail_latest_pending_observation(
+                    proxy_id, error_code="probe_failed"
+                )
+            except Exception:  # noqa: BLE001 - best effort terminal record
+                logger.warning(
+                    "Probe terminal failure record failed: proxy=%s",
+                    proxy_id,
+                )
+
+    async def _record_rejected_probe_safely(self, proxy_id: str) -> None:
+        try:
+            await self._record_rejected_probe(proxy_id)
+        except Exception as exc:  # noqa: BLE001 - rejection must never break the API
+            logger.warning(
+                "Probe rejection record failed: proxy=%s error_type=%s",
+                proxy_id,
+                type(exc).__name__,
+            )
+
+    async def _record_rejected_probe(self, proxy_id: str) -> None:
+        await self._repo.fail_latest_pending_observation(
+            proxy_id, error_code="probe_queue_overflow"
+        )
 
     async def delete_proxy(
         self, proxy_id: str, *, operation_id: str | None = None

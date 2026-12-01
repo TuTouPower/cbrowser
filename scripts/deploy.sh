@@ -358,26 +358,24 @@ migration_head() {
   # The alembic head of the shipped source: the revision that no other
   # revision names as its down_revision.  Fails on branches/multiple heads.
   local versions_dir="$ROOT/src/backend/migrations/versions"
-  local revisions="" down_revisions="" file rev down head="" count=0
-  for file in "$versions_dir"/*.py; do
-    rev="$(sed -n 's/^revision[^=]*= "\(.*\)".*/\1/p' "$file" | head -1)"
-    down="$(sed -n 's/^down_revision[^=]*= "\(.*\)".*/\1/p' "$file" | head -1)"
-    [ -n "$rev" ] || continue
-    revisions+="$rev"$'\n'
-    [ -n "$down" ] && down_revisions+="$down"$'\n'
-  done
-  while IFS= read -r rev; do
-    [ -n "$rev" ] || continue
-    if ! printf '%s' "$down_revisions" | grep -qx "$rev"; then
-      head="$rev"
-      count=$((count + 1))
-    fi
-  done <<< "$revisions"
+  local heads count
+  heads="$(awk '
+    function clean(line) {
+      sub(/^[^"]*"/, "", line)
+      sub(/".*$/, "", line)
+      sub(/\r$/, "", line)
+      return line
+    }
+    /^revision[^=]*= "/ { revs[clean($0)] = 1 }
+    /^down_revision[^=]*= "/ { downs[clean($0)] = 1 }
+    END { for (r in revs) if (!(r in downs)) print r }
+  ' "$versions_dir"/*.py)"
+  count="$(printf '%s\n' "$heads" | grep -c . || true)"
   if [ "$count" -ne 1 ]; then
     echo "cannot determine a single migration head (found $count)" >&2
     return 1
   fi
-  printf '%s' "$head"
+  printf '%s' "$heads"
 }
 
 current_revision_chain() {
@@ -892,7 +890,10 @@ load_release_identity() {
       CBROWSER_DB_VOLUME=*|CBROWSER_DATA_VOLUME=*|\
       CBROWSER_FONTS_VOLUME=*|CBROWSER_RUNTIME_VOLUME=*|\
       CBROWSER_ENGINE_BUILD=*|CBROWSER_ENGINE_VERSION=*|\
-      CBROWSER_ENGINE_BINARY_SHA256=*|CLOAKBROWSER_AUTO_UPDATE=*)
+      CBROWSER_ENGINE_BINARY_SHA256=*|CLOAKBROWSER_AUTO_UPDATE=*|\
+      CBROWSER_STREAM_ON_DEMAND=*|CBROWSER_IDLE_SLEEP=*|\
+      CBROWSER_IDLE_SLEEP_THRESHOLD=*|CBROWSER_STREAM_IDLE_GRACE_SEC=*|\
+      CBROWSER_WAKE_TIMEOUT_SEC=*)
         key="${line%%=*}"
         value="${line#*=}"
         export "$key=$value"
@@ -977,6 +978,11 @@ CLOAKBROWSER_AUTO_UPDATE=$CLOAKBROWSER_AUTO_UPDATE
 CBROWSER_ENGINE_BUILD=$CBROWSER_ENGINE_BUILD
 CBROWSER_ENGINE_VERSION=$CBROWSER_ENGINE_VERSION
 CBROWSER_ENGINE_BINARY_SHA256=$CBROWSER_ENGINE_BINARY_SHA256
+CBROWSER_STREAM_ON_DEMAND=${CBROWSER_STREAM_ON_DEMAND:-1}
+CBROWSER_IDLE_SLEEP=${CBROWSER_IDLE_SLEEP:-1}
+CBROWSER_IDLE_SLEEP_THRESHOLD=${CBROWSER_IDLE_SLEEP_THRESHOLD:-900}
+CBROWSER_STREAM_IDLE_GRACE_SEC=${CBROWSER_STREAM_IDLE_GRACE_SEC:-30}
+CBROWSER_WAKE_TIMEOUT_SEC=${CBROWSER_WAKE_TIMEOUT_SEC:-45}
 ENV
 
   local created_at database_backup_json engine_json

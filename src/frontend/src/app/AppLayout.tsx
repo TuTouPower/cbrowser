@@ -17,7 +17,7 @@ import {
 import { useApiClient } from "../shared/api/client_context";
 import { useI18n } from "../i18n";
 import { Banner, IconButton } from "../shared/ui";
-import { useRuntimeSnapshot } from "./useRuntimeSnapshot";
+import { runtimeErrorBanner, useRuntimeSnapshot } from "./useRuntimeSnapshot";
 import { lastSessionPath } from "../features/browser-session/workbench_state";
 import { useSessionFocus } from "../features/browser-session/session_focus";
 import { SettingsDialog } from "../features/settings/SettingsDialog";
@@ -85,7 +85,8 @@ export function AppLayout() {
   const [collapsed, setCollapsed] = useState(readCollapsed);
   const [width, setWidth] = useState(readWidth);
   const [drawerOpen, setDrawerOpen] = useState(false);
-  const { coordinatorError } = useRuntimeSnapshot(client);
+  const { runtimeError } = useRuntimeSnapshot(client);
+  const runtimeBanner = runtimeError ? runtimeErrorBanner(runtimeError) : null;
 
   useEffect(() => {
     try {
@@ -296,10 +297,10 @@ export function AppLayout() {
               : "mx-auto flex min-h-none w-full max-w-page flex-1 flex-col px-lg py-md"
           }
         >
-          {coordinatorError && (
-            <div className="mb-sm" data-testid="runtime-coordinator-error-slot">
-              <Banner tone="warning" testId="runtime-coordinator-error">
-                {t("runtimeCoordinatorError", { error: coordinatorError })}
+          {runtimeBanner && (
+            <div className="mb-sm" data-testid="runtime-error-slot">
+              <Banner tone="warning" testId="runtime-error">
+                {t(runtimeBanner.key, runtimeBanner.params)}
               </Banner>
             </div>
           )}

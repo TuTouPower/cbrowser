@@ -43,6 +43,19 @@ from cbrowser.domain.models import (
 )
 from cbrowser.shared.endpoints import DEFAULT_GATEWAY_PORT, GatewayEndpoint
 from cbrowser.shared.profile_locks import ProfileLockRegistry
+from cbrowser.shared.runtime_tuning import (
+    IDLE_SLEEP_DEFAULT,
+    IDLE_SLEEP_ENV,
+    IDLE_SLEEP_THRESHOLD_ENV,
+    IDLE_SLEEP_THRESHOLD_SEC_DEFAULT,
+    STREAM_IDLE_GRACE_ENV,
+    STREAM_IDLE_GRACE_SEC_DEFAULT,
+    STREAM_ON_DEMAND_DEFAULT,
+    STREAM_ON_DEMAND_ENV,
+    env_flag,
+    env_seconds,
+    wake_timeout_seconds,
+)
 from cbrowser.preview import (
     PreviewPolicy,
     clear_preview,
@@ -77,7 +90,12 @@ from cbrowser.supervisor.event_forwarder import (
 )
 from cbrowser.shared.atomic_write import atomic_write_text
 from cbrowser.supervisor.gateway_client import GatewayControlClient
-from cbrowser.supervisor.operation_journal import OperationJournal
+from cbrowser.supervisor.operation_journal import (
+    DEFAULT_INTERNAL_GLOBAL_LIMIT,
+    DEFAULT_INTERNAL_PER_PROFILE_LIMIT,
+    OperationJournal,
+    is_internal_operation_id,
+)
 from cbrowser.supervisor.path_validator import (
     PathSecurityError,
     managed_socket_target,
@@ -139,6 +157,20 @@ class ExtensionUnavailableError(RuntimeError):
 
     def __init__(self) -> None:
         super().__init__(EXTENSION_UNAVAILABLE)
+
+
+def _positive_int_env(name: str, default: int) -> int:
+    raw = os.environ.get(name)
+    if raw is None:
+        return default
+    try:
+        value = int(raw)
+    except ValueError:
+        value = 0
+    if value < 1:
+        logger.warning("Invalid %s=%r; using %s", name, raw, default)
+        return default
+    return value
 
 
 def browser_runtime_ready(
@@ -260,6 +292,8 @@ class SupervisorCore:
         gateway_port: int | None = None,
         stream_on_demand: bool | None = None,
         idle_sleep_enabled: bool | None = None,
+        stop_journal_per_profile_limit: int | None = None,
+        stop_journal_global_limit: int | None = None,
     ):
         self.docker = docker_adapter
         # t081: mounted-set verification verdicts, fenced per
@@ -308,18 +342,18 @@ class SupervisorCore:
         self.stream_on_demand = (
             stream_on_demand
             if stream_on_demand is not None
-            else os.environ.get("CBROWSER_STREAM_ON_DEMAND", "1").lower() in ("1", "true")
+            else env_flag(STREAM_ON_DEMAND_ENV, STREAM_ON_DEMAND_DEFAULT)
         )
         self.idle_sleep_enabled = (
             idle_sleep_enabled
             if idle_sleep_enabled is not None
-            else os.environ.get("CBROWSER_IDLE_SLEEP", "1").lower() in ("1", "true")
+            else env_flag(IDLE_SLEEP_ENV, IDLE_SLEEP_DEFAULT)
         )
-        self.idle_sleep_threshold_seconds = float(
-            os.environ.get("CBROWSER_IDLE_SLEEP_THRESHOLD", "900")
+        self.idle_sleep_threshold_seconds = env_seconds(
+            IDLE_SLEEP_THRESHOLD_ENV, IDLE_SLEEP_THRESHOLD_SEC_DEFAULT
         )
-        self.stream_idle_grace_seconds = float(
-            os.environ.get("CBROWSER_STREAM_IDLE_GRACE_SEC", "30")
+        self.stream_idle_grace_seconds = env_seconds(
+            STREAM_IDLE_GRACE_ENV, STREAM_IDLE_GRACE_SEC_DEFAULT
         )
         self._consumer_interest: dict[str, ConsumerInterest] = {}
         self._consumer_revision: dict[str, int] = {}
@@ -375,7 +409,23 @@ class SupervisorCore:
             self.docker.validator.validate_safe_path(
                 self.docker.validator.data_root / "control" / "operations",
                 allow_create=True,
-            )
+            ),
+            internal_per_profile_limit=(
+                stop_journal_per_profile_limit
+                if stop_journal_per_profile_limit is not None
+                else _positive_int_env(
+                    "CBROWSER_STOP_JOURNAL_PER_PROFILE",
+                    DEFAULT_INTERNAL_PER_PROFILE_LIMIT,
+                )
+            ),
+            internal_global_limit=(
+                stop_journal_global_limit
+                if stop_journal_global_limit is not None
+                else _positive_int_env(
+                    "CBROWSER_STOP_JOURNAL_GLOBAL",
+                    DEFAULT_INTERNAL_GLOBAL_LIMIT,
+                )
+            ),
         )
 
     def _get_bearer_token(self) -> str | None:
@@ -2953,7 +3003,7 @@ class SupervisorCore:
                 demand_until = {}
                 self._automation_demand_until = demand_until
             if active:
-                wake_timeout = float(os.environ.get("CBROWSER_WAKE_TIMEOUT_SEC", "60"))
+                wake_timeout = wake_timeout_seconds()
                 demand_until[profile_id] = time.monotonic() + max(5.0, wake_timeout) + 15.0
                 self.set_automation_interest(profile_id, True)
             else:
@@ -4205,8 +4255,11 @@ class SupervisorCore:
                 "runtime_instance_id": None,
             }
         command_id = operation_id or f"reconcile_stop:{profile_id}:{target}"
+        internal = operation_id is None or is_internal_operation_id(operation_id)
         request = {"profile_id": profile_id, "runtime_instance_id": target}
-        previous = self.operations.begin(command_id, request)
+        previous = self.operations.begin(
+            command_id, request, internal=internal
+        )
         if previous is not None:
             return previous
         result = {
@@ -4223,7 +4276,9 @@ class SupervisorCore:
                 "runtime_instance_id": target,
                 "status": "superseded_noop",
             }
-            self.operations.complete(command_id, request, superseded)
+            self.operations.complete(
+                command_id, request, superseded, internal=internal
+            )
             return superseded
         if session is None:
             owned = [
@@ -4240,7 +4295,9 @@ class SupervisorCore:
                     "runtime_instance_id": target,
                     "status": "already_absent",
                 }
-                self.operations.complete(command_id, request, absent)
+                self.operations.complete(
+                    command_id, request, absent, internal=internal
+                )
                 return absent
             if len(matching) != len(owned):
                 raise DockerSandboxError(
@@ -4320,7 +4377,9 @@ class SupervisorCore:
             await self._report_observed(
                 profile_id, curr_inst, "stopped", cfg_ver, reason="stop_requested"
             )
-        self.operations.complete(command_id, request, result)
+        self.operations.complete(
+            command_id, request, result, internal=internal
+        )
         self._registration.pop(profile_id, None)
         self._update_transport(
             profile_id,

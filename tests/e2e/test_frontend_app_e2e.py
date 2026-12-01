@@ -1220,8 +1220,8 @@ async def test_ac009_ui_start_stop_and_supervisor_outage_convergence(
             '[data-testid="sess-stage-action-launch"]', timeout=60000
         )
 
-        # Supervisor outage: desired state is preserved, UI reports coordination error,
-        # and convergence happens after Supervisor comes back.
+        # Supervisor outage: desired state is preserved, no runtime error banner is
+        # invented for a transport failure, and convergence resumes after recovery.
         harness.supervisor_container.stop(timeout=10)
         try:
             await page.click('[data-testid="sess-stage-action-launch"]')
@@ -1231,7 +1231,7 @@ async def test_ac009_ui_start_stop_and_supervisor_outage_convergence(
             # t112: no coordination error banner during a transport
             # outage; only the in-progress runtime state is visible.
             node = await page.query_selector(
-                '[data-testid="runtime-coordinator-error"]'
+                '[data-testid="runtime-error"]'
             )
             assert node is None, "transport outage must not surface a banner"
             assert rt_outage["desired_state"] == "running"

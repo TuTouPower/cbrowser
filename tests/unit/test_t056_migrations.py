@@ -396,6 +396,7 @@ def test_fresh_db_schema_matches_golden_after_t103(
     for key in before:
         if key in (
             ("table", "profiles"),
+            ("table", "proxies"),
             ("table", "proxy_egress_observations"),
             ("table", "profile_runtimes"),
         ):
@@ -450,6 +451,12 @@ def test_fresh_db_schema_matches_golden_after_t103(
         "include_cjk_fonts BOOLEAN DEFAULT '1' NOT NULL",
         "mute_audio BOOLEAN DEFAULT '0' NOT NULL",
     ]
+    before_proxy_lines = _normalized_sql_lines(before[("table", "proxies")])
+    after_proxy_lines = _normalized_sql_lines(after[("table", "proxies")])
+    assert sorted(set(after_proxy_lines) - set(before_proxy_lines)) == [
+        "endpoint_fingerprint VARCHAR(64) NOT NULL",
+    ]
+    assert sorted(set(before_proxy_lines) - set(after_proxy_lines)) == []
     assert sorted(set(before_lines) - set(after_lines)) == [
         "allow_3p_cookies BOOLEAN DEFAULT '1' NOT NULL",
         "auto_launch BOOLEAN DEFAULT '0' NOT NULL",

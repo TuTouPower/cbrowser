@@ -1,7 +1,7 @@
 ---
 slug: release_deployment
 status: active
-tasks: [baseline, t075, t080, t097, t100, t102, t103, t104]
+tasks: [t118, baseline, t075, t080, t097, t100, t102, t103, t104]
 ---
 # 需求规范：Release 发布与回退
 
@@ -79,3 +79,15 @@ tasks: [baseline, t075, t080, t097, t100, t102, t103, t104]
 - 前缀冲突检查删除「instance-id 标签缺失但 compose project 匹配」的存量豁免：无标签的历史容器不再按 project 名认领或删除，与 Supervisor 的运行时归属口径一致（只认 instance-id 标签）。
 - Supervisor 部署实例 ID 是启动必填项：缺失/为空在启动入口即失败，先于任何 Docker 客户端构造与资源变更，不存在未配置降级运行。
 - `network_config_cli render` 只输出部署实际消费的赋值（`HTTPS_PORT`、`CADDYFILE_SHA256`）；无人消费的 `BIND_HOST`、`PUBLIC_ORIGIN` 死输出已删除。
+
+## t113 运行调优变量（t118）
+
+|变量|单位|默认|消费方|
+|---|---|---|---|
+|`CBROWSER_STREAM_ON_DEMAND`|bool|1|Supervisor|
+|`CBROWSER_IDLE_SLEEP`|bool|1|Supervisor|
+|`CBROWSER_IDLE_SLEEP_THRESHOLD`|秒|900|Supervisor|
+|`CBROWSER_STREAM_IDLE_GRACE_SEC`|秒|30|Supervisor|
+|`CBROWSER_WAKE_TIMEOUT_SEC`|秒|45|API 自动化等待 + Supervisor 需求保留|
+
+- `compose.yaml`、`.env.example` 与 `scripts/deploy.sh` 必须同时登记；release 固定这些值，回退使用目标 release 记录的值。

@@ -56,6 +56,9 @@ services:
       # trusted proxy CIDRs are the edge subnet, both injected by deploy.sh.
       CBROWSER_HTTPS_PORT: ${CBROWSER_HTTPS_PORT:?run scripts/deploy.sh first}
       CBROWSER_TRUSTED_PROXY_CIDRS: ${CBROWSER_TRUSTED_PROXY_CIDRS:?run scripts/deploy.sh first}
+      # t118 AC-007: automation wake wait shares the Supervisor's wake
+      # timeout (seconds); the release env fixes the value for rollback.
+      CBROWSER_WAKE_TIMEOUT_SEC: ${CBROWSER_WAKE_TIMEOUT_SEC:-45}
     volumes:
       # t080 / ADR 029: runtime data lives on named volumes; the host
       # data/fonts directories survive only as migration sources.  The
@@ -169,6 +172,14 @@ services:
       CBROWSER_INSTANCE_ID: ${CBROWSER_INSTANCE_ID:?run scripts/deploy.sh first}
       CBROWSER_MEDIA_SUBNET_POOL: ${CBROWSER_MEDIA_SUBNET_POOL:?run scripts/deploy.sh first}
       CBROWSER_MANAGE_OWNERSHIP: "1"
+      # t118 AC-007: t113 runtime tuning defaults (seconds unless noted).
+      # The release env records the resolved values; rollback adopts the
+      # target release's values.
+      CBROWSER_STREAM_ON_DEMAND: ${CBROWSER_STREAM_ON_DEMAND:-1}
+      CBROWSER_IDLE_SLEEP: ${CBROWSER_IDLE_SLEEP:-1}
+      CBROWSER_IDLE_SLEEP_THRESHOLD: ${CBROWSER_IDLE_SLEEP_THRESHOLD:-900}
+      CBROWSER_STREAM_IDLE_GRACE_SEC: ${CBROWSER_STREAM_IDLE_GRACE_SEC:-30}
+      CBROWSER_WAKE_TIMEOUT_SEC: ${CBROWSER_WAKE_TIMEOUT_SEC:-45}
     command: ["--host", "0.0.0.0", "--port", "8005"]
     volumes:
       # t080 / ADR 029: the Supervisor's data root is a pure
