@@ -284,3 +284,14 @@ API 通过 `ExtensionCatalogService`（`services/extension_catalog.py`）与中�
 - 被豁免项在所有测试报告与需求矩阵中均单列记录，绝不标记为 `PASS`，亦不以此宣称具备公网可达性或 Linux x86_64 原生兼容性；
 - 豁免不代表删除对应功能实现：多架构 Dockerfile 与跨平台构建定义保留；TURN/coturn 机制已按 ADR 013 删除，仅在当前阶段免去不可行环境上的实机阻断性验证；
 - 阶段验收与后续任务：第 19 章规定的 10 活跃流并发边界、8 小时高压稳定性测试、1000 次长周期输入法/剪贴板压力测试，均属于后续正式阶段（t009+）的验收范围；当前本地技术验证不代表长期 P95 延迟（\<100ms）或高并发无衰退承诺。
+
+## 消费者感知与资源收敛边界（t117）
+
+- Gateway 提供认证的 `presence` 控制面快照（active viewer sockets、handshaking、foreground、agent_present）；纯浏览器无 Stream/Agent 时同样可证明零 Viewer。Supervisor 只以该权威快照或实例围栏释放处理 Viewer/握手，未知/控制通道失败保持 fail-safe。
+- 按需 Stream 的所有启动/重建共享 singleflight、替换预算和退避；替换既有 Stream 的每次启动尝试扣预算，fresh 按需仅失败时扣预算；媒体拓扑修复与空闲回收不单独扣。无 Viewer 时仍执行媒体网/Gateway 固定端点修复，但不创建 Stream、不重启 Browser。
+- 预览持久策略与有限期订阅兴趣分离：API 重启从 DB/实例文件重建策略；Supervisor 自己持有兴趣租约并在到期时清除，合法新请求重新建立；Agent 以当前 epoch 策略为准。
+- idle_sleep 只在权威状态缓存与当前 intent generation 下写入；缺失/陈旧代次 no-op，手动意图优先，但同一权威代次下满足阈值的正常休眠仍允许。
+
+## 进程级有界资源（t118）
+
+- GeoIP Reader 按文件身份单例，替换后在途查询结束再 close，缓存有界；Native CDP auth/session 状态按终态清理并设容量/TTL 上界；自动与作业探测共享并发预算和排队上界；pending 观测与内部 stop 日志都有持久终态/回收上界。

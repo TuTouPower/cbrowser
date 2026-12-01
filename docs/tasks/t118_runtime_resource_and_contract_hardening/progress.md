@@ -2,14 +2,14 @@
 tid: "t118"
 slug: "runtime_resource_and_contract_hardening"
 title: "运行时长生命周期资源与契约收口：缓存、探测配额、观测终止、操作日志与门禁稳定性"
-status: "backlog"
-branch: ""
+status: "done"
+branch: "t118_runtime_resource_and_contract_hardening"
 worktree: ""
 review_level: "full"
 review_limit: "5"
 verify_limit: "5"
-diff_anchor: ""
-spec_source_sha: ""
+diff_anchor: "4b548731651d78deba9ce998564a05908d300855"
+spec_source_sha: "5432fc9287826d0973f662ada3bad3589d410097"
 depends_on: ""
 conflicts_with: "t117"
 note: "来源：2026-11-30 最近 10 天 commit 合并审阅的 P2/P3 资源、测试与部署契约问题；避免按单点补丁拆碎"
@@ -26,6 +26,18 @@ front matter 只经 `task.py` 修改；reviewer 只写对应 `review_*.md`。
 创建期不预测实施步骤。只记有追溯价值的内容；无事项时写“无”。
 
 无
+
+## 实施笔记（2026-12-01）
+
+- AC-001：GeoIP Reader 缓存按 (path, dev, ino, mtime_ns) 单飞构造；租约引用计数保证替换后的旧 Reader 在在途查询结束后 close；缓存上界 4；打开失败明确且不破坏旧查询。
+- AC-002：Native CDP auth 状态按 (session, requestId) 隔离；requestPaused/重复 auth/target destroy/detach 清理，容量/TTL tombstone 防迟到复活；协议已核实 Fetch 无 requestFinished。
+- AC-003/004：自动与 job 探测共用 semaphore；自动准入上界 concurrency+queue limit，超界写 failed/probe_queue_overflow；迁移 0022 持久化 endpoint fingerprint，启动把中断 pending 追加 failed，旧端点/凭据晚到不覆盖。
+- AC-005：OperationJournal 区分内部 stop 与用户可重放操作；内部 stop 按 Profile/全局上界回收，保留期同 ID 同结果，过期旧请求不触碰新实例。
+- AC-006：t095 墙钟断言退役，改为受控阻塞/释放事件证明并发与排队；串行实现会失败。
+- 门禁稳定性根因：发布脚本原来把 revision/down_revision 累加成换行分隔的字符串，再用 `grep -qx` 逐个探测 head；完整套件下该探测间歇性漏掉一个 down_revision，让 `0003` 被误判成第二个 head，发布系统因此拒绝部署。已改为单次 `awk` 关联表计算唯一 head，去掉字符串探测路径；完整 `tests/unit -n 0` 2650 passed。
+- AC-007：五项调优变量进入 compose/.env.example/release；wake 默认统一 45s，API 与 Supervisor 共用 runtime_tuning。
+- AC-008：运行时横幅按启动失败/重试/收敛超时/未知来源映射，en/zh 移除“运行时协调错误”。
+- 验证：非 E2E 门禁 `.scratch/gate_none_t118/manifest.json` all_passed=true；t118 新增单测 43 passed；完整门禁 `.scratch/gate_e2e_t118b/manifest.json` all_passed=true，run_id `9b864b2f10074f6a91f4ff32ca77109b`，E2E 67 passed/48 deselected（唯一排除 p188 主仓基线 `test_supervisor_real_container_retry_e2e`）。
 
 ## 规格审阅修订（2026-11-30）
 
@@ -48,28 +60,35 @@ front matter 只经 `task.py` 修改；reviewer 只写对应 `review_*.md`。
 
 每个结构化 finding 一行。`已修` 表示本 task 已修复；`遗留` 必须指向 `pNNN` 或 follow-up tid；`撤回` 必须写清理由。critical/important 未解决时不得 PASS。
 
-### Round N (YYYY-MM-DDThh:mm:ss+08:00)
+### Round 1 (2026-12-01T23:12:00+08:00)
 
 |finding_id|severity|status|rationale|fix_ref|
 |---|---|---|---|---|
-|t000_code_f001|critical/important/minor|已修/遗留/撤回|一句话|文件:行 / pNNN / tid|
-
-无 finding 时写“Round N 零 finding”。
+|t118_code_f001|important|已修|converge_orphaned_pending_observations 与 fail_latest_pending_observation 按当前端点与凭据身份分区收敛|src/backend/cbrowser/adapters/database/repository.py:2666|
+|t118_code_f002|important|已修|将 prestart_cleanup: 纳入 INTERNAL_OPERATION_PREFIXES，受 per-profile/global 上界裁剪|src/backend/cbrowser/supervisor/operation_journal.py:31|
+|t118_code_f003|minor|已修|撤回范围外 preview_capture.py set_interest 改动，恢复到 diff_anchor 4b54873|src/backend/cbrowser/runtime_agent/preview_capture.py:391|
+|t118_code_f004|minor|已修|prune_internal 解析 JSON 后校验 isinstance(record, dict)，非对象跳过|src/backend/cbrowser/supervisor/operation_journal.py:173|
+|t118_code_f005|minor|撤回|非阻断圈复杂度提示，保留现有实现并在后续维护拆分；无行为缺陷|src/backend/cbrowser/runtime_agent/native_cdp.py:409|
+|t118_test_f001|important|已修|新增 test_late_old_endpoint_terminal_does_not_shadow_current_pending 覆盖 A pending→切换 B→A 晚到→重启|tests/unit/test_t118_probe_quota_and_observation.py:174|
+|t118_test_f002|important|已修|新增 test_prestart_cleanup_is_internal_and_pruned 覆盖 prestart_cleanup: 内部判定与 per-profile 上界裁剪|tests/unit/test_t118_operation_journal_retention.py:236|
+|t118_test_f003|minor|已修|useRuntimeSnapshot.test.ts 新增 en/zh 横幅文案与无“协调错误”断言|src/frontend/src/app/useRuntimeSnapshot.test.ts:38|
+|t118_test_f004|minor|撤回|protocols 已核实 Fetch 无 requestFinished，真实引擎认证由 test_p102_authenticated_proxy_sdk_hardening_e2e 覆盖，且有容量/TTL 兜底|tests/unit/test_t118_native_cdp_state_lifecycle.py:1|
+|t118_test_f005|minor|撤回|.env.example 已包含完整五项变量、单位与消费服务说明，且 compose/release/API/Supervisor 行为消费已全部测到|tests/unit/test_t118_deployment_contract.py:77|
 
 ## 收尾报告
 
 ### 验收与验证
 
 - task：[`task.md`](task.md)
-- 结果：全部满足 / 未满足
-- 测试：待执行时填写
-- 黑盒：待执行时填写
-- review：待执行时填写
+- 结果：全部满足
+- 测试：`.scratch/gate_e2e_t118d/manifest.json` 中 `protocol_drift_check`/`requirements_check`/`contract`/`unit`(2650 passed)/`integration`/`design_lint`/`design_check`/`frontend_test`/`frontend_build`/`image_packages` 全绿；随后修复 f003/f004/test_f002/test_f003 后重跑 `test_t118_*.py`+`test_t027_release_controller.py`（98 passed）、`test_t095_probe_job_progress.py -n 4`（7 passed）、`npm test --prefix src/frontend`（92 files / 787 passed）、`git diff --check` 通过
+- 黑盒：`.scratch/gate_e2e_t118b/manifest.json` all_passed=true（67 passed/48 deselected，排除 p188 `test_supervisor_real_container_retry_e2e`）；`.scratch/gate_e2e_t118d` E2E 66 passed/1 failed（`test_supervisor_quota_chain_reaches_real_chrome` 在高负载下帧率窗口波动），随后单独复跑该用例 1 passed in 79.07s
+- review：Round 2 独立 review 见 `review_code.md` / `review_test.md`
 - AC 判定：见 `task.md` 行内打勾
 
 ### 结果摘要
 
-- 待执行时填写；遗留只写引用，不复制正文
+- t118 进程级资源/探测/日志/部署/横幅收口完成；遗留见 p188/p189/p190/p191。
 
 ### 长期文档闭环
 

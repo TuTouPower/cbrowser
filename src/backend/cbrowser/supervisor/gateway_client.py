@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import logging
+from dataclasses import dataclass
 from pathlib import Path
 from urllib.parse import quote
 
@@ -12,6 +13,17 @@ from cbrowser.shared.error_response import parse_error_response
 from pydantic import SecretStr
 
 logger = logging.getLogger("cbrowser.supervisor.gateway_client")
+
+
+@dataclass(frozen=True)
+class ViewerPresence:
+    """Gateway-authored viewer presence used for authoritative zero proofs."""
+
+    active_viewer_sockets: int
+    handshaking: int
+    foreground: bool
+    agent_present: bool
+    gateway_epoch: str = ""
 
 
 class GatewayControlClient:
@@ -82,6 +94,48 @@ class GatewayControlClient:
                 active_sockets > 0 and not value
             )
         return value
+
+    async def viewer_presence(
+        self, profile_id: str, runtime_instance_id: str | None = None
+    ) -> ViewerPresence:
+        """Return the Gateway's authoritative viewer/handshake snapshot.
+
+        This route deliberately does not require an Agent registration: a
+        pure-browser Profile with no Stream must still be able to prove that
+        it has zero viewers so the Supervisor can release stale demand. When
+        an instance is supplied, the Gateway fences stale Agent/viewer state.
+        """
+        params = (
+            {"runtime_instance_id": runtime_instance_id}
+            if runtime_instance_id
+            else None
+        )
+        response = await self._client.get(
+            self._path(profile_id, "presence"),
+            headers=self._headers(),
+            params=params,
+        )
+        response.raise_for_status()
+        payload = response.json()
+        try:
+            active = int(payload["active_viewer_sockets"])
+            handshaking = int(payload["handshaking_count"])
+            foreground = payload["has_foreground_viewers"]
+            agent_present = payload["agent_present"]
+            gateway_epoch = payload.get("gateway_epoch", "")
+        except (KeyError, TypeError, ValueError):
+            raise ValueError("Gateway presence response is malformed") from None
+        if type(foreground) is not bool or type(agent_present) is not bool:
+            raise ValueError("Gateway presence response requires booleans")
+        if active < 0 or handshaking < 0:
+            raise ValueError("Gateway presence counts must be non-negative")
+        return ViewerPresence(
+            active_viewer_sockets=active,
+            handshaking=handshaking,
+            foreground=foreground,
+            agent_present=agent_present,
+            gateway_epoch=str(gateway_epoch) if isinstance(gateway_epoch, str) else "",
+        )
 
     async def agent_registered(
         self, profile_id: str, runtime_instance_id: str

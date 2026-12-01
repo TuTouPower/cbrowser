@@ -1005,6 +1005,7 @@ async def apply_desired_state_intent(
     op_id: str | None = None,
     source: str = "manual",
     expected_intent_generation: int | None = None,
+    decision_at: float | None = None,
 ):
     resolved_op_id = op_id or f"intent_{profile_id}_{uuid.uuid4().hex[:12]}"
     try:
@@ -1014,6 +1015,7 @@ async def apply_desired_state_intent(
             operation_id=resolved_op_id,
             source=source,
             expected_intent_generation=expected_intent_generation,
+            decision_at=decision_at,
         )
         coord = getattr(request.app.state, "coordinator", None)
         if coord:

@@ -5,6 +5,7 @@ from __future__ import annotations
 import hashlib
 import json
 import uuid
+from collections.abc import Callable
 from datetime import datetime, timedelta
 from typing import Any
 
@@ -127,6 +128,10 @@ CONFIG_VERSION_FIELDS = frozenset(
 PROXY_CONNECTION_FIELDS = frozenset(
     {"scheme", "host", "port", "username", "password"}
 )
+
+
+class _CommitGuardFailed(Exception):
+    """Internal signal: a consumer arrived before the sleep commit."""
 
 
 class ProfileRepository:
@@ -1423,6 +1428,7 @@ class ProfileRepository:
         operation_id: str | None = None,
         source: str = "manual",
         expected_intent_generation: int | None = None,
+        commit_guard: Callable[[], bool] | None = None,
     ) -> ProfileRuntime | None:
         """Set desired state with explicit intent provenance (manual/idle_sleep/wake).
 
@@ -1440,84 +1446,94 @@ class ProfileRepository:
             {"desired_state": desired_state, "source": source},
         )
 
-        async with self._session_maker() as session, write_transaction(session):
-            m = await session.get(ProfileRuntimeModel, profile_id)
-            if not m:
-                return None
+        try:
+            async with self._session_maker() as session, write_transaction(session):
+                m = await session.get(ProfileRuntimeModel, profile_id)
+                if not m:
+                    return None
 
-            if operation_id:
-                audit = await self._match_operation_audit(
-                    session, operation_id, sig_hash
-                )
-                if audit is not None:
-                    # Idempotent replay: return current state without resetting failures
-                    return await self._runtime_with_number(session, m)
-
-                session.add(
-                    AuditEventModel(
-                        id=operation_id,
-                        entity_type="profile_runtime",
-                        entity_id=profile_id,
-                        action="set_desired_state",
-                        actor="system",
-                        details=json.dumps(
-                            {
-                                "sig_hash": sig_hash,
-                                "desired_state": desired_state,
-                                "source": source,
-                            }
-                        ),
-                        created_at=now,
+                if operation_id:
+                    audit = await self._match_operation_audit(
+                        session, operation_id, sig_hash
                     )
-                )
+                    if audit is not None:
+                        # Idempotent replay: return current state without resetting failures
+                        return await self._runtime_with_number(session, m)
 
-            if source == "idle_sleep":
-                if (
-                    expected_intent_generation is not None
-                    and (m.intent_generation or 0) != expected_intent_generation
-                ):
-                    return await self._runtime_with_number(session, m)
-                if (
-                    m.desired_state == "stopped"
-                    and getattr(m, "desired_state_source", "manual") == "manual"
-                ):
-                    return await self._runtime_with_number(session, m)
-            elif source == "wake":
-                if (
-                    desired_state != "running"
-                    or m.desired_state != "stopped"
-                    or getattr(m, "desired_state_source", "manual") != "idle_sleep"
-                ):
-                    return await self._runtime_with_number(session, m)
-                if (
-                    expected_intent_generation is not None
-                    and (m.intent_generation or 0) != expected_intent_generation
-                ):
-                    return await self._runtime_with_number(session, m)
+                    session.add(
+                        AuditEventModel(
+                            id=operation_id,
+                            entity_type="profile_runtime",
+                            entity_id=profile_id,
+                            action="set_desired_state",
+                            actor="system",
+                            details=json.dumps(
+                                {
+                                    "sig_hash": sig_hash,
+                                    "desired_state": desired_state,
+                                    "source": source,
+                                }
+                            ),
+                            created_at=now,
+                        )
+                    )
 
-            # Fresh manual user intent: an errored profile with no bound
-            # instance converges to stopped when the user asks it to stop
-            # (t035 AC-011).
-            # t115: every user intent write advances the generation, so a
-            # retry is a fresh intent and the previous intent's error becomes
-            # invisible on read. There is no explicit error clear path.
-            m.intent_generation = (m.intent_generation or 0) + 1
-            m.desired_state = desired_state
-            m.desired_state_source = source
-            if desired_state == "running":
-                m.failure_count = 0
-                m.restart_blocked = False
-                m.backoff_started_at = None
-                m.next_retry_at = None
-            elif (
-                desired_state == "stopped"
-                and m.observed_state == "error"
-                and m.runtime_instance_id is None
-            ):
-                m.observed_state = "stopped"
-                m.last_stopped_at = now
-            m.updated_at = now
-        return await self.get_runtime(profile_id)
+                if source == "idle_sleep":
+                    # A sleep intent without an authoritative generation is a
+                    # guess, not an intent. It must not override a newer manual
+                    # start/stop, and it must not silently increment generation.
+                    if expected_intent_generation is None:
+                        return await self._runtime_with_number(session, m)
+                    if (m.intent_generation or 0) != expected_intent_generation:
+                        return await self._runtime_with_number(session, m)
+                    if (
+                        m.desired_state == "stopped"
+                        and getattr(m, "desired_state_source", "manual") == "manual"
+                    ):
+                        return await self._runtime_with_number(session, m)
+                elif source == "wake":
+                    if (
+                        desired_state != "running"
+                        or m.desired_state != "stopped"
+                        or getattr(m, "desired_state_source", "manual") != "idle_sleep"
+                    ):
+                        return await self._runtime_with_number(session, m)
+                    if (
+                        expected_intent_generation is not None
+                        and (m.intent_generation or 0) != expected_intent_generation
+                    ):
+                        return await self._runtime_with_number(session, m)
+
+                # Fresh manual user intent: an errored profile with no bound
+                # instance converges to stopped when the user asks it to stop
+                # (t035 AC-011).
+                # t115: every user intent write advances the generation, so a
+                # retry is a fresh intent and the previous intent's error becomes
+                # invisible on read. There is no explicit error clear path.
+                m.intent_generation = (m.intent_generation or 0) + 1
+                m.desired_state = desired_state
+                m.desired_state_source = source
+                if desired_state == "running":
+                    m.failure_count = 0
+                    m.restart_blocked = False
+                    m.backoff_started_at = None
+                    m.next_retry_at = None
+                elif (
+                    desired_state == "stopped"
+                    and m.observed_state == "error"
+                    and m.runtime_instance_id is None
+                ):
+                    m.observed_state = "stopped"
+                    m.last_stopped_at = now
+                m.updated_at = now
+                if commit_guard is not None and not commit_guard():
+                    # Raise inside write_transaction so SQLAlchemy rolls the
+                    # transaction back before any idle_sleep stopped state is
+                    # durable.
+                    raise _CommitGuardFailed
+            return await self.get_runtime(profile_id)
+        except _CommitGuardFailed:
+            return await self.get_runtime(profile_id)
 
     async def consume_runtime_event(self, event: RuntimeEvent) -> str:
         """Process runtime event atomically.
@@ -2010,15 +2026,9 @@ class ProfileRepository:
         """Apply the endpoint-identity rule to one row: every status is
         surfaced only while it belongs to the proxy's present endpoint and
         credential revision.  An ``ok`` row without egress IP / country is
-        invalid; pending and failed rows carry no geography (t105)."""
-        endpoint = ProxyEndpoint(
-            scheme=proxy.scheme,  # type: ignore[arg-type]
-            host=proxy.host,
-            port=proxy.port,
-            username=proxy.username,
-        )
+        invalid; pending and failed rows carry no geography (t105, t118)."""
         if observation_is_current(
-            obs, endpoint.fingerprint, proxy.credential_revision
+            obs, proxy.endpoint_fingerprint, proxy.credential_revision
         ):
             return obs
         return None
@@ -2026,15 +2036,22 @@ class ProfileRepository:
     async def _current_observation(
         self, session: AsyncSession, proxy: ProxyModel
     ) -> EgressObservation | None:
-        """Latest observation row, but only when it belongs to the proxy's
-        present endpoint fingerprint and credential revision (endpoint /
-        credential change invalidates it; observations do not expire)."""
+        """Newest observation that still belongs to the proxy's present
+        endpoint fingerprint and credential revision.  Endpoint / credential
+        change invalidates older rows; observations do not expire."""
         stmt = (
             select(ProxyEgressObservationModel)
-            .where(ProxyEgressObservationModel.proxy_id == proxy.id)
+            .where(
+                ProxyEgressObservationModel.proxy_id == proxy.id,
+                ProxyEgressObservationModel.endpoint_fingerprint
+                == proxy.endpoint_fingerprint,
+                ProxyEgressObservationModel.credential_revision
+                == proxy.credential_revision,
+            )
             .order_by(
                 ProxyEgressObservationModel.observed_at.desc(),
                 ProxyEgressObservationModel.created_at.desc(),
+                ProxyEgressObservationModel.id.desc(),
             )
             .limit(1)
         )
@@ -2052,14 +2069,14 @@ class ProfileRepository:
 
         The per-row ``_current_observation`` inside ``list_proxies`` was
         one SELECT per proxy; this fetches every proxy's latest row with
-        one ``WHERE proxy_id IN (...)``.  The first batch version fetched
-        *all* history rows and picked the latest in Python, so the
-        transfer grew with history (code f007).  The query below ranks
-        rows per proxy with ``ROW_NUMBER()`` and only returns the latest
-        row per proxy — one row per proxy, in a single SELECT — with the
-        same ordering as the single-row path (``observed_at`` desc,
-        ``created_at`` desc; ``id`` desc only breaks exact ties
-        deterministically).
+        one bounded identity-filtered query.  The first batch version
+        fetched *all* history rows and picked the latest in Python, so the
+        transfer grew with history (code f007).  The query below keeps only
+        rows matching each proxy's present endpoint fingerprint and
+        credential revision, ranks them per proxy with ``ROW_NUMBER()`` and
+        returns one row per proxy, with the same ordering as the single-row
+        path (``observed_at`` desc, ``created_at`` desc; ``id`` desc only
+        breaks exact ties deterministically).
         """
         result: dict[str, EgressObservation | None] = {m.id: None for m in models}
         if not models:
@@ -2078,7 +2095,19 @@ class ProfileRepository:
                 )
                 .label("rn"),
             )
-            .where(ProxyEgressObservationModel.proxy_id.in_([m.id for m in models]))
+            .join(
+                ProxyModel,
+                ProxyModel.id == ProxyEgressObservationModel.proxy_id,
+            )
+            .where(
+                ProxyEgressObservationModel.proxy_id.in_(
+                    [m.id for m in models]
+                ),
+                ProxyEgressObservationModel.endpoint_fingerprint
+                == ProxyModel.endpoint_fingerprint,
+                ProxyEgressObservationModel.credential_revision
+                == ProxyModel.credential_revision,
+            )
             .subquery()
         )
         stmt = select(ProxyEgressObservationModel).where(
@@ -2301,13 +2330,16 @@ class ProfileRepository:
             )
 
     def _latest_observation_geo_subquery(self):
-        """Latest observation geo per proxy (t076, t105).
+        """Latest current-identity observation geo per proxy (t076, t105,
+        t118).
 
-        Same recency order as ``_current_observations``.  Ranking all rows
-        (not just rows with geography) keeps this in step with the list:
-        a newer pending / failed row hides an older ok row's country until
-        the next successful observation.  Observations never expire, so
-        no time filter applies.
+        Same recency order as ``_current_observations``.  Only rows whose
+        endpoint fingerprint and credential revision match the proxy row
+        participate, so a late result from an old endpoint/credential never
+        surfaces here either.  Ranking all matching rows (not just rows with
+        geography) keeps this in step with the list: a newer pending /
+        failed row hides an older ok row's country until the next successful
+        observation.  Observations never expire, so no time filter applies.
         """
         ranked = (
             select(
@@ -2326,6 +2358,16 @@ class ProfileRepository:
                     ],
                 )
                 .label("rn"),
+            )
+            .join(
+                ProxyModel,
+                ProxyModel.id == ProxyEgressObservationModel.proxy_id,
+            )
+            .where(
+                ProxyEgressObservationModel.endpoint_fingerprint
+                == ProxyModel.endpoint_fingerprint,
+                ProxyEgressObservationModel.credential_revision
+                == ProxyModel.credential_revision,
             )
             .subquery()
         )
@@ -2571,6 +2613,121 @@ class ProfileRepository:
             session.add(model)
         return observation
 
+    async def fail_latest_pending_observation(
+        self, proxy_id: str, *, error_code: str
+    ) -> bool:
+        """Append a terminal failed row only when the newest observation is
+        still pending.
+
+        Used by runtime probe failure/rejection paths: a result that already
+        reached ok/failed must never be overwritten by a later fallback
+        record.  Returns whether a pending row was converged.
+        """
+        now = utc_now_iso()
+        async with self._session_maker() as session, write_transaction(session):
+            proxy = await session.get(ProxyModel, proxy_id)
+            if proxy is None:
+                return False
+            stmt = (
+                select(ProxyEgressObservationModel)
+                .where(
+                    ProxyEgressObservationModel.proxy_id == proxy_id,
+                    ProxyEgressObservationModel.endpoint_fingerprint
+                    == proxy.endpoint_fingerprint,
+                    ProxyEgressObservationModel.credential_revision
+                    == proxy.credential_revision,
+                )
+                .order_by(
+                    ProxyEgressObservationModel.observed_at.desc(),
+                    ProxyEgressObservationModel.created_at.desc(),
+                    ProxyEgressObservationModel.id.desc(),
+                )
+                .limit(1)
+            )
+            row = (await session.execute(stmt)).scalar_one_or_none()
+            if row is None or row.status != "pending":
+                return False
+            session.add(
+                ProxyEgressObservationModel(
+                    id=str(uuid.uuid4()),
+                    proxy_id=row.proxy_id,
+                    endpoint_fingerprint=row.endpoint_fingerprint,
+                    credential_revision=row.credential_revision,
+                    perspective=row.perspective,
+                    source=row.source,
+                    status="failed",
+                    error_code=error_code,
+                    observed_at=now,
+                    created_at=now,
+                )
+            )
+        return True
+
+    async def converge_orphaned_pending_observations(
+        self, *, error_code: str = "probe_interrupted"
+    ) -> int:
+        """Append a terminal row for each proxy whose newest observation is
+        still pending (t118 AC-004).
+
+        Only the latest row per proxy is considered: an older pending row
+        followed by a terminal result is history, not an orphan, and must
+        not be resurrected as a late failure.  History stays append-only;
+        the pending row itself is never deleted or rewritten.
+        """
+        now = utc_now_iso()
+        ranked = (
+            select(
+                ProxyEgressObservationModel.id,
+                func.row_number()
+                .over(
+                    partition_by=ProxyEgressObservationModel.proxy_id,
+                    order_by=[
+                        ProxyEgressObservationModel.observed_at.desc(),
+                        ProxyEgressObservationModel.created_at.desc(),
+                        ProxyEgressObservationModel.id.desc(),
+                    ],
+                )
+                .label("rn"),
+            )
+            .join(ProxyModel, ProxyModel.id == ProxyEgressObservationModel.proxy_id)
+            .where(
+                ProxyEgressObservationModel.endpoint_fingerprint
+                == ProxyModel.endpoint_fingerprint,
+                ProxyEgressObservationModel.credential_revision
+                == ProxyModel.credential_revision,
+            )
+            .subquery()
+        )
+        latest = (
+            select(ProxyEgressObservationModel)
+            .join(ranked, ranked.c.id == ProxyEgressObservationModel.id)
+            .where(ranked.c.rn == 1)
+        )
+        converged = 0
+        async with self._session_maker() as session, write_transaction(session):
+            rows = (
+                await session.execute(
+                    latest.where(ProxyEgressObservationModel.status == "pending")
+                )
+            ).scalars().all()
+            for row in rows:
+                session.add(
+                    ProxyEgressObservationModel(
+                        id=str(uuid.uuid4()),
+                        proxy_id=row.proxy_id,
+                        endpoint_fingerprint=row.endpoint_fingerprint,
+                        credential_revision=row.credential_revision,
+                        perspective=row.perspective,
+                        source=row.source,
+                        status="failed",
+                        error_code=error_code,
+                        observed_at=now,
+                        created_at=now,
+                    )
+                )
+                converged += 1
+        return converged
+
     _SETTING_KEYS = {"theme": "ui.theme", "locale": "ui.locale"}
 
     async def get_settings(self) -> UserSettingsResponse:
@@ -2644,6 +2801,12 @@ class ProfileRepository:
         now = utc_now_iso()
         sig_hash = _hash_request("create_proxy", "", payload)
         pid = str(uuid.uuid4())
+        endpoint_fingerprint = ProxyEndpoint(
+            scheme=payload["scheme"],
+            host=payload["host"],
+            port=payload["port"],
+            username=payload.get("username"),
+        ).fingerprint
         audit_recorded = False
         try:
             async with self._session_maker() as session, write_transaction(session):
@@ -2661,10 +2824,13 @@ class ProfileRepository:
                         )
                     pid = audit.entity_id
                 model = ProxyModel(
-                    id=pid,
-                    created_at=now,
-                    updated_at=now,
-                    **payload,
+                    **{
+                        **payload,
+                        "id": pid,
+                        "created_at": now,
+                        "updated_at": now,
+                        "endpoint_fingerprint": endpoint_fingerprint,
+                    }
                 )
                 session.add(model)
                 if operation_id and not audit_recorded:
@@ -2782,6 +2948,12 @@ class ProfileRepository:
                 if password_supplied and patch.get("password") != old_password:
                     model.credential_revision += 1
                     connection_changed = True
+                model.endpoint_fingerprint = ProxyEndpoint(
+                    scheme=model.scheme,  # type: ignore[arg-type]
+                    host=model.host,
+                    port=model.port,
+                    username=model.username,
+                ).fingerprint
                 model.updated_at = now
 
                 versioned: list[str] = []
@@ -3117,16 +3289,39 @@ class ProfileRepository:
         """Converge all remaining pending members to failed and close a job.
 
         Used by the driver's fault path so no member stays pending forever.
+        The pending observation row recorded when each member started is
+        superseded by an appended failed row (history is append-only), so a
+        job-level failure is also a terminal *observation* state (t118
+        AC-004).
         """
         async with self._session_maker() as session, write_transaction(session):
             stmt = select(ProxyProbeJobMemberModel).where(
                 ProxyProbeJobMemberModel.job_id == job_id,
                 ProxyProbeJobMemberModel.state == "pending",
             )
-            for member in (await session.execute(stmt)).scalars().all():
+            pending_members = list(
+                (await session.execute(stmt)).scalars().all()
+            )
+            now = utc_now_iso()
+            for member in pending_members:
                 member.state = "failed"
                 member.error_code = "driver_interrupted"
-                member.observation_at = utc_now_iso()
+                member.observation_at = now
+                proxy = await session.get(ProxyModel, member.proxy_id)
+                if proxy is None:
+                    continue
+                session.add(
+                    ProxyEgressObservationModel(
+                        id=str(uuid.uuid4()),
+                        proxy_id=member.proxy_id,
+                        endpoint_fingerprint=proxy.endpoint_fingerprint,
+                        credential_revision=proxy.credential_revision,
+                        status="failed",
+                        error_code="driver_interrupted",
+                        observed_at=now,
+                        created_at=now,
+                    )
+                )
             job = await session.get(ProxyProbeJobModel, job_id)
             if job is not None:
                 job.completed = completed

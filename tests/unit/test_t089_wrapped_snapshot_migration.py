@@ -24,7 +24,7 @@ REVISION_0014_COMPENSATION = "e89a0014c001"
 REVISION_0015_PROBE = "f1a2b3c4d5e6"
 # t104 appends 0017 (managed extensions) after t103 (0016);
 # t105 appends 0018 (retire observation expiry).
-REVISION_HEAD = "a11500210001"
+REVISION_HEAD = "a11800220001"
 
 WIN_SET = "1" * 64
 MAC_SET = "2" * 64

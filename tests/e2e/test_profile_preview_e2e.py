@@ -206,6 +206,13 @@ async def test_whole_browser_preview_switches_tabs_and_preserves_http_contract(
                 f"/api/v1/profiles/{profile_id}/preview",
                 headers={"If-None-Match": etag},
             )
+            if cached.status_code == 200:
+                # Capture runs asynchronously; a frame committed between the
+                # ETag read and this request is a correct 200 with a new ETag.
+                cached = await api.get(
+                    f"/api/v1/profiles/{profile_id}/preview",
+                    headers={"If-None-Match": cached.headers["etag"]},
+                )
             assert cached.status_code == 304
             runtime = await api.get(f"/api/v1/profiles/{profile_id}/runtime")
             assert runtime.json()["preview_captured_at"]

@@ -1,7 +1,7 @@
 ---
 slug: webrtc_remote_display
 status: active
-tasks: [baseline, t004, t006, t007, t014, t015, t019, t022, t023, t024, t026, t043, t039, t042, t054, t058, t061, t064, t063, t069, t097, t102, t108]
+tasks: [baseline, t004, t006, t007, t014, t015, t019, t022, t023, t024, t026, t043, t039, t042, t054, t058, t061, t064, t063, t069, t097, t102, t108, t117]
 ---
 # 需求规范：WebRTC 远程画面传输与输入
 
@@ -115,3 +115,9 @@ Stream 只访问对应 Profile 的 X11、Xauthority、Pulse 和媒体网络，�
 ## viewer 身份单一通道（t069）
 
 - selkies 查看器身份只有一个文档化来源：宿主页生成的 iframe URL 查询参数 `profileId`。entry 缺失/为空即抛错；未文档化的 `profile_id` 参数出现即抛错；适配器安装要求非空安装期 id，检测到 `__CBROWSER_PROFILE_ID__` 全局注入即拒绝；WebSocket 信令 shim 只用安装期 id，不再回读页面 URL 或全局变量，不存在 "default" 身份。
+
+## 按需媒体消费者与零 Viewer 证明（t117）
+
+- 媒体按需拉起的消费者来自 Gateway 权威快照：active viewer sockets、handshaking、foreground/agent 可见性；无 Stream/Agent 的纯浏览器也必须有可查询的零 Viewer 证明。Supervisor 不使用单个 `active=False` 或本地缓存猜测作为零证明，控制通道失败/未知时保留消费者。
+- Stream 拉起失败受统一预算和退避约束；媒体网缺失、漂移或 Gateway 未附着时先修复拓扑，修复不单独消耗 Stream 启动预算。无 Viewer 时在扫描周期内修复拓扑但不创建 Stream、不重启 Browser。
+- 真实栈首帧口径：按需首帧以合法 Viewer 需求被接受为起点、`framesDecoded >= 1` 为终点，3 次样本中位数不超过 5.0 秒；休眠唤醒全链路中位数不超过 20.0 秒（2026-12-01 用户确认，p189）；故障注入到首帧单次不超过 20.0 秒。每次需求只创建一个 Stream，Browser 实例/PID 与 IPC/X11/Pulse 通道保持。

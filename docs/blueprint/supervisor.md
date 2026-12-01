@@ -110,3 +110,7 @@ Supervisor 消费的跨服务规则全部来自中立包 `cbrowser/shared/`：Ga
 ## 最小批量状态协调与健康责任（t083）
 
 Supervisor 对 API 意愿的唯一视图是最小批量状态协议（ADR 040）：`SupervisorStateCache` 以 30 秒兜底批量快照（键集分批、单飞、有界退避）+ API 推送的 StateChangeNotice（epoch + state_revision 双围栏）维护本地缓存；recovery 每秒 tick、周期 reconcile、readiness 与 control 操作（start 意图校验、status 读取）全部只读缓存，稳态 tick 零 HTTP。缓存权威 = 完整快照存在且最近成功接触在 40 秒窗口内；权威外协调暂停、readiness 显式未就绪（`api_state_unknown`），不撕容器、不猜状态。Profile 在权威快照中缺失即已删除，走孤儿沙箱清理；权威外缺失只保留并做媒体附着恢复。Supervisor 自身写（bind/observed/desired-state）成功后标记本地写失效，下一次读取先重同步，避免读到自己写前的一致性假象。健康观察归控制组件自身：Supervisor 观察 API/Gateway（状态快照与既有客户端），API coordinator 观察 Supervisor；Compose 不再有 Docker healthcheck，deploy 以 `scripts/service_readiness_probe.py` 在单一截止时间内确认三服务 readiness，未知即未就绪。
+
+## 内部 stop 操作日志（t118）
+
+- 内部 `reconcile_stop:` / `reconcile_normal_exit:` / `retry_cleanup:` 与用户可重放操作分离保留；内部记录按 Profile/全局上界回收，保留期内同 ID 同结果，过期旧请求不触碰新实例。

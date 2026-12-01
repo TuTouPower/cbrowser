@@ -68,11 +68,12 @@ Supervisor 经内部网络调用 Gateway 控制端点（使用 `CBROWSER_GATEWAY
 |端点|方法|说明|错误码|
 |---|---|---|---|
 |`/gateway/v1/internal/profiles/{profile_id}/visibility`|GET|返回 Agent 最近上报的前台状态|401（未授权）、503（Agent离线或尚未上报）、409（实例不符）|
+|`/gateway/v1/internal/profiles/{profile_id}/presence`|GET|返回 Viewer socket/握手计数与 Agent 存在性；无 Agent/Stream 时也可为零 Viewer 证明（t117）|401（未授权）、409（实例不符）|
 |`/gateway/v1/internal/profiles/{profile_id}/registration`|GET|返回注册状态、Agent/Gateway build 标识与最近一次结构化拒绝（t026）|401（未授权）|
 |`/gateway/v1/internal/profiles/{profile_id}/quota`|POST|转发帧率配额 `max_fps_cap` 给 Agent|400（body/配额非法）、401（未授权）、503（Agent离线）、409（实例不符）|
 |`/gateway/v1/internal/profiles/{profile_id}/disconnect`|POST|关闭该 Profile 全部 Viewer 连接并通知 Agent|400（body 非法）、401（未授权）、503（Agent离线）、409（实例不符）|
 
-`disconnect` 只断开 Viewer 连接，保持 Agent 注册 WebSocket 存活。 断开按目标逐个隔离处理：单个 Viewer 关闭失败不跳过其余目标，Agent 通知失败在全部目标处理完后明确返回 503；`quota` 向 Agent 发送失败同样明确 503，不再冒泡未处理 500。三条控制端点的可用性与实例围栏共用同一判定（`supervisor_fence_failure`）。
+`disconnect` 只断开 Viewer 连接，保持 Agent 注册 WebSocket 存活。 断开按目标逐个隔离处理：单个 Viewer 关闭失败不跳过其余目标，Agent 通知失败在全部目标处理完后明确返回 503；`quota` 向 Agent 发送失败同样明确 503，不再冒泡未处理 500。控制端点的可用性与实例围栏共用同一判定（`supervisor_fence_failure`）；`presence` 仅接受可选的实例 fence，不要求 Agent 已上报。
 
 ## 配置项清单
 

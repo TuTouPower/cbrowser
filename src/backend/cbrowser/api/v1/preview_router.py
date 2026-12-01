@@ -55,9 +55,13 @@ async def get_preview(
         raise HTTPException(status_code=404, detail=_NOT_FOUND)
     if not policy_row[0]:
         raise HTTPException(status_code=404, detail=_NOT_FOUND)
+    if hasattr(service, "note_consumer_demand"):
+        await service.note_consumer_demand(profile_id)
     coordinator = getattr(request.app.state, "coordinator", None)
     if coordinator is not None and hasattr(coordinator, "set_preview_interest"):
-        await coordinator.set_preview_interest(profile_id, active=True)
+        await coordinator.set_preview_interest(
+            profile_id, active=True, observer_id=session.id
+        )
     epoch = policy_row[1]
     directory = service.get_preview_dir(profile_id)
     if directory is None:
@@ -108,12 +112,15 @@ async def update_preview_interest(
     enabled = bool(policy_row[0])
     # Explicit capture_preview=False always overrides preview interest.
     effective_active = bool(payload.active and enabled)
+    if effective_active and hasattr(service, "note_consumer_demand"):
+        await service.note_consumer_demand(profile_id)
     coordinator = getattr(request.app.state, "coordinator", None)
     if coordinator is not None and hasattr(coordinator, "set_preview_interest"):
         await coordinator.set_preview_interest(
             profile_id,
             active=effective_active,
             ttl_seconds=payload.ttl_seconds,
+            observer_id=session.id,
         )
     return PreviewInterestResponse(
         profile_id=profile_id,
@@ -138,7 +145,9 @@ async def release_preview_interest(
         raise HTTPException(status_code=404, detail=_NOT_FOUND)
     coordinator = getattr(request.app.state, "coordinator", None)
     if coordinator is not None and hasattr(coordinator, "set_preview_interest"):
-        await coordinator.set_preview_interest(profile_id, active=False)
+        await coordinator.set_preview_interest(
+            profile_id, active=False, observer_id=session.id
+        )
     return PreviewInterestResponse(
         profile_id=profile_id,
         active=False,

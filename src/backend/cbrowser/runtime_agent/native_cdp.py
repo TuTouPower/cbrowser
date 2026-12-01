@@ -18,6 +18,8 @@ import logging
 import os
 import signal
 import subprocess
+import time
+from collections import OrderedDict
 from dataclasses import dataclass
 from typing import Any
 
@@ -25,6 +27,18 @@ import websockets
 from cloakbrowser.browser import _denial_license_error
 
 logger = logging.getLogger("cbrowser.runtime_agent.native_cdp")
+
+# The CDP Fetch domain has no request-finished event: authRequired and
+# requestPaused are the only request events (Chromium 146). Auth state is
+# therefore removed by the explicit terminal signals we do receive
+# (requestPaused after auth, a repeated auth challenge, target destroy or
+# detach) and is additionally bounded/TTL-expired so a request without a
+# follow-up event cannot grow the set forever.
+_AUTH_ATTEMPT_MAX = 1024
+_AUTH_CANCELLED_MAX = 256
+_AUTH_STATE_TTL_SECONDS = 300.0
+_SESSION_TOMBSTONE_MAX = 1024
+_SESSION_TOMBSTONE_TTL_SECONDS = 300.0
 
 
 @dataclass
@@ -244,7 +258,12 @@ class NativeCdpContext:
         self._pending: dict[int, asyncio.Future[dict[str, Any]]] = {}
         self._pages: list[NativeCdpPage] = []
         self._attached_sessions: set[str] = set()
-        self._auth_attempted: set[str] = set()
+        self._fetch_enabled: set[str] = set()
+        self._session_targets: dict[str, str] = {}
+        self._dead_sessions: OrderedDict[str, float] = OrderedDict()
+        self._dead_targets: OrderedDict[str, float] = OrderedDict()
+        self._auth_attempted: OrderedDict[tuple[str, str], float] = OrderedDict()
+        self._auth_cancelled: OrderedDict[tuple[str, str], float] = OrderedDict()
         self._background_tasks: set[asyncio.Task[Any]] = set()
         self._recv_task: asyncio.Task[None] = asyncio.create_task(
             self._recv_loop(), name="native_cdp_recv"
@@ -254,8 +273,89 @@ class NativeCdpContext:
     def pages(self) -> list[NativeCdpPage]:
         return list(self._pages)
 
+    def _prune_dead_state(self, now: float) -> None:
+        for store in (self._dead_sessions, self._dead_targets):
+            expired = [key for key, deadline in store.items() if deadline <= now]
+            for key in expired:
+                store.pop(key, None)
+            while len(store) > _SESSION_TOMBSTONE_MAX:
+                store.popitem(last=False)
+
+    def _mark_dead(
+        self,
+        *,
+        session_id: str | None = None,
+        target_id: str | None = None,
+    ) -> None:
+        now = time.monotonic()
+        if session_id is not None:
+            self._dead_sessions[session_id] = now + _SESSION_TOMBSTONE_TTL_SECONDS
+            self._dead_sessions.move_to_end(session_id)
+        if target_id is not None:
+            self._dead_targets[target_id] = now + _SESSION_TOMBSTONE_TTL_SECONDS
+            self._dead_targets.move_to_end(target_id)
+        self._prune_dead_state(now)
+
+    def _forget_session(
+        self, session_id: str, *, dead: bool = False
+    ) -> None:
+        self._attached_sessions.discard(session_id)
+        self._fetch_enabled.discard(session_id)
+        self._session_targets.pop(session_id, None)
+        for store in (self._auth_attempted, self._auth_cancelled):
+            for state_key in [key for key in store if key[0] == session_id]:
+                store.pop(state_key, None)
+        if dead:
+            self._mark_dead(session_id=session_id)
+
     def _remove_page(self, target_id: str) -> None:
+        removed = [p for p in self._pages if p._target == target_id]
         self._pages = [p for p in self._pages if p._target != target_id]
+        for page in removed:
+            self._forget_session(page._session, dead=True)
+        for session_id, mapped_target in list(self._session_targets.items()):
+            if mapped_target == target_id:
+                self._forget_session(session_id, dead=True)
+        self._mark_dead(target_id=target_id)
+
+    def _detach_session(self, session_id: str) -> None:
+        self._pages = [p for p in self._pages if p._session != session_id]
+        self._forget_session(session_id, dead=True)
+
+    def _track_session(
+        self,
+        session_id: str,
+        target_id: str | None = None,
+        *,
+        allow_revive: bool = False,
+    ) -> bool:
+        now = time.monotonic()
+        self._prune_dead_state(now)
+        if allow_revive:
+            self._dead_sessions.pop(session_id, None)
+            if target_id is not None:
+                self._dead_targets.pop(target_id, None)
+        if session_id in self._dead_sessions:
+            return False
+        if target_id is not None and target_id in self._dead_targets:
+            return False
+        self._attached_sessions.add(session_id)
+        if target_id is not None:
+            self._session_targets[session_id] = target_id
+        return True
+
+    def _prune_auth_state(self, now: float) -> None:
+        for store, limit in (
+            (self._auth_attempted, _AUTH_ATTEMPT_MAX),
+            (self._auth_cancelled, _AUTH_CANCELLED_MAX),
+        ):
+            expired = [
+                state_key for state_key, deadline in store.items() if deadline <= now
+            ]
+            for state_key in expired:
+                store.pop(state_key, None)
+            while len(store) > limit:
+                store.popitem(last=False)
 
     def _check_license_denial(self) -> None:
         if self._denial_path:
@@ -284,13 +384,21 @@ class NativeCdpContext:
         session_id = attached["sessionId"]
         page = NativeCdpPage(self, session_id, target_id)
         self._pages.append(page)
+        # An explicit attach command is authoritative: Chrome never reuses a
+        # target/session id, but tests and reconnect paths may model reuse.
+        # Late auto-attach events still cannot revive a retired session.
+        self._track_session(session_id, target_id, allow_revive=True)
         await self._enable_proxy_fetch(session_id)
         return page
 
     async def _enable_proxy_fetch(self, session_id: str) -> None:
-        if self._proxy_auth is None or session_id in self._attached_sessions:
+        if self._proxy_auth is None:
             return
-        self._attached_sessions.add(session_id)
+        if session_id not in self._attached_sessions:
+            return
+        if session_id in self._fetch_enabled:
+            return
+        self._fetch_enabled.add(session_id)
         with contextlib.suppress(Exception):
             await self._send(
                 "Fetch.enable",
@@ -307,25 +415,47 @@ class NativeCdpContext:
             if isinstance(target_id, str):
                 self._remove_page(target_id)
             return
+        if method == "Target.detachedFromTarget":
+            detached_id = params.get("sessionId")
+            if isinstance(detached_id, str):
+                self._detach_session(detached_id)
+            return
         if self._proxy_auth is None:
             return
         if method == "Target.attachedToTarget":
             sid = params.get("sessionId")
-            if isinstance(sid, str):
+            target_id = (params.get("targetInfo") or {}).get("targetId")
+            if isinstance(sid, str) and self._track_session(
+                sid, target_id if isinstance(target_id, str) else None
+            ):
                 await self._enable_proxy_fetch(sid)
         elif method == "Fetch.authRequired":
             request_id = params.get("requestId")
             if isinstance(request_id, str) and isinstance(session_id, str):
-                if request_id in self._auth_attempted:
+                if session_id not in self._attached_sessions:
+                    return
+                now = time.monotonic()
+                state_key = (session_id, request_id)
+                self._prune_auth_state(now)
+                if state_key in self._auth_cancelled:
+                    self._auth_cancelled[state_key] = now + _AUTH_STATE_TTL_SECONDS
+                    self._auth_cancelled.move_to_end(state_key)
+                    auth_response = {"response": "CancelAuth"}
+                elif state_key in self._auth_attempted:
+                    self._auth_attempted.pop(state_key, None)
+                    self._auth_cancelled[state_key] = now + _AUTH_STATE_TTL_SECONDS
+                    self._auth_cancelled.move_to_end(state_key)
                     auth_response = {"response": "CancelAuth"}
                 else:
-                    self._auth_attempted.add(request_id)
+                    self._auth_attempted[state_key] = now + _AUTH_STATE_TTL_SECONDS
+                    self._auth_attempted.move_to_end(state_key)
                     username, password = self._proxy_auth
                     auth_response = {
                         "response": "ProvideCredentials",
                         "username": username,
                         "password": password,
                     }
+                self._prune_auth_state(now)
                 with contextlib.suppress(Exception):
                     await self._send(
                         "Fetch.continueWithAuth",
@@ -335,6 +465,15 @@ class NativeCdpContext:
         elif method == "Fetch.requestPaused":
             request_id = params.get("requestId")
             if isinstance(request_id, str) and isinstance(session_id, str):
+                if session_id not in self._attached_sessions:
+                    return
+                state_key = (session_id, request_id)
+                if state_key in self._auth_attempted:
+                    now = time.monotonic()
+                    self._auth_attempted.pop(state_key, None)
+                    self._auth_cancelled[state_key] = now + _AUTH_STATE_TTL_SECONDS
+                    self._auth_cancelled.move_to_end(state_key)
+                    self._prune_auth_state(now)
                 with contextlib.suppress(Exception):
                     await self._send(
                         "Fetch.continueRequest",
@@ -365,6 +504,22 @@ class NativeCdpContext:
                         target_id = params.get("targetId")
                         if isinstance(target_id, str):
                             self._remove_page(target_id)
+                    elif method == "Target.detachedFromTarget":
+                        detached_id = params.get("sessionId")
+                        if isinstance(detached_id, str):
+                            self._detach_session(detached_id)
+                    elif (
+                        method == "Target.attachedToTarget"
+                        and self._proxy_auth is not None
+                    ):
+                        sid = params.get("sessionId")
+                        target_id = (params.get("targetInfo") or {}).get("targetId")
+                        if isinstance(sid, str) and self._track_session(
+                            sid, target_id if isinstance(target_id, str) else None
+                        ):
+                            task = asyncio.create_task(self._handle_event(payload))
+                            self._background_tasks.add(task)
+                            task.add_done_callback(self._background_tasks.discard)
                     elif self._proxy_auth is not None:
                         task = asyncio.create_task(self._handle_event(payload))
                         self._background_tasks.add(task)

@@ -167,23 +167,50 @@ describe("AppLayout shell contract (t036+)", () => {
     );
   });
 
-  it("surfaces coordinator banner from the alerts read model", async () => {
+  it("surfaces the authoritative runtime failure banner and clears it with the alert", async () => {
     const view = renderShell();
     await waitFor(() =>
       expect(view.client.profiles.getRuntimeAlerts).toHaveBeenCalledTimes(1),
     );
 
-    // t098 AC-003: the banner reads the compact alerts cache, which
-    // the SSE sync invalidates whenever an event changes a profile's
-    // coordinator error.
+    // t098: the banner reads the compact alerts cache, which the SSE
+    // sync invalidates whenever a profile's runtime error changes.
+    // t118 AC-008: the alert carries the runtime row's authoritative
+    // start-failure message, not a transport/coordinator error.
     act(() => {
       view.queryClient.setQueryData(profileKeys.runtimeAlerts(), {
-        entries: [alertFor("p1", "coordinator unreachable")],
+        entries: [alertFor("p1", "Runtime start failed; retry required")],
       });
     });
-    const banner = await view.findByTestId("runtime-coordinator-error");
+    const banner = await view.findByTestId("runtime-error");
     expect(banner).toHaveAttribute("role", "alert");
-    expect(banner).toHaveTextContent("coordinator unreachable");
+    expect(banner).toHaveTextContent("Runtime start failed; retry required");
+    expect(banner).not.toHaveTextContent("coordination");
+
+    // New intent or convergence settles the runtime error upstream; the
+    // alerts model drops the entry and the banner disappears.
+    act(() => {
+      view.queryClient.setQueryData(profileKeys.runtimeAlerts(), { entries: [] });
+    });
+    await waitFor(() =>
+      expect(view.queryByTestId("runtime-error")).not.toBeInTheDocument(),
+    );
+  });
+
+  it("renders a convergence timeout with its own authoritative label", async () => {
+    const view = renderShell();
+    await waitFor(() =>
+      expect(view.client.profiles.getRuntimeAlerts).toHaveBeenCalledTimes(1),
+    );
+
+    act(() => {
+      view.queryClient.setQueryData(profileKeys.runtimeAlerts(), {
+        entries: [alertFor("p1", "Runtime convergence deadline exceeded")],
+      });
+    });
+    const banner = await view.findByTestId("runtime-error");
+    expect(banner).toHaveTextContent("Runtime convergence timed out");
+    expect(banner).not.toHaveTextContent("Runtime start failed");
   });
 
   it("opens the settings wide dialog from the sidebar footer without navigating", async () => {

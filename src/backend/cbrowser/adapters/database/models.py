@@ -54,6 +54,12 @@ class ProxyModel(Base):
     credential_revision: Mapped[int] = mapped_column(
         Integer, default=1, nullable=False
     )
+    # t118: endpoint identity for observation currency; scheme/host/port/
+    # username change it, a password rotation only advances the credential
+    # revision.
+    endpoint_fingerprint: Mapped[str] = mapped_column(
+        String(64), default="", nullable=False
+    )
     region_label: Mapped[str | None] = mapped_column(String(255), nullable=True)
     notes: Mapped[str | None] = mapped_column(Text, nullable=True)
     created_at: Mapped[str] = mapped_column(

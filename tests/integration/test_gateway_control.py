@@ -138,6 +138,14 @@ async def test_t113_supervisor_control_auth_fence_quota_visibility_and_viewer_so
             await client.has_foreground_viewers(profile_id, instance_id)
         assert exc_info.value.response.status_code == 503
 
+        # Presence is authoritative even before any Agent/Stream exists; this
+        # is the zero-viewer proof a pure-browser runtime needs.
+        presence = await client.viewer_presence(profile_id)
+        assert presence.active_viewer_sockets == 0
+        assert presence.handshaking == 0
+        assert presence.foreground is False
+        assert presence.agent_present is False
+
         harness.api_service.set_profile_runtime(profile_id, instance_id, "running")
         ws_agent, session_id = await _register_agent(
             session, harness, profile_id, instance_id
@@ -159,6 +167,14 @@ async def test_t113_supervisor_control_auth_fence_quota_visibility_and_viewer_so
         assert exc_info.value.response.status_code == 409
 
         await _report(ws_agent, profile_id, instance_id, session_id, _beat(1, True))
+        presence = await client.viewer_presence(profile_id)
+        assert presence.agent_present is True
+        assert presence.foreground is True
+        fenced = await client.viewer_presence(profile_id, instance_id)
+        assert fenced.agent_present is True
+        with pytest.raises(httpx.HTTPStatusError) as exc_info:
+            await client.viewer_presence(profile_id, wrong_instance_id)
+        assert exc_info.value.response.status_code == 409
         body = await _visibility_json(
             harness, profile_id, instance_id, {"unpaused_video_consumers": 1}
         )

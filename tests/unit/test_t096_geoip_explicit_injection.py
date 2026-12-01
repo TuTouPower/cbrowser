@@ -183,13 +183,16 @@ def test_geoip_reader_is_mmap_singleton_per_file_identity(real_mmdb) -> None:
     """t113 AC-010: repeated queries reuse one Reader per mmdb identity."""
     import cbrowser.shared.egress as egress
 
-    egress._GEOIP_READERS.clear()
-    lookup = egress.GeoIpLookup(db_path=real_mmdb)
-    first = lookup._reader()
-    second = lookup._reader()
-    third = egress.GeoIpLookup(db_path=real_mmdb)._reader()
-    assert first is second is third
-    assert len(egress._GEOIP_READERS) == 1
+    egress._reset_geoip_reader_cache()
+    try:
+        lookup = egress.GeoIpLookup(db_path=real_mmdb)
+        with lookup._acquire_reader() as first:
+            with lookup._acquire_reader() as second:
+                with egress.GeoIpLookup(db_path=real_mmdb)._acquire_reader() as third:
+                    assert first is second is third
+        assert len(egress._GEOIP_READERS) == 1
+    finally:
+        egress._reset_geoip_reader_cache()
 
 
 def test_t113_malloc_arena_configured_for_python_services():

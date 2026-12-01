@@ -223,6 +223,9 @@ def create_gateway_app(
     viewers: dict[str, ViewerEntry] = {}
     handshaking_counts: dict[str, int] = {}
     media_demand_active: set[str] = set()
+    # A new Gateway process must not be mistaken for a stable zero-viewer
+    # proof after a restart.
+    gateway_epoch = uuid.uuid4().hex
 
     async def _release_viewer_media_if_idle(profile_id: str) -> None:
         if (
@@ -363,6 +366,58 @@ def create_gateway_app(
                 "unpaused_video_consumers": agent.unpaused_video_consumers,
                 "capture_running": agent.capture_running,
                 "active_viewer_sockets": active_viewer_sockets,
+            }
+        )
+
+    async def handle_supervisor_presence(request: web.Request) -> web.Response:
+        """Authoritative viewer/handshake presence for zero-proof decisions.
+
+        Unlike the visibility route this does not require an Agent health
+        report; a pure-browser Profile with no Stream must still prove it has
+        no viewers so the Supervisor can release stale consumer demand.
+        """
+        auth_err = _check_supervisor_auth(request)
+        if auth_err:
+            return auth_err
+        profile_id = request.match_info["profile_id"]
+        runtime_instance_id = request.query.get("runtime_instance_id")
+        agent = registry.get(profile_id)
+        if (
+            runtime_instance_id
+            and agent is not None
+            and agent.instance_id != runtime_instance_id
+        ):
+            return _error_response(
+                409,
+                "instance_mismatch",
+                "Presence query targets a different runtime instance",
+            )
+        if runtime_instance_id and agent is not None:
+            active_viewer_sockets = sum(
+                1
+                for v in viewers.values()
+                if v.profile_id == profile_id
+                and v.agent_session_id == agent.agent_session_id
+            )
+        else:
+            # No Agent (pure browser) or no instance fence: count all sockets
+            # fail-safe. A stale socket must never look like zero viewers.
+            active_viewer_sockets = sum(
+                1 for v in viewers.values() if v.profile_id == profile_id
+            )
+        handshaking_count = handshaking_counts.get(profile_id, 0)
+        foreground = bool(
+            agent is not None
+            and agent.unpaused_video_consumers is not None
+            and agent.unpaused_video_consumers > 0
+        )
+        return web.json_response(
+            {
+                "active_viewer_sockets": active_viewer_sockets,
+                "handshaking_count": handshaking_count,
+                "has_foreground_viewers": foreground,
+                "agent_present": agent is not None and not agent.ws.closed,
+                "gateway_epoch": gateway_epoch,
             }
         )
 
@@ -1017,6 +1072,10 @@ def create_gateway_app(
     app.router.add_get(
         "/gateway/v1/internal/profiles/{profile_id}/visibility",
         handle_supervisor_visibility,
+    )
+    app.router.add_get(
+        "/gateway/v1/internal/profiles/{profile_id}/presence",
+        handle_supervisor_presence,
     )
     app.router.add_get(
         "/gateway/v1/internal/profiles/{profile_id}/registration",

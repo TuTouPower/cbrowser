@@ -71,6 +71,7 @@ logger = logging.getLogger("cbrowser.supervisor.control_server")
 class _PreviewInterestPayload(BaseModel):
     model_config = ConfigDict(extra="forbid")
     active: bool = True
+    ttl_seconds: float | None = None
 
 
 class _ConsumerDemandPayload(BaseModel):
@@ -338,8 +339,14 @@ def create_control_app(
         profile_id: str, req: _PreviewInterestPayload
     ):
         if hasattr(core, "set_preview_interest"):
-            await core.set_preview_interest(profile_id, bool(req.active))
-        return {"profile_id": profile_id, "active": bool(req.active)}
+            await core.set_preview_interest(
+                profile_id, bool(req.active), req.ttl_seconds
+            )
+        return {
+            "profile_id": profile_id,
+            "active": bool(req.active),
+            "ttl_seconds": req.ttl_seconds,
+        }
 
     @app.post(
         "/supervisor/v1/profiles/{profile_id}/consumer-demand",

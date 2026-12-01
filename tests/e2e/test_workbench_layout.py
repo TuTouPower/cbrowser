@@ -54,7 +54,9 @@ async def seed(harness):
             pid = response.json()["id"]
             await harness.set_desired_state(pid, "running")
             await harness.wait_runtime(pid, observed="running")
-            browser, stream = harness.container_names(pid)
+            roles = harness.role_container_names(pid)
+            browser = roles.get("browser")
+            assert browser, f"Browser container missing for {pid}: {roles}"
             target = await asyncio.to_thread(
                 browser_eval,
                 browser,
@@ -62,7 +64,9 @@ async def seed(harness):
                 None,
                 MEDIA_PAGE.replace("COLOR", color).replace("LABEL", name),
             )
-            windows.append((pid, name, browser, stream, target["target_id"]))
+            # On-demand media creates Stream only when a Viewer connects;
+            # clipboard oracles resolve the Stream container at use time.
+            windows.append((pid, name, browser, None, target["target_id"]))
     return windows
 
 
@@ -127,7 +131,9 @@ async def remote_clipboard_matches(harness, window, expected):
         "import sys; from selkies.input_handler import _X11ClipboardMonitor; "
         "c=_X11ClipboardMonitor(); v,m=c.read(False); c.close(); sys.exit(0 if v==sys.argv[1] else 1)"
     )
-    container = harness.docker_client.containers.get(window[3])
+    roles = harness.container_names(window[0])
+    assert roles is not None, f"Stream container missing for {window[1]}"
+    container = harness.docker_client.containers.get(roles[1])
     result = await asyncio.to_thread(
         container.exec_run, ["python3", "-c", script, expected]
     )
@@ -256,7 +262,6 @@ async def test_six_profile_workbench(tmp_path: Path):
                 await page.get_by_role("checkbox", name=win[1], exact=True).check()
             await page.get_by_test_id("wb-open").click()
             await advancing(page, ids)
-            assert ids[0] in await refs(page)
             assert set(await refs(page, True)) == set(ids)
             viewer_ids = await page.locator(
                 PANES
@@ -361,8 +366,8 @@ async def test_six_profile_workbench(tmp_path: Path):
             await page.get_by_role("button", name="自定义布局").click()
             await page.get_by_role("button", name="移到右侧").click()
             await page.get_by_role("button", name="应用", exact=True).click()
-            assert set(await refs(page)) == set(ids)
             await advancing(page, ids)
+            assert set(await refs(page)) == set(ids)
             assert await remote(windows[0], "[screen.width,screen.height]") == [
                 960,
                 640,

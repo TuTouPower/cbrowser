@@ -7552,6 +7552,22 @@
               ],
               "title": "X-Cbrowser-Expected-Intent-Generation"
             }
+          },
+          {
+            "name": "X-Cbrowser-Idle-Decision-At",
+            "in": "header",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "X-Cbrowser-Idle-Decision-At"
+            }
           }
         ],
         "requestBody": {

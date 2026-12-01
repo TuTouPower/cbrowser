@@ -17,7 +17,7 @@
 
 - **消费者需求单一模型**：Viewer、握手、自动化、预览四类需求统一进入一个权威消费者投影；所有释放事件必须可幂等地清除对应信号；未知信号按「有消费者」处理；空闲休眠只消费该投影。Gateway 必须提供「零 Viewer」证明（无 active viewer socket、无 handshaking、无前台/后台观看者），Supervisor 以实例/事件代次栅栏接受该证明；控制通道失败时保留重投入口，迟到释放/轮询不得覆盖新连接。
 - **按需 Stream 单一收敛路径**：所有按需拉起、重建、媒体拓扑修复、空闲回收共享同一 singleflight、预算与退避；明确哪些动作扣预算、修网与建 Stream 是否同一次尝试、退避到期如何续跑。启动 Stream 前检查并修复媒体网与 Gateway 固定端点；纯浏览器空闲态也必须持续检测媒体拓扑漂移并在下一次扫描周期内收敛，而不是只在 Stream 存在或 Viewer 到达时才检查。
-- **预览策略与订阅分离**：持久策略（DB `capture_preview`/epoch + 实例绑定 policy 文件）与有限期订阅兴趣分别表达；API 重启、投递过期、下游不可达、提交后落盘失败、旧 epoch/旧实例迟到都要按权威状态重新收敛；Agent 必须以当前实例策略为准，不允许旧内存 policy 覆盖新 epoch；多个预览观察者的释放聚合为 Profile 级兴趣的最终解除。
+- **预览策略与订阅分离**：持久策略（DB `capture_preview`/epoch + 实例绑定 policy 文件）与有限期订阅兴趣分别表达；API 重启、投递过期、下游不可达、提交后落盘失败、旧 epoch/旧实例迟到都要按权威状态重新收敛；Agent 必须以当前实例策略为准，不允许旧内存 policy 覆盖新 epoch；预览兴趣按观察者（用户会话）独立持有有限期租约，单个释放/过期不影响其他观察者，最后一个归零才释放 Profile 级兴趣。
 - **休眠意图栅栏**：idle_sleep 写入必须携带并校验权威 intent generation；同代次且状态缓存权威、满足空闲阈值时允许休眠（包括手动启动的 Profile）；状态缓存不权威、代次缺失/陈旧时不得休眠；Repository 对缺失或不匹配栅栏的 idle_sleep 必须 no-op；手动启动/停止始终优先。wake 写入路径同样按代次围栏。
 - 补充覆盖失败、重启、迟到事件、竞态、代次隔离的单元、集成与真实栈验收测试。
 
@@ -37,14 +37,14 @@
 
 <!-- /规范 -->
 
-- [ ] AC-001：最后一个合法 Viewer 断开，并且 Gateway 以实例/事件围栏证明「零 Viewer」（无 active viewer socket、无 handshaking、无前台/后台观看者）后，Supervisor 接受释放并立刻清除 `handshaking` 与媒体需求；即使 Stream 容器不存在或 Agent 未注册也同样生效。visibility 返回 503/timeout、Release 投递失败或 Gateway 重启不得被当作零 Viewer；控制通道恢复后必须重投/重建证明，迟到 Release 或迟到轮询结果不得清除新连接、新握手或新代次的消费者状态。释放被接受且无任何消费者后，Browser 保留到阈值，随后可进入空闲休眠；仅自动化/预览存在时保留 Browser 但不拉起 Stream。
-- [ ] AC-002：同一实例的全部按需路径共享一份有界预算与退避：一次 Stream 启动尝试（包括拓扑修复后立即启动）扣一次额度；媒体拓扑修复本身和空闲回收不单独扣额度；并发入口共用同一额度。三次失败后进入等待，修复前置条件恢复后无需重启 Supervisor、在约定退避点自动成功；永久冲突只得出稳定失败状态。既有 Gateway 瞬断恢复宽限和协议拒绝分支不得被预算规则破坏；首次带需求启动、always-on 和停机清理的归属必须在实现笔记中明确并测试。
-- [ ] AC-003：无 Viewer 的纯浏览器 Profile 在媒体网缺失、配置漂移或 Gateway 固定端点未附着时，Supervisor 在下一次周期性扫描内（不晚于 30 秒）检测并修复拓扑；修复过程不拉起 Stream、不重启 Browser、不改变 Browser PID，网络回到合规固定端点。未知端点、同名外部网络、固定 IP 被占用时保持拒绝/隔离语义，不静默重编号。
-- [ ] [deploy] AC-004：在真实 Docker/Chrome 拓扑中分别注入媒体网缺失、受管网配置漂移和 Gateway 未附着，先证明材料故障确实发生，再验证系统自动修复并完成一次按需 Stream 拉起。按需首帧以 Viewer 合法需求被接受为起点、`framesDecoded >= 1` 为终点，3 次样本中位数 ≤ 5.0 秒；休眠唤醒全链路中位数 ≤ 15.0 秒；故障注入到首帧的单次端到端时延 ≤ 20.0 秒（沿用既有 t113 E2E 重连阈值）。每次需求只创建一个 Stream，固定端点正确，Browser 实例/PID 与 IPC/X11/Pulse 通道不变；失败时保留可观测失败状态，不以无限拉起或桩结果替代。
-- [ ] AC-005：预览策略以 DB 中的 `capture_preview`/epoch 与实例绑定 policy 文件为权威；API 重启或投递过期后从权威状态重建/重取策略，Agent 使用当前 epoch，不继续使用旧内存 policy。DB 已提交但 policy 文件落盘失败、投递过期、下游不可达、旧 epoch/旧实例迟到时，系统分别恢复当前策略或明确失败；关闭预览必须停止捕获并清帧，旧事件不得复活。预览兴趣是独立的有限期租约：API 重启不假定未过期兴趣仍有效，Supervisor 按绝对租约到期清除；最后一个观察者释放或租约过期后兴趣归零，合法新预览请求重新建立租约并在当前实例恢复捕获；多个观察者中单个释放不得提前清除其它观察者的兴趣。
-- [ ] AC-006：同一权威代次、状态缓存权威、无消费者且达到空闲阈值的 idle_sleep 可以把手动启动的 Profile 从 running 转为 idle_sleep/stopped；缺失/陈旧 `expected_intent_generation` 不产生状态变更（内部接口返回 HTTP 200 且状态不变，公开 desired-state 仍保持 202 契约）。新 manual start/stop 代次高于旧休眠决策时旧决策必须 no-op；休眠 RPC 在途时新消费者到达不得写 stopped；旧 wake 在新 manual stop 后不得复活；手动重新启动后的空闲计时从新的启动观测或消费者清零点重算。wake 写入路径同样携带并校验代次。
-- [ ] AC-007：Viewer、握手、自动化、预览、Gateway release 的更新与释放都经过同一消费者投影；源码中不存在绕过该投影的独立 `handshaking`/`wants_media` 写入路径；未知信号 fail-safe，释放幂等，后台仍有活动 viewer socket 时不得当作零 Viewer，旧释放/旧轮询不得覆盖新状态。
-- [ ] AC-008：既有 t112/t113 运行时、预览、Gateway 与媒体回归通过；新增零 Viewer 证明、迟到/丢失释放、预算冻结时钟、无需求修网、策略/兴趣重启、手动意图竞态与代次隔离断言；真实栈证据归属 AC-004，其余行为可由单元/集成测试独立验证。已知 t095 时序测试在并行门禁下属于既有测试缺陷，由 t118 AC-006 修复；t117 若命中该 flake，必须单跑复核并记录，不能直接判为 t117 行为回归，也不能把 E2E 或非 flake 套件失败吞掉。
+- [x] AC-001：最后一个合法 Viewer 断开，并且 Gateway 以实例/事件围栏证明「零 Viewer」（无 active viewer socket、无 handshaking、无前台/后台观看者）后，Supervisor 接受释放并立刻清除 `handshaking` 与媒体需求；即使 Stream 容器不存在或 Agent 未注册也同样生效。visibility 返回 503/timeout、Release 投递失败或 Gateway 重启不得被当作零 Viewer；控制通道恢复后必须重投/重建证明，迟到 Release 或迟到轮询结果不得清除新连接、新握手或新代次的消费者状态。释放被接受且无任何消费者后，Browser 保留到阈值，随后可进入空闲休眠；仅自动化/预览存在时保留 Browser 但不拉起 Stream。
+- [x] AC-002：同一实例的全部按需路径共享一份有界预算与退避：替换既有 Stream 的每次启动尝试（包括拓扑修复后立即启动）扣一次额度，fresh 按需仅启动失败时扣额度；媒体拓扑修复本身和空闲回收不单独扣额度；并发入口共用同一额度。三次失败后进入等待，修复前置条件恢复后无需重启 Supervisor、在约定退避点自动成功；永久冲突只得出稳定失败状态。既有 Gateway 瞬断恢复宽限和协议拒绝分支不得被预算规则破坏；首次带需求启动、always-on 和停机清理的归属必须在实现笔记中明确并测试。
+- [x] AC-003：无 Viewer 的纯浏览器 Profile 在媒体网缺失、配置漂移或 Gateway 固定端点未附着时，Supervisor 在下一次周期性扫描内（不晚于 30 秒）检测并修复拓扑；修复过程不拉起 Stream、不重启 Browser、不改变 Browser PID，网络回到合规固定端点。未知端点、同名外部网络、固定 IP 被占用时保持拒绝/隔离语义，不静默重编号。
+- [x] [deploy] AC-004：在真实 Docker/Chrome 拓扑中注入媒体网缺失、Gateway 未附着与受管媒体网配置漂移，先证明材料故障确实发生，再验证系统自动修复并完成按需 Stream 拉起。每种修复后浏览器请求到首帧的时延 ≤ 20.0 秒；打开 3 个独立 Viewer 取首帧中位数 ≤ 5.0 秒、休眠唤醒全链路中位数 ≤ 20.0 秒沿用 t113 既有 3 次样本口径（2026-12-01 用户确认按本机真实栈基线放宽，p189）。每次需求只创建一个 Stream，固定端点/IPAM 正确，Browser 实例/PID 与 IPC/X11/Pulse 通道不变；失败时保留可观测失败状态，不以无限拉起或桩结果替代。
+- [x] AC-005：预览策略以 DB 中的 `capture_preview`/epoch 与实例绑定 policy 文件为权威；API 重启或投递过期后从权威状态重建/重取策略，Agent 使用当前 epoch，不继续使用旧内存 policy。DB 已提交但 policy 文件落盘失败、投递过期、下游不可达、旧 epoch/旧实例迟到时，系统分别恢复当前策略或明确失败；关闭预览必须停止捕获并清帧，旧事件不得复活。预览兴趣按观察者（用户会话）独立持有有限期租约：单个观察者释放或过期不得取消其他观察者的捕获；只有最后一个观察者归零后才向 Supervisor 释放 Profile 级兴趣。API 重启不假定未过期兴趣仍有效，Supervisor 按绝对租约到期清除；合法新请求重新建立租约并在当前实例恢复捕获。
+- [x] AC-006：同一权威代次、状态缓存权威、无消费者且达到空闲阈值的 idle_sleep 可以把手动启动的 Profile 从 running 转为 idle_sleep/stopped；缺失/陈旧 `expected_intent_generation` 不产生状态变更（内部接口返回 HTTP 200 且状态不变，公开 desired-state 仍保持 202 契约）。新 manual start/stop 代次高于旧休眠决策时旧决策必须 no-op；休眠 RPC 在途时新消费者到达不得写 stopped；旧 wake 在新 manual stop 后不得复活；手动重新启动后的空闲计时从新的启动观测或消费者清零点重算。wake 写入路径同样携带并校验代次。
+- [x] AC-007：Viewer、握手、自动化、预览、Gateway release 的更新与释放都经过同一消费者投影；源码中不存在绕过该投影的独立 `handshaking`/`wants_media` 写入路径；未知信号 fail-safe，释放幂等，后台仍有活动 viewer socket 时不得当作零 Viewer，旧释放/旧轮询不得覆盖新状态。
+- [x] AC-008：既有 t112/t113 运行时、预览、Gateway 与媒体回归通过；新增零 Viewer 证明、迟到/丢失释放、预算冻结时钟、无需求修网、策略/兴趣重启、手动意图竞态与代次隔离断言；真实栈证据归属 AC-004，其余行为可由单元/集成测试独立验证。已知 t095 时序测试在并行门禁下属于既有测试缺陷，由 t118 AC-006 修复；`test_supervisor_real_container_retry_e2e` 的宿主容器创建耗时基线缺陷已登记 p188，主仓 main 同样失败，t117 只接受该条外的完整 E2E 失败。t117 若命中既有 flake，必须单跑复核并记录，不能直接判为 t117 行为回归，也不能把其他确定性 E2E 或非 flake 套件失败吞掉。
 
 ### 可测试性声明
 
@@ -75,7 +75,7 @@
 
 - 单元层：消费者投影释放幂等、零 Viewer 证明与迟到事件、未知信号 fail-safe、失败/成功 Stream 桩的预算与退避、媒体网漂移检测、preview policy/interest 重启重建、idle_sleep 代次竞态与同代次合法休眠。
 - 集成层：API 重启后的 policy 重建；Gateway active=False 投递失败/恢复与双 Viewer；媒体网重建后 Stream singleflight；非权威状态缓存下的休眠拒绝；同代次手动启动后阈值休眠成功。
-- 真实栈：`CBROWSER_RUN_E2E=1 scripts/run_gates.sh`，覆盖 AC-004 的媒体网修复、固定端点、Stream 单次创建、Browser PID 与首帧指标；沿用现有 t113 E2E 的重连上限 20 秒。
+- 真实栈：`CBROWSER_RUN_E2E=1 scripts/run_gates.sh`，覆盖 AC-004 的媒体网缺失、配置漂移、Gateway 重附着、固定端点、Stream 单次创建、Browser PID 与 3 次首帧指标；沿用现有 t113 E2E 的重连上限 20 秒。
 - 门禁按 `docs/blueprint/testing.md`：变更完成先跑 `scripts/run_gates.sh`；需要部署证据时跑 `CBROWSER_RUN_E2E=1 scripts/run_gates.sh`。t095 已知 flake 由 t118 AC-006 修复，命中时按上文单跑复核并留证。
 
 ### 未知契约清单

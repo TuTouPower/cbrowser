@@ -5,7 +5,6 @@ from __future__ import annotations
 import asyncio
 import inspect
 import logging
-import os
 from typing import Annotated
 from urllib.parse import quote, urlsplit
 
@@ -15,6 +14,7 @@ from cbrowser.api.v1.router import get_profile_service
 from cbrowser.auth.dependencies import require_user_session
 from cbrowser.domain.models import AutomationEndpointResponse
 from cbrowser.services.profile_service import ProfileNotFoundError, ProfileService
+from cbrowser.shared.runtime_tuning import wake_timeout_seconds
 from fastapi import APIRouter, Depends, HTTPException, Request, WebSocket
 from pydantic import SecretStr
 
@@ -88,6 +88,11 @@ def _supervisor_ws_url(base_url: str, profile_id: str) -> str:
     parsed = urlsplit(base_url)
     scheme = "wss" if parsed.scheme == "https" else "ws"
     return f"{scheme}://{parsed.netloc}/supervisor/v1/profiles/{quote(profile_id, safe='')}/cdp"
+
+
+def wake_wait_budget_seconds() -> float:
+    """t118 AC-007: API automation wait consumes the shared wake timeout."""
+    return max(0.2, wake_timeout_seconds())
 
 
 def _websocket_kwargs() -> dict:
@@ -248,6 +253,8 @@ async def automation_cdp(websocket: WebSocket, profile_id: str):
             )
             coordinator.publish_profile_change_later(profile_id)
             coordinator.trigger_reconcile(profile_id)
+        if service is not None and hasattr(service, "note_consumer_demand"):
+            await service.note_consumer_demand(profile_id)
         if hasattr(coordinator, "request_consumer_demand"):
             demand = await coordinator.request_consumer_demand(
                 profile_id, automation=True, active=True
@@ -262,9 +269,7 @@ async def automation_cdp(websocket: WebSocket, profile_id: str):
             if demand.get("waking"):
                 should_wait_running = True
         if service is not None and should_wait_running:
-            wake_timeout = max(
-                0.2, float(os.environ.get("CBROWSER_WAKE_TIMEOUT_SEC", "45.0"))
-            )
+            wake_timeout = wake_wait_budget_seconds()
             deadline = asyncio.get_running_loop().time() + wake_timeout
             while asyncio.get_running_loop().time() < deadline:
                 rt_now = await service.get_runtime(profile_id)

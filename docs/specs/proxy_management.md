@@ -1,7 +1,7 @@
 ---
 slug: proxy_management
 status: active
-tasks: [baseline, t076, t077, t079, t082, t094, t095, t096, t105]
+tasks: [t118, baseline, t076, t077, t079, t082, t094, t095, t096, t105]
 ---
 # 代理库界面
 
@@ -79,3 +79,9 @@ tasks: [baseline, t076, t077, t079, t082, t094, t095, t096, t105]
 - **代理列表 8 列**：名称 | 协议 | 地址 | 国家 | 城市 | 状态 | 使用环境 | 操作；卡片视图同构。状态列 `pending` 显示探测中、`ok` 仅以绿色语义文字显示 `{latency_ms}ms`（无延迟显示「可用」）、`failed` 以红色语义文字显示脱敏 `observation_error_code`、`unknown` 显示中性未测速提示；删除按钮用 `IconButton variant="danger"`。`ProxyFormDialog` 升级 `Dialog size="lg"`，`SessionDetailsPanel` 同步适配国家 / 城市 / 延迟 / 失败态。
 - **筛选与交互持久化**：`useProxyFilters`（URL SearchParams 存 `q` / `scheme` / `country` / `city`）与 `useProxyLayout`（`localStorage` 存 `list` / `card`）；国家与城市为独立筛选且联动去重，切换国家时原子重置城市（单次 `setFilters` 提交）。使用环境 `0` 禁点 / `1` 点击直进环境配置页 / `>=2` 点击先弹 `ProxyUsedByPopover` 再点选进入。
 - **待部署验证**：真实部署下在线 Geo 服务在线率、城市主观准确度、可用/不可用代理端到端毫秒级延迟与红色失败原因、刷新持久化、容器隔离与私有地址阻断边界，按 AC-006 `[deploy]` 顺延，不以本机门禁或 spike 原型冒充已验。
+
+## 探测配额与观测终态（t118）
+
+- 自动探测（创建/更新代理触发）、手工探测与作业成员共享同一全局并发信号量；自动探测另有显式排队上界，超界写入 `failed/probe_queue_overflow`，不静默丢任务。
+- pending 观测在完成、失败、超时、进程重启或排队拒绝后收敛为 ok/failed/unknown；历史只追加，旧端点/旧凭据晚到结果按 endpoint fingerprint 隔离，不覆盖新观测。
+- 启动恢复把中断的 pending 追加为 `failed/probe_interrupted`，随后由持久 job 恢复或保持可重测。
