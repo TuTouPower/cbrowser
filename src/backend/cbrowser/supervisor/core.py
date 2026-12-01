@@ -322,6 +322,8 @@ class SupervisorCore:
             os.environ.get("CBROWSER_STREAM_IDLE_GRACE_SEC", "30")
         )
         self._consumer_interest: dict[str, ConsumerInterest] = {}
+        self._consumer_revision: dict[str, int] = {}
+        self._gateway_epochs: dict[str, str] = {}
         self._idle_since: dict[str, float] = {}
         self._stream_idle_since: dict[str, float] = {}
         self._stream_start_locks: dict[str, asyncio.Lock] = {}
@@ -338,6 +340,7 @@ class SupervisorCore:
         # t113 AC-002: pending preview ACKs with capped exponential backoff.
         self._pending_preview_ack: dict[str, PreviewObservedRequest] = {}
         self._preview_ack_backoff: dict[str, tuple[int, float]] = {}
+        self._preview_interest_expiry: dict[str, float] = {}
         self._preview_ack_backoff_base_sec = 1.0
         self._preview_ack_backoff_cap_sec = 60.0
         self._preview_warning_at: dict[str, float] = {}
@@ -565,6 +568,90 @@ class SupervisorCore:
         in reconnect backoff gets its 90s grace after Gateway restarts (t091).
         """
         return state is not None and not state.known and not state.recovery_armed
+
+    async def _repair_media_topology_if_needed(
+        self, profile_id: str, session: ActiveSession
+    ) -> bool:
+        """Repair media network/gateway attachment without starting Stream.
+
+        Used by the zero-viewer convergence path and before an on-demand
+        Stream start. A missing or non-conforming network is rebuilt while
+        the Browser stays attached through the adapter's reconnect path.
+        """
+        inspector = getattr(self.docker, "inspect_media_network", None)
+        if not callable(inspector):
+            # Test doubles that predate media topology still exercise the
+            # Stream-only path; production adapters always implement it.
+            return True
+        try:
+            media = await asyncio.to_thread(inspector, profile_id)
+        except DockerSandboxError:
+            self._update_transport(
+                profile_id,
+                transport_state="failed",
+                last_error="media_inspect_failed",
+                last_error_at=self._now_iso(),
+            )
+            return False
+        try:
+            gateway_id = await asyncio.to_thread(self._resolve_gateway_id)
+        except DockerSandboxError:
+            self._update_transport(
+                profile_id,
+                transport_state="recovering",
+                last_error="gateway_missing",
+                last_error_at=self._now_iso(),
+            )
+            return False
+        if gateway_id is None:
+            self._update_transport(
+                profile_id,
+                transport_state="recovering",
+                last_error="gateway_missing",
+                last_error_at=self._now_iso(),
+            )
+            return False
+        if (
+            media.get("exists")
+            and media.get("conforms")
+            and media.get("gateway_attached_id") == gateway_id
+        ):
+            return True
+        if not media.get("exists") or not media.get("conforms"):
+            try:
+                await asyncio.to_thread(
+                    self.docker.rebuild_media_network, profile_id
+                )
+            except DockerSandboxError:
+                self._update_transport(
+                    profile_id,
+                    transport_state="failed",
+                    last_error="media_network_repair_failed",
+                    last_error_at=self._now_iso(),
+                )
+                return False
+        try:
+            attach = await asyncio.to_thread(
+                self.docker.attach_profile_infrastructure,
+                profile_id,
+                gateway_id,
+                gateway_port=self.gateway_port,
+            )
+        except DockerSandboxError:
+            self._update_transport(
+                profile_id,
+                transport_state="failed",
+                last_error="media_attach_failed",
+                last_error_at=self._now_iso(),
+            )
+            return False
+        self._update_transport(
+            profile_id,
+            runtime_instance_id=session.runtime_instance_id,
+            gateway_endpoint=attach.get("gateway_ip"),
+            last_attached_at=self._now_iso(),
+        )
+        return True
 
     async def _ensure_media_attachment(
         self, profile_id: str, instance_id: str
@@ -1097,7 +1184,6 @@ class SupervisorCore:
                 last_error_at=self._now_iso(),
             )
             return False
-        self._record_stream_replacement(profile_id, instance_id)
         self._update_transport(
             profile_id,
             transport_state="recovering",
@@ -1106,6 +1192,7 @@ class SupervisorCore:
             last_error_at=self._now_iso(),
         )
         validator = self.docker.validator
+        start_attempted = False
         try:
             stream_name = self.docker.get_stream_container_name(profile_id)
             await asyncio.to_thread(
@@ -1158,8 +1245,25 @@ class SupervisorCore:
                 "snapshot_json_path": dirs["runtime"] / "snapshot.json",
                 "gateway_port": self.gateway_port,
             }
+            # A missing Stream for fresh demand consumes budget only when
+            # the start actually fails. Replacing an existing Stream counts
+            # every attempt, because a Docker success that leaves the Stream
+            # unregistered is still a replacement failure loop.
+            replacing_existing = session.stream_container_id is not None
+            if not self._stream_replacement_allowed(profile_id, instance_id):
+                self._update_transport(
+                    profile_id,
+                    transport_state="failed",
+                    stream_state="stopped",
+                    last_error="stream_replacement_budget_exhausted",
+                    last_error_at=self._now_iso(),
+                )
+                return False
+            if replacing_existing:
+                self._record_stream_replacement(profile_id, instance_id)
             # The Stream UDP mux binds loopback only (t054): there is no
             # runtime binding to carry here.
+            start_attempted = True
             stream_container = await self.docker.start_stream_container(
                 **stream_kwargs
             )
@@ -1173,6 +1277,8 @@ class SupervisorCore:
             )
             return True
         except (DockerSandboxError, OSError, ValueError) as exc:
+            if start_attempted and not replacing_existing:
+                self._record_stream_replacement(profile_id, instance_id)
             logger.warning(
                 "Stream-only replacement failed: profile=%s error_type=%s",
                 profile_id,
@@ -1632,18 +1738,10 @@ class SupervisorCore:
                             if not (item[0] == pid and item[1] == b_inst)
                         }
                     if session.observed_state == "running" and b_c["status"] == "running":
-                        await self._converge_session(pid, session, roles)
+                        if await self._repair_media_topology_serialized(pid, session):
+                            await self._converge_session(pid, session, roles)
                     return
                 # Stream demanded (or always-on mode): rebuild only Stream.
-                if not self._stream_replacement_allowed(pid, b_inst):
-                    self._update_transport(
-                        pid,
-                        transport_state="failed",
-                        stream_state="missing",
-                        last_error="stream_missing_budget_exhausted",
-                        last_error_at=self._now_iso(),
-                    )
-                    return
                 rebuild_network = False
                 try:
                     media = await asyncio.to_thread(
@@ -1654,6 +1752,20 @@ class SupervisorCore:
                     )
                 except DockerSandboxError:
                     rebuild_network = False
+                if not self._stream_replacement_allowed(pid, b_inst):
+                    if rebuild_network:
+                        # Topology repair does not consume the Stream start
+                        # budget; give the zero-demand repair path a chance
+                        # even when the 300s start window is exhausted.
+                        await self._repair_media_topology_serialized(pid, session)
+                    self._update_transport(
+                        pid,
+                        transport_state="failed",
+                        stream_state="missing",
+                        last_error="stream_missing_budget_exhausted",
+                        last_error_at=self._now_iso(),
+                    )
+                    return
                 await self._replace_stream_if_needed(
                     pid,
                     session,
@@ -1692,6 +1804,11 @@ class SupervisorCore:
                     )
                     if b_c.get("status") == "paused":
                         self._policy_paused[(pid, b_inst)] = time.monotonic()
+                    if self._sessions[pid].observed_state == "running":
+                        if not await self._repair_media_topology_serialized(
+                            pid, self._sessions[pid]
+                        ):
+                            return
                     await self._converge_session(pid, self._sessions[pid], roles)
                     return
                 if desired != "stopped":
@@ -1834,6 +1951,19 @@ class SupervisorCore:
                 # is never reported as a container exit.
 
             if desired == "stopped":
+                if (
+                    desired_source == "idle_sleep"
+                    and self.get_consumer_interest(pid).has_consumer
+                ):
+                    # A late consumer arrived while the sleep PATCH was in
+                    # flight (or compensation failed). Never tear down a
+                    # Browser that now has a lawful consumer; wake it first.
+                    logger.info(
+                        "Idle-sleep stop cancelled by consumer: profile=%s",
+                        pid,
+                    )
+                    await self.handle_consumer_demand(pid, active=True)
+                    return
                 logger.info(
                     "Stopping sandbox for stopped intent: profile=%s",
                     pid,
@@ -2507,6 +2637,7 @@ class SupervisorCore:
         self._preview_warning_at.pop(profile_id, None)
         self._pending_preview_ack.pop(profile_id, None)
         self._preview_ack_backoff.pop(profile_id, None)
+        self._preview_interest_expiry.pop(profile_id, None)
 
     def _warn_preview_observation(self, profile_id: str, error_type: str) -> None:
         now = time.monotonic()
@@ -2557,6 +2688,7 @@ class SupervisorCore:
         for name, value in signals.items():
             interest = interest.with_signal(name, value)
         self._consumer_interest[profile_id] = interest
+        self._consumer_revision[profile_id] = self._consumer_revision.get(profile_id, 0) + 1
         return interest
 
     def get_consumer_interest(self, profile_id: str) -> ConsumerInterest:
@@ -2567,9 +2699,24 @@ class SupervisorCore:
         consumer-interest source so throttling lifts for automation sessions."""
         self.update_consumer_interest(profile_id, automation=active)
 
-    async def set_preview_interest(self, profile_id: str, active: bool | None) -> None:
-        """t113 AC-003: propagate per-Profile preview interest to Browser Agent."""
+    async def set_preview_interest(
+        self,
+        profile_id: str,
+        active: bool | None,
+        ttl_seconds: float | None = None,
+    ) -> None:
+        """t113 AC-003: propagate per-Profile preview interest to Browser Agent.
+
+        The lease itself is owned here as well as in the API: an API restart
+        must not leave a permanent ``preview=True`` signal that prevents idle
+        sleep. A missing TTL uses the same bounded default as the API.
+        """
         self.update_consumer_interest(profile_id, preview=active)
+        if active:
+            ttl = 30.0 if ttl_seconds is None else max(1.0, float(ttl_seconds))
+            self._preview_interest_expiry[profile_id] = time.monotonic() + ttl
+        else:
+            self._preview_interest_expiry.pop(profile_id, None)
         session = self._sessions.get(profile_id)
         if session is None or session.observed_state != "running":
             return
@@ -2664,6 +2811,25 @@ class SupervisorCore:
                 profile_id, session, rebuild_network=rebuild_network
             )
 
+    async def _repair_media_topology_serialized(
+        self, profile_id: str, session: ActiveSession
+    ) -> bool:
+        """Repair topology under the Stream singleflight lock.
+
+        The scan must not race an on-demand start or another repair. If a
+        Stream appeared while waiting, the scan snapshot is stale and the
+        repair is skipped; the owner of that transition converged it.
+        """
+        lock = self._stream_lock(profile_id)
+        if lock.locked():
+            return False
+        async with lock:
+            if session.stream_container_id is not None:
+                return False
+            return await self._repair_media_topology_if_needed(
+                profile_id, session
+            )
+
     async def ensure_stream_for_consumer(self, profile_id: str) -> bool:
         """t113 AC-004: lazily start the stream when a viewer wants media.
 
@@ -2683,6 +2849,21 @@ class SupervisorCore:
             self._stream_idle_since.pop(profile_id, None)
             if session.stream_container_id:
                 return True
+            if not await self._repair_media_topology_if_needed(
+                profile_id, session
+            ):
+                return False
+            if not self._stream_replacement_allowed(
+                profile_id, session.runtime_instance_id
+            ):
+                self._update_transport(
+                    profile_id,
+                    transport_state="failed",
+                    stream_state="stopped",
+                    last_error="stream_replacement_budget_exhausted",
+                    last_error_at=self._now_iso(),
+                )
+                return False
             try:
                 started = await self._replace_stream_only(
                     profile_id, session, rebuild_network=False
@@ -2761,6 +2942,11 @@ class SupervisorCore:
 
         if viewer_handshake:
             self.update_consumer_interest(profile_id, handshaking=active)
+        elif not active:
+            # A viewer release has no handshake flag of its own; ask the
+            # Gateway for an authoritative snapshot before clearing anything.
+            # A late release therefore cannot wipe a newer viewer/handshake.
+            await self._sync_viewer_presence(profile_id)
         if automation:
             demand_until = getattr(self, "_automation_demand_until", None)
             if not isinstance(demand_until, dict):
@@ -2873,20 +3059,24 @@ class SupervisorCore:
             if self.state_cache.authoritative()
             else None
         )
+        # Sleeping without an authoritative current generation is a guess;
+        # wait for the state cache/snapshot instead of racing a manual write.
+        if cached is None:
+            return False
         is_manual = (
             manually_stopped
             if manually_stopped is not None
             else (profile_id in self._manual_stopped_profiles)
         )
         expected_generation: int | None = None
-        if cached is not None:
-            if cached.get("desired_state") == "stopped":
-                if cached.get("desired_state_source", "manual") == "manual":
-                    is_manual = True
-                return False
-            gen = cached.get("intent_generation")
-            if isinstance(gen, int):
-                expected_generation = gen
+        if cached.get("desired_state") == "stopped":
+            if cached.get("desired_state_source", "manual") == "manual":
+                is_manual = True
+            return False
+        gen = cached.get("intent_generation")
+        if not isinstance(gen, int):
+            return False
+        expected_generation = gen
         interest = self.get_consumer_interest(profile_id)
         if not should_idle_sleep(
             interest,
@@ -2898,9 +3088,13 @@ class SupervisorCore:
         # Late-event/grace-boundary re-check before network RPC.
         if self.get_consumer_interest(profile_id).has_consumer:
             return False
+        decision_at = time.time()
         headers = dict(
             self._auth_headers(),
-            **{"X-Cbrowser-Intent-Source": "idle_sleep"},
+            **{
+                "X-Cbrowser-Intent-Source": "idle_sleep",
+                "X-Cbrowser-Idle-Decision-At": f"{decision_at:.6f}",
+            },
         )
         if expected_generation is not None:
             headers["X-Cbrowser-Expected-Intent-Generation"] = str(expected_generation)
@@ -2911,6 +3105,61 @@ class SupervisorCore:
         )
         response.raise_for_status()
         self.state_cache.note_local_write()
+        # The PATCH round-trip is not atomic with consumer arrival. If a
+        # lawful consumer landed while it was in flight, compensate with a
+        # wake intent before the scanner tears down the already-handshaking
+        # Viewer. Exact generation is used when the API echoes it.
+        if self.get_consumer_interest(profile_id).has_consumer:
+            wake_headers = dict(
+                self._auth_headers(),
+                **{"X-Cbrowser-Intent-Source": "wake"},
+            )
+            generation = None
+            headers = getattr(response, "headers", None)
+            raw_generation = (
+                headers.get("X-Cbrowser-Intent-Generation")
+                if headers is not None
+                else None
+            )
+            if raw_generation is not None:
+                try:
+                    generation = int(raw_generation)
+                except (TypeError, ValueError):
+                    generation = None
+            if generation is None:
+                decoder = getattr(response, "json", None)
+                if callable(decoder):
+                    try:
+                        body = decoder()
+                    except ValueError:
+                        body = None
+                    if isinstance(body, dict) and isinstance(
+                        body.get("intent_generation"), int
+                    ):
+                        generation = body["intent_generation"]
+            if generation is not None:
+                wake_headers["X-Cbrowser-Expected-Intent-Generation"] = str(
+                    generation
+                )
+            try:
+                wake = await self.api.patch(
+                    f"/api/v1/internal/supervisor/profiles/{quote(profile_id, safe='')}/runtime/desired-state",
+                    headers=wake_headers,
+                    json={"desired_state": "running"},
+                )
+                wake.raise_for_status()
+                self.state_cache.note_local_write()
+                self._scan_requested = True
+            except Exception as exc:  # noqa: BLE001 - compensation is best-effort; scanner retries
+                logger.warning(
+                    "Idle sleep compensation wake failed: profile=%s error_type=%s",
+                    profile_id,
+                    type(exc).__name__,
+                )
+            logger.info(
+                "Idle sleep cancelled by late consumer: profile=%s", profile_id
+            )
+            return False
         logger.info("Idle sleep intent written for profile=%s", profile_id)
         return True
 
@@ -4060,6 +4309,9 @@ class SupervisorCore:
         self._stream_idle_since.pop(profile_id, None)
         self._idle_since.pop(profile_id, None)
         self._consumer_interest.pop(profile_id, None)
+        self._consumer_revision.pop(profile_id, None)
+        self._gateway_epochs.pop(profile_id, None)
+        self._preview_interest_expiry.pop(profile_id, None)
         self._browser_consumer_active = {
             k: v for k, v in self._browser_consumer_active.items() if k[0] != profile_id
         }
@@ -4131,6 +4383,77 @@ class SupervisorCore:
             quota["max_fps_cap"],
         )
 
+    async def _viewer_presence_signals(
+        self, profile_id: str, runtime_instance_id: str
+    ) -> tuple[bool | None, bool | None, bool | None]:
+        """Read Gateway-authored viewer/handshake presence.
+
+        Returns ``(viewer, handshaking, foreground)``. A missing or failed
+        presence read is unknown for all three, never a guessed zero: the
+        caller must fail safe and keep the consumer alive. Older test doubles
+        without ``viewer_presence`` fall back to the legacy foreground read.
+        """
+        if self.gateway_control is None:
+            return None, None, None
+        presence_method = getattr(self.gateway_control, "viewer_presence", None)
+        if callable(presence_method):
+            try:
+                presence = await presence_method(profile_id, runtime_instance_id)
+            except (httpx.HTTPError, OSError, ValueError) as exc:
+                logger.warning(
+                    "Viewer presence unavailable: profile=%s error_type=%s",
+                    profile_id,
+                    type(exc).__name__,
+                )
+                return None, None, None
+            viewer = (
+                presence.active_viewer_sockets > 0 or presence.foreground
+            )
+            previous_epoch = self._gateway_epochs.get(profile_id)
+            if presence.gateway_epoch:
+                if previous_epoch != presence.gateway_epoch:
+                    self._gateway_epochs[profile_id] = presence.gateway_epoch
+                    if not viewer and presence.handshaking == 0:
+                        # First snapshot after a Gateway restart is not a
+                        # zero proof yet; require a second stable snapshot.
+                        return None, None, None
+            return viewer, presence.handshaking > 0, presence.foreground
+        try:
+            foreground = await self.gateway_control.has_foreground_viewers(
+                profile_id, runtime_instance_id
+            )
+        except (httpx.HTTPError, OSError, ValueError) as exc:
+            logger.warning(
+                "Visibility unavailable: profile=%s error_type=%s",
+                profile_id,
+                type(exc).__name__,
+            )
+            return None, None, None
+        last_hs = getattr(self.gateway_control, "last_handshaking", None)
+        handshaking = (
+            bool(last_hs(profile_id, runtime_instance_id))
+            if callable(last_hs)
+            else None
+        )
+        return foreground, handshaking, foreground
+
+    async def _sync_viewer_presence(self, profile_id: str) -> None:
+        session = self._sessions.get(profile_id)
+        if session is None:
+            return
+        revision = self._consumer_revision.get(profile_id, 0)
+        viewer, handshaking, _foreground = await self._viewer_presence_signals(
+            profile_id, session.runtime_instance_id
+        )
+        if self._consumer_revision.get(profile_id, 0) != revision:
+            # A new demand/release landed while the snapshot was in flight;
+            # it is newer than this response and must win.
+            return
+        updates: dict[str, bool | None] = {"viewer": viewer}
+        if handshaking is not None:
+            updates["handshaking"] = handshaking
+        self.update_consumer_interest(profile_id, **updates)
+
     async def sample_resources(self) -> None:
         if self.gateway_control is None or self.resource_monitor is None:
             raise RuntimeError("Supervisor resource control is not configured")
@@ -4138,43 +4461,31 @@ class SupervisorCore:
         for session in list(self._sessions.values()):
             if session.observed_state != "running":
                 continue
-            visible: bool | None
-            handshaking_signal: bool | None = None
-            if (
-                self.stream_on_demand
-                and session.stream_container_id is None
-                and not self.get_consumer_interest(session.profile_id).wants_media
-            ):
-                # No Stream exists yet in on-demand mode: 0 Selkies viewers,
-                # skip unnecessary Gateway RPC unless handshaking/stream exists.
-                visible = False
-            else:
-                try:
-                    visible = await self.gateway_control.has_foreground_viewers(
-                        session.profile_id,
-                        session.runtime_instance_id,
-                    )
-                    last_hs = getattr(self.gateway_control, "last_handshaking", None)
-                    if callable(last_hs):
-                        handshaking_signal = bool(
-                            last_hs(session.profile_id, session.runtime_instance_id)
-                        )
-                except (httpx.HTTPError, OSError, ValueError) as exc:
-                    logger.warning(
-                        "Visibility unavailable: profile=%s error_type=%s",
-                        session.profile_id,
-                        type(exc).__name__,
-                    )
-                    visible = None
+            revision = self._consumer_revision.get(session.profile_id, 0)
+            viewer_signal, handshaking_signal, foreground = (
+                await self._viewer_presence_signals(
+                    session.profile_id, session.runtime_instance_id
+                )
+            )
             if self._sessions.get(session.profile_id) is not session:
                 continue
-            # t113 AC-004/005: feed the single consumer-interest source.
-            # A failed visibility read is "unknown" (fail-safe: keep the
+            # t113 AC-001/007: feed the single consumer-interest source.
+            # A failed presence read is "unknown" (fail-safe: keep the
             # instance up), never an excuse to sleep or tear down media.
-            updates: dict[str, bool | None] = {"viewer": visible}
-            if handshaking_signal is not None:
-                updates["handshaking"] = handshaking_signal
-            self.update_consumer_interest(session.profile_id, **updates)
+            # A snapshot that raced a newer demand/release is dropped.
+            if self._consumer_revision.get(session.profile_id, 0) == revision:
+                updates: dict[str, bool | None] = {"viewer": viewer_signal}
+                if handshaking_signal is not None:
+                    updates["handshaking"] = handshaking_signal
+                self.update_consumer_interest(session.profile_id, **updates)
+            preview_deadline = self._preview_interest_expiry.get(session.profile_id)
+            if (
+                preview_deadline is not None
+                and time.monotonic() >= preview_deadline
+            ):
+                self._preview_interest_expiry.pop(session.profile_id, None)
+                await self.set_preview_interest(session.profile_id, False)
+            visible = foreground
             demand_until = getattr(self, "_automation_demand_until", None)
             if isinstance(demand_until, dict) and session.profile_id in demand_until:
                 if self._cdp_tunnel_counts.get(session.profile_id, 0) > 0:

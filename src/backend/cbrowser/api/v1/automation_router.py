@@ -248,6 +248,8 @@ async def automation_cdp(websocket: WebSocket, profile_id: str):
             )
             coordinator.publish_profile_change_later(profile_id)
             coordinator.trigger_reconcile(profile_id)
+        if service is not None and hasattr(service, "note_consumer_demand"):
+            await service.note_consumer_demand(profile_id)
         if hasattr(coordinator, "request_consumer_demand"):
             demand = await coordinator.request_consumer_demand(
                 profile_id, automation=True, active=True

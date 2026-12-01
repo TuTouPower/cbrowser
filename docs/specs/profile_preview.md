@@ -1,7 +1,7 @@
 ---
 slug: profile_preview
 status: active
-tasks: [baseline, t113]
+tasks: [baseline, t113, t117]
 ---
 # 需求规范：环境实时缩略图 (profile_preview)
 
@@ -102,3 +102,10 @@ tasks: [baseline, t113]
 |AC-006|整张浏览器画面包含界面与实际前台页面，不采宿主桌面|
 |AC-007|JPEG完整解码/尺寸检查拒绝损坏帧，合法纯色帧通过|
 |AC-008|SSE受缓存开关与captured_at严格单调围栏约束|
+
+## 6. 策略与订阅兴趣分离（t117）
+
+- 持久策略：`capture_preview` 与 epoch 存于数据库，实例绑定 `policy.json` 是运行期策略文件；API 重启或投递过期后由数据库/权威文件重建，不依赖进程内 pending。Agent 以当前实例与 epoch 的 policy 为准，旧内存 policy 不得覆盖新 epoch。
+- 订阅兴趣：按 Profile 的有限期租约，不是持久策略。Supervisor 同时持有租约截止时间并自行过期；API 重启不假定未过期兴趣仍有效，Supervisor 在租约到期后清除预览消费者信号并通知 Agent 停止采集。合法新预览请求重新建立租约并在当前实例恢复捕获。
+- 兴趣按观察者（用户会话）独立持有有限期租约；单个观察者过期或公开 DELETE 只释放自己的租约，其他观察者仍有效时不停止捕获。只有最后一个观察者归零后才释放 Profile 级兴趣。合法新请求重新建立租约。策略关闭始终优先，关闭时停止采集并清除预览帧，旧 epoch/旧实例的迟到帧不得复活。
+- 失效链路：DB 已提交但 policy 文件落盘失败、投递过期、下游不可达、旧 epoch/旧实例迟到，分别按权威策略重建或明确失败；重启后不得让 pending 兴趣永久阻止空闲休眠。

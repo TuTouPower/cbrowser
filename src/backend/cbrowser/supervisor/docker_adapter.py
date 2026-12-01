@@ -2077,6 +2077,48 @@ with path.open('w') as output:
             )
         return container
 
+    def _reconnect_browser_to_media_network(
+        self, network: Any, profile_id: str
+    ) -> None:
+        """Ensure the running Browser is attached to the rebuilt media net."""
+        list_containers = getattr(self.client.containers, "list", None)
+        if not callable(list_containers):
+            # Narrow unit doubles model reconnect through the endpoint list.
+            return
+        try:
+            containers = list_containers(
+                all=True,
+                filters={"label": f"com.cbrowser.profile-id={profile_id}"},
+            )
+        except DockerException as exc:
+            raise DockerSandboxError(
+                f"Failed to locate Browser for media rebuild: {docker_error_detail(exc)}"
+            ) from exc
+        try:
+            network.reload()
+        except DockerException as exc:
+            raise DockerSandboxError(
+                f"Failed to refresh media network: {docker_error_detail(exc)}"
+            ) from exc
+        connected = set((network.attrs.get("Containers") or {}).keys())
+        for container in containers:
+            labels = container.labels or {}
+            if (
+                labels.get("com.cbrowser.prefix") == self.resource_prefix
+                and labels.get("com.cbrowser.managed-by") == "supervisor"
+                and labels.get("com.cbrowser.role") == "browser"
+                and container.status == "running"
+                and container.id not in connected
+            ):
+                try:
+                    network.connect(container)
+                    connected.add(container.id)
+                except DockerException as exc:
+                    raise DockerSandboxError(
+                        "Failed to reconnect Browser to media network: "
+                        f"{docker_error_detail(exc)}"
+                    ) from exc
+
     def rebuild_media_network(self, profile_id: str) -> Any:
         """Rebuild a nonconformant media network around live containers.
 
@@ -2093,7 +2135,12 @@ with path.open('w') as output:
         try:
             net = self.client.networks.get(net_name)
         except NotFound:
-            return self._ensure_media_network(profile_id)
+            new_net = self._ensure_media_network(profile_id)
+            # A missing network loses the Browser endpoint too. Reconnect the
+            # running Browser; the caller re-attaches the Gateway at the
+            # fixed endpoint. Unknown endpoints are never guessed.
+            self._reconnect_browser_to_media_network(new_net, profile_id)
+            return new_net
         except DockerException as e:
             raise DockerSandboxError(
                 f"Failed to get network {net_name}: {docker_error_detail(e)}"
@@ -2154,6 +2201,7 @@ with path.open('w') as output:
                     f"Failed to reconnect {container.name} to "
                     f"{net_name}: {docker_error_detail(e)}"
                 ) from e
+        self._reconnect_browser_to_media_network(new_net, profile_id)
         return new_net
 
     def attach_profile_infrastructure(

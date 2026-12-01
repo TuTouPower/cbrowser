@@ -323,6 +323,7 @@ class ProfileService:
         self.runtime_gid = runtime_gid
         self._data_root = data_root
         self._locks = ProfileLockRegistry()
+        self._consumer_demand_at: dict[str, float] = {}
         self._egress_probe_runner = egress_probe_runner
         self._probe_tasks: set[asyncio.Task] = set()
         # t094: server-owned probe jobs. `_probe_jobs` holds live driver
@@ -1497,6 +1498,17 @@ class ProfileService:
         except DBAPIError as e:
             self._handle_db_error(e)
 
+    async def note_consumer_demand(self, profile_id: str) -> None:
+        """Record a lawful viewer/automation/preview demand without blocking.
+
+        The timestamp is updated on the event-loop thread before any await, so
+        a consumer arriving while an idle-sleep transaction is preparing the
+        write remains visible to that transaction's commit guard.
+        """
+        import time as _time
+
+        self._consumer_demand_at[profile_id] = _time.time()
+
     async def set_desired_state(
         self,
         profile_id: str,
@@ -1505,16 +1517,36 @@ class ProfileService:
         operation_id: str | None = None,
         source: str = "manual",
         expected_intent_generation: int | None = None,
+        decision_at: float | None = None,
     ) -> ProfileRuntime:
         try:
             async with self._locks.lock(profile_id):
                 await self.get_profile(profile_id)
+                if (
+                    source == "idle_sleep"
+                    and decision_at is not None
+                    and self._consumer_demand_at.get(profile_id, 0.0) > decision_at
+                ):
+                    # A lawful consumer arrived after the Supervisor's sleep
+                    # decision; serialize behind the same lock and leave the
+                    # current intent untouched.
+                    rt = await self._repo.get_runtime(profile_id)
+                    if rt is None:
+                        raise ProfileNotFoundError(profile_id)
+                    return rt
+                commit_guard = None
+                if source == "idle_sleep" and decision_at is not None:
+                    commit_guard = (
+                        lambda: self._consumer_demand_at.get(profile_id, 0.0)
+                        <= decision_at
+                    )
                 rt = await self._repo.set_desired_state(
                     profile_id,
                     desired_state,
                     operation_id=operation_id,
                     source=source,
                     expected_intent_generation=expected_intent_generation,
+                    commit_guard=commit_guard,
                 )
                 if not rt:
                     raise ProfileNotFoundError(profile_id)

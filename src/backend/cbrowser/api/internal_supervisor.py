@@ -117,6 +117,9 @@ async def supervisor_set_desired_state(
     x_cbrowser_expected_intent_generation: Annotated[
         int | None, Header(alias="X-Cbrowser-Expected-Intent-Generation")
     ] = None,
+    x_cbrowser_idle_decision_at: Annotated[
+        str | None, Header(alias="X-Cbrowser-Idle-Decision-At")
+    ] = None,
 ):
     source = (x_cbrowser_intent_source or "manual").strip()
     if source not in ("manual", "idle_sleep", "wake"):
@@ -136,6 +139,12 @@ async def supervisor_set_desired_state(
         op_id=op_id,
         source=source,
         expected_intent_generation=x_cbrowser_expected_intent_generation,
+        decision_at=(
+            float(x_cbrowser_idle_decision_at)
+            if x_cbrowser_idle_decision_at is not None
+            and x_cbrowser_idle_decision_at.strip()
+            else None
+        ),
     )
 
 

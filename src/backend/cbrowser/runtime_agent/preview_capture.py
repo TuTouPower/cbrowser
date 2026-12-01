@@ -413,7 +413,38 @@ class PreviewCaptureLoop:
 
     async def capture_once(self) -> None:
         current = read_policy(self.directory)
-        policy = self._policy or current
+        # The instance-bound policy file is durable, but an explicit control
+        # message can be newer (e.g. capture_preview=False before a file
+        # rewrite) or a file can be newer after a lost control delivery.
+        # Select by epoch; on an equal epoch prefer the explicit control
+        # message so an operator disable always wins.
+        if self._policy is None:
+            policy = current
+        elif current is None or self._policy.epoch > current.epoch:
+            policy = self._policy
+        elif current.epoch > self._policy.epoch:
+            # A newer durable epoch, including an enable after an older
+            # in-memory revoke, is the current authority.
+            policy = current
+        elif not current.enabled:
+            # Equal epoch: disable is fail-closed from either source.
+            policy = current
+        else:
+            policy = self._policy
+        if (
+            self._policy is not None
+            and policy is self._policy
+            and (current is None or current.epoch < self._policy.epoch)
+        ):
+            # commit_preview verifies the instance-bound file. A newer control
+            # message whose file has not landed cannot be committed; wait for
+            # the authority to catch up instead of capturing and dropping.
+            logger.warning(
+                "Preview policy file lags control epoch: memory=%s file=%s",
+                self._policy.epoch,
+                None if current is None else current.epoch,
+            )
+            return
         # Explicit disable (`capture_preview=False` -> policy.enabled=False)
         # ALWAYS overrides preview interest. When `require_interest` is set,
         # live capture also requires active per-Profile preview interest.
@@ -421,10 +452,6 @@ class PreviewCaptureLoop:
             policy is None
             or not policy.enabled
             or policy.runtime_instance_id != self.instance_id
-            or current is None
-            or not current.enabled
-            or current.epoch != policy.epoch
-            or current.runtime_instance_id != self.instance_id
             or (self._require_interest and not self._interest_active)
         ):
             return

@@ -5,6 +5,7 @@ from __future__ import annotations
 import hashlib
 import json
 import uuid
+from collections.abc import Callable
 from datetime import datetime, timedelta
 from typing import Any
 
@@ -127,6 +128,10 @@ CONFIG_VERSION_FIELDS = frozenset(
 PROXY_CONNECTION_FIELDS = frozenset(
     {"scheme", "host", "port", "username", "password"}
 )
+
+
+class _CommitGuardFailed(Exception):
+    """Internal signal: a consumer arrived before the sleep commit."""
 
 
 class ProfileRepository:
@@ -1423,6 +1428,7 @@ class ProfileRepository:
         operation_id: str | None = None,
         source: str = "manual",
         expected_intent_generation: int | None = None,
+        commit_guard: Callable[[], bool] | None = None,
     ) -> ProfileRuntime | None:
         """Set desired state with explicit intent provenance (manual/idle_sleep/wake).
 
@@ -1440,84 +1446,94 @@ class ProfileRepository:
             {"desired_state": desired_state, "source": source},
         )
 
-        async with self._session_maker() as session, write_transaction(session):
-            m = await session.get(ProfileRuntimeModel, profile_id)
-            if not m:
-                return None
+        try:
+            async with self._session_maker() as session, write_transaction(session):
+                m = await session.get(ProfileRuntimeModel, profile_id)
+                if not m:
+                    return None
 
-            if operation_id:
-                audit = await self._match_operation_audit(
-                    session, operation_id, sig_hash
-                )
-                if audit is not None:
-                    # Idempotent replay: return current state without resetting failures
-                    return await self._runtime_with_number(session, m)
-
-                session.add(
-                    AuditEventModel(
-                        id=operation_id,
-                        entity_type="profile_runtime",
-                        entity_id=profile_id,
-                        action="set_desired_state",
-                        actor="system",
-                        details=json.dumps(
-                            {
-                                "sig_hash": sig_hash,
-                                "desired_state": desired_state,
-                                "source": source,
-                            }
-                        ),
-                        created_at=now,
+                if operation_id:
+                    audit = await self._match_operation_audit(
+                        session, operation_id, sig_hash
                     )
-                )
+                    if audit is not None:
+                        # Idempotent replay: return current state without resetting failures
+                        return await self._runtime_with_number(session, m)
 
-            if source == "idle_sleep":
-                if (
-                    expected_intent_generation is not None
-                    and (m.intent_generation or 0) != expected_intent_generation
-                ):
-                    return await self._runtime_with_number(session, m)
-                if (
-                    m.desired_state == "stopped"
-                    and getattr(m, "desired_state_source", "manual") == "manual"
-                ):
-                    return await self._runtime_with_number(session, m)
-            elif source == "wake":
-                if (
-                    desired_state != "running"
-                    or m.desired_state != "stopped"
-                    or getattr(m, "desired_state_source", "manual") != "idle_sleep"
-                ):
-                    return await self._runtime_with_number(session, m)
-                if (
-                    expected_intent_generation is not None
-                    and (m.intent_generation or 0) != expected_intent_generation
-                ):
-                    return await self._runtime_with_number(session, m)
+                    session.add(
+                        AuditEventModel(
+                            id=operation_id,
+                            entity_type="profile_runtime",
+                            entity_id=profile_id,
+                            action="set_desired_state",
+                            actor="system",
+                            details=json.dumps(
+                                {
+                                    "sig_hash": sig_hash,
+                                    "desired_state": desired_state,
+                                    "source": source,
+                                }
+                            ),
+                            created_at=now,
+                        )
+                    )
 
-            # Fresh manual user intent: an errored profile with no bound
-            # instance converges to stopped when the user asks it to stop
-            # (t035 AC-011).
-            # t115: every user intent write advances the generation, so a
-            # retry is a fresh intent and the previous intent's error becomes
-            # invisible on read. There is no explicit error clear path.
-            m.intent_generation = (m.intent_generation or 0) + 1
-            m.desired_state = desired_state
-            m.desired_state_source = source
-            if desired_state == "running":
-                m.failure_count = 0
-                m.restart_blocked = False
-                m.backoff_started_at = None
-                m.next_retry_at = None
-            elif (
-                desired_state == "stopped"
-                and m.observed_state == "error"
-                and m.runtime_instance_id is None
-            ):
-                m.observed_state = "stopped"
-                m.last_stopped_at = now
-            m.updated_at = now
-        return await self.get_runtime(profile_id)
+                if source == "idle_sleep":
+                    # A sleep intent without an authoritative generation is a
+                    # guess, not an intent. It must not override a newer manual
+                    # start/stop, and it must not silently increment generation.
+                    if expected_intent_generation is None:
+                        return await self._runtime_with_number(session, m)
+                    if (m.intent_generation or 0) != expected_intent_generation:
+                        return await self._runtime_with_number(session, m)
+                    if (
+                        m.desired_state == "stopped"
+                        and getattr(m, "desired_state_source", "manual") == "manual"
+                    ):
+                        return await self._runtime_with_number(session, m)
+                elif source == "wake":
+                    if (
+                        desired_state != "running"
+                        or m.desired_state != "stopped"
+                        or getattr(m, "desired_state_source", "manual") != "idle_sleep"
+                    ):
+                        return await self._runtime_with_number(session, m)
+                    if (
+                        expected_intent_generation is not None
+                        and (m.intent_generation or 0) != expected_intent_generation
+                    ):
+                        return await self._runtime_with_number(session, m)
+
+                # Fresh manual user intent: an errored profile with no bound
+                # instance converges to stopped when the user asks it to stop
+                # (t035 AC-011).
+                # t115: every user intent write advances the generation, so a
+                # retry is a fresh intent and the previous intent's error becomes
+                # invisible on read. There is no explicit error clear path.
+                m.intent_generation = (m.intent_generation or 0) + 1
+                m.desired_state = desired_state
+                m.desired_state_source = source
+                if desired_state == "running":
+                    m.failure_count = 0
+                    m.restart_blocked = False
+                    m.backoff_started_at = None
+                    m.next_retry_at = None
+                elif (
+                    desired_state == "stopped"
+                    and m.observed_state == "error"
+                    and m.runtime_instance_id is None
+                ):
+                    m.observed_state = "stopped"
+                    m.last_stopped_at = now
+                m.updated_at = now
+                if commit_guard is not None and not commit_guard():
+                    # Raise inside write_transaction so SQLAlchemy rolls the
+                    # transaction back before any idle_sleep stopped state is
+                    # durable.
+                    raise _CommitGuardFailed
+            return await self.get_runtime(profile_id)
+        except _CommitGuardFailed:
+            return await self.get_runtime(profile_id)
 
     async def consume_runtime_event(self, event: RuntimeEvent) -> str:
         """Process runtime event atomically.

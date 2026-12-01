@@ -145,6 +145,8 @@ async def request_viewer_demand(
             status="supervisor_unavailable",
             waking=False,
         )
+    if payload.active:
+        await profile_service.note_consumer_demand(profile_id)
     if payload.active and rt.desired_state == "stopped" and getattr(rt, "desired_state_source", "manual") == "idle_sleep":
         await profile_service.set_desired_state(
             profile_id,

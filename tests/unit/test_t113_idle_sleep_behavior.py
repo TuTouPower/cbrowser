@@ -8,6 +8,7 @@ import httpx
 import pytest
 import cbrowser.supervisor.core as core_mod
 from cbrowser.supervisor.core import ActiveSession, SupervisorCore
+from cbrowser.supervisor.gateway_client import ViewerPresence
 from cbrowser.supervisor.path_validator import PathValidator
 from cbrowser.supervisor.port_allocator import PortAllocator
 
@@ -279,3 +280,166 @@ async def test_t113_f026_handle_consumer_demand_passes_generation_and_respects_a
     core._cdp_tunnel_counts.pop("p1", None)
     await core.handle_consumer_demand("p1", automation=True, active=False)
     assert core.get_consumer_interest("p1").automation is False
+
+
+@pytest.mark.asyncio
+async def test_t117_viewer_release_clears_handshaking_from_presence(tmp_path: Path):
+    core, _api = _core(tmp_path)
+    core.gateway_control = SimpleNamespace(
+        viewer_presence=AsyncMock(
+            return_value=ViewerPresence(
+                active_viewer_sockets=0,
+                handshaking=0,
+                foreground=False,
+                agent_present=False,
+            )
+        )
+    )
+    core._state_entry = AsyncMock(return_value=None)
+    core.sync_consumer_browser_state = AsyncMock()
+    core.update_consumer_interest("p1", handshaking=True, viewer=True)
+
+    await core.handle_consumer_demand("p1", viewer_handshake=False, active=False)
+
+    interest = core.get_consumer_interest("p1")
+    assert interest.handshaking is False
+    assert interest.viewer is False
+    assert not interest.has_consumer
+
+
+@pytest.mark.asyncio
+async def test_t117_non_authoritative_state_never_sleeps(tmp_path: Path):
+    core, api = _core(tmp_path)
+    await core.state_cache.sync_now()
+    core.state_cache._last_contact = None
+
+    assert await core.maybe_idle_sleep("p1", idle_seconds=9999) is False
+    assert api.patches == []
+
+
+@pytest.mark.asyncio
+async def test_t117_unknown_presence_keeps_consumer_alive(tmp_path: Path):
+    core, _api = _core(tmp_path)
+
+    async def _fail(_pid, _instance=None):
+        raise httpx.ConnectError("gateway down")
+
+    core.gateway_control = SimpleNamespace(viewer_presence=_fail)
+    core._state_entry = AsyncMock(return_value=None)
+    core.sync_consumer_browser_state = AsyncMock()
+    core.update_consumer_interest("p1", handshaking=True)
+
+    await core.handle_consumer_demand("p1", viewer_handshake=False, active=False)
+
+    assert core.get_consumer_interest("p1").has_consumer
+
+
+@pytest.mark.asyncio
+async def test_t117_late_release_does_not_clear_newer_viewer(tmp_path: Path):
+    core, _api = _core(tmp_path)
+    core.gateway_control = SimpleNamespace(
+        viewer_presence=AsyncMock(
+            return_value=ViewerPresence(
+                active_viewer_sockets=1,
+                handshaking=0,
+                foreground=True,
+                agent_present=True,
+            )
+        )
+    )
+    core._state_entry = AsyncMock(return_value=None)
+    core.sync_consumer_browser_state = AsyncMock()
+    core.update_consumer_interest("p1", handshaking=True)
+
+    await core.handle_consumer_demand("p1", viewer_handshake=False, active=False)
+
+    interest = core.get_consumer_interest("p1")
+    assert interest.viewer is True
+    assert interest.handshaking is False
+    assert interest.has_consumer
+
+
+@pytest.mark.asyncio
+async def test_t117_supervisor_expires_preview_interest_lease(tmp_path: Path, monkeypatch):
+    from contextlib import asynccontextmanager
+
+    core, _api = _core(tmp_path)
+    await core.state_cache.sync_now()
+    clock = [100.0]
+    monkeypatch.setattr(core_mod.time, "monotonic", lambda: clock[0])
+    core.idle_sleep_threshold_seconds = 9999
+    core.update_consumer_interest("p1", preview=True)
+    core._preview_interest_expiry["p1"] = 105.0
+
+    @asynccontextmanager
+    async def _no_client(_pid):
+        yield None
+
+    core._agent_uds_client = _no_client  # type: ignore[method-assign]
+    core.sync_consumer_browser_state = AsyncMock()
+
+    clock[0] = 106.0
+    await core.sample_resources()
+
+    assert core.get_consumer_interest("p1").preview is False
+    assert "p1" not in core._preview_interest_expiry
+
+
+@pytest.mark.asyncio
+async def test_t117_inflight_presence_snapshot_does_not_clear_new_demand(tmp_path: Path):
+    import asyncio
+
+    core, _api = _core(tmp_path)
+    started = asyncio.Event()
+    release = asyncio.Event()
+
+    async def _slow_presence(_pid, _instance=None):
+        started.set()
+        await release.wait()
+        return ViewerPresence(
+            active_viewer_sockets=0,
+            handshaking=0,
+            foreground=False,
+            agent_present=False,
+        )
+
+    core.gateway_control = SimpleNamespace(viewer_presence=_slow_presence)
+    task = asyncio.create_task(core._sync_viewer_presence("p1"))
+    await started.wait()
+    core.update_consumer_interest("p1", handshaking=True)
+    release.set()
+    await task
+
+    assert core.get_consumer_interest("p1").handshaking is True
+
+
+@pytest.mark.asyncio
+async def test_t117_presence_foreground_and_gateway_epoch(tmp_path: Path):
+    core, _api = _core(tmp_path)
+
+    async def _fg(_pid, _instance=None):
+        return ViewerPresence(0, 0, True, True, "gw-epoch-1")
+
+    core.gateway_control = SimpleNamespace(viewer_presence=_fg)
+    viewer, handshaking, foreground = await core._viewer_presence_signals(
+        "p1", "i1"
+    )
+    assert viewer is True  # foreground consumer is not zero viewers
+    assert handshaking is False
+    assert foreground is True
+
+    async def _zero(_pid, _instance=None):
+        return ViewerPresence(0, 0, False, False, "gw-epoch-2")
+
+    core.gateway_control = SimpleNamespace(viewer_presence=_zero)
+    assert await core._viewer_presence_signals("p1", "i1") == (
+        None,
+        None,
+        None,
+    )
+    # A second stable snapshot from the new Gateway epoch is a valid zero proof.
+    assert await core._viewer_presence_signals("p1", "i1") == (
+        False,
+        False,
+        False,
+    )

@@ -327,6 +327,11 @@ class RuntimeCoordinator:
         self._client: httpx.AsyncClient | None = None
         self._pending_preview_policy: dict[str, PreviewPolicySyncRequest] = {}
         self._preview_interest_until: dict[str, float] = {}
+        # t117 AC-005: independent observer leases. The aggregate map above
+        # remains the per-Profile Supervisor lease (latest observer deadline).
+        self._preview_interest_observers: dict[str, dict[str, float]] = {}
+        self._preview_interest_lock = asyncio.Lock()
+        self._preview_rebuild_task: asyncio.Task[None] | None = None
         self._preview_interest_default_ttl = float(
             os.environ.get("CBROWSER_PREVIEW_INTEREST_TTL_SEC", "30")
         )
@@ -847,12 +852,24 @@ class RuntimeCoordinator:
             try:
                 # t113 AC-003: expire lapsed per-Profile preview interest leases.
                 await self._expire_preview_interests()
+                await self._renew_preview_interests()
                 # t112: side-effect deliveries (preview policy, close
                 # confirmation) are driven here — the observation sweep —
                 # with the driver's own backoff/expiry, NOT by the
                 # per-profile convergence decision loop. The coordinator
                 # only projects state; delivery responsibility is the
                 # fenced driver's.
+                for pending_profile, request in list(
+                    self._pending_preview_policy.items()
+                ):
+                    key = f"preview:{pending_profile}"
+                    if not self._deliveries.has_pending(key):
+                        self._deliveries.register(
+                            key=key,
+                            generation=request.epoch,
+                            payload=(pending_profile, request),
+                            deliver=self._deliver_preview_policy,
+                        )
                 await self._deliveries.drive_all(
                     list(self._deliveries._entries.keys())
                 )
@@ -887,6 +904,44 @@ class RuntimeCoordinator:
                 )
             await asyncio.sleep(self.OBSERVATION_REFRESH_INTERVAL_SEC)
 
+    async def rebuild_preview_policies_from_authority(self) -> None:
+        """Rebuild preview policy deliveries from DB/authoritative state.
+
+        Pending preview policy and interest leases are process memory only;
+        a restart must not leave the Agent on a stale epoch or leave an
+        expired interest permanently blocking idle sleep.
+        """
+        try:
+            profiles = await self.profile_service.list_profiles()
+        except Exception as exc:  # noqa: BLE001 - rebuild is best-effort
+            logger.warning(
+                "Preview policy startup rebuild failed: error_type=%s",
+                type(exc).__name__,
+            )
+            return
+        for profile in profiles:
+            try:
+                policy = await self.profile_service.get_preview_policy(profile.id)
+                if policy is None:
+                    continue
+                enabled, epoch = policy
+                try:
+                    rt = await self.profile_service.get_runtime(profile.id)
+                except ProfileNotFoundError:
+                    continue
+                await self.request_preview_policy(
+                    profile.id,
+                    bool(enabled),
+                    int(epoch),
+                    rt.runtime_instance_id,
+                )
+            except Exception as exc:  # noqa: BLE001 - one Profile must not block the rest
+                logger.warning(
+                    "Preview policy rebuild skipped: profile=%s error_type=%s",
+                    profile.id,
+                    type(exc).__name__,
+                )
+
     async def start(self) -> None:
         import httpx
 
@@ -917,6 +972,14 @@ class RuntimeCoordinator:
                     "Pending close delivery rebuild failed: error_type=%s",
                     type(exc).__name__,
                 )
+
+        # Preview policy is durable (DB epoch + instance-bound policy
+        # file); the in-memory delivery/interest maps are not. Rebuild in
+        # the background so a suspended Supervisor cannot delay API startup
+        # by one request timeout per Profile.
+        self._preview_rebuild_task = asyncio.create_task(
+            self.rebuild_preview_policies_from_authority()
+        )
 
         # Startup reconciliation: converge any running desired state
         # without an active instance
@@ -960,6 +1023,11 @@ class RuntimeCoordinator:
 
     async def stop(self) -> None:
         self._running = False
+        preview_rebuild_task = self._preview_rebuild_task
+        if preview_rebuild_task is not None and not preview_rebuild_task.done():
+            preview_rebuild_task.cancel()
+            await asyncio.gather(preview_rebuild_task, return_exceptions=True)
+        self._preview_rebuild_task = None
         observation_task = getattr(self, "_observation_task", None)
         if observation_task is not None and not observation_task.done():
             observation_task.cancel()
@@ -1132,6 +1200,7 @@ class RuntimeCoordinator:
         pending = self._pending_preview_policy.get(profile_id)
         if pending is not None and pending.epoch > epoch:
             return
+        key = f"preview:{profile_id}"
         if pending is None or (
             pending.enabled, pending.epoch, pending.runtime_instance_id
         ) != (enabled, epoch, instance):
@@ -1145,9 +1214,20 @@ class RuntimeCoordinator:
             # Register with the fenced delivery driver; a newer epoch
             # supersedes the old delivery entirely.
             self._deliveries.register(
-                key=f"preview:{profile_id}",
+                key=key,
                 generation=epoch,
                 payload=(profile_id, request),
+                deliver=self._deliver_preview_policy,
+            )
+        elif not self._deliveries.has_pending(key):
+            # The driver expired the delivery while the authoritative
+            # policy still needs syncing (e.g. Supervisor/API restart).
+            # Re-register the same pending request so the observation sweep
+            # keeps trying instead of leaving the Agent on a stale epoch.
+            self._deliveries.register(
+                key=key,
+                generation=pending.epoch,
+                payload=(profile_id, pending),
                 deliver=self._deliver_preview_policy,
             )
         await self.flush_pending_preview_policy(profile_id)
@@ -1217,39 +1297,113 @@ class RuntimeCoordinator:
         *,
         active: bool,
         ttl_seconds: float | None = None,
+        observer_id: str = "default",
     ) -> None:
-        """t113 AC-003: track per-Profile preview interest and sync to Supervisor."""
-        if active:
-            ttl = ttl_seconds or self._preview_interest_default_ttl
-            was_active = (
-                self._preview_interest_until.get(profile_id, 0.0) > self._clock()
+        """Track independent observer leases and sync the Profile lease.
+
+        t117 AC-005: a Viewer tab or API session is one observer. Releasing
+        one observer must not cancel capture while another observer is still
+        within its TTL. The Supervisor only receives a boolean per Profile,
+        so the API holds the observer set and derives the aggregate lease.
+        Lease mutation and Supervisor posts are serialized per coordinator so
+        an expiring old observer cannot deliver active=False after a new
+        observer's active=True.
+        """
+        async with self._preview_interest_lock:
+            await self._set_preview_interest_locked(
+                profile_id,
+                active=active,
+                ttl_seconds=ttl_seconds,
+                observer_id=observer_id,
             )
-            self._preview_interest_until[profile_id] = self._clock() + max(1.0, ttl)
-            if not was_active:
+
+    async def _set_preview_interest_locked(
+        self,
+        profile_id: str,
+        *,
+        active: bool,
+        ttl_seconds: float | None,
+        observer_id: str,
+    ) -> None:
+        now = self._clock()
+        observers = self._preview_interest_observers.setdefault(profile_id, {})
+        if active:
+            ttl = max(1.0, ttl_seconds or self._preview_interest_default_ttl)
+            previous = self._preview_interest_until.get(profile_id, 0.0)
+            observers[observer_id] = now + ttl
+            aggregate = max(observers.values())
+            self._preview_interest_until[profile_id] = aggregate
+            remaining = max(1.0, aggregate - now)
+            # Post when the aggregate lease appears or extends, or when it
+            # is near expiry. A short-lived second observer must not leave
+            # the Supervisor holding only the first observer's shorter TTL.
+            if (
+                previous <= now
+                or aggregate > previous
+                or (aggregate - now) < ttl / 2
+            ):
                 await self._post_supervisor_control(
                     f"/supervisor/v1/profiles/{quote(profile_id, safe='')}/preview-interest",
-                    {"active": True},
+                    {"active": True, "ttl_seconds": remaining},
                 )
-        else:
-            had_entry = self._preview_interest_until.pop(profile_id, None) is not None
-            await self._post_supervisor_control(
-                f"/supervisor/v1/profiles/{quote(profile_id, safe='')}/preview-interest",
-                {"active": False},
-            )
-            _ = had_entry
+            return
+        observers.pop(observer_id, None)
+        if observers:
+            self._preview_interest_until[profile_id] = max(observers.values())
+            return
+        self._preview_interest_observers.pop(profile_id, None)
+        self._preview_interest_until.pop(profile_id, None)
+        await self._post_supervisor_control(
+            f"/supervisor/v1/profiles/{quote(profile_id, safe='')}/preview-interest",
+            {"active": False},
+        )
 
     async def _expire_preview_interests(self) -> None:
+        async with self._preview_interest_lock:
+            await self._expire_preview_interests_locked()
+
+    async def _expire_preview_interests_locked(self) -> None:
         now = self._clock()
-        expired = [
-            pid
-            for pid, deadline in list(self._preview_interest_until.items())
-            if deadline <= now
-        ]
-        for pid in expired:
-            self._preview_interest_until.pop(pid, None)
-            await self._post_supervisor_control(
-                f"/supervisor/v1/profiles/{quote(pid, safe='')}/preview-interest",
-                {"active": False},
+        for pid, observers in list(self._preview_interest_observers.items()):
+            for observer_id, deadline in list(observers.items()):
+                if deadline <= now:
+                    observers.pop(observer_id, None)
+            if not observers:
+                self._preview_interest_observers.pop(pid, None)
+                self._preview_interest_until.pop(pid, None)
+                await self._post_supervisor_control(
+                    f"/supervisor/v1/profiles/{quote(pid, safe='')}/preview-interest",
+                    {"active": False},
+                )
+                continue
+            self._preview_interest_until[pid] = max(observers.values())
+
+    async def _renew_preview_interests(self) -> None:
+        """Reassert active leases so a Supervisor restart can be recovered.
+
+        The API lease itself is memory-only; after an API restart it is not
+        restored and the Supervisor-side lease expires. While the API is
+        alive, this periodic reassertion makes a Supervisor restart harmless.
+        """
+        async with self._preview_interest_lock:
+            now = self._clock()
+            semaphore = asyncio.Semaphore(4)
+
+            async def _renew(profile_id: str, remaining: float) -> None:
+                async with semaphore:
+                    await self._post_supervisor_control(
+                        f"/supervisor/v1/profiles/{quote(profile_id, safe='')}/preview-interest",
+                        {"active": True, "ttl_seconds": max(1.0, remaining)},
+                    )
+
+            await asyncio.gather(
+                *(
+                    _renew(profile_id, deadline - now)
+                    for profile_id, deadline in list(
+                        self._preview_interest_until.items()
+                    )
+                    if deadline - now > 0
+                )
             )
 
     async def request_consumer_demand(

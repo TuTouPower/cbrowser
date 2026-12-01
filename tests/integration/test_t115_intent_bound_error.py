@@ -121,7 +121,13 @@ async def test_repeat_running_intent_invalidates_error_by_generation(service) ->
 async def test_late_error_after_stop_does_not_reappear(service) -> None:
     p = await _prepare(service)
     await service.report_observed_state(p.id, "inst-1", "starting")
-    await service.set_desired_state(p.id, "stopped", source="idle_sleep")
+    rt = await service.get_runtime(p.id)
+    await service.set_desired_state(
+        p.id,
+        "stopped",
+        source="idle_sleep",
+        expected_intent_generation=rt.intent_generation,
+    )
     await service.report_observed_state(p.id, "inst-1", "error", reason="late")
     rt = await service.get_runtime(p.id)
     assert rt.last_error is None

@@ -21,7 +21,60 @@ from cbrowser.runtime_agent.socket_root import agent_socket_path, prepare_socket
 from cbrowser.supervisor.control_server import create_control_app
 from cbrowser.supervisor.core import ActiveSession, SupervisorCore
 from cbrowser.supervisor.path_validator import PathValidator
+from cbrowser.services.profile_service import ProfileService
 from cbrowser.supervisor.port_allocator import PortAllocator
+
+
+def _snapshot_generation(client, profile_id: str, sup_headers: dict) -> int:
+    snap = client.get(
+        "/api/v1/internal/supervisor/state/snapshot", headers=sup_headers
+    ).json()
+    return int(
+        next(
+            item for item in snap["profiles"] if item["profile_id"] == profile_id
+        )["intent_generation"]
+    )
+
+
+async def _snapshot_generation_async(client, profile_id: str, sup_headers: dict) -> int:
+    snap = (
+        await client.get(
+            "/api/v1/internal/supervisor/state/snapshot", headers=sup_headers
+        )
+    ).json()
+    return int(
+        next(
+            item for item in snap["profiles"] if item["profile_id"] == profile_id
+        )["intent_generation"]
+    )
+
+
+def _idle_sleep(client, profile_id: str, sup_headers: dict):
+    return client.patch(
+        f"/api/v1/internal/supervisor/profiles/{profile_id}/runtime/desired-state",
+        headers={
+            **sup_headers,
+            "X-Cbrowser-Intent-Source": "idle_sleep",
+            "X-Cbrowser-Expected-Intent-Generation": str(
+                _snapshot_generation(client, profile_id, sup_headers)
+            ),
+        },
+        json={"desired_state": "stopped"},
+    )
+
+
+async def _idle_sleep_async(client, profile_id: str, sup_headers: dict):
+    return await client.patch(
+        f"/api/v1/internal/supervisor/profiles/{profile_id}/runtime/desired-state",
+        headers={
+            **sup_headers,
+            "X-Cbrowser-Intent-Source": "idle_sleep",
+            "X-Cbrowser-Expected-Intent-Generation": str(
+                await _snapshot_generation_async(client, profile_id, sup_headers)
+            ),
+        },
+        json={"desired_state": "stopped"},
+    )
 
 
 def _setup_api_app(tmp_path: Path, monkeypatch: pytest.MonkeyPatch):
@@ -260,6 +313,24 @@ def test_t113_f013_desired_state_sources_generation_fence_and_gateway_viewer_dem
         assert snap_stale["desired_state_source"] == "manual"
         assert snap_stale["intent_generation"] == gen1
 
+        # A missing generation is also a non-destructive no-op.
+        missing_gen = client.patch(
+            f"/api/v1/internal/supervisor/profiles/{pid}/runtime/desired-state",
+            headers={**sup_headers, "X-Cbrowser-Intent-Source": "idle_sleep"},
+            json={"desired_state": "stopped"},
+        )
+        assert missing_gen.status_code == 200
+        assert missing_gen.json()["desired_state"] == "running"
+        snap_missing = next(
+            p
+            for p in client.get(
+                "/api/v1/internal/supervisor/state/snapshot", headers=sup_headers
+            ).json()["profiles"]
+            if p["profile_id"] == pid
+        )
+        assert snap_missing["desired_state"] == "running"
+        assert snap_missing["intent_generation"] == gen1
+
         # Matching generation transitions to stopped + desired_state_source='idle_sleep'.
         ok_sleep = client.patch(
             f"/api/v1/internal/supervisor/profiles/{pid}/runtime/desired-state",
@@ -322,13 +393,26 @@ def test_t113_f015_preview_interest_api_respects_disabled_policy(
     """t113 AC-003: POST/DELETE /preview/interest forwards active state to
     coordinator, while capture_preview=False keeps effective_active False."""
     app, auth_ctx, gw_token, _data_root = _setup_api_app(tmp_path, monkeypatch)
+    demands: list[str] = []
+
+    async def _note_demand(_self, profile_id: str) -> None:
+        demands.append(profile_id)
+
+    monkeypatch.setattr(ProfileService, "note_consumer_demand", _note_demand)
 
     with TestClient(app, base_url=auth_ctx.allowed_origin) as client:
         interest_calls = []
 
         class PreviewCoord:
-            async def set_preview_interest(self, pid: str, *, active: bool, ttl_seconds: float | None = None):
-                interest_calls.append((pid, active, ttl_seconds))
+            async def set_preview_interest(
+                self,
+                pid: str,
+                *,
+                active: bool,
+                ttl_seconds: float | None = None,
+                observer_id: str = "default",
+            ):
+                interest_calls.append((pid, active, ttl_seconds, observer_id))
 
             def get_last_error(self, *_a, **_kw):
                 return None
@@ -362,7 +446,9 @@ def test_t113_f015_preview_interest_api_respects_disabled_policy(
         )
         assert r_on.status_code == 200
         assert r_on.json()["active"] is True
-        assert interest_calls[-1] == (p_enabled, True, 15.0)
+        assert interest_calls[-1][:3] == (p_enabled, True, 15.0)
+        assert interest_calls[-1][3]
+        assert demands == [p_enabled]
 
         r_off = client.delete(
             f"/api/v1/profiles/{p_enabled}/preview/interest",
@@ -370,7 +456,8 @@ def test_t113_f015_preview_interest_api_respects_disabled_policy(
         )
         assert r_off.status_code == 200
         assert r_off.json()["active"] is False
-        assert interest_calls[-1][:2] == (p_enabled, False)
+        assert interest_calls[-1][:3] == (p_enabled, False, None)
+        assert interest_calls[-1][3]
 
         # Disabled preview must NEVER become effective_active=True even on POST.
         r_denied = client.post(
@@ -381,7 +468,9 @@ def test_t113_f015_preview_interest_api_respects_disabled_policy(
         assert r_denied.status_code == 200
         assert r_denied.json()["active"] is False
         assert r_denied.json()["capture_preview_enabled"] is False
-        assert interest_calls[-1] == (p_disabled, False, None)
+        assert interest_calls[-1][:3] == (p_disabled, False, None)
+        assert interest_calls[-1][3]
+        assert demands == [p_enabled]
 
 
 @pytest.mark.asyncio
@@ -551,11 +640,7 @@ async def test_t113_f025_automation_cdp_prechecks_never_wake_and_timeout_release
                 )
             ).status_code == 202
             assert (
-                await client.patch(
-                    f"/api/v1/internal/supervisor/profiles/{pid}/runtime/desired-state",
-                    headers={**sup_headers, "X-Cbrowser-Intent-Source": "idle_sleep"},
-                    json={"desired_state": "stopped"},
-                )
+                await _idle_sleep_async(client, pid, sup_headers)
             ).status_code == 200
 
         # 1) Invalid automation token on idle_sleep profile -> HTTP 403/4401, no wake, no demand.
@@ -634,11 +719,7 @@ async def test_t113_f025_automation_cdp_prechecks_never_wake_and_timeout_release
                 )
             ).status_code == 202
             assert (
-                await client.patch(
-                    f"/api/v1/internal/supervisor/profiles/{pid}/runtime/desired-state",
-                    headers={**sup_headers, "X-Cbrowser-Intent-Source": "idle_sleep"},
-                    json={"desired_state": "stopped"},
-                )
+                await _idle_sleep_async(client, pid, sup_headers)
             ).status_code == 200
         monkeypatch.setenv("CBROWSER_WAKE_TIMEOUT_SEC", "0.2")
         with pytest.raises(websockets.exceptions.ConnectionClosed) as exc_timeout:
@@ -747,11 +828,7 @@ async def test_t113_f025_automation_cdp_prechecks_never_wake_and_timeout_release
                 )
             ).status_code == 200
             assert (
-                await client.patch(
-                    f"/api/v1/internal/supervisor/profiles/{pid}/runtime/desired-state",
-                    headers={**sup_headers, "X-Cbrowser-Intent-Source": "idle_sleep"},
-                    json={"desired_state": "stopped"},
-                )
+                await _idle_sleep_async(client, pid, sup_headers)
             ).status_code == 200
 
         async def _simulate_boot_with_restart() -> None:
@@ -841,11 +918,7 @@ def test_t113_f026_wake_cannot_override_manual_stop_or_stale_generation(
             headers=headers,
             json={"desired_state": "running"},
         )
-        client.patch(
-            f"/api/v1/internal/supervisor/profiles/{pid}/runtime/desired-state",
-            headers={**sup_headers, "X-Cbrowser-Intent-Source": "idle_sleep"},
-            json={"desired_state": "stopped"},
-        )
+        _idle_sleep(client, pid, sup_headers)
         snap_sleep = client.get(
             "/api/v1/internal/supervisor/state/snapshot", headers=sup_headers
         ).json()
