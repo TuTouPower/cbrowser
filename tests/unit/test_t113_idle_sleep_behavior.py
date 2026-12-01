@@ -368,8 +368,6 @@ async def test_t117_supervisor_expires_preview_interest_lease(tmp_path: Path, mo
     clock = [100.0]
     monkeypatch.setattr(core_mod.time, "monotonic", lambda: clock[0])
     core.idle_sleep_threshold_seconds = 9999
-    core.update_consumer_interest("p1", preview=True)
-    core._preview_interest_expiry["p1"] = 105.0
 
     @asynccontextmanager
     async def _no_client(_pid):
@@ -377,6 +375,8 @@ async def test_t117_supervisor_expires_preview_interest_lease(tmp_path: Path, mo
 
     core._agent_uds_client = _no_client  # type: ignore[method-assign]
     core.sync_consumer_browser_state = AsyncMock()
+    await core.set_preview_interest("p1", True, ttl_seconds=5.0)
+    assert core._preview_interest_expiry["p1"] == 105.0
 
     clock[0] = 106.0
     await core.sample_resources()
