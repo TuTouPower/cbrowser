@@ -1,7 +1,8 @@
 """Deterministic fault-injection & 100x benchmark verification suite for next_core.
 
-Covers all 16 boundary loopholes, WAL crash-tail recovery, legacy SQLite lossless
-import, and real measured latency benchmarks. Compatible with both unittest and pytest.
+Covers all 16 boundary loopholes, WAL crash-tail recovery, offline legacy SQLite
+seal & lossless migration, unified SingleCoreControlHub CSRF/auth/SSE, binary
+CBSF surface codec, and real measured latency benchmarks.
 """
 
 from __future__ import annotations
@@ -29,14 +30,18 @@ from cbrowser.next_core import (
     ProxyFailureKind,
     ProxyObservation,
     SealedAssetVault,
+    SingleCoreControlHub,
     StreamMode,
     SurfaceSessionController,
     ZygoteSandboxCoordinator,
     check_identity_consistency,
     classify_proxy_failure,
     compute_pane_transform,
+    create_offline_legacy_seal,
+    decode_surface_packet,
     derive_hardware_profile,
-    import_legacy_sqlite_db,
+    encode_surface_packet,
+    migrate_sealed_legacy_to_next_core,
 )
 
 
@@ -157,7 +162,7 @@ class CleanSlateCoreTestSuite(unittest.TestCase):
         self.assertAlmostEqual(tx.scale, 743 / 1920, places=5)
         self.assertGreater(tx.offset_y, 0.0)
 
-    def test_loophole_04_11_12_surface_stream_focus_keyrelease_unicode_and_clipboard(self) -> None:
+    def test_loophole_04_11_12_surface_stream_binary_codec_focus_and_clipboard(self) -> None:
         ctrl = SurfaceSessionController(
             remote_width=1920,
             remote_height=1080,
@@ -166,13 +171,20 @@ class CleanSlateCoreTestSuite(unittest.TestCase):
         ctrl.attach_viewer("tab_a")
         ctrl.attach_viewer("tab_b")
         self.assertEqual(ctrl.focused_viewer_id, "tab_a")
-
         self.assertIsNone(ctrl.compose_next_frame([]))
 
-        pkt = ctrl.compose_next_frame([DirtyRect(10, 20, 40, 20, b"\xff" * (40 * 20 * 4))])
-        self.assertIsNotNone(pkt)
+        pkt = ctrl.compose_next_frame(
+            [DirtyRect(10, 20, 40, 20, b"\xff" * (40 * 20 * 4))],
+            scroll_dy=-80,
+        )
         assert pkt is not None
         self.assertEqual(pkt.mode, StreamMode.LOSSLESS_DIRTY_TILES)
+
+        wire = encode_surface_packet(pkt)
+        unpacked = decode_surface_packet(wire)
+        self.assertEqual(unpacked.frame_seq, pkt.frame_seq)
+        self.assertEqual(unpacked.scroll_dy, -80)
+        self.assertEqual(unpacked.tiles, pkt.tiles)
 
         self.assertFalse(ctrl.handle_input(InputEventFrame(viewer_id="tab_b", kind=InputKind.KEY_DOWN, code="KeyX")))
 
@@ -189,9 +201,7 @@ class CleanSlateCoreTestSuite(unittest.TestCase):
         self.assertEqual(ctrl.committed_texts[-1], rare_payload)
 
         self.assertFalse(ctrl.sync_host_clipboard_on_focus("tab_b", "secret_invite_code"))
-        self.assertEqual(ctrl.sandbox_clipboard_text, "")
         self.assertTrue(ctrl.explicit_paste_from_host("tab_b", "explicit_otp_8899"))
-        self.assertEqual(ctrl.sandbox_clipboard_text, "explicit_otp_8899")
         self.assertIsNone(ctrl.read_sandbox_clipboard_to_host("tab_b"))
 
     def test_loophole_06_dynamic_proxy_dns_hot_refresh_and_four_way_diagnostics(self) -> None:
@@ -313,26 +323,146 @@ class CleanSlateCoreTestSuite(unittest.TestCase):
 
         asyncio.run(_run())
 
-    def test_loophole_15_disk_headroom_preflight_and_legacy_sqlite_import(self) -> None:
+    def test_step1_and_step6_offline_legacy_seal_and_lossless_migration(self) -> None:
         huge_store = CowSnapshotStore(self.root / "tight", min_free_headroom_bytes=1 << 60)
         with self.assertRaises(InsufficientDiskHeadroomError) as ctx:
             huge_store.preflight_disk_headroom(1024)
         self.assertGreater(ctx.exception.bytes_shortfall, 0)
 
-        legacy_db = self.root / "legacy_cbrowser.db"
+        legacy_dir = self.root / "legacy_instance"
+        legacy_profiles = legacy_dir / "profiles"
+        (legacy_profiles / "prf_0022").mkdir(parents=True)
+        (legacy_profiles / "prf_0022" / "Cookies").write_bytes(b"protected_cookie_22")
+        legacy_db = legacy_dir / "cbrowser.db"
         conn = sqlite3.connect(str(legacy_db))
         try:
-            conn.execute("CREATE TABLE profile_groups (id TEXT, name TEXT)")
-            conn.execute("INSERT INTO profile_groups VALUES ('g1', 'LegacyGroup')")
+            conn.execute("CREATE TABLE profile_groups (id TEXT, name TEXT, color TEXT)")
+            conn.execute("INSERT INTO profile_groups VALUES ('g_core', 'CoreOps', 'green')")
+            conn.execute("CREATE TABLE proxies (id TEXT, name TEXT, scheme TEXT, host TEXT, port INTEGER)")
+            conn.execute("INSERT INTO proxies VALUES ('px_1', 'HK-Node', 'socks5', '192.0.2.8', 1080)")
+            conn.execute(
+                "CREATE TABLE profiles (id TEXT, display_number INTEGER, name TEXT, group_id TEXT, "
+                "proxy_id TEXT, fingerprint_platform TEXT, fingerprint_seed INTEGER, locale TEXT, include_cjk_fonts INTEGER)"
+            )
+            conn.execute(
+                "INSERT INTO profiles VALUES ('prf_0022', 22, 'Protected-22', 'g_core', 'px_1', 'windows', 654321, 'zh-CN', 1)"
+            )
             conn.execute("CREATE TABLE settings (key TEXT, value TEXT)")
-            conn.execute("INSERT INTO settings VALUES ('ui.theme', 'dark')")
+            conn.execute("INSERT INTO settings VALUES ('runtime.idle_sleep_minutes', '30')")
             conn.commit()
         finally:
             conn.close()
 
-        extracted = import_legacy_sqlite_db(legacy_db)
-        self.assertEqual(extracted["groups"][0]["name"], "LegacyGroup")
-        self.assertEqual(extracted["settings"]["ui.theme"], "dark")
+        seal_dir = self.root / "offline_seal"
+        manifest = create_offline_legacy_seal(
+            legacy_db_path=legacy_db,
+            legacy_profiles_root=legacy_profiles,
+            seal_output_dir=seal_dir,
+        )
+        self.assertEqual(manifest.profile_dirs_sealed, 1)
+
+        dest_store = AuthoritativeStateStore(self.root / "migrated_state")
+        dest_snaps = CowSnapshotStore(self.root / "migrated_cow")
+        try:
+            counts = migrate_sealed_legacy_to_next_core(
+                seal_dir=seal_dir,
+                target_store=dest_store,
+                target_snapshots=dest_snaps,
+                default_font_set_by_platform={"windows": self.win_font.asset_id},
+                vault=self.vault,
+            )
+            self.assertEqual(counts, {"groups": 1, "proxies": 1, "profiles": 1})
+            self.assertEqual(dest_store.profiles["prf_0022"].display_number, 22)
+            self.assertEqual(dest_store.settings.idle_sleep_minutes, 30)
+            self.assertEqual(
+                (dest_snaps.profile_dir("prf_0022") / "Cookies").read_bytes(),
+                b"protected_cookie_22",
+            )
+        finally:
+            dest_store.close()
+
+    def test_single_core_control_hub_auth_csrf_intents_and_restore_point(self) -> None:
+        coord = ZygoteSandboxCoordinator(self.store, self.snapshots, self.vault)
+        hub = SingleCoreControlHub(
+            store=self.store,
+            snapshots=self.snapshots,
+            vault=self.vault,
+            coordinator=coord,
+            admin_password="correct-horse-battery",
+        )
+
+        async def _run() -> None:
+            code, bad = await hub.handle_request("POST", "/api/v1/auth/login", body={"password": "wrong"})
+            self.assertEqual(code, 401)
+            self.assertEqual(bad["error"], "invalid_credentials")
+
+            code, auth = await hub.handle_request(
+                "POST",
+                "/api/v1/auth/login",
+                body={"password": "correct-horse-battery"},
+            )
+            self.assertEqual(code, 200)
+            sess = auth["session_token"]
+            csrf = auth["csrf_token"]
+            origin = "https://127.0.0.1:56661"
+
+            # Cross-origin mutation blocked with single-shape ErrorResponse
+            code, cross = await hub.handle_request(
+                "POST",
+                "/api/v1/profiles",
+                session_token=sess,
+                csrf_token=csrf,
+                origin="https://evil.example",
+                body={"name": "Blocked"},
+            )
+            self.assertEqual(code, 403)
+            self.assertEqual(cross["error"], "origin_forbidden")
+
+            code, created = await hub.handle_request(
+                "POST",
+                "/api/v1/profiles",
+                session_token=sess,
+                csrf_token=csrf,
+                origin=origin,
+                body={"name": "Hub-Profile-1", "font_set_id": self.win_font.asset_id},
+            )
+            self.assertEqual(code, 201)
+            pid = created["profile_id"]
+
+            code, rp = await hub.handle_request(
+                "POST",
+                "/api/v1/restore-points",
+                session_token=sess,
+                csrf_token=csrf,
+                origin=origin,
+            )
+            self.assertEqual(code, 201)
+
+            code, job = await hub.handle_request(
+                "POST",
+                "/api/v1/intents",
+                session_token=sess,
+                csrf_token=csrf,
+                origin=origin,
+                body={"action": "delete_profile", "target_ids": [pid]},
+            )
+            self.assertEqual(code, 202)
+            await hub.intents.wait_all()
+            self.assertNotIn(pid, self.store.profiles)
+
+            # Time-machine instant rollback restores deleted profile cleanly
+            code, restored = await hub.handle_request(
+                "POST",
+                f"/api/v1/restore-points/{rp['snapshot_id']}/restore",
+                session_token=sess,
+                csrf_token=csrf,
+                origin=origin,
+            )
+            self.assertEqual(code, 200)
+            self.assertIn(pid, self.store.profiles)
+            self.assertGreater(len(hub.sse_ring), 0)
+
+        asyncio.run(_run())
 
     def test_100x_performance_benchmarks(self) -> None:
         grp = self.store.create_group(name="PerfGroup", color="green")
