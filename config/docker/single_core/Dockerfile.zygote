@@ -1,19 +1,25 @@
 # Pre-warmed Zygote privacy browser sandbox image.
 # Replaces browser_runtime + stream_runtime + network_policy_runtime.
-FROM python:3.15-slim-trixie AS runtime
+FROM python:3.15-slim-trixie@sha256:8c13a3f37a6a5b71498228e902c4b9f51c1f7900d49fabf71f9a650c6120e0d0 AS runtime
+ARG APT_MIRROR=mirrors.tuna.tsinghua.edu.cn
 
-ENV PYTHONDONTWRITEBYTECODE=1 \
+ENV DEBIAN_FRONTEND=noninteractive \
+    PYTHONDONTWRITEBYTECODE=1 \
     PYTHONUNBUFFERED=1 \
     MALLOC_ARENA_MAX=2 \
     XDG_CACHE_HOME=/tmp/.cache \
     PYTHONPATH=/app/src/backend
 
-RUN apt-get update && apt-get install -y --no-install-recommends \
+RUN sed -i "s|^URIs: http://deb.debian.org/|URIs: http://$APT_MIRROR/|" /etc/apt/sources.list.d/debian.sources \
+    && apt-get -o Acquire::Retries=3 update \
+    && apt-get -o Acquire::Retries=3 install -y --no-install-recommends \
         xvfb \
         openbox \
         pulseaudio \
         nftables \
         fontconfig \
+        iproute2 \
+        ca-certificates \
         libgtk-3-0 \
         libnss3 \
         libasound2 \
@@ -23,13 +29,14 @@ RUN apt-get update && apt-get install -y --no-install-recommends \
         libx11-6 \
         tini \
     && rm -rf /var/lib/apt/lists/* \
-    && mkdir -p /opt/cbrowser-base-fonts \
+    && mkdir -p /opt/cbrowser-base-fonts /run/cbrowser /data/profile /mnt/fonts /mnt/spec /exchange/uploads /exchange/downloads \
     && groupadd --gid 1000 cbrowser \
-    && useradd --uid 1000 --gid 1000 --create-home --shell /usr/sbin/nologin cbrowser
+    && useradd --uid 1000 --gid 1000 --create-home --shell /usr/sbin/nologin cbrowser \
+    && chown -R cbrowser:cbrowser /run/cbrowser /data /exchange
 
 WORKDIR /app
 COPY src/backend/cbrowser/next_core /app/src/backend/cbrowser/next_core
 COPY src/backend/cbrowser/__init__.py /app/src/backend/cbrowser/__init__.py
 
 ENTRYPOINT ["/usr/bin/tini", "--"]
-CMD ["python3", "-c", "import signal; signal.pause()"]
+CMD ["python3", "-m", "cbrowser.next_core.guest_daemon", "zygote", "--display", ":99", "--width", "1280", "--height", "720", "--control-sock", "/run/cbrowser/guest.sock"]

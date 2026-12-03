@@ -5,11 +5,47 @@ from __future__ import annotations
 import argparse
 import json
 import logging
+import os
+import subprocess
 from pathlib import Path
 
 from .asgi_app import create_asgi_app
 
 logger = logging.getLogger("cbrowser.next_core.cli")
+
+
+def ensure_loopback_tls_cert(tls_dir: Path) -> tuple[Path, Path]:
+    """Generate a self-signed loopback TLS certificate + key if not already present."""
+    tls_dir.mkdir(parents=True, exist_ok=True)
+    cert_path = tls_dir / "loopback.crt"
+    key_path = tls_dir / "loopback.key"
+    if cert_path.is_file() and key_path.is_file():
+        return cert_path, key_path
+    subprocess.run(
+        [
+            "openssl",
+            "req",
+            "-x509",
+            "-newkey",
+            "rsa:2048",
+            "-sha256",
+            "-days",
+            "825",
+            "-nodes",
+            "-keyout",
+            str(key_path),
+            "-out",
+            str(cert_path),
+            "-subj",
+            "/CN=127.0.0.1",
+            "-addext",
+            "subjectAltName=IP:127.0.0.1,IP:::1,DNS:localhost",
+        ],
+        check=True,
+        capture_output=True,
+    )
+    os.chmod(key_path, 0o600)
+    return cert_path, key_path
 
 
 def main(argv: list[str] | None = None) -> int:
@@ -22,10 +58,18 @@ def main(argv: list[str] | None = None) -> int:
     p_serve.add_argument("--port", type=int, default=8443)
     p_serve.add_argument("--data-root", type=Path, required=True)
     p_serve.add_argument("--admin-password-file", type=Path, required=True)
+    p_serve.add_argument("--allowed-origin", default=None)
+    p_serve.add_argument("--geoip-db", type=Path, default=None)
+    p_serve.add_argument("--static-dir", type=Path, default=None)
+    p_serve.add_argument("--tls-dir", type=Path, default=None)
+    p_serve.add_argument("--insecure-http", action="store_true")
+    p_serve.add_argument("--docker-backend", action="store_true")
+    p_serve.add_argument("--zygote-image", default=os.environ.get("CBROWSER_ZYGOTE_IMAGE"))
 
-    p_tok = sub.add_parser("issue-automation-token", help="Mint a cbat_... automation bearer token")
+    p_tok = sub.add_parser("issue-automation-token", help="Mint and persist a cbat_... automation bearer token")
     p_tok.add_argument("--data-root", type=Path, required=True)
     p_tok.add_argument("--admin-password-file", type=Path, required=True)
+    p_tok.add_argument("--name", default="cli")
 
     args = parser.parse_args(argv)
     secret = args.admin_password_file.read_text(encoding="utf-8").strip()
@@ -33,11 +77,13 @@ def main(argv: list[str] | None = None) -> int:
     if args.command == "issue-automation-token":
         app = create_asgi_app(data_root=args.data_root, admin_credential=secret)
         try:
-            plaintext, record = app.automation.issue_token()
+            plaintext, record = app.automation.issue_token(name=args.name)
+            app.hub.store.write_checkpoint()
             logger.info(
                 json.dumps(
                     {
                         "token_id": record.token_id,
+                        "name": record.name,
                         "bearer_token": plaintext,
                         "created_at": record.created_at,
                     },
@@ -51,8 +97,34 @@ def main(argv: list[str] | None = None) -> int:
     if args.command == "serve":
         import uvicorn
 
-        app = create_asgi_app(data_root=args.data_root, admin_credential=secret)
-        uvicorn.run(app, host=args.host, port=args.port)
+        backend = None
+        if args.docker_backend:
+            from .docker_backend import DockerSandboxBackend
+
+            if not args.zygote_image:
+                raise SystemExit("--zygote-image or CBROWSER_ZYGOTE_IMAGE is required with --docker-backend")
+            backend = DockerSandboxBackend(zygote_image=args.zygote_image)
+
+        origin = args.allowed_origin
+        if origin is None:
+            scheme = "http" if args.insecure_http else "https"
+            origin = os.environ.get("CBROWSER_ALLOWED_ORIGIN", f"{scheme}://127.0.0.1:{args.port}")
+
+        app = create_asgi_app(
+            data_root=args.data_root,
+            admin_credential=secret,
+            allowed_origin=origin,
+            geoip_db_path=args.geoip_db,
+            static_dir=args.static_dir,
+            sandbox_backend=backend,
+        )
+        run_kwargs: dict[str, object] = {"host": args.host, "port": args.port}
+        if not args.insecure_http:
+            tls_dir = args.tls_dir or (args.data_root / "tls")
+            cert_path, key_path = ensure_loopback_tls_cert(tls_dir)
+            run_kwargs["ssl_certfile"] = str(cert_path)
+            run_kwargs["ssl_keyfile"] = str(key_path)
+        uvicorn.run(app, **run_kwargs)  # type: ignore[arg-type]
         return 0
 
     return 1

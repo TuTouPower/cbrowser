@@ -1,8 +1,8 @@
 """Step-1 offline legacy asset sealer & Step-6 deterministic lossless migrator.
 
 Guarantees 100% zero data loss when transitioning an existing cbrowser deployment
-(SQLite database + profile userDataDirs + font/extension directories) into the
-clean-slate single-core architecture.
+(SQLite database + profile userDataDirs + font/extension/artifact directories)
+into the clean-slate single-core architecture.
 """
 
 from __future__ import annotations
@@ -12,8 +12,10 @@ import json
 import os
 from dataclasses import asdict, dataclass
 from pathlib import Path
+from typing import Any
 
-from .state_store import AuthoritativeStateStore, ProxyObservation
+from .artifacts_and_extensions import ProfileArtifactCatalog
+from .state_store import AuthoritativeStateStore, ProxyObservation, StoredAutomationToken
 from .storage_cow import (
     CowSnapshotStore,
     SealedAssetVault,
@@ -42,13 +44,25 @@ def _sha256_file(path: Path) -> str:
     return h.hexdigest()
 
 
+def _hash_tree(root: Path, seal_root: Path, out: dict[str, str]) -> None:
+    if not root.is_dir():
+        return
+    for fpath in sorted(root.rglob("*")):
+        if fpath.is_file() and not fpath.is_symlink():
+            rel = fpath.relative_to(seal_root).as_posix()
+            out[rel] = _sha256_file(fpath)
+
+
 def create_offline_legacy_seal(
     *,
     legacy_db_path: Path,
     legacy_profiles_root: Path,
     seal_output_dir: Path,
+    legacy_fonts_root: Path | None = None,
+    legacy_extensions_root: Path | None = None,
+    legacy_artifacts_root: Path | None = None,
 ) -> LegacySealManifest:
-    """Step 1: Freeze & hash-verify all legacy SQLite + browser state before cutover."""
+    """Step 1: Freeze & hash-verify all legacy SQLite + browser/font/extension/artifact state."""
     if not legacy_db_path.is_file():
         raise FileNotFoundError(f"legacy SQLite database missing: {legacy_db_path}")
     for wal_suffix in ("-wal", "-shm"):
@@ -72,10 +86,17 @@ def create_offline_legacy_seal(
         for child in sorted((seal_output_dir / "profiles").iterdir()):
             if child.is_dir():
                 profile_count += 1
-        for fpath in sorted((seal_output_dir / "profiles").rglob("*")):
-            if fpath.is_file() and not fpath.is_symlink():
-                rel = fpath.relative_to(seal_output_dir).as_posix()
-                file_hashes[rel] = _sha256_file(fpath)
+        _hash_tree(seal_output_dir / "profiles", seal_output_dir, file_hashes)
+
+    for subdir_name, src_root in (
+        ("fonts", legacy_fonts_root),
+        ("extensions", legacy_extensions_root),
+        ("artifacts", legacy_artifacts_root),
+    ):
+        if src_root is not None and src_root.is_dir():
+            dest_sub = seal_output_dir / subdir_name
+            cow_clone_tree(src_root, dest_sub)
+            _hash_tree(dest_sub, seal_output_dir, file_hashes)
 
     manifest_body = json.dumps(file_hashes, ensure_ascii=False, sort_keys=True).encode("utf-8")
     manifest_sha = hashlib.sha256(manifest_body).hexdigest()
@@ -110,6 +131,21 @@ def verify_offline_legacy_seal(seal_dir: Path) -> LegacySealManifest:
     return meta
 
 
+def _parse_extension_ids(raw_val: Any) -> list[str]:
+    if not raw_val:
+        return []
+    if isinstance(raw_val, list):
+        return [str(x) for x in raw_val if x]
+    if isinstance(raw_val, str):
+        try:
+            parsed = json.loads(raw_val)
+            if isinstance(parsed, list):
+                return [str(x) for x in parsed if x]
+        except json.JSONDecodeError:
+            return []
+    return []
+
+
 def migrate_sealed_legacy_to_next_core(
     *,
     seal_dir: Path,
@@ -117,10 +153,21 @@ def migrate_sealed_legacy_to_next_core(
     target_snapshots: CowSnapshotStore,
     default_font_set_by_platform: dict[str, str],
     vault: SealedAssetVault | None = None,
+    target_artifacts: ProfileArtifactCatalog | None = None,
 ) -> dict[str, int]:
     """Step 6: Deterministically import verified legacy seal into the new single-core store."""
     verify_offline_legacy_seal(seal_dir)
     extracted = import_legacy_sqlite_db(seal_dir / "cbrowser.db")
+
+    # Auto-seal any platform font directories bundled in the offline seal
+    effective_fonts = dict(default_font_set_by_platform)
+    sealed_fonts_root = seal_dir / "fonts"
+    if vault is not None and sealed_fonts_root.is_dir():
+        for plat in ("windows", "macos"):
+            pdir = sealed_fonts_root / plat
+            if pdir.is_dir() and any(f.is_file() for f in pdir.rglob("*")):
+                rec = vault.import_and_seal_directory(asset_kind="font_set", source_dir=pdir, platform=plat)
+                effective_fonts[plat] = rec.asset_id
 
     raw_settings = extracted.get("settings", {})
     settings_patch: dict[str, object] = {}
@@ -139,12 +186,20 @@ def migrate_sealed_legacy_to_next_core(
     group_id_map: dict[str, str] = {}
     for g in extracted.get("groups", []):
         old_gid = str(g.get("id") or g.get("group_id"))
+        sort_ord = int(g["sort_order"]) if g.get("sort_order") is not None else None
         created_g = target_store.create_group(
             group_id=old_gid,
             name=str(g["name"]),
             color=str(g.get("color") or "blue"),
+            sort_order=sort_ord,
         )
         group_id_map[old_gid] = created_g.group_id
+
+    # Index latest egress observation per proxy from proxy_egress_observations table
+    latest_obs_by_proxy: dict[str, dict[str, Any]] = {}
+    for obs_row in extracted.get("proxy_egress_observations", []):
+        pid_key = str(obs_row["proxy_id"])
+        latest_obs_by_proxy[pid_key] = obs_row
 
     proxy_id_map: dict[str, str] = {}
     for prx in extracted.get("proxies", []):
@@ -160,7 +215,24 @@ def migrate_sealed_legacy_to_next_core(
             notes=str(prx.get("notes") or ""),
         )
         proxy_id_map[old_pid] = created_p.proxy_id
-        if prx.get("egress_ip") and prx.get("country_code"):
+        obs_row = latest_obs_by_proxy.get(old_pid)
+        if obs_row is not None:
+            target_store.record_proxy_observation(
+                created_p.proxy_id,
+                ProxyObservation(
+                    status=str(obs_row.get("status") or "ok"),
+                    endpoint_fingerprint=created_p.endpoint_fingerprint,
+                    credential_revision=created_p.credential_revision,
+                    egress_ip=obs_row.get("egress_ip"),
+                    country_code=obs_row.get("country_code"),
+                    country_name=obs_row.get("country_name"),
+                    city=obs_row.get("city"),
+                    latency_ms=int(obs_row["latency_ms"]) if obs_row.get("latency_ms") is not None else None,
+                    error_code=obs_row.get("error_code"),
+                    observed_at=obs_row.get("observed_at"),
+                ),
+            )
+        elif prx.get("egress_ip") and prx.get("country_code"):
             target_store.record_proxy_observation(
                 created_p.proxy_id,
                 ProxyObservation(
@@ -172,25 +244,60 @@ def migrate_sealed_legacy_to_next_core(
                 ),
             )
 
+    # Migrate automation tokens (preserving hashed digests without plaintext)
+    for tok in extracted.get("automation_tokens", []):
+        if tok.get("revoked"):
+            continue
+        target_store.upsert_automation_token(
+            StoredAutomationToken(
+                token_id=str(tok["id"]),
+                name=str(tok.get("name") or "migrated"),
+                token_prefix_hint="cbat_***",
+                sha256_digest=str(tok["token_hash"]),
+                created_at=str(tok.get("created_at") or utc_now_iso()),
+                revoked=False,
+            )
+        )
+
     sealed_profiles_root = seal_dir / "profiles"
     imported_profiles = 0
     for prof in extracted.get("profiles", []):
         old_id = str(prof.get("id") or prof.get("profile_id"))
         disp_num = int(prof["display_number"]) if prof.get("display_number") is not None else None
         platform = str(prof.get("fingerprint_platform") or "windows")
-        font_id = str(prof.get("font_set_id") or default_font_set_by_platform.get(platform, f"default_{platform}"))
+        raw_font_id = prof.get("font_set_id")
+        font_id = str(raw_font_id or effective_fonts.get(platform, f"default_{platform}"))
         if vault is not None:
-            vault.resolve_mount_path("font_set", font_id)
+            try:
+                vault.resolve_mount_path("font_set", font_id)
+            except KeyError:
+                fallback_id = effective_fonts.get(platform)
+                if fallback_id:
+                    vault.resolve_mount_path("font_set", fallback_id)
+                    font_id = fallback_id
+                else:
+                    raise
 
         mapped_group = group_id_map.get(str(prof["group_id"])) if prof.get("group_id") else None
         mapped_proxy = proxy_id_map.get(str(prof["proxy_id"])) if prof.get("proxy_id") else None
         seed = int(prof["fingerprint_seed"]) if prof.get("fingerprint_seed") else None
         locale = str(prof.get("locale") or "en-US")
+        if locale not in {"en-US", "zh-CN"}:
+            locale = "en-US"
         cjk = (
             bool(prof["include_cjk_fonts"])
             if "include_cjk_fonts" in prof and prof["include_cjk_fonts"] is not None
             else (locale == "zh-CN")
         )
+        color_scheme = str(prof.get("color_scheme") or "light")
+        if color_scheme not in {"light", "dark"}:
+            color_scheme = "light"
+        if "clipboard_mode" in prof and prof["clipboard_mode"]:
+            clipboard_mode = str(prof["clipboard_mode"])
+        elif "clipboard_sync" in prof and prof["clipboard_sync"] is not None:
+            clipboard_mode = "paste_only" if bool(prof["clipboard_sync"]) else "isolated"
+        else:
+            clipboard_mode = "paste_only"
 
         created_prof = target_store.create_profile(
             profile_id=old_id,
@@ -198,18 +305,60 @@ def migrate_sealed_legacy_to_next_core(
             name=str(prof["name"]),
             group_id=mapped_group,
             proxy_id=mapped_proxy,
+            notes=str(prof.get("notes") or ""),
+            sort_order=int(prof.get("sort_order") or 0),
             fingerprint_platform=platform,
             fingerprint_seed=seed,
             locale=locale,
             timezone=prof.get("timezone"),
             include_cjk_fonts=cjk,
+            color_scheme=color_scheme,
+            mute_audio=bool(prof.get("mute_audio", False)),
+            clipboard_mode=clipboard_mode,
+            capture_preview=bool(prof.get("capture_preview", True)),
             disable_idle_sleep=bool(prof.get("disable_idle_sleep", False)),
+            allow_extensions=bool(prof.get("allow_extensions", False)),
+            extension_ids=_parse_extension_ids(prof.get("extension_ids")),
+            restore_session=bool(prof.get("restore_session", True)),
+            set_google_default=bool(prof.get("set_google_default", True)),
             font_set_id=font_id,
         )
-        legacy_pdir = sealed_profiles_root / old_id
-        if legacy_pdir.is_dir():
-            cow_clone_tree(legacy_pdir, target_snapshots.profile_dir(created_prof.profile_id))
+
+        # Match profile directory via explicit user_data_dir basename first, then old_id
+        candidate_dirs: list[Path] = []
+        raw_udd = prof.get("user_data_dir")
+        if raw_udd:
+            udd_name = Path(str(raw_udd)).name
+            if udd_name:
+                candidate_dirs.append(sealed_profiles_root / udd_name)
+        candidate_dirs.append(sealed_profiles_root / old_id)
+        for legacy_pdir in candidate_dirs:
+            if legacy_pdir.is_dir():
+                cow_clone_tree(legacy_pdir, target_snapshots.profile_dir(created_prof.profile_id))
+                break
         imported_profiles += 1
+
+    # Migrate artifacts if sealed & catalog supplied
+    sealed_artifacts_root = seal_dir / "artifacts"
+    if target_artifacts is not None and sealed_artifacts_root.is_dir():
+        for art_row in extracted.get("artifacts", []):
+            pid = str(art_row.get("profile_id") or "")
+            if pid not in target_store.profiles:
+                continue
+            storage_rel = art_row.get("storage_path")
+            if not storage_rel:
+                continue
+            cand = sealed_artifacts_root / Path(str(storage_rel)).name
+            if not cand.is_file():
+                cand = sealed_artifacts_root / pid / Path(str(storage_rel)).name
+            if cand.is_file():
+                direction = "download" if str(art_row.get("kind")) == "download" else "upload"
+                target_artifacts.store_artifact(
+                    profile_id=pid,
+                    direction=direction,
+                    filename=str(art_row.get("name") or cand.name),
+                    content=cand.read_bytes(),
+                )
 
     target_store.write_checkpoint()
     return {

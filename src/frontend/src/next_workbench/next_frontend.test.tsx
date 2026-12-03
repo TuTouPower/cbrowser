@@ -1,11 +1,13 @@
-import { fireEvent, render, screen } from "@testing-library/react";
+import { fireEvent, render, screen, waitFor } from "@testing-library/react";
 import { describe, expect, it, vi } from "vitest";
+import { CleanSlateApp } from "./CleanSlateApp";
 import {
   DualModeCloneDialog,
   IdentityGuardBanner,
   ProxyDiagnosticBadge,
   UnifiedIntentProgressBar,
 } from "./EnvironmentsAndProxiesView";
+import { mapClientPointToRemote } from "./NativeSurfaceCanvas";
 import { WorkbenchSessionPage } from "./WorkbenchSessionPage";
 import { SingleCoreApiClient, parseSseBuffer, resolveSameOriginUrl } from "./api_client";
 import { StreamedViewStore } from "./streamed_workbench";
@@ -127,5 +129,80 @@ describe("clean-slate frontend API security, SSE stream, and UI guards", () => {
     expect(screen.getByTestId("sess-surface-p1")).toBeDefined();
     expect(screen.getByTestId("sess-surface-p2")).toBeDefined();
     fireEvent.click(screen.getByTestId("sess-focus-exit"));
+
+    // Details drawer one-click copy
+    fireEvent.click(screen.getByTestId("sess-details-toggle"));
+    fireEvent.click(screen.getByTestId("sess-copy-proxy"));
+    expect(screen.getByTestId("sess-copy-proxy").textContent).toBe("已复制");
+
+    // Remote coordinate mapping preserves locked remote resolution (#05)
+    const mapped = mapClientPointToRemote(250, 150, { left: 50, top: 50, width: 400, height: 200 }, 1920, 1080);
+    expect(mapped).toEqual({ x: 960, y: 540 });
+  });
+
+  it("drives CleanSlateApp login, navigation, settings dialog, and time-machine restore panel", async () => {
+    const stubFetch = vi.fn(async (input: RequestInfo | URL, init?: RequestInit) => {
+      const url = String(input);
+      const method = init?.method ?? "GET";
+      if (url.endsWith("/api/v1/auth/me")) {
+        return new Response(JSON.stringify({ error: "unauthorized", message: "请先登录", retryable: false }), { status: 401 });
+      }
+      if (url.endsWith("/api/v1/auth/login") && method === "POST") {
+        return new Response(JSON.stringify({ authenticated: true, csrf_token: "csrf_app" }), { status: 200 });
+      }
+      if (url.includes("/api/v1/profiles/collection")) {
+        return new Response(
+          JSON.stringify({
+            total: 1,
+            seq: 1,
+            items: [{ profile_id: "p1", name: "Primary-Env", observed_state: "running", fingerprint_platform: "windows" }],
+          }),
+          { status: 200 },
+        );
+      }
+      if (url.endsWith("/api/v1/proxies")) {
+        return new Response(JSON.stringify({ total: 0, items: [] }), { status: 200 });
+      }
+      if (url.endsWith("/api/v1/settings")) {
+        return new Response(
+          JSON.stringify({ theme: "dark", locale: "zh", idle_sleep_enabled: true, idle_sleep_minutes: 15 }),
+          { status: 200 },
+        );
+      }
+      if (url.endsWith("/api/v1/restore-points")) {
+        return new Response(JSON.stringify({ items: [] }), { status: 200 });
+      }
+      if (url.endsWith("/api/v1/system/resources")) {
+        return new Response(
+          JSON.stringify({ process_rss_bytes: 64 * 1024 * 1024, disk_free_bytes: 100 * 1024 * 1024 * 1024, active_sandboxes: 1 }),
+          { status: 200 },
+        );
+      }
+      if (url.endsWith("/api/v1/events")) {
+        return new Response("", { status: 200, headers: { "content-type": "text/event-stream" } });
+      }
+      return new Response(JSON.stringify({ ok: true }), { status: 200 });
+    });
+
+    const client = new SingleCoreApiClient({
+      origin: "https://127.0.0.1:56661",
+      fetchImpl: stubFetch as unknown as typeof fetch,
+    });
+
+    render(<CleanSlateApp apiClient={client} />);
+    await waitFor(() => expect(screen.getByTestId("cs-login-screen")).toBeDefined());
+
+    fireEvent.change(screen.getByTestId("cs-login-password"), { target: { value: "admin-secret-123" } });
+    fireEvent.click(screen.getByTestId("cs-login-submit"));
+
+    await waitFor(() => expect(screen.getByTestId("cs-app-shell")).toBeDefined());
+    await waitFor(() => expect(screen.getByTestId("cs-env-row-p1")).toBeDefined());
+
+    fireEvent.click(screen.getByTestId("cs-nav-proxies"));
+    expect(screen.getByTestId("cs-view-proxies")).toBeDefined();
+
+    fireEvent.click(screen.getByTestId("cs-open-settings"));
+    expect(screen.getByTestId("cs-settings-dialog")).toBeDefined();
+    expect(screen.getByTestId("settings-timemachine-panel")).toBeDefined();
   });
 });

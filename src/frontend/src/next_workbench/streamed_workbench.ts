@@ -40,6 +40,9 @@ export class StreamedViewStore {
     this.lastSeq = seq;
     for (const kind of Object.keys(this.buckets)) {
       const bucket = this.buckets[kind];
+      if (!bucket) {
+        continue;
+      }
       bucket.clear();
       const incoming = entities[kind] ?? {};
       for (const [id, value] of Object.entries(incoming)) {
@@ -68,11 +71,12 @@ export class StreamedViewStore {
   }
 
   list(kind: "profile" | "proxy" | "group" | "job"): Record<string, unknown>[] {
-    return Array.from(this.buckets[kind].values());
+    const bucket = this.buckets[kind];
+    return bucket ? Array.from(bucket.values()) : [];
   }
 
   get(kind: "profile" | "proxy" | "group" | "settings" | "job", id: string): Record<string, unknown> | undefined {
-    return this.buckets[kind].get(id);
+    return this.buckets[kind]?.get(id);
   }
 
   private emit(): void {
@@ -154,7 +158,8 @@ export class WorkbenchSurfaceManager {
 
     if (this.activeProfileId === profileId) {
       const nextIdx = Math.min(idx, this.panes.length - 1);
-      this.activeProfileId = nextIdx >= 0 ? this.panes[nextIdx].profileId : null;
+      const nextPane = nextIdx >= 0 ? this.panes[nextIdx] : undefined;
+      this.activeProfileId = nextPane ? nextPane.profileId : null;
     }
   }
 
@@ -164,9 +169,13 @@ export class WorkbenchSurfaceManager {
     if (idxA === -1 || idxB === -1 || idxA === idxB) {
       return;
     }
-    const tmp = this.panes[idxA];
-    this.panes[idxA] = this.panes[idxB];
-    this.panes[idxB] = tmp;
+    const paneA = this.panes[idxA];
+    const paneB = this.panes[idxB];
+    if (!paneA || !paneB) {
+      return;
+    }
+    this.panes[idxA] = paneB;
+    this.panes[idxB] = paneA;
   }
 
   focusPane(profileId: string | null): void {

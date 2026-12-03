@@ -1,14 +1,23 @@
 /**
  * Native zero-iframe HTML5 Canvas viewport for CBSF dirty-rect surface streams.
  *
- * - Renders pixel-sharp static text with 0 idle frame traffic
- * - Applies scroll blits + zlib-inflated RGBA dirty patches
- * - Injects structured CJK/Emoji composition & text_commit directly
- * - Auto-releases all held modifier keys on blur / visibility hidden (#11)
+ * - Connects directly to same-origin binary CBSF WebSocket when `wsUrl` is given
+ * - Renders pixel-sharp static text with 0 idle frame traffic via `paintSurfaceFrameToCanvas`
+ * - Maps local pointer & wheel coordinates cleanly to locked remote resolution (#05)
+ * - Injects structured CJK/Emoji composition & text_commit directly (#12)
+ * - Auto-releases all held modifier keys & pointer buttons on blur / visibility hidden (#11)
  * - Enforces 3-tier clipboard privacy gate (#04)
  */
 
-import { useEffect, useRef, type ClipboardEvent, type CompositionEvent, type KeyboardEvent } from "react";
+import {
+  useEffect,
+  useRef,
+  type ClipboardEvent,
+  type CompositionEvent,
+  type KeyboardEvent,
+  type MouseEvent,
+  type WheelEvent,
+} from "react";
 import { decodeSurfacePacketBinary } from "./surface_canvas_decoder";
 
 export type ClipboardTier = "isolated" | "paste_only" | "seamless";
@@ -19,6 +28,7 @@ export interface NativeSurfaceCanvasProps {
   readonly remoteHeight: number;
   readonly focused: boolean;
   readonly clipboardMode: ClipboardTier;
+  readonly wsUrl?: string;
   readonly onFocusRequest: (profileId: string) => void;
   readonly sendWireMessage?: (profileId: string, payload: Record<string, unknown>) => void;
 }
@@ -60,53 +70,124 @@ export async function paintSurfaceFrameToCanvas(
   }
 }
 
+export function mapClientPointToRemote(
+  clientX: number,
+  clientY: number,
+  rect: Pick<DOMRect, "left" | "top" | "width" | "height">,
+  remoteWidth: number,
+  remoteHeight: number,
+): { x: number; y: number } {
+  if (rect.width <= 0 || rect.height <= 0) {
+    return { x: 0, y: 0 };
+  }
+  const relX = Math.max(0, Math.min(1, (clientX - rect.left) / rect.width));
+  const relY = Math.max(0, Math.min(1, (clientY - rect.top) / rect.height));
+  return {
+    x: Math.round(relX * remoteWidth),
+    y: Math.round(relY * remoteHeight),
+  };
+}
+
 export function NativeSurfaceCanvas({
   profileId,
   remoteWidth,
   remoteHeight,
   focused,
   clipboardMode,
+  wsUrl,
   onFocusRequest,
   sendWireMessage,
 }: NativeSurfaceCanvasProps) {
   const canvasRef = useRef<HTMLCanvasElement | null>(null);
+  const wsRef = useRef<WebSocket | null>(null);
   const heldKeysRef = useRef<Set<string>>(new Set());
+  const heldButtonsRef = useRef<Set<string>>(new Set());
 
-  const releaseHeldKeys = (): void => {
-    if (heldKeysRef.current.size === 0) {
-      return;
+  const emitWire = (payload: Record<string, unknown>): void => {
+    sendWireMessage?.(profileId, payload);
+    const sock = wsRef.current;
+    if (sock && sock.readyState === WebSocket.OPEN) {
+      sock.send(JSON.stringify(payload));
     }
-    for (const code of Array.from(heldKeysRef.current).sort()) {
-      sendWireMessage?.(profileId, { action: "input", kind: "key_up", code });
-    }
-    heldKeysRef.current.clear();
-    sendWireMessage?.(profileId, { action: "blur" });
   };
 
   useEffect(() => {
-    if (!focused) {
-      releaseHeldKeys();
+    if (!wsUrl || typeof WebSocket === "undefined") {
+      return;
     }
-  });
+    const sock = new WebSocket(wsUrl);
+    sock.binaryType = "arraybuffer";
+    wsRef.current = sock;
+    sock.onmessage = (event) => {
+      if (event.data instanceof ArrayBuffer && canvasRef.current) {
+        void paintSurfaceFrameToCanvas(canvasRef.current, event.data);
+      }
+    };
+    return () => {
+      wsRef.current = null;
+      sock.close();
+    };
+  }, [wsUrl]);
+
+  useEffect(() => {
+    emitWire({ action: "clipboard_mode", mode: clipboardMode });
+  }, [clipboardMode]);
+
+  const releaseHeldInputs = (): void => {
+    const hadHeld = heldKeysRef.current.size > 0 || heldButtonsRef.current.size > 0;
+    for (const code of Array.from(heldKeysRef.current).sort()) {
+      emitWire({ action: "input", kind: "key_up", code });
+    }
+    heldKeysRef.current.clear();
+    for (const btn of Array.from(heldButtonsRef.current).sort()) {
+      emitWire({ action: "input", kind: "pointer_up", code: btn });
+    }
+    heldButtonsRef.current.clear();
+    if (hadHeld) {
+      emitWire({ action: "blur" });
+    }
+  };
+
+  useEffect(() => {
+    if (focused) {
+      emitWire({ action: "focus" });
+    } else {
+      releaseHeldInputs();
+    }
+  }, [focused]);
 
   useEffect(() => {
     const onVisibility = (): void => {
       if (document.visibilityState === "hidden") {
-        releaseHeldKeys();
+        releaseHeldInputs();
       }
     };
     document.addEventListener("visibilitychange", onVisibility);
     return () => {
       document.removeEventListener("visibilitychange", onVisibility);
     };
-  });
+  }, []);
+
+  const toRemoteCoords = (ev: MouseEvent<HTMLCanvasElement> | WheelEvent<HTMLCanvasElement>) => {
+    const canvas = canvasRef.current;
+    if (!canvas) {
+      return { x: 0, y: 0 };
+    }
+    return mapClientPointToRemote(
+      ev.clientX,
+      ev.clientY,
+      canvas.getBoundingClientRect(),
+      remoteWidth,
+      remoteHeight,
+    );
+  };
 
   const handleKeyDown = (ev: KeyboardEvent<HTMLDivElement>): void => {
     if (!focused) {
       return;
     }
     heldKeysRef.current.add(ev.code);
-    sendWireMessage?.(profileId, { action: "input", kind: "key_down", code: ev.code });
+    emitWire({ action: "input", kind: "key_down", code: ev.code });
   };
 
   const handleKeyUp = (ev: KeyboardEvent<HTMLDivElement>): void => {
@@ -114,21 +195,21 @@ export function NativeSurfaceCanvas({
       return;
     }
     heldKeysRef.current.delete(ev.code);
-    sendWireMessage?.(profileId, { action: "input", kind: "key_up", code: ev.code });
+    emitWire({ action: "input", kind: "key_up", code: ev.code });
   };
 
   const handleCompositionUpdate = (ev: CompositionEvent<HTMLDivElement>): void => {
     if (!focused || !ev.data) {
       return;
     }
-    sendWireMessage?.(profileId, { action: "input", kind: "ime_preedit", text: ev.data });
+    emitWire({ action: "input", kind: "ime_preedit", text: ev.data });
   };
 
   const handleCompositionEnd = (ev: CompositionEvent<HTMLDivElement>): void => {
     if (!focused || !ev.data) {
       return;
     }
-    sendWireMessage?.(profileId, { action: "input", kind: "text_commit", text: ev.data });
+    emitWire({ action: "input", kind: "text_commit", text: ev.data });
   };
 
   const handlePaste = (ev: ClipboardEvent<HTMLDivElement>): void => {
@@ -139,8 +220,49 @@ export function NativeSurfaceCanvas({
     const text = ev.clipboardData.getData("text/plain");
     if (text) {
       ev.preventDefault();
-      sendWireMessage?.(profileId, { action: "paste", text });
+      emitWire({ action: "paste", text });
     }
+  };
+
+  const handlePointerDown = (ev: MouseEvent<HTMLCanvasElement>): void => {
+    onFocusRequest(profileId);
+    const pt = toRemoteCoords(ev);
+    const btn = String(ev.button);
+    heldButtonsRef.current.add(btn);
+    emitWire({ action: "input", kind: "pointer_down", code: btn, x: pt.x, y: pt.y });
+  };
+
+  const handlePointerUp = (ev: MouseEvent<HTMLCanvasElement>): void => {
+    if (!focused) {
+      return;
+    }
+    const pt = toRemoteCoords(ev);
+    const btn = String(ev.button);
+    heldButtonsRef.current.delete(btn);
+    emitWire({ action: "input", kind: "pointer_up", code: btn, x: pt.x, y: pt.y });
+  };
+
+  const handlePointerMove = (ev: MouseEvent<HTMLCanvasElement>): void => {
+    if (!focused) {
+      return;
+    }
+    const pt = toRemoteCoords(ev);
+    emitWire({ action: "input", kind: "pointer_move", x: pt.x, y: pt.y });
+  };
+
+  const handleWheel = (ev: WheelEvent<HTMLCanvasElement>): void => {
+    if (!focused) {
+      return;
+    }
+    const pt = toRemoteCoords(ev);
+    emitWire({
+      action: "input",
+      kind: "wheel",
+      x: pt.x,
+      y: pt.y,
+      delta_x: ev.deltaX,
+      delta_y: ev.deltaY,
+    });
   };
 
   return (
@@ -150,18 +272,22 @@ export function NativeSurfaceCanvas({
       role="application"
       aria-label={`Privacy Browser Surface ${profileId}`}
       onMouseDown={() => onFocusRequest(profileId)}
-      onBlur={releaseHeldKeys}
+      onBlur={releaseHeldInputs}
       onKeyDown={handleKeyDown}
       onKeyUp={handleKeyUp}
       onCompositionUpdate={handleCompositionUpdate}
       onCompositionEnd={handleCompositionEnd}
       onPaste={handlePaste}
-      className="flex h-full w-full items-center justify-center overflow-hidden bg-surface outline-none"
+      className="flex h-full w-full items-center justify-center overflow-hidden bg-stage outline-none"
     >
       <canvas
         ref={canvasRef}
         width={remoteWidth}
         height={remoteHeight}
+        onMouseDown={handlePointerDown}
+        onMouseUp={handlePointerUp}
+        onMouseMove={handlePointerMove}
+        onWheel={handleWheel}
         className="max-h-full max-w-full object-contain"
       />
     </div>

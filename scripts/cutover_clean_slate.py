@@ -120,6 +120,9 @@ def main(argv: list[str] | None = None) -> int:
     p_seal = sub.add_parser("seal-legacy", help="Create & verify Step-1 offline legacy data seal")
     p_seal.add_argument("--legacy-db", type=Path, required=True)
     p_seal.add_argument("--legacy-profiles", type=Path, required=True)
+    p_seal.add_argument("--legacy-fonts", type=Path, default=None)
+    p_seal.add_argument("--legacy-extensions", type=Path, default=None)
+    p_seal.add_argument("--legacy-artifacts", type=Path, default=None)
     p_seal.add_argument("--output", type=Path, required=True)
 
     p_mig = sub.add_parser("migrate-seal", help="Import verified seal into next_core data root")
@@ -145,6 +148,9 @@ def main(argv: list[str] | None = None) -> int:
         manifest = create_offline_legacy_seal(
             legacy_db_path=args.legacy_db,
             legacy_profiles_root=args.legacy_profiles,
+            legacy_fonts_root=args.legacy_fonts,
+            legacy_extensions_root=args.legacy_extensions,
+            legacy_artifacts_root=args.legacy_artifacts,
             seal_output_dir=args.output,
         )
         verify_offline_legacy_seal(args.output)
@@ -152,9 +158,13 @@ def main(argv: list[str] | None = None) -> int:
         return 0
 
     if args.cmd == "migrate-seal":
+        from cbrowser.next_core import ProfileArtifactCatalog
+
         store = AuthoritativeStateStore(args.target_data_root / "state")
         snaps = CowSnapshotStore(args.target_data_root / "storage")
         vault = SealedAssetVault(args.target_data_root / "vault")
+        arts = ProfileArtifactCatalog(args.target_data_root / "artifacts")
+        use_vault = vault if (args.seal_dir / "fonts").is_dir() else None
         try:
             counts = migrate_sealed_legacy_to_next_core(
                 seal_dir=args.seal_dir,
@@ -164,7 +174,8 @@ def main(argv: list[str] | None = None) -> int:
                     "windows": args.windows_font_id,
                     "macos": args.macos_font_id,
                 },
-                vault=None,
+                vault=use_vault,
+                target_artifacts=arts,
             )
             logger.info(json.dumps({"status": "migrated", "counts": counts, "vault_root": str(vault.vault_root)}))
         finally:

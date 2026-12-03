@@ -1,0 +1,6 @@
+*
+!src/backend
+!src/frontend/dist-clean-slate
+
+**/__pycache__
+**/*.pyc

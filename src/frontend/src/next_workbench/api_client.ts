@@ -143,6 +143,91 @@ export class SingleCoreApiClient {
     return res;
   }
 
+  async me(): Promise<{ authenticated: boolean; csrf_token: string }> {
+    const res = await this.request<{ authenticated: boolean; csrf_token: string }>("GET", "/api/v1/auth/me");
+    this.csrfToken = res.csrf_token;
+    return res;
+  }
+
+  async logout(): Promise<{ authenticated: boolean }> {
+    const res = await this.request<{ authenticated: boolean }>("POST", "/api/v1/auth/logout");
+    this.csrfToken = null;
+    return res;
+  }
+
+  async listProfiles(query?: { q?: string; state?: string; group_id?: string; platform?: string; proxy_id?: string }): Promise<{
+    total: number;
+    seq: number;
+    items: Record<string, unknown>[];
+  }> {
+    const params = new URLSearchParams();
+    if (query?.q) params.set("q", query.q);
+    if (query?.state) params.set("state", query.state);
+    if (query?.group_id) params.set("group_id", query.group_id);
+    if (query?.platform) params.set("platform", query.platform);
+    if (query?.proxy_id) params.set("proxy_id", query.proxy_id);
+    const suffix = params.toString() ? `?${params.toString()}` : "";
+    return this.request("GET", `/api/v1/profiles/collection${suffix}`);
+  }
+
+  async getProfile(profileId: string): Promise<Record<string, unknown>> {
+    return this.request("GET", `/api/v1/profiles/${encodeURIComponent(profileId)}`);
+  }
+
+  async createProfile(body: Record<string, unknown>): Promise<Record<string, unknown>> {
+    return this.request("POST", "/api/v1/profiles", { body });
+  }
+
+  async updateProfile(profileId: string, patch: Record<string, unknown>): Promise<Record<string, unknown>> {
+    return this.request("PATCH", `/api/v1/profiles/${encodeURIComponent(profileId)}`, { body: patch });
+  }
+
+  async resetProfile(profileId: string): Promise<Record<string, unknown>> {
+    return this.request("POST", `/api/v1/profiles/${encodeURIComponent(profileId)}/reset`);
+  }
+
+  async listGroups(): Promise<{ items: Record<string, unknown>[] }> {
+    return this.request("GET", "/api/v1/groups");
+  }
+
+  async createGroup(name: string, color: string): Promise<Record<string, unknown>> {
+    return this.request("POST", "/api/v1/groups", { body: { name, color } });
+  }
+
+  async listProxies(): Promise<{ total: number; items: Record<string, unknown>[] }> {
+    return this.request("GET", "/api/v1/proxies");
+  }
+
+  async createProxy(proxyUrl: string, name?: string, notes?: string): Promise<Record<string, unknown>> {
+    return this.request("POST", "/api/v1/proxies", { body: { proxy_url: proxyUrl, name, notes } });
+  }
+
+  async deleteProxy(proxyId: string): Promise<{ deleted: string }> {
+    return this.request("DELETE", `/api/v1/proxies/${encodeURIComponent(proxyId)}`);
+  }
+
+  async getSettings(): Promise<Record<string, unknown>> {
+    return this.request("GET", "/api/v1/settings");
+  }
+
+  async updateSettings(patch: Record<string, unknown>): Promise<Record<string, unknown>> {
+    return this.request("PATCH", "/api/v1/settings", { body: patch });
+  }
+
+  async getSystemResources(): Promise<Record<string, unknown>> {
+    return this.request("GET", "/api/v1/system/resources");
+  }
+
+  async listRestorePoints(): Promise<{ items: RestorePointSummary[] }> {
+    return this.request("GET", "/api/v1/restore-points");
+  }
+
+  buildSurfaceWsUrl(profileId: string): string {
+    const httpUrl = new URL(resolveSameOriginUrl(`/stream/${encodeURIComponent(profileId)}/surface`, this.origin));
+    httpUrl.protocol = httpUrl.protocol === "https:" ? "wss:" : "ws:";
+    return httpUrl.toString();
+  }
+
   async alignProfileIdentity(profileId: string): Promise<Record<string, unknown>> {
     return this.request("POST", `/api/v1/profiles/${encodeURIComponent(profileId)}/align-identity`);
   }

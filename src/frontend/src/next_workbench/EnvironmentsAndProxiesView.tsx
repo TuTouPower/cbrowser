@@ -31,13 +31,13 @@ export function IdentityGuardBanner({
     <div
       role="alert"
       data-testid="env-identity-guard-banner"
-      className="flex items-center justify-between gap-md rounded-md border border-outline bg-surface-container px-md py-sm"
+      className="flex items-center justify-between gap-md rounded-md border border-outline bg-surface-subtle px-md py-sm"
     >
       <div className="flex flex-col gap-xs">
         <span className="font-medium text-warning">
           {locale === "zh" ? "检测到跨区身份指纹矛盾" : "Identity Fingerprint Mismatch Detected"}
         </span>
-        <ul className="list-disc pl-md text-on-surface-variant">
+        <ul className="list-disc pl-md text-on-surface-muted">
           {issues.map((item) => (
             <li key={item.code}>{locale === "zh" ? item.message_zh : item.message_en}</li>
           ))}
@@ -47,7 +47,7 @@ export function IdentityGuardBanner({
         type="button"
         data-testid="env-identity-align-btn"
         onClick={onAlignClick}
-        className="rounded-sm bg-primary px-md py-xs text-on-primary"
+        className="rounded-sm bg-primary px-md py-xs text-on-accent"
       >
         {locale === "zh" ? "一键对齐地区标准指纹" : "Align to Region Standard"}
       </button>
@@ -83,7 +83,7 @@ export function DualModeCloneDialog({
         data-testid="env-clone-name-input"
         value={newName}
         onChange={(e) => setNewName(e.target.value)}
-        className="rounded-sm border border-outline bg-surface-container px-sm py-xs text-on-surface"
+        className="rounded-sm border border-outline bg-surface-subtle px-sm py-xs text-on-surface"
       />
 
       <div className="grid grid-cols-2 gap-sm">
@@ -94,10 +94,10 @@ export function DualModeCloneDialog({
             data-testid={`env-clone-mode-${card.mode}`}
             aria-pressed={selectedMode === card.mode}
             onClick={() => setSelectedMode(card.mode)}
-            className="flex flex-col items-start gap-xs rounded-md border border-outline bg-surface-container p-sm text-left"
+            className="flex flex-col items-start gap-xs rounded-md border border-outline bg-surface-subtle p-sm text-left"
           >
             <span className="font-medium text-on-surface">{card.title}</span>
-            <span className="text-on-surface-variant">{card.description}</span>
+            <span className="text-on-surface-muted">{card.description}</span>
           </button>
         ))}
       </div>
@@ -107,7 +107,7 @@ export function DualModeCloneDialog({
           type="button"
           data-testid="env-clone-submit"
           onClick={() => onConfirm(selectedMode, newName)}
-          className="rounded-sm bg-primary px-md py-xs text-on-primary"
+          className="rounded-sm bg-primary px-md py-xs text-on-accent"
         >
           {locale === "zh" ? "确认克隆" : "Confirm Clone"}
         </button>
@@ -136,7 +136,7 @@ export function UnifiedIntentProgressBar({
   return (
     <div
       data-testid="unified-intent-bar"
-      className="flex items-center justify-between gap-md rounded-md border border-outline bg-surface-container px-md py-xs"
+      className="flex items-center justify-between gap-md rounded-md border border-outline bg-surface-subtle px-md py-xs"
     >
       {total > 0 && (
         <span className="font-mono text-on-surface" data-testid="unified-intent-progress">
@@ -170,7 +170,7 @@ export function ProxyDiagnosticBadge({
   readonly locale?: UiLocale;
 }) {
   if (status === "pending") {
-    return <span className="text-on-surface-variant">{locale === "zh" ? "探测中…" : "Probing…"}</span>;
+    return <span className="text-on-surface-muted">{locale === "zh" ? "探测中…" : "Probing…"}</span>;
   }
   if (status === "ok") {
     return <span className="font-mono text-success">{latencyMs != null ? `${latencyMs}ms` : "OK"}</span>;
@@ -196,7 +196,7 @@ export function ProxyDiagnosticBadge({
       </span>
     );
   }
-  return <span className="text-on-surface-variant">{locale === "zh" ? "未测速" : "Untested"}</span>;
+  return <span className="text-on-surface-muted">{locale === "zh" ? "未测速" : "Untested"}</span>;
 }
 
 export function TimeMachineRestorePanel({
@@ -211,7 +211,7 @@ export function TimeMachineRestorePanel({
   return (
     <section
       data-testid="settings-timemachine-panel"
-      className="flex flex-col gap-sm rounded-md border border-outline bg-surface-container p-md"
+      className="flex flex-col gap-sm rounded-md border border-outline bg-surface-subtle p-md"
     >
       <div className="flex items-center justify-between">
         <span className="font-medium text-on-surface">瞬时恢复点（写时复制零拷贝）</span>
@@ -219,7 +219,7 @@ export function TimeMachineRestorePanel({
           type="button"
           data-testid="settings-create-rp"
           onClick={onCreateSnapshot}
-          className="rounded-sm bg-primary px-sm py-xs text-on-primary"
+          className="rounded-sm bg-primary px-sm py-xs text-on-accent"
         >
           立即创建恢复点
         </button>

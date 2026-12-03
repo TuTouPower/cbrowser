@@ -240,6 +240,30 @@ class CowSnapshotStore:
             shutil.rmtree(backup_old)
         return checkpoint_bytes, manifest
 
+    def list_restore_points(self) -> list[RestorePointManifest]:
+        manifests: list[RestorePointManifest] = []
+        if not self.snapshots_dir.is_dir():
+            return manifests
+        for child in sorted(self.snapshots_dir.iterdir(), reverse=True):
+            mp = child / "manifest.json"
+            if mp.is_file():
+                try:
+                    manifests.append(RestorePointManifest(**json.loads(mp.read_text(encoding="utf-8"))))
+                except (OSError, TypeError, ValueError, json.JSONDecodeError):
+                    continue
+        manifests.sort(key=lambda m: m.created_at, reverse=True)
+        return manifests
+
+    def disk_usage_summary(self) -> dict[str, int]:
+        usage = shutil.disk_usage(self.root)
+        return {
+            "disk_total_bytes": usage.total,
+            "disk_used_bytes": usage.used,
+            "disk_free_bytes": usage.free,
+            "profiles_logical_bytes": directory_logical_bytes(self.profiles_dir),
+            "snapshots_logical_bytes": directory_logical_bytes(self.snapshots_dir),
+        }
+
 
 @dataclass(frozen=True)
 class SealedAssetRecord:
@@ -333,6 +357,14 @@ class SealedAssetVault:
             raise KeyError(f"unsealed or unknown {asset_kind}: {asset_id}")
         return self.vault_root / rec.asset_kind / rec.asset_id
 
+    def list_sealed_assets(self, asset_kind: str | None = None) -> list[SealedAssetRecord]:
+        items = [
+            rec
+            for rec in self._records.values()
+            if asset_kind is None or rec.asset_kind == asset_kind
+        ]
+        return sorted(items, key=lambda r: (r.asset_kind, r.platform or "", r.asset_id))
+
 
 def import_legacy_sqlite_db(sqlite_path: Path) -> dict[str, Any]:
     """Read-only deterministic extractor for existing cbrowser SQLite databases."""
@@ -349,18 +381,38 @@ def import_legacy_sqlite_db(sqlite_path: Path) -> dict[str, Any]:
         exported: dict[str, Any] = {
             "groups": [],
             "proxies": [],
+            "proxy_egress_observations": [],
             "profiles": [],
             "settings": {},
+            "font_set_assets": [],
+            "extension_assets": [],
+            "artifacts": [],
+            "automation_tokens": [],
         }
         if "profile_groups" in tables:
             exported["groups"] = [dict(r) for r in conn.execute("SELECT * FROM profile_groups").fetchall()]
         if "proxies" in tables:
             exported["proxies"] = [dict(r) for r in conn.execute("SELECT * FROM proxies").fetchall()]
+        if "proxy_egress_observations" in tables:
+            exported["proxy_egress_observations"] = [
+                dict(r)
+                for r in conn.execute(
+                    "SELECT * FROM proxy_egress_observations ORDER BY observed_at ASC, created_at ASC"
+                ).fetchall()
+            ]
         if "profiles" in tables:
             exported["profiles"] = [dict(r) for r in conn.execute("SELECT * FROM profiles").fetchall()]
         if "settings" in tables:
             for row in conn.execute("SELECT key, value FROM settings").fetchall():
                 exported["settings"][row["key"]] = row["value"]
+        if "font_set_assets" in tables:
+            exported["font_set_assets"] = [dict(r) for r in conn.execute("SELECT * FROM font_set_assets").fetchall()]
+        if "extension_assets" in tables:
+            exported["extension_assets"] = [dict(r) for r in conn.execute("SELECT * FROM extension_assets").fetchall()]
+        if "artifacts" in tables:
+            exported["artifacts"] = [dict(r) for r in conn.execute("SELECT * FROM artifacts").fetchall()]
+        if "automation_tokens" in tables:
+            exported["automation_tokens"] = [dict(r) for r in conn.execute("SELECT * FROM automation_tokens").fetchall()]
         return exported
     finally:
         conn.close()

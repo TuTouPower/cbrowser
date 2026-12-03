@@ -19,15 +19,18 @@ from cbrowser.next_core import (
     AuthoritativeStateStore,
     AutomationController,
     CowSnapshotStore,
+    DockerSandboxBackend,
     ManagedExtensionCatalog,
     ProfileArtifactCatalog,
     ProxyFailureKind,
     SealedAssetVault,
+    TileDiffTracker,
     XShmDamageRegion,
     ZygoteSandboxCoordinator,
     build_cloakbrowser_launch_argv,
     coalesce_damage_regions,
     derive_chromium_extension_id,
+    encode_rgba_to_png,
     execute_proxy_probe,
     is_loopback_host_header,
     parse_proxy_url,
@@ -36,6 +39,7 @@ from cbrowser.next_core import (
     sync_chromium_theme_preferences,
     translate_structured_input_to_cdp,
     validate_public_egress_ip,
+    write_gtk3_upload_bookmark,
 )
 
 
@@ -96,11 +100,13 @@ class NextCoreSubsystemsTest(unittest.TestCase):
             validate_public_egress_ip("127.0.0.1")
         with self.assertRaises(ValueError):
             validate_public_egress_ip("10.0.0.8")
-        self.assertEqual(validate_public_egress_ip("203.0.113.55"), "203.0.113.55")
+        with self.assertRaises(ValueError):
+            validate_public_egress_ip("203.0.113.55")
+        self.assertEqual(validate_public_egress_ip("93.184.216.34"), "93.184.216.34")
 
         async def _probe_run() -> None:
             async def ok_fetch(_proxy: str, _url: str) -> tuple[int, str]:
-                return 200, "203.0.113.55\n"
+                return 200, "93.184.216.34\n"
 
             res = await execute_proxy_probe(
                 ep1,
@@ -252,3 +258,41 @@ class NextCoreSubsystemsTest(unittest.TestCase):
             self.assertEqual(cdp_cmd.params["text"], "中文直通🚀")
 
         asyncio.run(_run())
+
+    def test_guest_tile_diff_zero_static_png_bookmark_and_docker_run_args(self) -> None:
+        tracker = TileDiffTracker(256, 128, tile_size=128)
+        frame_a = bytearray(b"\x10\x20\x30\xff" * (256 * 128))
+        first = tracker.diff_rgba(bytes(frame_a))
+        self.assertEqual(len(first), 2)
+        # Identical static frame emits strictly 0 dirty tiles
+        self.assertEqual(tracker.diff_rgba(bytes(frame_a)), [])
+        # Mutate 1 pixel in right tile -> emits only 1 tile (x=128)
+        frame_a[128 * 4] = 0xEE
+        partial = tracker.diff_rgba(bytes(frame_a))
+        self.assertEqual(len(partial), 1)
+        self.assertEqual((partial[0].x, partial[0].y, partial[0].width, partial[0].height), (128, 0, 128, 128))
+
+        png = encode_rgba_to_png(bytes(frame_a), 256, 128)
+        self.assertTrue(png.startswith(b"\x89PNG\r\n\x1a\n"))
+        self.assertIn(b"IHDR", png)
+        self.assertIn(b"IEND", png)
+
+        bm = write_gtk3_upload_bookmark(self.root / "fake_home")
+        self.assertIn("file:///exchange/uploads Uploads", bm.read_text(encoding="utf-8"))
+
+        prof = self.store.create_profile(name="DockerSpec", font_set_id=self.font_rec.asset_id)
+        coord = ZygoteSandboxCoordinator(self.store, self.snapshots, self.vault)
+        spec = asyncio.run(coord.start_profile(prof.profile_id))
+        backend = DockerSandboxBackend(zygote_image="cbrowser-zygote:clean-slate", bridge_name="cbrowser-test-br0")
+        args = backend.build_docker_run_args(
+            prof,
+            spec,
+            container_name="cbrowser-cs-0001-abcdef",
+            spec_dir=self.root / "spec",
+            sock_dir=self.root / "sock",
+        )
+        self.assertIn("--read-only", args)
+        self.assertIn("--cap-drop=ALL", args)
+        self.assertIn("--cap-add=NET_ADMIN", args)
+        self.assertIn("cbrowser-test-br0", args)
+        self.assertIn("cbrowser.next_core.guest_daemon", args)

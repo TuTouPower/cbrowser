@@ -109,7 +109,7 @@ class ProfileRecord:
     sort_order: int = 0
     fingerprint_seed: int = 123456
     fingerprint_platform: str = "windows"
-    font_set_id: str = "default_win"
+    font_set_id: str = "default_windows"
     include_cjk_fonts: bool = False
     color_scheme: str = "light"
     locale: str = "en-US"
@@ -136,6 +136,16 @@ class ProfileRecord:
     @property
     def hardware_profile(self) -> HardwareProfile:
         return derive_hardware_profile(self.fingerprint_seed, self.fingerprint_platform)
+
+
+@dataclass(frozen=True)
+class StoredAutomationToken:
+    token_id: str
+    name: str
+    token_prefix_hint: str
+    sha256_digest: str
+    created_at: str
+    revoked: bool = False
 
 
 @dataclass(frozen=True)
@@ -172,6 +182,7 @@ class AuthoritativeStateStore:
         self.groups: dict[str, GroupRecord] = {}
         self.proxies: dict[str, ProxyRecord] = {}
         self.profiles: dict[str, ProfileRecord] = {}
+        self.automation_tokens: dict[str, StoredAutomationToken] = {}
         self._subscribers: list[Callable[[ViewDeltaEvent], None]] = []
         self._wal_fd: int | None = None
         self._uncheckpointed_ops = 0
@@ -198,6 +209,7 @@ class AuthoritativeStateStore:
                 {**asdict(p), "extension_ids": list(p.extension_ids)}
                 for p in self.profiles.values()
             ],
+            "automation_tokens": [asdict(t) for t in self.automation_tokens.values()],
         }
         return json.dumps(snapshot, ensure_ascii=False, sort_keys=True).encode("utf-8")
 
@@ -248,6 +260,10 @@ class AuthoritativeStateStore:
             self.profiles[pr["profile_id"]] = ProfileRecord(
                 **{**pr, "runtime": rt, "extension_ids": ext_ids}
             )
+        self.automation_tokens = {
+            t["token_id"]: StoredAutomationToken(**t)
+            for t in data.get("automation_tokens", [])
+        }
 
     def _commit_frame(self, op: str, payload: dict[str, Any], delta: ViewDeltaEvent) -> None:
         self.seq += 1
@@ -304,19 +320,79 @@ class AuthoritativeStateStore:
             self.profiles.pop(pl["profile_id"], None)
         elif op == "update_settings":
             self.settings = UserSettingsRecord(**pl)
+        elif op == "upsert_automation_token":
+            self.automation_tokens[pl["token_id"]] = StoredAutomationToken(**pl)
+        elif op == "delete_automation_token":
+            self.automation_tokens.pop(pl["token_id"], None)
 
-    def create_group(self, *, name: str, color: str, group_id: str | None = None) -> GroupRecord:
+    def create_group(self, *, name: str, color: str, group_id: str | None = None, sort_order: int | None = None) -> GroupRecord:
         if any(g.name == name for g in self.groups.values()):
             raise ValueError(f"group name already exists: {name!r}")
         rec = GroupRecord(
             group_id=group_id or f"grp_{uuid.uuid4().hex[:12]}",
             name=name,
             color=color,
-            sort_order=len(self.groups),
+            sort_order=len(self.groups) if sort_order is None else sort_order,
         )
         data = asdict(rec)
         self._commit_frame("upsert_group", data, ViewDeltaEvent(0, "group", rec.group_id, "upserted", data))
         return rec
+
+    def update_group(
+        self,
+        group_id: str,
+        *,
+        name: str | None = None,
+        color: str | None = None,
+        sort_order: int | None = None,
+    ) -> GroupRecord:
+        grp = self.groups[group_id]
+        next_name = grp.name if name is None else name.strip()
+        if not next_name:
+            raise ValueError("group name cannot be empty")
+        if any(g.group_id != group_id and g.name == next_name for g in self.groups.values()):
+            raise ValueError(f"group name already exists: {next_name!r}")
+        updated = replace(
+            grp,
+            name=next_name,
+            color=grp.color if color is None else color,
+            sort_order=grp.sort_order if sort_order is None else sort_order,
+        )
+        data = asdict(updated)
+        self._commit_frame("upsert_group", data, ViewDeltaEvent(0, "group", group_id, "upserted", data))
+        return updated
+
+    def delete_group(self, group_id: str) -> None:
+        if group_id not in self.groups:
+            raise KeyError(f"unknown group_id: {group_id}")
+        self._commit_frame("delete_group", {"group_id": group_id}, ViewDeltaEvent(0, "group", group_id, "deleted", None))
+
+    def reorder_groups(self, ordered_group_ids: list[str]) -> list[GroupRecord]:
+        for idx, gid in enumerate(ordered_group_ids):
+            if gid in self.groups:
+                self.update_group(gid, sort_order=idx)
+        return self.list_groups()
+
+    def list_groups(self) -> list[GroupRecord]:
+        return sorted(self.groups.values(), key=lambda g: (g.sort_order, g.name))
+
+    def upsert_automation_token(self, record: StoredAutomationToken) -> StoredAutomationToken:
+        data = asdict(record)
+        self._commit_frame(
+            "upsert_automation_token",
+            data,
+            ViewDeltaEvent(0, "automation_token", record.token_id, "upserted", {**data, "sha256_digest": "***"}),
+        )
+        return record
+
+    def delete_automation_token(self, token_id: str) -> None:
+        if token_id not in self.automation_tokens:
+            raise KeyError(f"unknown token_id: {token_id}")
+        self._commit_frame(
+            "delete_automation_token",
+            {"token_id": token_id},
+            ViewDeltaEvent(0, "automation_token", token_id, "deleted", None),
+        )
 
     def upsert_proxy(
         self,
@@ -406,13 +482,22 @@ class AuthoritativeStateStore:
         display_number: int | None = None,
         group_id: str | None = None,
         proxy_id: str | None = None,
+        notes: str = "",
+        sort_order: int = 0,
         fingerprint_platform: str = "windows",
         fingerprint_seed: int | None = None,
         locale: str = "en-US",
         timezone: str | None = None,
         include_cjk_fonts: bool | None = None,
+        color_scheme: str = "light",
+        mute_audio: bool = False,
         clipboard_mode: str = "paste_only",
+        capture_preview: bool = True,
         disable_idle_sleep: bool = False,
+        allow_extensions: bool = False,
+        extension_ids: tuple[str, ...] | list[str] = (),
+        restore_session: bool = True,
+        set_google_default: bool = True,
         font_set_id: str | None = None,
         lineage_root_id: str | None = None,
     ) -> ProfileRecord:
@@ -422,6 +507,8 @@ class AuthoritativeStateStore:
             raise ValueError(f"unknown proxy_id: {proxy_id!r}")
         if locale not in {"en-US", "zh-CN"}:
             raise ValueError(f"invalid locale: {locale!r}")
+        if color_scheme not in {"light", "dark"}:
+            raise ValueError(f"invalid color_scheme: {color_scheme!r}")
         pid = profile_id or f"prf_{uuid.uuid4().hex[:12]}"
         if pid in self.profiles:
             raise ValueError(f"duplicate profile_id: {pid!r}")
@@ -434,19 +521,52 @@ class AuthoritativeStateStore:
             name=name,
             group_id=group_id,
             proxy_id=proxy_id,
+            notes=notes,
+            sort_order=sort_order,
             fingerprint_seed=seed,
             fingerprint_platform=fingerprint_platform,
             font_set_id=font_set_id or f"default_{fingerprint_platform}",
             include_cjk_fonts=cjk,
+            color_scheme=color_scheme,
             locale=locale,
             timezone=timezone,
+            mute_audio=mute_audio,
             clipboard_mode=clipboard_mode,
+            capture_preview=capture_preview,
             disable_idle_sleep=disable_idle_sleep,
+            allow_extensions=allow_extensions,
+            extension_ids=tuple(extension_ids),
+            restore_session=restore_session,
+            set_google_default=set_google_default,
             lineage_root_id=lineage_root_id or pid,
         )
         data = {**asdict(rec), "extension_ids": list(rec.extension_ids)}
         self._commit_frame("upsert_profile", data, ViewDeltaEvent(0, "profile", rec.profile_id, "upserted", data))
         return rec
+
+    def reset_profile(
+        self,
+        profile_id: str,
+        *,
+        snapshot_store: CowSnapshotStore | None = None,
+    ) -> tuple[ProfileRecord, str | None]:
+        """Reset browser state & roll a new identity seed while preserving artifacts and taking a CoW safety snapshot."""
+        prof = self.profiles[profile_id]
+        if prof.runtime.observed_state not in {"stopped", "error"} or prof.runtime.runtime_instance_id is not None:
+            raise RuntimeError("profile_running")
+        safety_snapshot_id: str | None = None
+        if snapshot_store is not None:
+            safety_snapshot_id = snapshot_store.reset_profile_state_with_safety_snapshot(profile_id)
+        new_seed = derive_seed_from_key(f"{profile_id}:reset:{uuid.uuid4().hex}")
+        updated = replace(
+            prof,
+            fingerprint_seed=new_seed,
+            lineage_root_id=profile_id,
+            current_config_version=prof.current_config_version + 1,
+        )
+        data = {**asdict(updated), "extension_ids": list(updated.extension_ids)}
+        self._commit_frame("upsert_profile", data, ViewDeltaEvent(0, "profile", profile_id, "upserted", data))
+        return updated, safety_snapshot_id
 
     def update_profile(self, profile_id: str, **changes: Any) -> ProfileRecord:
         prof = self.profiles[profile_id]

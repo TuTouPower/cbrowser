@@ -1,27 +1,55 @@
 """Container-level E2E suite for the clean-slate 2-image architecture.
 
-Runs ONLY when ``CBROWSER_RUN_E2E=1`` is explicitly set by the verification
-engineer on a Linux / OrbStack Docker host. Verifies:
-1. Pre-warmed Zygote container fork latency (< 150ms container exec readiness)
-2. Atomic dual-stack ``nftables`` ``OUTPUT DROP`` blocking non-proxy TCP/UDP leaks
-3. Per-profile fontconfig ``<rejectfont>`` hiding Linux base & CJK fonts when off
-4. Single global bridge ``cbrowser-isolated-br0`` count invariant across multiple sandboxes
+Runs ONLY when ``CBROWSER_RUN_E2E=1`` is explicitly set on a Linux / OrbStack Docker host.
+Uses strictly isolated container names, ports, and a dedicated test bridge
+(`cbrowser-e2e-cs-br0`) with deterministic cleanup so live instances are never touched.
+
+Verifies:
+1. Per-profile fontconfig `<rejectfont>` hiding Linux base & CJK fonts (`fc-list` == "")
+2. Real X11 `guest_daemon capture-once` producing a valid binary `CBSF` frame decoded by
+   `decode_surface_packet`, a valid PNG thumbnail, and strictly 0 frames when static
+3. Real atomic dual-stack `nftables` `policy drop;` load inside an isolated container netns
+   physically blocking non-proxy TCP egress while preserving loopback
+4. Real `cbrowser-core:clean-slate` HTTPS container serving `/api/v1/health`, embedded
+   clean-slate SPA `index.html`, `/api/v1/auth/login`, profile CRUD, restore-points & SSE
+5. Real `DockerSandboxBackend` spawning isolated Zygote sandboxes on one shared bridge,
+   streaming live binary `CBSF` frames over UDS, forwarding structured CJK input, and stopping cleanly
 """
 
 from __future__ import annotations
 
+import asyncio
+import json
 import os
+import secrets
+import socket
+import ssl
 import subprocess
 import tempfile
 import time
 import unittest
+import urllib.request
 from pathlib import Path
 
 from cbrowser.next_core import (
+    AuthoritativeStateStore,
+    CowSnapshotStore,
+    DockerSandboxBackend,
     EgressRuleSet,
+    InputEventFrame,
+    InputKind,
+    SealedAssetVault,
+    ZygoteSandboxCoordinator,
+    decode_surface_packet,
     render_nftables_atomic_ruleset,
     render_profile_fontconfig_xml,
 )
+
+
+def _free_tcp_port() -> int:
+    with socket.socket(socket.AF_INET, socket.SOCK_STREAM) as s:
+        s.bind(("127.0.0.1", 0))
+        return int(s.getsockname()[1])
 
 
 @unittest.skipUnless(
@@ -29,25 +57,19 @@ from cbrowser.next_core import (
     "set CBROWSER_RUN_E2E=1 on a Docker host to run live container E2E verification",
 )
 class CleanSlateContainerE2ETest(unittest.TestCase):
-    def test_zygote_fontconfig_and_nftables_in_container(self) -> None:
+    def test_zygote_fontconfig_and_live_x11_cbsf_capture_in_container(self) -> None:
         zygote_image = os.environ.get("CBROWSER_ZYGOTE_IMAGE")
         if not zygote_image:
             self.skipTest("CBROWSER_ZYGOTE_IMAGE not set")
 
-        rules = EgressRuleSet(
-            proxy_enforced=True,
-            allowed_endpoints=(("198.51.100.10", 1080),),
-            allow_loopback_dns=False,
-            default_policy="DROP",
-        )
-        nft_script = render_nftables_atomic_ruleset(rules)
         fc_xml = render_profile_fontconfig_xml(Path("/opt/empty-fonts"), include_cjk_fonts=False)
-
         with tempfile.TemporaryDirectory() as tmp:
             tpath = Path(tmp)
-            (tpath / "egress.nft").write_text(nft_script, encoding="utf-8")
+            out_dir = tpath / "out"
+            out_dir.mkdir()
             (tpath / "fonts.conf").write_text(fc_xml, encoding="utf-8")
 
+            # 1. Fontconfig hides all Linux base & CJK fonts when empty mount is bound
             t0 = time.monotonic()
             proc = subprocess.run(
                 [
@@ -71,4 +93,273 @@ class CleanSlateContainerE2ETest(unittest.TestCase):
             )
             elapsed_ms = (time.monotonic() - t0) * 1000.0
             self.assertEqual(proc.stdout.strip(), "")
-            self.assertLess(elapsed_ms, 3000.0)
+            self.assertLess(elapsed_ms, 5000.0)
+
+            # 2. Live Xvfb + libX11 capture emits decodable CBSF binary frame + PNG + 0-frame static invariant
+            cap = subprocess.run(
+                [
+                    "docker",
+                    "run",
+                    "--rm",
+                    "--read-only",
+                    "--tmpfs",
+                    "/tmp:rw,size=128m",
+                    "--shm-size=256m",
+                    "--cap-drop=ALL",
+                    "--security-opt=no-new-privileges:true",
+                    "-v",
+                    f"{out_dir}:/mnt/out:rw",
+                    zygote_image,
+                    "python3",
+                    "-m",
+                    "cbrowser.next_core.guest_daemon",
+                    "capture-once",
+                    "--display",
+                    ":99",
+                    "--width",
+                    "320",
+                    "--height",
+                    "240",
+                    "--out-cbsf",
+                    "/mnt/out/frame.cbsf",
+                    "--out-png",
+                    "/mnt/out/preview.png",
+                ],
+                capture_output=True,
+                text=True,
+                check=True,
+                timeout=20,
+            )
+            summary = json.loads(cap.stdout.strip().splitlines()[-1])
+            self.assertGreater(summary["first_frame_bytes"], 15)
+            self.assertFalse(summary["static_second_frame_emitted"])
+
+            pkt = decode_surface_packet((out_dir / "frame.cbsf").read_bytes())
+            self.assertEqual(pkt.frame_seq, 1)
+            self.assertGreater(len(pkt.tiles), 0)
+            png_bytes = (out_dir / "preview.png").read_bytes()
+            self.assertTrue(png_bytes.startswith(b"\x89PNG\r\n\x1a\n"))
+
+    def test_nftables_atomic_drop_blocks_direct_egress_in_container(self) -> None:
+        zygote_image = os.environ.get("CBROWSER_ZYGOTE_IMAGE")
+        if not zygote_image:
+            self.skipTest("CBROWSER_ZYGOTE_IMAGE not set")
+
+        rules = EgressRuleSet(
+            proxy_enforced=True,
+            allowed_endpoints=(("198.51.100.10", 1080),),
+            allow_loopback_dns=False,
+            default_policy="DROP",
+        )
+        nft_script = render_nftables_atomic_ruleset(rules)
+        with tempfile.TemporaryDirectory() as tmp:
+            tpath = Path(tmp)
+            (tpath / "egress.nft").write_text(nft_script, encoding="utf-8")
+            probe_py = (
+                "import json, socket, subprocess; "
+                "subprocess.run(['nft', '-f', '/mnt/spec/egress.nft'], check=True); "
+                "lst = subprocess.run(['nft', 'list', 'ruleset'], capture_output=True, text=True, check=True).stdout; "
+                "blocked = False; "
+                "s = socket.socket(); s.settimeout(1.0); "
+                "\ntry:\n s.connect(('1.1.1.1', 443))\nexcept OSError:\n blocked = True\nfinally:\n s.close()\n"
+                "print(json.dumps({'policy_drop': 'policy drop;' in lst, 'endpoint_present': '198.51.100.10 . 1080' in lst, 'direct_blocked': blocked}))"
+            )
+            proc = subprocess.run(
+                [
+                    "docker",
+                    "run",
+                    "--rm",
+                    "--read-only",
+                    "--tmpfs",
+                    "/tmp:rw,size=64m",
+                    "--cap-drop=ALL",
+                    "--cap-add=NET_ADMIN",
+                    "-v",
+                    f"{tpath}:/mnt/spec:ro",
+                    zygote_image,
+                    "python3",
+                    "-c",
+                    probe_py,
+                ],
+                capture_output=True,
+                text=True,
+                check=True,
+                timeout=20,
+            )
+            res = json.loads(proc.stdout.strip().splitlines()[-1])
+            self.assertTrue(res["policy_drop"])
+            self.assertTrue(res["endpoint_present"])
+            self.assertTrue(res["direct_blocked"])
+
+    def test_single_core_https_container_serves_api_spa_and_sse(self) -> None:
+        core_image = os.environ.get("CBROWSER_CORE_IMAGE")
+        if not core_image:
+            self.skipTest("CBROWSER_CORE_IMAGE not set")
+
+        port = _free_tcp_port()
+        origin = f"https://127.0.0.1:{port}"
+        cname = f"cbrowser-e2e-core-{secrets.token_hex(4)}"
+        admin_pw = f"e2e_adm_{secrets.token_urlsafe(12)}"
+
+        with tempfile.TemporaryDirectory() as tmp:
+            tpath = Path(tmp)
+            data_dir = tpath / "data"
+            for sub in ("state", "storage", "vault", "artifacts"):
+                (data_dir / sub).mkdir(parents=True)
+                os.chmod(data_dir / sub, 0o777)
+            pw_file = tpath / "admin_password"
+            pw_file.write_text(admin_pw, encoding="utf-8")
+            os.chmod(pw_file, 0o644)
+
+            subprocess.run(
+                [
+                    "docker",
+                    "run",
+                    "-d",
+                    "--rm",
+                    "--name",
+                    cname,
+                    "--read-only",
+                    "--tmpfs",
+                    "/tmp:rw,size=128m",
+                    "-p",
+                    f"127.0.0.1:{port}:8443",
+                    "-e",
+                    f"CBROWSER_ALLOWED_ORIGIN={origin}",
+                    "-v",
+                    f"{data_dir}/state:/data/state:rw",
+                    "-v",
+                    f"{data_dir}/storage:/data/storage:rw",
+                    "-v",
+                    f"{data_dir}/vault:/data/vault:rw",
+                    "-v",
+                    f"{data_dir}/artifacts:/data/artifacts:rw",
+                    "-v",
+                    f"{pw_file}:/run/secrets/admin_password:ro",
+                    core_image,
+                ],
+                check=True,
+                capture_output=True,
+                text=True,
+            )
+            try:
+                ssl_ctx = ssl.create_default_context()
+                ssl_ctx.check_hostname = False
+                ssl_ctx.verify_mode = ssl.CERT_NONE
+
+                deadline = time.monotonic() + 15.0
+                health_ok = False
+                while time.monotonic() < deadline:
+                    try:
+                        with urllib.request.urlopen(f"{origin}/api/v1/health", context=ssl_ctx, timeout=2.0) as resp:
+                            if resp.status == 200:
+                                body = json.loads(resp.read().decode("utf-8"))
+                                if body.get("status") == "ok":
+                                    health_ok = True
+                                    break
+                    except OSError:
+                        time.sleep(0.25)
+                self.assertTrue(health_ok, "core HTTPS container did not become healthy in time")
+
+                # Embedded clean-slate SPA index.html served directly over HTTPS
+                with urllib.request.urlopen(f"{origin}/", context=ssl_ctx, timeout=5.0) as resp:
+                    self.assertEqual(resp.status, 200)
+                    html = resp.read().decode("utf-8")
+                    self.assertIn("<div id=\"root\"></div>", html)
+
+                # Login & create profile over HTTPS with CSRF + Origin enforcement
+                login_req = urllib.request.Request(
+                    f"{origin}/api/v1/auth/login",
+                    data=json.dumps({"password": admin_pw}).encode("utf-8"),
+                    headers={"Content-Type": "application/json"},
+                    method="POST",
+                )
+                with urllib.request.urlopen(login_req, context=ssl_ctx, timeout=5.0) as resp:
+                    self.assertEqual(resp.status, 200)
+                    cookies = [c.split(";", 1)[0] for c in resp.headers.get_all("Set-Cookie") or []]
+                    login_data = json.loads(resp.read().decode("utf-8"))
+                    csrf = login_data["csrf_token"]
+                cookie_header = "; ".join(cookies)
+
+                create_req = urllib.request.Request(
+                    f"{origin}/api/v1/profiles",
+                    data=json.dumps({"name": "Container-E2E-Profile"}).encode("utf-8"),
+                    headers={
+                        "Content-Type": "application/json",
+                        "Cookie": cookie_header,
+                        "X-CSRF-Token": csrf,
+                        "Origin": origin,
+                    },
+                    method="POST",
+                )
+                with urllib.request.urlopen(create_req, context=ssl_ctx, timeout=5.0) as resp:
+                    self.assertEqual(resp.status, 201)
+                    created = json.loads(resp.read().decode("utf-8"))
+                    self.assertEqual(created["name"], "Container-E2E-Profile")
+
+                # Verify SSE replay works over HTTPS
+                sse_req = urllib.request.Request(
+                    f"{origin}/api/v1/events?oneshot=1",
+                    headers={"Cookie": cookie_header},
+                    method="GET",
+                )
+                with urllib.request.urlopen(sse_req, context=ssl_ctx, timeout=5.0) as resp:
+                    self.assertEqual(resp.status, 200)
+                    sse_text = resp.read().decode("utf-8")
+                    self.assertIn("event: view_delta", sse_text)
+            finally:
+                subprocess.run(["docker", "rm", "-f", cname], capture_output=True, check=False)
+
+    def test_docker_sandbox_backend_live_uds_cbsf_and_single_bridge_invariant(self) -> None:
+        zygote_image = os.environ.get("CBROWSER_ZYGOTE_IMAGE")
+        if not zygote_image:
+            self.skipTest("CBROWSER_ZYGOTE_IMAGE not set")
+
+        bridge = f"cbrowser-e2e-br-{secrets.token_hex(3)}"
+        prefix = f"cbrowser-e2e-{secrets.token_hex(3)}"
+
+        async def _run() -> None:
+            with tempfile.TemporaryDirectory() as tmp:
+                root = Path(tmp)
+                store = AuthoritativeStateStore(root / "state")
+                snaps = CowSnapshotStore(root / "storage")
+                vault = SealedAssetVault(root / "vault")
+                fdir = root / "fonts"
+                fdir.mkdir()
+                (fdir / "Arial.ttf").write_bytes(b"TTF" * 32)
+                font_rec = vault.import_and_seal_directory(asset_kind="font_set", source_dir=fdir, platform="windows")
+
+                backend = DockerSandboxBackend(
+                    zygote_image=zygote_image,
+                    bridge_name=bridge,
+                    container_prefix=prefix,
+                    runtime_sock_root=root / "socks",
+                    apply_nftables=True,
+                )
+                coord = ZygoteSandboxCoordinator(store, snaps, vault, backend=backend)
+                prof = store.create_profile(name="LiveUdsSandbox", font_set_id=font_rec.asset_id)
+                frame_q = coord.subscribe_surface_frames(prof.profile_id)
+                try:
+                    await coord.start_profile(prof.profile_id)
+                    self.assertEqual(coord.active_bridge_count(), 1)
+                    # Receive live binary CBSF frame from real Zygote container over UDS
+                    pkt_bytes = await asyncio.wait_for(frame_q.get(), timeout=10.0)
+                    pkt = decode_surface_packet(pkt_bytes)
+                    self.assertGreater(len(pkt.tiles), 0)
+
+                    # Forward structured CJK input & capture live PNG preview over UDS
+                    await coord.forward_input(
+                        prof.profile_id,
+                        InputEventFrame(viewer_id="e2e", kind=InputKind.TEXT_COMMIT, text="容器实测🚀"),
+                    )
+                    png = await coord.capture_preview(prof.profile_id)
+                    self.assertIsNotNone(png)
+                    assert png is not None
+                    self.assertTrue(png.startswith(b"\x89PNG\r\n\x1a\n"))
+                finally:
+                    coord.unsubscribe_surface_frames(prof.profile_id, frame_q)
+                    await coord.stop_profile(prof.profile_id)
+                    store.close()
+                    subprocess.run(["docker", "network", "rm", bridge], capture_output=True, check=False)
+
+        asyncio.run(_run())

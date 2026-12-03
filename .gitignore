@@ -17,6 +17,7 @@ __pycache__/
 # Node
 node_modules/
 src/frontend/dist/
+src/frontend/dist-clean-slate/
 src/frontend/public/selkies/
 
 # 本地密钥

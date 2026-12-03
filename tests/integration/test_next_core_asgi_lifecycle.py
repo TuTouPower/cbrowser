@@ -1,15 +1,19 @@
-"""Full end-to-end ASGI integration test driving SingleCoreControlHub over HTTP,
-SSE view-delta streaming, and binary CBSF surface WebSocket frames.
+"""Full end-to-end ASGI integration tests driving SingleCoreControlHub over HTTP,
+live SSE view-delta streaming, binary CBSF surface WebSocket, fenced CDP WebSocket,
+full CRUD endpoints, real proxy probe classification, durable automation tokens,
+and static SPA hosting.
 """
 
 from __future__ import annotations
 
 import asyncio
 import base64
+import io
 import json
 import secrets
 import tempfile
 import unittest
+import zipfile
 from pathlib import Path
 from typing import Any
 
@@ -17,6 +21,15 @@ from cbrowser.next_core import (
     create_asgi_app,
     decode_surface_packet,
 )
+from cbrowser.next_core.cli import main as cli_main
+
+
+def _make_ext_zip(name: str = "DemoExt") -> bytes:
+    buf = io.BytesIO()
+    with zipfile.ZipFile(buf, "w", compression=zipfile.ZIP_DEFLATED) as zf:
+        zf.writestr("manifest.json", json.dumps({"manifest_version": 3, "name": name, "version": "1.0.0"}))
+        zf.writestr("bg.js", "void 0;")
+    return buf.getvalue()
 
 
 class NextCoreAsgiLifecycleIntegrationTest(unittest.TestCase):
@@ -25,10 +38,24 @@ class NextCoreAsgiLifecycleIntegrationTest(unittest.TestCase):
         self.root = Path(self._tmp.name)
         self.cred = f"adm_{secrets.token_urlsafe(12)}"
         self.origin = "https://127.0.0.1:56661"
+        self.static_dir = self.root / "static"
+        self.static_dir.mkdir()
+        (self.static_dir / "index.html").write_text("<!doctype html><html><body>clean-slate-ui</body></html>", encoding="utf-8")
+        (self.static_dir / "app.js").write_text("console.info('ok');", encoding="utf-8")
+
+        async def _stub_fetch(_proxy_url: str, _echo_url: str) -> tuple[int, str]:
+            return 200, "93.184.216.34\n"
+
+        def _stub_geo(_ip: str) -> tuple[str, str, str | None]:
+            return "US", "United States", "Los Angeles"
+
         self.app = create_asgi_app(
             data_root=self.root / "data",
             admin_credential=self.cred,
             allowed_origin=self.origin,
+            static_dir=self.static_dir,
+            transport_fetch=_stub_fetch,
+            geo_resolve=_stub_geo,
         )
         fdir = self.root / "src_fonts"
         fdir.mkdir()
@@ -48,9 +75,12 @@ class NextCoreAsgiLifecycleIntegrationTest(unittest.TestCase):
         method: str,
         path: str,
         *,
+        query_string: bytes = b"",
         body: dict[str, Any] | None = None,
         headers: list[tuple[bytes, bytes]] | None = None,
+        app_override: Any = None,
     ) -> tuple[int, list[tuple[bytes, bytes]], bytes]:
+        target_app = app_override or self.app
         raw = json.dumps(body).encode("utf-8") if body is not None else b""
         req_q = [{"type": "http.request", "body": raw, "more_body": False}]
         sent: list[dict[str, Any]] = []
@@ -61,12 +91,12 @@ class NextCoreAsgiLifecycleIntegrationTest(unittest.TestCase):
         async def send(msg: dict[str, Any]) -> None:
             sent.append(msg)
 
-        await self.app(
+        await target_app(
             {
                 "type": "http",
                 "method": method,
                 "path": path,
-                "query_string": b"",
+                "query_string": query_string,
                 "headers": headers or [],
             },
             receive,
@@ -90,7 +120,7 @@ class NextCoreAsgiLifecycleIntegrationTest(unittest.TestCase):
                 (b"origin", self.origin.encode("latin1")),
             ]
 
-            # 1. Create proxy from shorthand URL & run probe intent
+            # 1. Create proxy from shorthand URL & run real-path probe intent
             st, _, prx_raw = await self._http(
                 "POST",
                 "/api/v1/proxies",
@@ -184,10 +214,211 @@ class NextCoreAsgiLifecycleIntegrationTest(unittest.TestCase):
             st, _, sse_bytes = await self._http(
                 "GET",
                 "/api/v1/events",
+                query_string=b"oneshot=1",
                 headers=[(b"cookie", cookie_hdr)],
             )
             self.assertEqual(st, 200)
             self.assertIn(b"event: view_delta", sse_bytes)
             self.assertIn(b"event: intent_progress", sse_bytes)
+
+        asyncio.run(_run())
+
+    def test_full_crud_live_sse_cdp_ws_static_and_cli_token_persistence(self) -> None:
+        async def _run() -> None:
+            # Static SPA & asset serving
+            st, _, html = await self._http("GET", "/session/demo")
+            self.assertEqual(st, 200)
+            self.assertIn(b"clean-slate-ui", html)
+            st, _, js = await self._http("GET", "/app.js")
+            self.assertEqual(st, 200)
+            self.assertIn(b"console.info", js)
+
+            # Login & /auth/me
+            st, hdrs, raw = await self._http("POST", "/api/v1/auth/login", body={"password": self.cred})
+            self.assertEqual(st, 200)
+            csrf = json.loads(raw.decode("utf-8"))["csrf_token"]
+            cookie_hdr = "; ".join(
+                v.decode("latin1").split(";", 1)[0] for k, v in hdrs if k == b"set-cookie"
+            ).encode("latin1")
+            auth_get = [(b"cookie", cookie_hdr)]
+            mut_headers = [
+                (b"cookie", cookie_hdr),
+                (b"x-csrf-token", csrf.encode("latin1")),
+                (b"origin", self.origin.encode("latin1")),
+            ]
+
+            st, _, me_raw = await self._http("GET", "/api/v1/auth/me", headers=auth_get)
+            self.assertEqual(st, 200)
+            self.assertTrue(json.loads(me_raw.decode("utf-8"))["authenticated"])
+
+            # Groups CRUD + reorder
+            st, _, g1_raw = await self._http("POST", "/api/v1/groups", body={"name": "Ops", "color": "blue"}, headers=mut_headers)
+            self.assertEqual(st, 201)
+            g1 = json.loads(g1_raw.decode("utf-8"))["group_id"]
+            st, _, g2_raw = await self._http("POST", "/api/v1/groups", body={"name": "Ads", "color": "green"}, headers=mut_headers)
+            g2 = json.loads(g2_raw.decode("utf-8"))["group_id"]
+            st, _, _ = await self._http("PATCH", f"/api/v1/groups/{g1}", body={"name": "Ops-Renamed"}, headers=mut_headers)
+            self.assertEqual(st, 200)
+            st, _, reord = await self._http("POST", "/api/v1/groups/reorder", body={"group_ids": [g2, g1]}, headers=mut_headers)
+            self.assertEqual([x["group_id"] for x in json.loads(reord.decode("utf-8"))["items"]], [g2, g1])
+
+            # Proxy CRUD + used-by + 409 proxy_in_use protection
+            st, _, p_raw = await self._http("POST", "/api/v1/proxies", body={"proxy_url": "socks5://u:p@1.2.3.4:1080"}, headers=mut_headers)
+            self.assertEqual(st, 201)
+            prx_id = json.loads(p_raw.decode("utf-8"))["proxy_id"]
+
+            # Extension CRUD + in-use protection
+            ext_b64 = base64.b64encode(_make_ext_zip("GuardExt")).decode("ascii")
+            st, _, e_raw = await self._http("POST", "/api/v1/extensions", body={"package_b64": ext_b64}, headers=mut_headers)
+            self.assertEqual(st, 201)
+            ext_id = json.loads(e_raw.decode("utf-8"))["asset_id"]
+
+            # Profile detail + differential PATCH + reset + artifacts upload/download/delete
+            st, _, pr_raw = await self._http(
+                "POST",
+                "/api/v1/profiles",
+                body={
+                    "name": "Alpha",
+                    "group_id": g1,
+                    "proxy_id": prx_id,
+                    "allow_extensions": True,
+                    "extension_ids": [ext_id],
+                    "font_set_id": self.font_rec.asset_id,
+                },
+                headers=mut_headers,
+            )
+            self.assertEqual(st, 201)
+            pid = json.loads(pr_raw.decode("utf-8"))["profile_id"]
+
+            # Proxy & extension deletion blocked while referenced
+            st, _, err_prx = await self._http("DELETE", f"/api/v1/proxies/{prx_id}", headers=mut_headers)
+            self.assertEqual(st, 409)
+            self.assertEqual(json.loads(err_prx.decode("utf-8"))["error"], "proxy_in_use")
+            st, _, used_raw = await self._http("GET", f"/api/v1/proxies/{prx_id}/used-by", headers=auth_get)
+            self.assertEqual(json.loads(used_raw.decode("utf-8"))["used_by_count"], 1)
+
+            st, _, err_ext = await self._http("DELETE", f"/api/v1/extensions/{ext_id}", headers=mut_headers)
+            self.assertEqual(st, 409)
+            self.assertEqual(json.loads(err_ext.decode("utf-8"))["error"], "extension_in_use")
+
+            # Upload, list, download, delete artifact
+            st, _, art_raw = await self._http(
+                "POST",
+                f"/api/v1/profiles/{pid}/artifacts",
+                body={"filename": "invoice.txt", "direction": "upload", "content_b64": base64.b64encode(b"hello-art").decode("ascii")},
+                headers=mut_headers,
+            )
+            self.assertEqual(st, 201)
+            aid = json.loads(art_raw.decode("utf-8"))["artifact_id"]
+            st, _, dl_bytes = await self._http("GET", f"/api/v1/profiles/{pid}/artifacts/{aid}/download", headers=auth_get)
+            self.assertEqual(st, 200)
+            self.assertEqual(dl_bytes, b"hello-art")
+
+            # Reset profile generates safety snapshot & keeps artifacts intact
+            st, _, rst_raw = await self._http("POST", f"/api/v1/profiles/{pid}/reset", headers=mut_headers)
+            self.assertEqual(st, 200)
+            self.assertIsNotNone(json.loads(rst_raw.decode("utf-8"))["safety_snapshot_id"])
+            st, _, art_list = await self._http("GET", f"/api/v1/profiles/{pid}/artifacts", headers=auth_get)
+            self.assertEqual(len(json.loads(art_list.decode("utf-8"))["items"]), 1)
+
+            # Settings & resources & font-sets
+            st, _, _ = await self._http("PATCH", "/api/v1/settings", body={"idle_sleep_minutes": 45, "theme": "light"}, headers=mut_headers)
+            self.assertEqual(st, 200)
+            st, _, set_raw = await self._http("GET", "/api/v1/settings", headers=auth_get)
+            self.assertEqual(json.loads(set_raw.decode("utf-8"))["idle_sleep_minutes"], 45)
+            st, _, res_raw = await self._http("GET", "/api/v1/system/resources", headers=auth_get)
+            self.assertEqual(st, 200)
+            self.assertIn("disk_free_bytes", json.loads(res_raw.decode("utf-8")))
+            st, _, fs_raw = await self._http("GET", "/api/v1/font-sets", headers=auth_get)
+            self.assertEqual(len(json.loads(fs_raw.decode("utf-8"))["items"]), 1)
+
+            # Live streaming SSE receives delta emitted AFTER subscribe
+            sse_chunks: list[bytes] = []
+            disconnect_ev = asyncio.Event()
+
+            async def sse_recv() -> dict[str, Any]:
+                await disconnect_ev.wait()
+                return {"type": "http.disconnect"}
+
+            async def sse_send(msg: dict[str, Any]) -> None:
+                if msg["type"] == "http.response.body" and msg.get("body"):
+                    sse_chunks.append(msg["body"])
+                    if b"LiveDeltaGroup" in msg["body"]:
+                        disconnect_ev.set()
+
+            sse_task = asyncio.create_task(
+                self.app(
+                    {"type": "http", "method": "GET", "path": "/api/v1/events", "query_string": b"", "headers": auth_get},
+                    sse_recv,
+                    sse_send,
+                )
+            )
+            await asyncio.sleep(0.02)
+            self.app.hub.store.create_group(name="LiveDeltaGroup", color="teal")
+            await asyncio.wait_for(sse_task, timeout=2.0)
+            self.assertIn(b"LiveDeltaGroup", b"".join(sse_chunks))
+
+            # Durable automation token via CLI -> fresh ASGI app recognizes it on CDP WebSocket
+            pw_file = self.root / "admin_pw"
+            pw_file.write_text(self.cred, encoding="utf-8")
+            st, _, tok_raw = await self._http("POST", "/api/v1/automation/tokens", body={"name": "bot"}, headers=mut_headers)
+            self.assertEqual(st, 201)
+            bearer = json.loads(tok_raw.decode("utf-8"))["bearer_token"]
+
+            # CDP WS rejects DNS-rebinding Host
+            bad_out: list[dict[str, Any]] = []
+            await self.app(
+                {
+                    "type": "websocket",
+                    "path": f"/api/v1/automation/profiles/{pid}/cdp",
+                    "headers": [
+                        (b"host", b"evil.rebind.example:8443"),
+                        (b"authorization", f"Bearer {bearer}".encode("latin1")),
+                    ],
+                },
+                lambda: asyncio.sleep(0, result={"type": "websocket.disconnect"}),
+                lambda m: asyncio.sleep(0, result=bad_out.append(m)),
+            )
+            self.assertEqual(bad_out[0]["code"], 4403)
+
+            # CDP WS accepts loopback Host + valid bearer token and answers Browser.getVersion
+            cdp_in = [
+                {"type": "websocket.receive", "text": json.dumps({"id": 7, "method": "Browser.getVersion"})},
+                {"type": "websocket.disconnect"},
+            ]
+            cdp_out: list[dict[str, Any]] = []
+
+            async def cdp_recv() -> dict[str, Any]:
+                return cdp_in.pop(0)
+
+            async def cdp_send(m: dict[str, Any]) -> None:
+                cdp_out.append(m)
+
+            await self.app(
+                {
+                    "type": "websocket",
+                    "path": f"/api/v1/automation/profiles/{pid}/cdp",
+                    "headers": [
+                        (b"host", b"127.0.0.1:8443"),
+                        (b"origin", self.origin.encode("latin1")),
+                        (b"authorization", f"Bearer {bearer}".encode("latin1")),
+                    ],
+                },
+                cdp_recv,
+                cdp_send,
+            )
+            self.assertEqual(cdp_out[0]["type"], "websocket.accept")
+            self.assertTrue(any('"id": 7' in m.get("text", "") for m in cdp_out))
+
+            # CLI issue-automation-token persists to WAL/checkpoint and survives restart
+            self.app.hub.store.write_checkpoint()
+            rc = cli_main(["issue-automation-token", "--data-root", str(self.root / "data"), "--admin-password-file", str(pw_file)])
+            self.assertEqual(rc, 0)
+            restarted = create_asgi_app(data_root=self.root / "data", admin_credential=self.cred, allowed_origin=self.origin)
+            try:
+                self.assertGreaterEqual(len(restarted.automation.list_tokens()), 2)
+                self.assertTrue(restarted.automation.verify_bearer_header(f"Bearer {bearer}"))
+            finally:
+                restarted.hub.store.close()
 
         asyncio.run(_run())

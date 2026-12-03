@@ -17,6 +17,7 @@ import time
 import urllib.parse
 from collections.abc import Awaitable, Callable
 from dataclasses import dataclass
+from pathlib import Path
 
 from .identity_guard import ProxyDiagnostic, classify_proxy_failure
 
@@ -175,14 +176,15 @@ def parse_proxy_url(raw_input: str) -> ParsedProxyEndpoint:
 
 
 def validate_public_egress_ip(ip_text: str) -> str:
-    """Reject private, loopback, link-local, multicast, or reserved echo results."""
+    """Reject private, loopback, link-local, multicast, non-global, or reserved echo results."""
     cleaned = ip_text.strip()
     try:
         addr = ipaddress.ip_address(cleaned)
     except ValueError as exc:
         raise ValueError("echo response is not a valid IP literal") from exc
     if (
-        addr.is_private
+        not addr.is_global
+        or addr.is_private
         or addr.is_loopback
         or addr.is_link_local
         or addr.is_multicast
@@ -265,3 +267,54 @@ async def execute_proxy_probe(
         latency_ms=latency_ms,
         diagnostic=classify_proxy_failure(None, http_status=200),
     )
+
+
+async def httpx_proxy_transport_fetch(
+    proxy_url: str,
+    echo_url: str,
+    *,
+    timeout_sec: float = 10.0,
+) -> tuple[int, str]:
+    """Real explicit-proxy HTTP echo fetcher using httpx with zero direct fallback."""
+    import httpx
+
+    try:
+        async with httpx.AsyncClient(
+            proxy=proxy_url,
+            trust_env=False,
+            follow_redirects=False,
+            timeout=httpx.Timeout(timeout_sec),
+        ) as client:
+            resp = await client.get(echo_url)
+            return resp.status_code, resp.text
+    except httpx.TimeoutException as exc:
+        raise TimeoutError("proxy_connect_timeout") from exc
+    except httpx.ProxyError as exc:
+        msg = str(exc).lower()
+        if "407" in msg or "authentication" in msg or "auth" in msg:
+            return 407, "proxy_auth_failed"
+        raise ConnectionError("proxy_unreachable") from exc
+    except httpx.ConnectError as exc:
+        raise ConnectionError("proxy_unreachable") from exc
+
+
+def make_geoip2_resolver(db_path: Path | None) -> GeoResolver:
+    """Create a local GeoLite2-City lookup function backed by geoip2."""
+
+    def _resolve(ip_str: str) -> tuple[str, str, str | None]:
+        if db_path is None or not db_path.is_file():
+            raise FileNotFoundError("GeoLite2-City.mmdb")
+        try:
+            import geoip2.database
+        except ImportError as exc:
+            raise FileNotFoundError("geoip2_missing") from exc
+        with geoip2.database.Reader(str(db_path)) as reader:
+            resp = reader.city(ip_str)
+            cc = resp.country.iso_code or ""
+            cname = resp.country.name or cc
+            city = resp.city.name
+            if not cc:
+                raise RuntimeError("geoip_lookup_failed")
+            return cc, cname, city
+
+    return _resolve

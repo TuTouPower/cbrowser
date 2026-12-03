@@ -1,11 +1,12 @@
 /**
  * Clean-slate 1-6 split-screen Workbench page with zero-remount fullscreen focus,
- * keyboard-accessible split ratio bar, 3-tier clipboard selector, and right drawer.
+ * environment quick switcher, drag-and-drop pane swap, visible keyboard+mouse
+ * split divider, 3-tier clipboard selector, and right 300px copy/details drawer.
  *
  * Uses strictly semantic design tokens (zero hex literals or default palette classes).
  */
 
-import { useState, type KeyboardEvent } from "react";
+import { useState, type DragEvent, type KeyboardEvent } from "react";
 import { NativeSurfaceCanvas, type ClipboardTier } from "./NativeSurfaceCanvas";
 
 export interface WorkbenchEnvironmentItem {
@@ -21,12 +22,14 @@ export interface WorkbenchEnvironmentItem {
 export interface WorkbenchSessionPageProps {
   readonly environments: readonly WorkbenchEnvironmentItem[];
   readonly initialOpenIds: readonly string[];
+  readonly buildWsUrl?: (profileId: string) => string;
   readonly sendWireMessage?: (profileId: string, payload: Record<string, unknown>) => void;
 }
 
 export function WorkbenchSessionPage({
   environments,
   initialOpenIds,
+  buildWsUrl,
   sendWireMessage,
 }: WorkbenchSessionPageProps) {
   const [openIds, setOpenIds] = useState<string[]>(() => initialOpenIds.slice(0, 6));
@@ -36,6 +39,8 @@ export function WorkbenchSessionPage({
   const [detailsOpen, setDetailsOpen] = useState<boolean>(false);
   const [clipboardMode, setClipboardMode] = useState<ClipboardTier>("paste_only");
   const [mutedByProfile, setMutedByProfile] = useState<Record<string, boolean>>({});
+  const [copiedField, setCopiedField] = useState<string | null>(null);
+  const [draggingId, setDraggingId] = useState<string | null>(null);
 
   const activeEnv = environments.find((e) => e.profileId === focusedId) ?? null;
 
@@ -53,18 +58,99 @@ export function WorkbenchSessionPage({
     setMutedByProfile((prev) => ({ ...prev, [profileId]: !prev[profileId] }));
   };
 
-  const swapFirstTwo = (): void => {
-    if (openIds.length < 2) {
+  const swapPaneIds = (idA: string, idB: string): void => {
+    if (idA === idB) {
       return;
     }
-    setOpenIds((prev) => [prev[1]!, prev[0]!, ...prev.slice(2)]);
+    setOpenIds((prev) => {
+      const idxA = prev.indexOf(idA);
+      const idxB = prev.indexOf(idB);
+      if (idxA === -1 || idxB === -1) {
+        return prev;
+      }
+      const next = [...prev];
+      const itemA = next[idxA];
+      const itemB = next[idxB];
+      if (!itemA || !itemB) {
+        return prev;
+      }
+      next[idxA] = itemB;
+      next[idxB] = itemA;
+      return next;
+    });
+  };
+
+  const swapFirstTwo = (): void => {
+    const first = openIds[0];
+    const second = openIds[1];
+    if (first && second) {
+      swapPaneIds(first, second);
+    }
+  };
+
+  const openOrFocusEnv = (profileId: string): void => {
+    if (!profileId) {
+      return;
+    }
+    setOpenIds((prev) => {
+      if (prev.includes(profileId)) {
+        return prev;
+      }
+      if (prev.length >= 6) {
+        return [...prev.slice(0, 5), profileId];
+      }
+      return [...prev, profileId];
+    });
+    setFocusedId(profileId);
+  };
+
+  const closePane = (profileId: string): void => {
+    setOpenIds((prev) => {
+      const next = prev.filter((id) => id !== profileId);
+      if (focusedId === profileId) {
+        setFocusedId(next[0] ?? null);
+      }
+      return next;
+    });
+  };
+
+  const copyValue = (key: string, text: string): void => {
+    if (typeof navigator !== "undefined" && navigator.clipboard?.writeText) {
+      void navigator.clipboard.writeText(text);
+    }
+    setCopiedField(key);
+  };
+
+  const handlePaneDrop = (targetId: string, ev: DragEvent<HTMLDivElement>): void => {
+    ev.preventDefault();
+    const srcId = draggingId || ev.dataTransfer.getData("text/plain");
+    if (srcId) {
+      swapPaneIds(srcId, targetId);
+    }
+    setDraggingId(null);
   };
 
   return (
     <div className="flex h-full w-full flex-col bg-surface text-on-surface" data-testid="sess-workbench-root">
       {!focusFullscreen && (
-        <header className="flex items-center justify-between border-b border-outline bg-surface-container px-md py-sm">
+        <header className="flex items-center justify-between border-b border-outline bg-surface-subtle px-md py-sm">
           <div className="flex items-center gap-sm">
+            <select
+              aria-label="环境快速切换器"
+              data-testid="sess-env-switcher"
+              value={focusedId ?? ""}
+              onChange={(e) => openOrFocusEnv(e.target.value)}
+              className="rounded-sm border border-outline bg-surface px-sm py-xs text-on-surface"
+            >
+              <option value="" disabled>
+                选择或新增分屏环境…
+              </option>
+              {environments.map((env) => (
+                <option key={env.profileId} value={env.profileId}>
+                  {env.name} ({env.observedState})
+                </option>
+              ))}
+            </select>
             <span className="font-medium" data-testid="sess-header-active-name">
               {activeEnv ? activeEnv.name : "未选择环境"}
             </span>
@@ -76,7 +162,7 @@ export function WorkbenchSessionPage({
           </div>
 
           <div className="flex items-center gap-sm">
-            <label className="flex items-center gap-xs text-on-surface-variant">
+            <label className="flex items-center gap-xs text-on-surface-muted">
               <span>剪贴板</span>
               <select
                 aria-label="剪贴板隔离等级"
@@ -126,7 +212,7 @@ export function WorkbenchSessionPage({
               type="button"
               data-testid="sess-focus-enter"
               onClick={() => setFocusFullscreen(true)}
-              className="rounded-sm bg-primary px-sm py-xs text-on-primary"
+              className="rounded-sm bg-primary px-sm py-xs text-on-accent"
             >
               全屏专注
             </button>
@@ -135,7 +221,7 @@ export function WorkbenchSessionPage({
       )}
 
       {focusFullscreen && (
-        <div className="flex items-center justify-end border-b border-outline bg-surface-container px-md py-xs">
+        <div className="flex items-center justify-end border-b border-outline bg-surface-subtle px-md py-xs">
           <button
             type="button"
             data-testid="sess-focus-exit"
@@ -148,7 +234,7 @@ export function WorkbenchSessionPage({
       )}
 
       <div className="flex flex-1 overflow-hidden">
-        <div className="flex flex-1 items-stretch overflow-hidden p-xs gap-xs" data-testid="sess-split-stage">
+        <div className="flex flex-1 items-stretch overflow-hidden gap-xs p-xs" data-testid="sess-split-stage">
           {openIds.map((pid, index) => {
             const env = environments.find((e) => e.profileId === pid);
             if (!env) {
@@ -160,28 +246,50 @@ export function WorkbenchSessionPage({
                 : { flex: "1 1 0%" };
 
             return (
-              <div
-                key={pid}
-                style={widthStyle}
-                data-testid={`sess-pane-${pid}`}
-                className="flex h-full flex-col overflow-hidden rounded-sm border border-outline"
-              >
-                <NativeSurfaceCanvas
-                  profileId={pid}
-                  remoteWidth={env.remoteWidth}
-                  remoteHeight={env.remoteHeight}
-                  focused={focusedId === pid}
-                  clipboardMode={clipboardMode}
-                  onFocusRequest={setFocusedId}
-                  sendWireMessage={sendWireMessage}
-                />
+              <div key={pid} className="flex h-full items-stretch" style={widthStyle}>
+                <div
+                  draggable
+                  onDragStart={(ev) => {
+                    setDraggingId(pid);
+                    ev.dataTransfer.setData("text/plain", pid);
+                  }}
+                  onDragOver={(ev) => ev.preventDefault()}
+                  onDrop={(ev) => handlePaneDrop(pid, ev)}
+                  data-testid={`sess-pane-${pid}`}
+                  className="flex h-full flex-1 flex-col overflow-hidden rounded-sm border border-outline"
+                >
+                  {!focusFullscreen && openIds.length > 1 && (
+                    <div className="flex items-center justify-between border-b border-outline bg-surface-subtle px-sm py-2xs text-label-sm">
+                      <span className="truncate font-medium text-on-surface">{env.name}</span>
+                      <button
+                        type="button"
+                        aria-label={`关闭窗格 ${env.name}`}
+                        data-testid={`sess-close-pane-${pid}`}
+                        onClick={() => closePane(pid)}
+                        className="rounded-sm px-xs text-on-surface-muted hover:bg-surface-hover"
+                      >
+                        ×
+                      </button>
+                    </div>
+                  )}
+                  <NativeSurfaceCanvas
+                    profileId={pid}
+                    remoteWidth={env.remoteWidth}
+                    remoteHeight={env.remoteHeight}
+                    focused={focusedId === pid}
+                    clipboardMode={clipboardMode}
+                    wsUrl={buildWsUrl?.(pid)}
+                    onFocusRequest={setFocusedId}
+                    sendWireMessage={sendWireMessage}
+                  />
+                </div>
                 {openIds.length === 2 && index === 0 && (
                   <button
                     type="button"
                     aria-label="调整分屏比例"
                     data-testid="sess-split-divider"
                     onKeyDown={handleDividerKeyDown}
-                    className="sr-only"
+                    className="mx-2xs flex cursor-col-resize items-center justify-center rounded-sm bg-surface-subtle px-2xs text-label-sm text-on-surface-muted hover:bg-surface-hover"
                   >
                     {primaryRatioPercent}%
                   </button>
@@ -194,21 +302,51 @@ export function WorkbenchSessionPage({
         {detailsOpen && !focusFullscreen && activeEnv && (
           <aside
             data-testid="sess-details-drawer"
-            className="flex w-72 flex-col gap-sm overflow-y-auto border-l border-outline bg-surface-container p-md"
+            className="flex w-details flex-col gap-sm overflow-y-auto border-l border-outline bg-surface-subtle p-md"
           >
-            <div className="flex flex-col gap-xs">
-              <span className="text-on-surface-variant">系统平台</span>
-              <span className="font-mono text-on-surface">{activeEnv.platformLabel}</span>
+            <div className="flex items-center justify-between gap-xs">
+              <div className="flex flex-col gap-2xs">
+                <span className="text-on-surface-muted">系统平台</span>
+                <span className="font-mono text-on-surface">{activeEnv.platformLabel}</span>
+              </div>
+              <button
+                type="button"
+                data-testid="sess-copy-platform"
+                onClick={() => copyValue("platform", activeEnv.platformLabel)}
+                className="rounded-sm border border-outline bg-surface px-xs py-2xs text-label-sm text-on-surface"
+              >
+                {copiedField === "platform" ? "已复制" : "复制"}
+              </button>
             </div>
-            <div className="flex flex-col gap-xs">
-              <span className="text-on-surface-variant">代理出口</span>
-              <span className="font-mono text-on-surface">{activeEnv.proxyLabel}</span>
+            <div className="flex items-center justify-between gap-xs">
+              <div className="flex flex-col gap-2xs">
+                <span className="text-on-surface-muted">代理出口</span>
+                <span className="font-mono text-on-surface">{activeEnv.proxyLabel}</span>
+              </div>
+              <button
+                type="button"
+                data-testid="sess-copy-proxy"
+                onClick={() => copyValue("proxy", activeEnv.proxyLabel)}
+                className="rounded-sm border border-outline bg-surface px-xs py-2xs text-label-sm text-on-surface"
+              >
+                {copiedField === "proxy" ? "已复制" : "复制"}
+              </button>
             </div>
-            <div className="flex flex-col gap-xs">
-              <span className="text-on-surface-variant">锁定物理分辨率</span>
-              <span className="font-mono text-on-surface">
-                {activeEnv.remoteWidth}×{activeEnv.remoteHeight}
-              </span>
+            <div className="flex items-center justify-between gap-xs">
+              <div className="flex flex-col gap-2xs">
+                <span className="text-on-surface-muted">锁定物理分辨率</span>
+                <span className="font-mono text-on-surface">
+                  {activeEnv.remoteWidth}×{activeEnv.remoteHeight}
+                </span>
+              </div>
+              <button
+                type="button"
+                data-testid="sess-copy-resolution"
+                onClick={() => copyValue("resolution", `${activeEnv.remoteWidth}x${activeEnv.remoteHeight}`)}
+                className="rounded-sm border border-outline bg-surface px-xs py-2xs text-label-sm text-on-surface"
+              >
+                {copiedField === "resolution" ? "已复制" : "复制"}
+              </button>
             </div>
           </aside>
         )}

@@ -1,0 +1,6 @@
+*
+!src/backend/cbrowser/next_core
+!src/backend/cbrowser/__init__.py
+
+**/__pycache__
+**/*.pyc

@@ -17,12 +17,40 @@ import uuid
 from collections.abc import Awaitable, Callable
 from dataclasses import dataclass
 from pathlib import Path
+from typing import Any, Protocol
 
 from .identity_guard import HardwareProfile
 from .state_store import AuthoritativeStateStore, ProfileRecord
 from .storage_cow import CowSnapshotStore, SealedAssetVault
+from .surface_stream import InputEventFrame
 
 GLOBAL_MANAGED_BRIDGE = "cbrowser-isolated-br0"
+
+
+class SandboxBackend(Protocol):
+    """Pluggable execution backend: deterministic in-memory or real Docker/Zygote."""
+
+    async def spawn(
+        self,
+        prof: ProfileRecord,
+        spec: "SandboxRuntimeSpec",
+        *,
+        proxy_url: str | None = None,
+    ) -> Any: ...
+
+    async def stop(self, profile_id: str, handle: Any, *, max_wait_sec: float = 15.0) -> None: ...
+
+    async def refresh_egress(self, profile_id: str, handle: Any, rules: "EgressRuleSet") -> None: ...
+
+    async def forward_input(self, profile_id: str, handle: Any, event: InputEventFrame) -> None: ...
+
+    async def capture_preview(self, profile_id: str, handle: Any) -> bytes | None: ...
+
+    async def read_pending_write_bytes(self, profile_id: str, handle: Any) -> int | None: ...
+
+    def subscribe_frames(self, profile_id: str) -> asyncio.Queue[bytes]: ...
+
+    def unsubscribe_frames(self, profile_id: str, queue: asyncio.Queue[bytes]) -> None: ...
 
 
 @dataclass(frozen=True)
@@ -70,6 +98,7 @@ class ZygoteSandboxCoordinator:
         dns_resolver: Callable[[str], tuple[str, ...]] | None = None,
         quiescence_poll_sec: float = 0.01,
         max_graceful_stop_sec: float = 15.0,
+        backend: SandboxBackend | None = None,
     ) -> None:
         self.store = store
         self.snapshots = snapshots
@@ -77,15 +106,54 @@ class ZygoteSandboxCoordinator:
         self._dns_resolver = dns_resolver or (lambda host: (host,))
         self._quiescence_poll_sec = quiescence_poll_sec
         self._max_graceful_stop_sec = max_graceful_stop_sec
+        self.backend = backend
 
         self.zygote_ready = True
         self.zygote_generation = f"zyg_{uuid.uuid4().hex[:8]}"
         self.active_sandboxes: dict[str, SandboxRuntimeSpec] = {}
+        self.active_handles: dict[str, Any] = {}
         self.activities: dict[str, ActiveActivitySignals] = {}
+        self._frame_subscribers: dict[str, set[asyncio.Queue[bytes]]] = {}
 
         self._last_monotonic: float | None = None
         self._last_wall: float | None = None
         self.wake_stabilization_until_monotonic: float = 0.0
+
+    def subscribe_surface_frames(self, profile_id: str) -> asyncio.Queue[bytes]:
+        if self.backend is not None:
+            return self.backend.subscribe_frames(profile_id)
+        q: asyncio.Queue[bytes] = asyncio.Queue(maxsize=64)
+        self._frame_subscribers.setdefault(profile_id, set()).add(q)
+        return q
+
+    def unsubscribe_surface_frames(self, profile_id: str, queue: asyncio.Queue[bytes]) -> None:
+        if self.backend is not None:
+            self.backend.unsubscribe_frames(profile_id, queue)
+            return
+        subs = self._frame_subscribers.get(profile_id)
+        if subs is not None:
+            subs.discard(queue)
+
+    def publish_surface_frame(self, profile_id: str, packet_bytes: bytes) -> None:
+        for q in list(self._frame_subscribers.get(profile_id, ())):
+            if q.full():
+                try:
+                    q.get_nowait()
+                except asyncio.QueueEmpty:
+                    pass
+            try:
+                q.put_nowait(packet_bytes)
+            except asyncio.QueueFull:
+                pass
+
+    async def forward_input(self, profile_id: str, event: InputEventFrame) -> None:
+        if self.backend is not None and profile_id in self.active_handles:
+            await self.backend.forward_input(profile_id, self.active_handles[profile_id], event)
+
+    async def capture_preview(self, profile_id: str) -> bytes | None:
+        if self.backend is not None and profile_id in self.active_handles:
+            return await self.backend.capture_preview(profile_id, self.active_handles[profile_id])
+        return None
 
     def active_bridge_count(self) -> int:
         """Constant O(1) single managed bridge regardless of active sandbox count (#16)."""
@@ -152,6 +220,26 @@ class ZygoteSandboxCoordinator:
         )
         self.active_sandboxes[profile_id] = spec
         self.activities.setdefault(profile_id, ActiveActivitySignals())
+        if self.backend is not None:
+            proxy_url: str | None = None
+            if prof.proxy_id and prof.proxy_id in self.store.proxies:
+                from .proxy_url_parser import ParsedProxyEndpoint
+
+                prx = self.store.proxies[prof.proxy_id]
+                host_for_sandbox = "host.docker.internal" if prx.host in {"127.0.0.1", "localhost", "::1"} else prx.host
+                proxy_url = ParsedProxyEndpoint(
+                    prx.scheme,
+                    host_for_sandbox,
+                    prx.port,
+                    prx.username,
+                    prx.password_secret,
+                ).full_proxy_url()
+            try:
+                handle = await self.backend.spawn(prof, spec, proxy_url=proxy_url)
+                self.active_handles[profile_id] = handle
+            except BaseException:
+                self.active_sandboxes.pop(profile_id, None)
+                raise
         bound_proxy_rev = self.store.proxies[prof.proxy_id].credential_revision if prof.proxy_id else None
         self.store.transition_runtime(
             profile_id,
@@ -183,11 +271,21 @@ class ZygoteSandboxCoordinator:
 
         self.store.transition_runtime(profile_id, observed_state="stopping")
         sig = self.activities.get(profile_id)
+        handle = self.active_handles.get(profile_id)
         waited = 0.0
-        while sig is not None and sig.pending_disk_write_bytes > 0 and waited < self._max_graceful_stop_sec:
+        while sig is not None and waited < self._max_graceful_stop_sec:
+            if self.backend is not None and handle is not None:
+                live_pending = await self.backend.read_pending_write_bytes(profile_id, handle)
+                if live_pending is not None:
+                    sig.pending_disk_write_bytes = live_pending
+            if sig.pending_disk_write_bytes <= 0:
+                break
             await asyncio.sleep(self._quiescence_poll_sec)
             waited += self._quiescence_poll_sec
 
+        if self.backend is not None and handle is not None:
+            await self.backend.stop(profile_id, handle, max_wait_sec=self._max_graceful_stop_sec)
+            self.active_handles.pop(profile_id, None)
         self.active_sandboxes.pop(profile_id, None)
         if sig is not None:
             sig.idle_since_monotonic = None
@@ -223,6 +321,12 @@ class ZygoteSandboxCoordinator:
             readonly_extension_mounts=spec.readonly_extension_mounts,
             user_data_dir=spec.user_data_dir,
         )
+        if self.backend is not None and profile_id in self.active_handles:
+            try:
+                loop = asyncio.get_running_loop()
+                loop.create_task(self.backend.refresh_egress(profile_id, self.active_handles[profile_id], next_rules))
+            except RuntimeError:
+                pass
         return next_rules
 
     def observe_host_clocks(

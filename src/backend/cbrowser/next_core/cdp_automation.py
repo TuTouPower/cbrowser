@@ -20,6 +20,7 @@ from dataclasses import dataclass
 from typing import AsyncIterator
 
 from .sandbox_zygote import ZygoteSandboxCoordinator
+from .state_store import AuthoritativeStateStore, StoredAutomationToken
 from .storage_cow import utc_now_iso
 
 TOKEN_PREFIX = "cbat_"
@@ -31,6 +32,7 @@ class AutomationCredentialRecord:
     token_prefix_hint: str
     sha256_digest: str
     created_at: str
+    name: str = "default"
 
 
 def is_loopback_host_header(host_header: str) -> bool:
@@ -56,36 +58,61 @@ def is_loopback_host_header(host_header: str) -> bool:
 
 
 class AutomationController:
-    """Manages automation bearer tokens and fenced CDP session lifecycles."""
+    """Manages durable automation bearer tokens and fenced CDP session lifecycles."""
 
     def __init__(
         self,
         coordinator: ZygoteSandboxCoordinator,
         *,
+        store: AuthoritativeStateStore | None = None,
         allowed_origins: frozenset[str] = frozenset(),
         rearm_downloads_cb: Callable[[str], Awaitable[None]] | None = None,
     ) -> None:
         self.coordinator = coordinator
+        self.store = store if store is not None else coordinator.store
         self.allowed_origins = allowed_origins
         self._rearm_downloads_cb = rearm_downloads_cb
-        self._tokens: dict[str, AutomationCredentialRecord] = {}
 
-    def issue_token(self) -> tuple[str, AutomationCredentialRecord]:
+    def list_tokens(self) -> list[AutomationCredentialRecord]:
+        return [
+            AutomationCredentialRecord(
+                token_id=t.token_id,
+                name=t.name,
+                token_prefix_hint=t.token_prefix_hint,
+                sha256_digest=t.sha256_digest,
+                created_at=t.created_at,
+            )
+            for t in self.store.automation_tokens.values()
+            if not t.revoked
+        ]
+
+    def issue_token(self, *, name: str = "default") -> tuple[str, AutomationCredentialRecord]:
         raw_secret = secrets.token_urlsafe(32)
         plaintext = f"{TOKEN_PREFIX}{raw_secret}"
         digest = hashlib.sha256(plaintext.encode("utf-8")).hexdigest()
         token_id = f"tok_{secrets.token_hex(6)}"
-        rec = AutomationCredentialRecord(
+        created = utc_now_iso()
+        stored = StoredAutomationToken(
             token_id=token_id,
+            name=name,
             token_prefix_hint=plaintext[:10],
             sha256_digest=digest,
-            created_at=utc_now_iso(),
+            created_at=created,
+            revoked=False,
         )
-        self._tokens[token_id] = rec
+        self.store.upsert_automation_token(stored)
+        rec = AutomationCredentialRecord(
+            token_id=token_id,
+            name=name,
+            token_prefix_hint=stored.token_prefix_hint,
+            sha256_digest=digest,
+            created_at=created,
+        )
         return plaintext, rec
 
     def revoke_token(self, token_id: str) -> None:
-        self._tokens.pop(token_id, None)
+        if token_id in self.store.automation_tokens:
+            self.store.delete_automation_token(token_id)
 
     def verify_bearer_header(self, authorization: str | None) -> bool:
         if not authorization or not authorization.startswith("Bearer "):
@@ -95,8 +122,8 @@ class AutomationController:
             return False
         cand_digest = hashlib.sha256(candidate.encode("utf-8")).hexdigest()
         matched = False
-        for rec in self._tokens.values():
-            if hmac.compare_digest(cand_digest, rec.sha256_digest):
+        for rec in self.store.automation_tokens.values():
+            if not rec.revoked and hmac.compare_digest(cand_digest, rec.sha256_digest):
                 matched = True
         return matched
 

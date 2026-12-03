@@ -13,6 +13,7 @@
     "verify:selkies": "python3 ../../scripts/verify_frontend_dist.py --check-freshness",
     "prebuild": "npm run vendor:selkies",
     "build": "npm run check:node && tsc -b && vite build && vite build --config vite.selkies.config.ts",
+    "build:clean-slate": "npm run check:node && tsc -p tsconfig.test.json --noEmit && vite build --config vite.clean_slate.config.ts",
     "postbuild": "python3 ../../scripts/write_frontend_build_stamp.py && npm run verify:selkies",
     "preview": "vite preview",
     "pretest": "npm run check:node",
