@@ -1,0 +1,254 @@
+"""Per-profile upload/download artifact catalog & managed .zip/.crx extension catalog.
+
+Preserves 100% of product capabilities for file exchange (`uploads` / `downloads`)
+and `.zip` / CRX2 / CRX3 unpacked extension sealing with deterministic Chromium
+32-char `a-p` extension ID derivation and `extension_in_use` deletion protection.
+"""
+
+from __future__ import annotations
+
+import base64
+import hashlib
+import io
+import json
+import re
+import shutil
+import struct
+import uuid
+import zipfile
+from dataclasses import asdict, dataclass
+from pathlib import Path
+
+from .state_store import AuthoritativeStateStore
+from .storage_cow import SealedAssetVault, atomic_write_bytes, utc_now_iso
+
+_SAFE_FILENAME_RE = re.compile(r"[^A-Za-z0-9._\-\u4e00-\u9fff ]+")
+
+
+def sanitize_filename(name: str) -> str:
+    base = Path(name).name.strip()
+    cleaned = _SAFE_FILENAME_RE.sub("_", base).strip(" .")
+    if not cleaned or cleaned in {".", ".."}:
+        return "unnamed_artifact"
+    return cleaned[:180]
+
+
+@dataclass(frozen=True)
+class ArtifactMetadata:
+    artifact_id: str
+    profile_id: str
+    direction: str  # "upload" | "download"
+    filename: str
+    size_bytes: int
+    sha256: str
+    created_at: str
+
+
+class ProfileArtifactCatalog:
+    """Manages isolated `/exchange/uploads` and `/exchange/downloads` files per profile."""
+
+    def __init__(self, artifacts_root: Path, *, per_profile_quota_bytes: int = 10 * 1024 * 1024 * 1024) -> None:
+        self.artifacts_root = artifacts_root
+        self.per_profile_quota_bytes = per_profile_quota_bytes
+        self.artifacts_root.mkdir(parents=True, exist_ok=True)
+        self._index_path = self.artifacts_root / "artifacts_index.json"
+        self._items: dict[str, ArtifactMetadata] = {}
+        self._load()
+
+    def _load(self) -> None:
+        if not self._index_path.is_file():
+            return
+        raw = json.loads(self._index_path.read_text(encoding="utf-8"))
+        for item in raw.get("items", []):
+            meta = ArtifactMetadata(**item)
+            self._items[meta.artifact_id] = meta
+
+    def _save(self) -> None:
+        body = {"items": [asdict(v) for v in sorted(self._items.values(), key=lambda x: x.created_at)]}
+        atomic_write_bytes(self._index_path, json.dumps(body, ensure_ascii=False, sort_keys=True).encode("utf-8"))
+
+    def profile_used_bytes(self, profile_id: str) -> int:
+        return sum(a.size_bytes for a in self._items.values() if a.profile_id == profile_id)
+
+    def list_for_profile(self, profile_id: str) -> list[ArtifactMetadata]:
+        return [a for a in self._items.values() if a.profile_id == profile_id]
+
+    def read_artifact_bytes(self, profile_id: str, artifact_id: str) -> tuple[ArtifactMetadata, bytes]:
+        meta = self._items.get(artifact_id)
+        if meta is None or meta.profile_id != profile_id:
+            raise KeyError(f"artifact not found: {artifact_id}")
+        subdir = "uploads" if meta.direction == "upload" else "downloads"
+        fpath = self.artifacts_root / profile_id / subdir / f"{meta.artifact_id}_{meta.filename}"
+        return meta, fpath.read_bytes()
+
+    def store_artifact(
+        self,
+        *,
+        profile_id: str,
+        direction: str,
+        filename: str,
+        content: bytes,
+    ) -> ArtifactMetadata:
+        if direction not in {"upload", "download"}:
+            raise ValueError(f"invalid artifact direction: {direction!r}")
+        if self.profile_used_bytes(profile_id) + len(content) > self.per_profile_quota_bytes:
+            raise RuntimeError("artifact_quota_exceeded")
+
+        safe_name = sanitize_filename(filename)
+        digest = hashlib.sha256(content).hexdigest()
+        artifact_id = f"art_{uuid.uuid4().hex[:12]}"
+        subdir = "uploads" if direction == "upload" else "downloads"
+        dest = self.artifacts_root / profile_id / subdir / f"{artifact_id}_{safe_name}"
+        atomic_write_bytes(dest, content)
+
+        meta = ArtifactMetadata(
+            artifact_id=artifact_id,
+            profile_id=profile_id,
+            direction=direction,
+            filename=safe_name,
+            size_bytes=len(content),
+            sha256=digest,
+            created_at=utc_now_iso(),
+        )
+        self._items[artifact_id] = meta
+        self._save()
+        return meta
+
+    def delete_artifact(self, profile_id: str, artifact_id: str) -> None:
+        meta = self._items.get(artifact_id)
+        if meta is None or meta.profile_id != profile_id:
+            raise KeyError(f"artifact not found: {artifact_id}")
+        subdir = "uploads" if meta.direction == "upload" else "downloads"
+        fpath = self.artifacts_root / profile_id / subdir / f"{meta.artifact_id}_{meta.filename}"
+        fpath.unlink(missing_ok=True)
+        self._items.pop(artifact_id, None)
+        self._save()
+
+    def purge_profile_artifacts(self, profile_id: str) -> None:
+        for aid in [k for k, v in self._items.items() if v.profile_id == profile_id]:
+            self._items.pop(aid, None)
+        pdir = self.artifacts_root / profile_id
+        if pdir.exists():
+            shutil.rmtree(pdir)
+        self._save()
+
+
+def derive_chromium_extension_id(public_key_der: bytes) -> str:
+    """Derive standard 32-char `a-p` Chromium extension ID from SPKI DER bytes."""
+    hex_prefix = hashlib.sha256(public_key_der).hexdigest()[:32]
+    return "".join(chr(ord("a") + int(ch, 16)) for ch in hex_prefix)
+
+
+def extract_zip_bytes_from_package(package_bytes: bytes) -> bytes:
+    """Accept standard `.zip` or strip CRX2 / CRX3 envelope headers cleanly."""
+    if package_bytes.startswith(b"PK\x03\x04"):
+        return package_bytes
+    if not package_bytes.startswith(b"Cr24") or len(package_bytes) < 12:
+        raise ValueError("unsupported extension package format (expected .zip or .crx)")
+
+    version = struct.unpack_from("<I", package_bytes, 4)[0]
+    if version == 3:
+        header_len = struct.unpack_from("<I", package_bytes, 8)[0]
+        zip_offset = 12 + header_len
+    elif version == 2:
+        if len(package_bytes) < 16:
+            raise ValueError("truncated CRX2 header")
+        pub_len, sig_len = struct.unpack_from("<II", package_bytes, 8)
+        zip_offset = 16 + pub_len + sig_len
+    else:
+        raise ValueError(f"unsupported CRX version: {version}")
+
+    if zip_offset >= len(package_bytes) or not package_bytes[zip_offset:].startswith(b"PK\x03\x04"):
+        raise ValueError("corrupted CRX archive payload")
+    return package_bytes[zip_offset:]
+
+
+@dataclass(frozen=True)
+class ManagedExtensionAsset:
+    asset_id: str
+    chromium_extension_id: str
+    name: str
+    version: str
+    manifest_version: int
+    content_sha256: str
+    created_at: str
+
+
+class ManagedExtensionCatalog:
+    """Unpacks, validates, seals, and reference-guards `.zip` / `.crx` extensions."""
+
+    def __init__(self, work_root: Path, vault: SealedAssetVault) -> None:
+        self.work_root = work_root
+        self.vault = vault
+        self.work_root.mkdir(parents=True, exist_ok=True)
+        self._index_path = self.work_root / "extensions_catalog.json"
+        self.extensions: dict[str, ManagedExtensionAsset] = {}
+        self._load()
+
+    def _load(self) -> None:
+        if not self._index_path.is_file():
+            return
+        raw = json.loads(self._index_path.read_text(encoding="utf-8"))
+        for row in raw.get("items", []):
+            asset = ManagedExtensionAsset(**row)
+            self.extensions[asset.asset_id] = asset
+
+    def _save(self) -> None:
+        payload = {"items": [asdict(x) for x in sorted(self.extensions.values(), key=lambda e: e.name)]}
+        atomic_write_bytes(self._index_path, json.dumps(payload, ensure_ascii=False, sort_keys=True).encode("utf-8"))
+
+    def import_package(self, package_bytes: bytes) -> ManagedExtensionAsset:
+        zip_bytes = extract_zip_bytes_from_package(package_bytes)
+        staging_dir = self.work_root / f".ext_stage_{uuid.uuid4().hex[:10]}"
+        staging_dir.mkdir(parents=True, exist_ok=True)
+        try:
+            with zipfile.ZipFile(io.BytesIO(zip_bytes)) as zf:
+                for member in zf.infolist():
+                    rel = Path(member.filename)
+                    if rel.is_absolute() or ".." in rel.parts:
+                        raise ValueError("unsafe zip slip path in extension archive")
+                zf.extractall(staging_dir)
+
+            manifest_file = staging_dir / "manifest.json"
+            if not manifest_file.is_file():
+                raise ValueError("extension archive missing root manifest.json")
+            manifest = json.loads(manifest_file.read_text(encoding="utf-8"))
+            name = str(manifest.get("name") or "").strip()
+            version = str(manifest.get("version") or "").strip()
+            mv = int(manifest.get("manifest_version") or 0)
+            if not name or not version or mv not in {2, 3}:
+                raise ValueError("invalid extension manifest metadata")
+
+            if "key" in manifest and isinstance(manifest["key"], str):
+                der = base64.b64decode(manifest["key"])
+                chromium_id = derive_chromium_extension_id(der)
+            else:
+                chromium_id = derive_chromium_extension_id(hashlib.sha256(zip_bytes).digest())
+
+            sealed = self.vault.import_and_seal_directory(asset_kind="extension", source_dir=staging_dir)
+            asset = ManagedExtensionAsset(
+                asset_id=sealed.asset_id,
+                chromium_extension_id=chromium_id,
+                name=name,
+                version=version,
+                manifest_version=mv,
+                content_sha256=sealed.content_sha256,
+                created_at=sealed.sealed_at,
+            )
+            self.extensions[asset.asset_id] = asset
+            self._save()
+            return asset
+        finally:
+            shutil.rmtree(staging_dir, ignore_errors=True)
+
+    def used_by_profiles(self, asset_id: str, store: AuthoritativeStateStore) -> list[str]:
+        return [prof.profile_id for prof in store.profiles.values() if asset_id in prof.extension_ids]
+
+    def delete_extension(self, asset_id: str, store: AuthoritativeStateStore) -> None:
+        if asset_id not in self.extensions:
+            raise KeyError(f"unknown extension asset: {asset_id}")
+        users = self.used_by_profiles(asset_id, store)
+        if users:
+            raise RuntimeError(f"extension_in_use:{len(users)}")
+        self.extensions.pop(asset_id, None)
+        self._save()
