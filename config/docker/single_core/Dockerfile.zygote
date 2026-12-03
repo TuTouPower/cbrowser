@@ -1,0 +1,35 @@
+# Pre-warmed Zygote privacy browser sandbox image.
+# Replaces browser_runtime + stream_runtime + network_policy_runtime.
+FROM python:3.15-slim-trixie AS runtime
+
+ENV PYTHONDONTWRITEBYTECODE=1 \
+    PYTHONUNBUFFERED=1 \
+    MALLOC_ARENA_MAX=2 \
+    XDG_CACHE_HOME=/tmp/.cache \
+    PYTHONPATH=/app/src/backend
+
+RUN apt-get update && apt-get install -y --no-install-recommends \
+        xvfb \
+        openbox \
+        pulseaudio \
+        nftables \
+        fontconfig \
+        libgtk-3-0 \
+        libnss3 \
+        libasound2 \
+        libgbm1 \
+        libxdamage1 \
+        libxext6 \
+        libx11-6 \
+        tini \
+    && rm -rf /var/lib/apt/lists/* \
+    && mkdir -p /opt/cbrowser-base-fonts \
+    && groupadd --gid 1000 cbrowser \
+    && useradd --uid 1000 --gid 1000 --create-home --shell /usr/sbin/nologin cbrowser
+
+WORKDIR /app
+COPY src/backend/cbrowser/next_core /app/src/backend/cbrowser/next_core
+COPY src/backend/cbrowser/__init__.py /app/src/backend/cbrowser/__init__.py
+
+ENTRYPOINT ["/usr/bin/tini", "--"]
+CMD ["python3", "-c", "import signal; signal.pause()"]

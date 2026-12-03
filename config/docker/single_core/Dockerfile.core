@@ -1,0 +1,20 @@
+# Unified single-core control & stream hub image.
+# Replaces cbrowser-api + cbrowser-gateway + cbrowser-supervisor + caddy.
+FROM python:3.15-slim-trixie AS runtime
+
+ENV PYTHONDONTWRITEBYTECODE=1 \
+    PYTHONUNBUFFERED=1 \
+    MALLOC_ARENA_MAX=2 \
+    PYTHONPATH=/app/src/backend
+
+RUN groupadd --gid 1000 appuser \
+    && useradd --uid 1000 --gid 1000 --create-home --shell /usr/sbin/nologin appuser \
+    && pip install --no-cache-dir "uvicorn>=0.34.0" "httpx[socks]>=0.27.0" "geoip2>=5.0.0"
+
+WORKDIR /app
+COPY src/backend/cbrowser /app/src/backend/cbrowser
+
+USER 1000:1000
+EXPOSE 8443
+
+ENTRYPOINT ["uvicorn", "cbrowser.next_core.asgi_app:create_asgi_app", "--factory", "--host", "0.0.0.0", "--port", "8443"]
