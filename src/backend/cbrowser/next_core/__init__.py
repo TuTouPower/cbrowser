@@ -7,11 +7,20 @@ Implements the five first-principles subsystems defined in
 3. Unified persistent intent & batch engine with single-flight coalescing
 4. Pre-warmed sandbox zygote coordinator, netns seal & active-load lifecycle guards
 5. Shared-memory dirty-rect 3-state surface stream, structured Unicode input,
-   exclusive focus token with auto key-release, and 3-tier clipboard gate
+   exclusive focus token with auto key-release, 3-tier clipboard gate, and
+   unified single-core control hub
 """
 
 from __future__ import annotations
 
+from .control_server import (
+    SURFACE_MAGIC,
+    SingleCoreControlHub,
+    decode_surface_packet,
+    encode_surface_packet,
+    format_error_response,
+    format_sse_frame,
+)
 from .identity_guard import (
     CloneMode,
     HardwareProfile,
@@ -30,6 +39,12 @@ from .intent_engine import (
     IntentMember,
     IntentState,
     MemberState,
+)
+from .migration_pipeline import (
+    LegacySealManifest,
+    create_offline_legacy_seal,
+    migrate_sealed_legacy_to_next_core,
+    verify_offline_legacy_seal,
 )
 from .sandbox_zygote import (
     ActiveActivitySignals,
@@ -69,6 +84,7 @@ from .surface_stream import (
 )
 
 __all__ = [
+    "SURFACE_MAGIC",
     "ActiveActivitySignals",
     "AuthoritativeStateStore",
     "ClipboardMode",
@@ -87,6 +103,7 @@ __all__ = [
     "IntentJob",
     "IntentMember",
     "IntentState",
+    "LegacySealManifest",
     "MemberState",
     "PaneViewportTransform",
     "ProfileRecord",
@@ -99,6 +116,7 @@ __all__ = [
     "SandboxRuntimeSpec",
     "SealedAssetRecord",
     "SealedAssetVault",
+    "SingleCoreControlHub",
     "StreamMode",
     "SurfaceFramePacket",
     "SurfaceSessionController",
@@ -110,6 +128,13 @@ __all__ = [
     "check_identity_consistency",
     "classify_proxy_failure",
     "compute_pane_transform",
+    "create_offline_legacy_seal",
+    "decode_surface_packet",
     "derive_hardware_profile",
+    "encode_surface_packet",
+    "format_error_response",
+    "format_sse_frame",
     "import_legacy_sqlite_db",
+    "migrate_sealed_legacy_to_next_core",
+    "verify_offline_legacy_seal",
 ]

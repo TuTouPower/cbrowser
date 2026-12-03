@@ -86,8 +86,8 @@ class ProxyRecord:
 
 @dataclass(frozen=True)
 class RuntimeProjection:
-    desired_state: str = "stopped"  # "stopped" | "running"
-    observed_state: str = "stopped"  # "stopped" | "starting" | "running" | "sleeping" | "stopping" | "error"
+    desired_state: str = "stopped"
+    observed_state: str = "stopped"
     bound_config_version: int | None = None
     bound_proxy_id: str | None = None
     bound_proxy_credential_revision: int | None = None
@@ -152,7 +152,7 @@ class ViewDeltaEvent:
     seq: int
     entity_kind: str
     entity_id: str
-    change_type: str  # "upserted" | "deleted"
+    change_type: str
     payload: dict[str, Any] | None
 
 
@@ -224,7 +224,7 @@ class AuthoritativeStateStore:
                     envelope = json.loads(raw_line.decode("utf-8"))
                     body = json.dumps(envelope["frame"], ensure_ascii=False, sort_keys=True).encode("utf-8")
                     if (zlib.crc32(body) & 0xFFFFFFFF) != envelope["crc32"]:
-                        break  # Cleanly ignore torn crash tail frame
+                        break
                     frame = envelope["frame"]
                     if int(frame["seq"]) > self.seq:
                         self._apply_mutation_frame(frame)
@@ -305,11 +305,11 @@ class AuthoritativeStateStore:
         elif op == "update_settings":
             self.settings = UserSettingsRecord(**pl)
 
-    def create_group(self, *, name: str, color: str) -> GroupRecord:
+    def create_group(self, *, name: str, color: str, group_id: str | None = None) -> GroupRecord:
         if any(g.name == name for g in self.groups.values()):
             raise ValueError(f"group name already exists: {name!r}")
         rec = GroupRecord(
-            group_id=f"grp_{uuid.uuid4().hex[:12]}",
+            group_id=group_id or f"grp_{uuid.uuid4().hex[:12]}",
             name=name,
             color=color,
             sort_order=len(self.groups),
@@ -402,6 +402,8 @@ class AuthoritativeStateStore:
         self,
         *,
         name: str,
+        profile_id: str | None = None,
+        display_number: int | None = None,
         group_id: str | None = None,
         proxy_id: str | None = None,
         fingerprint_platform: str = "windows",
@@ -420,12 +422,15 @@ class AuthoritativeStateStore:
             raise ValueError(f"unknown proxy_id: {proxy_id!r}")
         if locale not in {"en-US", "zh-CN"}:
             raise ValueError(f"invalid locale: {locale!r}")
-        pid = f"prf_{uuid.uuid4().hex[:12]}"
+        pid = profile_id or f"prf_{uuid.uuid4().hex[:12]}"
+        if pid in self.profiles:
+            raise ValueError(f"duplicate profile_id: {pid!r}")
+        disp_num = display_number if display_number is not None else self.next_display_number
         seed = fingerprint_seed if fingerprint_seed is not None else derive_seed_from_key(pid)
         cjk = (locale == "zh-CN") if include_cjk_fonts is None else include_cjk_fonts
         rec = ProfileRecord(
             profile_id=pid,
-            display_number=self.next_display_number,
+            display_number=disp_num,
             name=name,
             group_id=group_id,
             proxy_id=proxy_id,
@@ -482,7 +487,6 @@ class AuthoritativeStateStore:
         new_name: str,
         snapshot_store: CowSnapshotStore | None = None,
     ) -> ProfileRecord:
-        """Dual-mode clone preventing logged-in cookie + new device seed account bans (Loophole #01)."""
         src = self.profiles[source_profile_id]
         if mode == CloneMode.STATEFUL_MIGRATION:
             if src.runtime.observed_state != "stopped" or src.runtime.runtime_instance_id is not None:
