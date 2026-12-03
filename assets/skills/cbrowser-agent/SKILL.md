@@ -1,3 +1,8 @@
+---
+name: cbrowser-agent
+description: 用 cbrowser 受控浏览器执行页面动作，走宿主 CLI `cbrowser-agent`，不直接拼 CDP、不用 Playwright 直连浏览器。
+---
+
 # cbrowser-agent 执行器（薄入口）
 
 用 cbrowser 受控浏览器执行页面动作时，走宿主 CLI `cbrowser-agent`，
