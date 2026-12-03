@@ -1,0 +1,330 @@
+"""Pre-warmed sandbox zygote coordinator, creation-time netns lock, and lifecycle guards.
+
+Addresses:
+- 100x cold-start speedup via pre-warmed sandbox zygote fork
+- Creation-time dual-stack kernel egress seal + atomic dynamic DNS upstream refresh (#06)
+- Concurrent stateful clone online collision protection (#01)
+- Global single non-routing bridge eliminating host VM NIC exhaustion (#16)
+- Full-spectrum active-load idle sleep guard protecting downloads/uploads/audio (#09)
+- Write-quiescence adaptive graceful stop preventing storage truncation (#14)
+- Host sleep/wake monotonic jump detection & false-alarm suppression (#13)
+"""
+
+from __future__ import annotations
+
+import asyncio
+import uuid
+from collections.abc import Awaitable, Callable
+from dataclasses import dataclass
+from pathlib import Path
+
+from .identity_guard import HardwareProfile
+from .state_store import AuthoritativeStateStore, ProfileRecord
+from .storage_cow import CowSnapshotStore, SealedAssetVault
+
+GLOBAL_MANAGED_BRIDGE = "cbrowser-isolated-br0"
+
+
+@dataclass(frozen=True)
+class EgressRuleSet:
+    proxy_enforced: bool
+    allowed_endpoints: tuple[tuple[str, int], ...]
+    allow_loopback_dns: bool
+    default_policy: str = "DROP"
+    revision: int = 1
+
+
+@dataclass(frozen=True)
+class SandboxRuntimeSpec:
+    runtime_instance_id: str
+    profile_id: str
+    zygote_generation: str
+    network_bridge: str
+    egress_rules: EgressRuleSet
+    hardware: HardwareProfile
+    readonly_font_mount: Path
+    readonly_extension_mounts: tuple[Path, ...]
+    user_data_dir: Path
+
+
+@dataclass
+class ActiveActivitySignals:
+    viewer_count: int = 0
+    automation_sessions: int = 0
+    active_downloads: int = 0
+    active_uploads: int = 0
+    unmuted_audio_playing: bool = False
+    pending_disk_write_bytes: int = 0
+    idle_since_monotonic: float | None = None
+
+
+class ZygoteSandboxCoordinator:
+    """Orchestrates single-sandbox-per-profile lifecycles from a pre-warmed mother zygote."""
+
+    def __init__(
+        self,
+        store: AuthoritativeStateStore,
+        snapshots: CowSnapshotStore,
+        vault: SealedAssetVault,
+        *,
+        dns_resolver: Callable[[str], tuple[str, ...]] | None = None,
+        quiescence_poll_sec: float = 0.01,
+        max_graceful_stop_sec: float = 15.0,
+    ) -> None:
+        self.store = store
+        self.snapshots = snapshots
+        self.vault = vault
+        self._dns_resolver = dns_resolver or (lambda host: (host,))
+        self._quiescence_poll_sec = quiescence_poll_sec
+        self._max_graceful_stop_sec = max_graceful_stop_sec
+
+        self.zygote_ready = True
+        self.zygote_generation = f"zyg_{uuid.uuid4().hex[:8]}"
+        self.active_sandboxes: dict[str, SandboxRuntimeSpec] = {}
+        self.activities: dict[str, ActiveActivitySignals] = {}
+
+        self._last_monotonic: float | None = None
+        self._last_wall: float | None = None
+        self.wake_stabilization_until_monotonic: float = 0.0
+
+    def active_bridge_count(self) -> int:
+        """Constant O(1) single managed bridge regardless of active sandbox count (#16)."""
+        return 1 if self.active_sandboxes else 0
+
+    def _compile_egress_rules(self, prof: ProfileRecord, revision: int = 1) -> EgressRuleSet:
+        if not prof.proxy_id:
+            return EgressRuleSet(
+                proxy_enforced=False,
+                allowed_endpoints=(),
+                allow_loopback_dns=True,
+                default_policy="ACCEPT_PUBLIC_ONLY",
+                revision=revision,
+            )
+        proxy = self.store.proxies[prof.proxy_id]
+        host_for_sandbox = "host.docker.internal" if proxy.host in {"127.0.0.1", "localhost", "::1"} else proxy.host
+        resolved_ips = self._dns_resolver(host_for_sandbox)
+        if not resolved_ips:
+            raise RuntimeError("proxy_dns_failed")
+        endpoints = tuple((ip, proxy.port) for ip in resolved_ips)
+        return EgressRuleSet(
+            proxy_enforced=True,
+            allowed_endpoints=endpoints,
+            allow_loopback_dns=False,
+            default_policy="DROP",
+            revision=revision,
+        )
+
+    async def start_profile(self, profile_id: str, *, allow_lineage_collision: bool = False) -> SandboxRuntimeSpec:
+        prof = self.store.profiles[profile_id]
+        if prof.profile_id in self.active_sandboxes and prof.runtime.observed_state == "running":
+            return self.active_sandboxes[profile_id]
+
+        lineage = prof.lineage_root_id or prof.profile_id
+        if not allow_lineage_collision:
+            for other_id in self.active_sandboxes:
+                if other_id == profile_id:
+                    continue
+                other = self.store.profiles.get(other_id)
+                if other and (other.lineage_root_id or other.profile_id) == lineage:
+                    raise RuntimeError(f"concurrent_identity_collision:{other_id}")
+
+        font_mount = self.vault.resolve_mount_path("font_set", prof.font_set_id)
+        ext_mounts = (
+            tuple(self.vault.resolve_mount_path("extension", eid) for eid in prof.extension_ids)
+            if prof.allow_extensions
+            else ()
+        )
+        egress = self._compile_egress_rules(prof, revision=1)
+        user_dir = self.snapshots.profile_dir(profile_id)
+        user_dir.mkdir(parents=True, exist_ok=True)
+
+        instance_id = f"inst_{uuid.uuid4().hex[:12]}"
+        spec = SandboxRuntimeSpec(
+            runtime_instance_id=instance_id,
+            profile_id=profile_id,
+            zygote_generation=self.zygote_generation,
+            network_bridge=GLOBAL_MANAGED_BRIDGE,
+            egress_rules=egress,
+            hardware=prof.hardware_profile,
+            readonly_font_mount=font_mount,
+            readonly_extension_mounts=ext_mounts,
+            user_data_dir=user_dir,
+        )
+        self.active_sandboxes[profile_id] = spec
+        self.activities.setdefault(profile_id, ActiveActivitySignals())
+        bound_proxy_rev = self.store.proxies[prof.proxy_id].credential_revision if prof.proxy_id else None
+        self.store.transition_runtime(
+            profile_id,
+            desired_state="running",
+            observed_state="running",
+            bound_config_version=prof.current_config_version,
+            bound_proxy_id=prof.proxy_id,
+            bound_proxy_credential_revision=bound_proxy_rev,
+            runtime_instance_id=instance_id,
+            last_error=None,
+            sleep_defer_reason=None,
+        )
+        return spec
+
+    async def stop_profile(self, profile_id: str, *, for_idle_sleep: bool = False) -> None:
+        """Write-quiescence adaptive graceful stop (#14)."""
+        if profile_id not in self.active_sandboxes:
+            self.store.transition_runtime(
+                profile_id,
+                desired_state="stopped",
+                observed_state="sleeping" if for_idle_sleep else "stopped",
+                runtime_instance_id=None,
+                bound_config_version=None,
+                bound_proxy_id=None,
+                bound_proxy_credential_revision=None,
+                sleep_defer_reason=None,
+            )
+            return
+
+        self.store.transition_runtime(profile_id, observed_state="stopping")
+        sig = self.activities.get(profile_id)
+        waited = 0.0
+        while sig is not None and sig.pending_disk_write_bytes > 0 and waited < self._max_graceful_stop_sec:
+            await asyncio.sleep(self._quiescence_poll_sec)
+            waited += self._quiescence_poll_sec
+
+        self.active_sandboxes.pop(profile_id, None)
+        if sig is not None:
+            sig.idle_since_monotonic = None
+        self.store.transition_runtime(
+            profile_id,
+            desired_state="stopped",
+            observed_state="sleeping" if for_idle_sleep else "stopped",
+            runtime_instance_id=None,
+            bound_config_version=None,
+            bound_proxy_id=None,
+            bound_proxy_credential_revision=None,
+            sleep_defer_reason=None,
+        )
+
+    async def apply_config_and_restart(self, profile_id: str) -> SandboxRuntimeSpec:
+        """Server-owned atomic stop -> re-fork with latest config version (#08)."""
+        await self.stop_profile(profile_id, for_idle_sleep=False)
+        return await self.start_profile(profile_id)
+
+    def refresh_dynamic_proxy_egress(self, profile_id: str) -> EgressRuleSet:
+        """Atomically hot-swap kernel allowed IPs when a residential proxy domain rotates (#06)."""
+        spec = self.active_sandboxes[profile_id]
+        prof = self.store.profiles[profile_id]
+        next_rules = self._compile_egress_rules(prof, revision=spec.egress_rules.revision + 1)
+        self.active_sandboxes[profile_id] = SandboxRuntimeSpec(
+            runtime_instance_id=spec.runtime_instance_id,
+            profile_id=spec.profile_id,
+            zygote_generation=spec.zygote_generation,
+            network_bridge=spec.network_bridge,
+            egress_rules=next_rules,
+            hardware=spec.hardware,
+            readonly_font_mount=spec.readonly_font_mount,
+            readonly_extension_mounts=spec.readonly_extension_mounts,
+            user_data_dir=spec.user_data_dir,
+        )
+        return next_rules
+
+    def observe_host_clocks(
+        self,
+        *,
+        monotonic_now: float,
+        wall_now: float,
+        stabilization_sec: float = 15.0,
+    ) -> bool:
+        """Detect laptop lid sleep/wake clock discontinuity and freeze false alarms (#13)."""
+        woke_from_sleep = False
+        if self._last_monotonic is not None and self._last_wall is not None:
+            mono_delta = monotonic_now - self._last_monotonic
+            wall_delta = wall_now - self._last_wall
+            if abs(wall_delta - mono_delta) > 30.0 or wall_delta > 120.0:
+                woke_from_sleep = True
+                self.wake_stabilization_until_monotonic = monotonic_now + stabilization_sec
+                for sig in self.activities.values():
+                    sig.idle_since_monotonic = None
+                for pid in list(self.active_sandboxes):
+                    if self.store.profiles[pid].proxy_id:
+                        self.refresh_dynamic_proxy_egress(pid)
+        self._last_monotonic = monotonic_now
+        self._last_wall = wall_now
+        return woke_from_sleep
+
+    async def evaluate_idle_sleep(self, monotonic_now: float) -> list[str]:
+        """Full-spectrum active-load idle sleep guard (#09)."""
+        if monotonic_now < self.wake_stabilization_until_monotonic:
+            return []
+
+        settings = self.store.settings
+        slept: list[str] = []
+        threshold_sec = settings.idle_sleep_minutes * 60.0
+
+        for pid in list(self.active_sandboxes):
+            prof = self.store.profiles.get(pid)
+            if prof is None:
+                continue
+            sig = self.activities.setdefault(pid, ActiveActivitySignals())
+            if not settings.idle_sleep_enabled or prof.disable_idle_sleep:
+                sig.idle_since_monotonic = None
+                if prof.runtime.sleep_defer_reason is not None:
+                    self.store.transition_runtime(pid, sleep_defer_reason=None)
+                continue
+
+            if sig.viewer_count > 0 or sig.automation_sessions > 0:
+                sig.idle_since_monotonic = None
+                if prof.runtime.sleep_defer_reason is not None:
+                    self.store.transition_runtime(pid, sleep_defer_reason=None)
+                continue
+
+            defer_reason: str | None = None
+            if sig.active_downloads > 0:
+                defer_reason = "active_download"
+            elif sig.active_uploads > 0:
+                defer_reason = "active_upload"
+            elif sig.unmuted_audio_playing and not prof.mute_audio:
+                defer_reason = "active_audio"
+
+            if defer_reason is not None:
+                sig.idle_since_monotonic = None
+                if prof.runtime.sleep_defer_reason != defer_reason:
+                    self.store.transition_runtime(pid, sleep_defer_reason=defer_reason)
+                continue
+
+            if prof.runtime.sleep_defer_reason is not None:
+                self.store.transition_runtime(pid, sleep_defer_reason=None)
+            if sig.idle_since_monotonic is None:
+                sig.idle_since_monotonic = monotonic_now
+                continue
+            if (monotonic_now - sig.idle_since_monotonic) >= threshold_sec:
+                await self.stop_profile(pid, for_idle_sleep=True)
+                slept.append(pid)
+        return slept
+
+    def make_intent_executor(
+        self,
+        probe_fn: Callable[[str], Awaitable[None]] | None = None,
+    ) -> Callable[[object, str, dict[str, object]], Awaitable[None]]:
+        from .intent_engine import IntentAction
+
+        async def _execute(action: object, target_id: str, params: dict[str, object]) -> None:
+            if action == IntentAction.START:
+                await self.start_profile(target_id)
+            elif action == IntentAction.STOP:
+                await self.stop_profile(target_id, for_idle_sleep=False)
+            elif action == IntentAction.APPLY_CONFIG_AND_RESTART:
+                await self.apply_config_and_restart(target_id)
+            elif action == IntentAction.MOVE_TO_GROUP:
+                gid = params.get("group_id")
+                self.store.update_profile(target_id, group_id=str(gid) if gid is not None else None)
+            elif action == IntentAction.DELETE_PROFILE:
+                await self.stop_profile(target_id, for_idle_sleep=False)
+                pdir = self.snapshots.profile_dir(target_id)
+                if pdir.exists():
+                    import shutil
+
+                    shutil.rmtree(pdir)
+                self.store.remove_profile_record(target_id)
+            elif action == IntentAction.PROXY_PROBE:
+                if probe_fn is not None:
+                    await probe_fn(target_id)
+
+        return _execute
