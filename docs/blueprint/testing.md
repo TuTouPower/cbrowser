@@ -599,3 +599,9 @@ t094 移除探测容器沙箱后，测速正确性与防泄露证据由两条互
 ## 确定性并发与 E2E 证据（t118）
 
 - t095 并发断言使用受控阻塞/释放事件，不依赖墙钟；真实栈整套 E2E 以 `CBROWSER_RUN_E2E=1 scripts/run_gates.sh` 记录前置、测试名和 manifest；已知宿主基线排除项必须登记 pending 并保留主仓对照证据。
+
+## 空闲自动休眠全局控制与单环境豁免验证（t119）
+
+- **后端单元与集成回归**：`tests/unit/test_t119_idle_sleep_behavior_and_contracts.py` 覆盖 `INSTANT_FIELDS`（含 `disable_idle_sleep`）、`CBROWSER_IDLE_SLEEP*` 从 `runtime_tuning.py`/部署模板退役、`0023_idle_sleep_controls.py` 前向迁移保序与默认值、`SupervisorStateCache` 跨 epoch / revision 策略围栏、`SupervisorCore` 全局开关与单环境豁免、重新启用时重置 `_idle_since` 及推流回收 / 后台降频正交；`tests/integration/test_t119_idle_sleep_settings_api.py` 验证 `GET/PATCH /api/v1/settings` 鉴权/CSRF、422 `ErrorResponse` 边界、重启持久化、`disable_idle_sleep` 不生成新配置版本或 `config_pending` 且递增 `state_revision` 并实时推送 `StateChangeNotice`。
+- **前端组件与契约门禁**：`src/frontend/src/features/settings/IdleSleepSettings.test.tsx` 覆盖共享设置区渲染、非法分钟数拦截、开关禁用联动与写接口缓存同步；`ProfileForm.test.tsx` / `ProfileForm.t058.test.tsx` / `profile_field_diff.test.ts` 验证高级区「不要自动休眠」开关默认值、差异提交与即时字段分类生成；全量运行 `design:lint`、`design:check`、`npm test`、`npm run build` 与协议/OpenAPI `--check`。
+- **真实容器 E2E 回归（`CBROWSER_RUN_E2E=1`）**：`tests/e2e/test_t113_lifecycle_e2e.py` 与 `tests/e2e/test_t117_media_topology_recovery_e2e.py` 移除已退役的 `CBROWSER_IDLE_SLEEP*` 环境变量覆盖，改经 `PATCH /api/v1/settings`（最小合法值 `idle_sleep_minutes=1`）并设置适配 60 秒生产阈值的轮询超时，同时通过 `test_t119_idle_sleep_settings_and_profile_exemption_e2e` 在真实 Caddy/API/Supervisor/Browser/Stream 拓扑与 headless Chrome 中实测设置持久化、动态开启 `disable_idle_sleep=true` 免休眠且仍独立回收空闲推流容器。

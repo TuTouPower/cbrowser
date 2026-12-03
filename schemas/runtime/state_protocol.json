@@ -18,9 +18,35 @@
     }
   },
   "$defs": {
+    "IdleSleepPolicy": {
+      "additionalProperties": false,
+      "description": "Global idle-sleep policy synced from API settings (t119).",
+      "properties": {
+        "enabled": {
+          "default": true,
+          "title": "Enabled",
+          "type": "boolean"
+        },
+        "minutes": {
+          "default": 15,
+          "maximum": 1440,
+          "minimum": 1,
+          "title": "Minutes",
+          "type": "integer"
+        },
+        "revision": {
+          "default": 0,
+          "minimum": 0,
+          "title": "Revision",
+          "type": "integer"
+        }
+      },
+      "title": "IdleSleepPolicy",
+      "type": "object"
+    },
     "StateChangeNotice": {
       "additionalProperties": false,
-      "description": "Pushed change notification over the Supervisor control channel.\n\nCarries the full minimal state of each changed Profile (fenced by\n``state_revision``) plus the ids of Profiles removed since the\nprevious notice.  Delivery is best-effort: the 30-second snapshot\nfallback realigns anything a lost notice missed.",
+      "description": "Pushed change notification over the Supervisor control channel.\n\nCarries the full minimal state of each changed Profile (fenced by\n``state_revision``) plus the ids of Profiles removed since the\nprevious notice and any updated global idle-sleep policy.\nDelivery is best-effort: the 30-second snapshot fallback realigns\nanything a lost notice missed.",
       "properties": {
         "api_epoch": {
           "title": "Api Epoch",
@@ -39,6 +65,17 @@
           },
           "title": "Removed",
           "type": "array"
+        },
+        "idle_sleep": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/IdleSleepPolicy"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null
         }
       },
       "required": [
@@ -61,6 +98,17 @@
           },
           "title": "Profiles",
           "type": "array"
+        },
+        "idle_sleep": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/IdleSleepPolicy"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null
         },
         "next_cursor": {
           "anyOf": [
@@ -197,6 +245,11 @@
           "default": "manual",
           "title": "Desired State Source",
           "type": "string"
+        },
+        "disable_idle_sleep": {
+          "default": false,
+          "title": "Disable Idle Sleep",
+          "type": "boolean"
         }
       },
       "required": [

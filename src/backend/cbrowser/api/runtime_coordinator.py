@@ -37,6 +37,7 @@ from cbrowser.api.state_projection import profile_state_from_runtime
 from cbrowser.shared.state_protocol import (
     API_EPOCH,
     MAX_STATE_BATCH,
+    IdleSleepPolicy,
     StateChangeNotice,
 )
 from pydantic import SecretStr
@@ -1087,8 +1088,9 @@ class RuntimeCoordinator:
         *,
         runtime: ProfileRuntime | None = None,
         removed_profile_id: str | None = None,
+        idle_sleep: IdleSleepPolicy | None = None,
     ) -> None:
-        """Push one minimal state notice to the Supervisor (t083).
+        """Push one minimal state notice to the Supervisor (t083, t119).
 
         Best-effort by design: a lost notice is realigned by the
         Supervisor's 30-second snapshot fallback, so failures —
@@ -1106,16 +1108,12 @@ class RuntimeCoordinator:
         url = f"{self.supervisor_url}/supervisor/v1/state-changes"
         headers = {"Authorization": f"Bearer {self._token_str}"}
         try:
-            if runtime is not None:
-                notice = StateChangeNotice(
-                    api_epoch=API_EPOCH,
-                    states=[profile_state_from_runtime(runtime)],
-                )
-            else:
-                notice = StateChangeNotice(
-                    api_epoch=API_EPOCH,
-                    removed=[removed_profile_id] if removed_profile_id else [],
-                )
+            notice = StateChangeNotice(
+                api_epoch=API_EPOCH,
+                states=[profile_state_from_runtime(runtime)] if runtime is not None else [],
+                removed=[removed_profile_id] if removed_profile_id else [],
+                idle_sleep=idle_sleep,
+            )
             resp = await self._client.post(
                 url, headers=headers, json=notice.model_dump()
             )
@@ -1129,6 +1127,9 @@ class RuntimeCoordinator:
                 "Supervisor state notice failed: error_type=%s",
                 type(exc).__name__,
             )
+
+    async def publish_idle_sleep_policy(self, policy: IdleSleepPolicy) -> None:
+        await self._notify_supervisor_state(idle_sleep=policy)
 
     async def publish_profile_change(self, profile_id: str) -> None:
         try:

@@ -1,4 +1,6 @@
 import { useEffect, useRef } from "react";
+import { useQueryClient } from "@tanstack/react-query";
+import { settingsKeys } from "../features/settings/IdleSleepSettingsSection";
 import { useApiClient } from "../shared/api/client_context";
 import { useAuth } from "../features/auth/useAuth";
 import { useI18n } from "../i18n";
@@ -16,6 +18,7 @@ import { useTheme } from "../theme";
  */
 export function SettingsSync() {
   const client = useApiClient();
+  const queryClient = useQueryClient();
   const { isAuthenticated } = useAuth();
   const { locale, setLocale } = useI18n();
   const { preference, setPreference } = useTheme();
@@ -30,6 +33,7 @@ export function SettingsSync() {
       .then((settings) => {
         if (cancelled) return;
         hydrated.current = true;
+        queryClient.setQueryData(settingsKeys.all, settings);
         setLocale(settings.locale);
         setPreference(settings.theme);
       })
@@ -39,14 +43,17 @@ export function SettingsSync() {
     return () => {
       cancelled = true;
     };
-  }, [isAuthenticated, client, setLocale, setPreference]);
+  }, [isAuthenticated, client, queryClient, setLocale, setPreference]);
 
   useEffect(() => {
     if (!isAuthenticated || !hydrated.current) return;
     void Promise.resolve()
       .then(() => client.settings.update({ locale, theme: preference }))
+      .then((saved) => {
+        queryClient.setQueryData(settingsKeys.all, saved);
+      })
       .catch(() => undefined);
-  }, [locale, preference, isAuthenticated, client]);
+  }, [locale, preference, isAuthenticated, client, queryClient]);
 
   return null;
 }

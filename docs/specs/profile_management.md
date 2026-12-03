@@ -1,7 +1,7 @@
 ---
 slug: profile_management
 status: active
-tasks: [baseline, t075, t076, t077, t078, t079, t090, t094, t095, t098, t099, t101, t103, t104, t106, t107, t108, t111]
+tasks: [t119, baseline, t075, t076, t077, t078, t079, t090, t094, t095, t098, t099, t101, t103, t104, t106, t107, t108, t111]
 ---
 # 需求规范：Profile 管理与外部标签页
 
@@ -29,7 +29,7 @@ tasks: [baseline, t075, t076, t077, t078, t079, t090, t094, t095, t098, t099, t1
 - 固定少量枚举（状态/平台/排序/协议/语言/配色）用有界 `Select`（长值单行截断 + `title` 回显全名，触发器在表单格内 `w-full`）；增长型实体（代理/环境/分组/国家/城市）用可搜索选择 `SearchableSelect`（顶部搜索框 + 完整候选数组客户端过滤 + Enter 选首个匹配），选择身份始终是稳定 ID，不与显示名称/排序混用；候选来自 t076 的有界端点（首 50 条 + 已选值单读回显）。200 代理与 100 分组/地区候选下列表内部滚动、滚轮可达末项、搜索可找到未加载末项、选中值准确回显。
 - 共享浮层契约：`Select`/`Popover` 内容限高为 Radix 可用高度（`max-h-available-height`，`--radix-popper-available-height`），内容区内部滚动、定位与碰撞翻转走 Radix；`Popover` 内容为纵向 flex 列 + 内部滚动区；长列表的键盘（方向键/Home/End/Enter 提交/Escape 关闭/焦点回归）与 p070/t053 的既有提交判据保持不变，同值重选只触发一次既有提交语义。时区候选走 Radix Popover Portal（锚定输入框，`side="bottom"` + 碰撞翻转），不再被外层 Dialog 滚动区裁切。
 - 批量移动分组菜单（`MoveGroupMenu`）为锚定到移动按钮的 Popover（搜索 + 内部滚动 + 键盘导航 + Escape 焦点回归），取代旧的页面底部固定菜单；100 分组下在常规与 400px 低视口中均受实际可用视口约束。环境切换器列表内部滚动；关联环境浮层（`ProxyUsedByPopover`）列表内部滚动。分组管理弹窗与外层 Dialog 保持既有内部滚动，末项与提交可达。
-- 全部有效高级布尔选项（剪贴板同步、设 Google 为默认、恢复会话、静音启动、采集预览）与扩展路径字段旁均有可聚焦的感叹号帮助入口，鼠标与键盘均可读到当前界面语言的说明，内容与实际运行行为一致。其中：`restore_session` 帮助明确说明开启时注入 `--restore-last-session`，关闭时不注入该参数，但若浏览器原生设置开启了「启动时继续浏览上次打开的网页」（`Preferences.session.restore_on_startup=1`）仍会恢复会话。六个无效历史高级字段与 `launch_args` 已由 t103 删除。
+- 全部有效高级布尔选项（剪贴板同步、设 Google 为默认、恢复会话、静音启动、采集预览、不要自动休眠）与扩展路径字段旁均有可聚焦的感叹号帮助入口，鼠标与键盘均可读到当前界面语言的说明，内容与实际运行行为一致。其中：`restore_session` 帮助明确说明开启时注入 `--restore-last-session`，关闭时不注入该参数，但若浏览器原生设置开启了「启动时继续浏览上次打开的网页」（`Preferences.session.restore_on_startup=1`）仍会恢复会话；`disable_idle_sleep` 说明开启后即使全局启用空闲自动休眠且当前无连接也不会自动停止该环境，变更即时生效无需重启（t119）。六个无效历史高级字段与 `launch_args` 已由 t103 删除。
 
 ## 删除生命周期（t078）
 
@@ -87,7 +87,7 @@ tasks: [baseline, t075, t076, t077, t078, t079, t090, t094, t095, t098, t099, t1
 - 分组：CRUD 与排序可用；名称重复、超长或颜色不在调色板内被拒绝；删除分组后原引用 Profile 的 `group_id` 变 null；创建与 PATCH 可设置或清除 `group_id`，引用不存在的分组被拒绝。
 - 代理：CRUD 可用，协议/host/端口按规则校验、名称唯一；响应含 `has_password` 与 `used_by_count`，`password` 不出现在代理/Profile/配置版本/错误响应/SSE/日志，也不进配置版本快照。PATCH `password` 三态：缺失=不变、null=清除、字符串=设置（同时递增 `credential_revision`）。
 - 代理被任一 Profile 的当前配置或 runtime 绑定版本引用时，删除返回 409 `proxy_in_use` 并附引用数量，代理与引用关系不变。
-- 配置版本三分：只改元数据、只改 `capture_preview`、或提交与当前值相同的运行配置都不生成新版本，运行中 Profile 不出现待应用；修改代理连接字段时在同一事务内为每个引用 Profile 生成新版本并广播 SSE；只改代理名称/地区/备注不生成。
+- 配置版本三分：只改元数据、只改 `INSTANT_FIELDS` 即时策略字段（`capture_preview` / `disable_idle_sleep`）、或提交与当前值相同的运行配置都不生成新版本，运行中 Profile 不出现待应用；修改代理连接字段时在同一事务内为每个引用 Profile 生成新版本并广播 SSE；只改代理名称/地区/备注不生成。
 - 待应用状态是领域派生事实（`config_pending`），由后端在 collection 行的 runtime 投影、runtime 响应与 SSE 事件中一致交付：runtime 存在且非停止态、当前配置版本高于运行绑定版本时为真；前端任何界面只读该事实，不比较版本。环境管理列表（表格与卡片）、工作台入口与会话页统一呈现，并在列表行内提供「应用并重启」命令（`useApplyConfigRestart`），该命令是 stop + 以新版本启动的唯一封装并按 Profile 隔离动作状态（t106）。
 - 带认证 SOCKS5 按 spike `s013` 结论处理：Chromium 146 支持时端到端经代理出站；代理密码在 Profile 绑定版本之后被修改时，按旧版本重启失败封闭并报告 `proxy_credentials_changed`，应用新版本后启动成功。
 - runtime 响应与 SSE 携带 `last_started_at` / `last_stopped_at` / `browser_product` / `browser_user_agent`；前端校验拒绝非法时间值。运行中 Profile 的浏览器版本字段与容器内 CDP `Browser.getVersion` 一致，未运行时为 null。
@@ -105,7 +105,7 @@ tasks: [baseline, t075, t076, t077, t078, t079, t090, t094, t095, t098, t099, t1
 
 ## 语言、时区与参数自动对齐（t053+，t103 清理修订）
 
-- 新建 Profile 默认值（t103 清理后）：`mute_audio` 默认关闭（`false`）；`set_google_default` / `clipboard_sync` / `restore_session` / `capture_preview` 默认开启；无效字段 `humanize` / `human_preset` / `auto_launch` / `allow_3p_cookies` / `transparent_proxy` / `portable_cookies` 与 `launch_args` 已整体移除。前后端与 ORM 默认值一致，OpenAPI 与前端类型重新生成。
+- 新建 Profile 默认值（t103 清理、t119 扩展）：`mute_audio` 与 `disable_idle_sleep` 默认关闭（`false`）；`set_google_default` / `clipboard_sync` / `restore_session` / `capture_preview` 默认开启；无效字段 `humanize` / `human_preset` / `auto_launch` / `allow_3p_cookies` / `transparent_proxy` / `portable_cookies` 与 `launch_args` 已整体移除。前后端与 ORM 默认值一致，OpenAPI 与前端类型重新生成。
 - 固定引擎 146 实测行为边界：Web 请求与 JS 接口以 `locale` 为主语言并带有序回退（`en-US` → HTTP `Accept-Language: en-US,en;q=0.9`、`navigator.languages=["en-US"]`；`zh-CN` → `zh-CN,zh;q=0.9`、`["zh-CN"]`），Chrome 内置界面（如 `chrome://settings` / `chrome://version`）受上游英文包边界保持英文。`mute_audio=true` 注入 `--mute-audio` 使 PulseAudio 监测输出全零；`restore_session` 通过 `--restore-last-session` 与 Chrome 原生 `Preferences.session.restore_on_startup` 协同生效。
 - 语言只支持 `zh-CN` / `en-US`（新建默认 `en-US`），后端校验拒绝其它值与非法时区，返回字段级错误；时区为空表示自动（随出口 IP）。
 - 时区 → 语言：中文地区时区（`Asia/Shanghai`、`Asia/Chongqing`、`Asia/Urumqi`、`Asia/Harbin`、`Asia/Hong_Kong`、`Asia/Macau`、`Asia/Taipei`）→ `zh-CN`，其余 → `en-US`；时区为空时语言保持当前值。
@@ -139,7 +139,7 @@ tasks: [baseline, t075, t076, t077, t078, t079, t090, t094, t095, t098, t099, t1
 ## 前端状态一致性（t058）
 
 - Profile 编辑只提交与初始值不同的字段；字段分类（元数据 / 即时 / 运行配置）以后端三分常量为准，经生成类型同步，前后端逐值一致。
-- 仅改 `capture_preview`（唯一即时字段）不产生新配置版本；保存成功时先取消在途 detail 查询再写入缓存，不再 invalidate detail，在途旧请求不回填旧值。
+- 仅改 `INSTANT_FIELDS`（`capture_preview` / `disable_idle_sleep`）不产生新配置版本与 `config_pending`，保存后即时生效无需重启，其中 `disable_idle_sleep` 同步递增运行态 `state_revision` 并触发内部状态变更通知；保存成功时先取消在途 detail 查询再写入缓存，不再 invalidate detail，在途旧请求不回填旧值。
 - 保存不改变运行实例绑定的 `config_version`，`useUpdateProfileMutation` 不再 invalidate runtime 缓存；SSE 事件到达时仍按既有语义 invalidate runtime。
 
 ## 环境数据保留、复制重置与 seed 统一（t066）

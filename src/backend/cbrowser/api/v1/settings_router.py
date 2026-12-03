@@ -8,7 +8,7 @@ from cbrowser.api.v1.deps import get_profile_service
 from cbrowser.auth.dependencies import require_csrf_and_origin, require_user_session
 from cbrowser.domain.models import UserSettingsResponse, UserSettingsUpdateRequest
 from cbrowser.services.profile_service import ProfileService
-from fastapi import APIRouter, Depends
+from fastapi import APIRouter, Depends, Request
 
 settings_router = APIRouter(
     prefix="/settings",
@@ -25,5 +25,15 @@ async def get_settings(service: Service):
 
 
 @settings_router.patch("", response_model=UserSettingsResponse)
-async def update_settings(payload: UserSettingsUpdateRequest, service: Service):
-    return await service.update_settings(payload)
+async def update_settings(
+    payload: UserSettingsUpdateRequest,
+    request: Request,
+    service: Service,
+):
+    patch_data = payload.model_dump(exclude_unset=True)
+    settings, policy = await service.update_settings_with_policy(payload)
+    if "idle_sleep_enabled" in patch_data or "idle_sleep_minutes" in patch_data:
+        coordinator = getattr(request.app.state, "coordinator", None)
+        if coordinator is not None:
+            await coordinator.publish_idle_sleep_policy(policy)
+    return settings

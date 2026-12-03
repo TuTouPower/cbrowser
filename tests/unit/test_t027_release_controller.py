@@ -436,11 +436,10 @@ def test_deploy_consumes_local_manifest_without_building(tmp_path: Path) -> None
     ):
         assert f"{var}=sha256:" in env_text
 
-    # t118 AC-007: the release fixes the t113 runtime tuning defaults.
+    # t118 AC-007 / t119: the release fixes deployment media tuning defaults
+    # (idle sleep enable/threshold migrated to API settings DB in t119).
     for name, default in (
         ("CBROWSER_STREAM_ON_DEMAND", "1"),
-        ("CBROWSER_IDLE_SLEEP", "1"),
-        ("CBROWSER_IDLE_SLEEP_THRESHOLD", "900"),
         ("CBROWSER_STREAM_IDLE_GRACE_SEC", "30"),
         ("CBROWSER_WAKE_TIMEOUT_SEC", "45"),
     ):
@@ -478,8 +477,6 @@ def test_release_env_records_non_default_runtime_tuning(tmp_path: Path) -> None:
         bin_dir,
         "rel-001",
         CBROWSER_STREAM_ON_DEMAND="0",
-        CBROWSER_IDLE_SLEEP="0",
-        CBROWSER_IDLE_SLEEP_THRESHOLD="120",
         CBROWSER_STREAM_IDLE_GRACE_SEC="5",
         CBROWSER_WAKE_TIMEOUT_SEC="12.5",
     )
@@ -488,8 +485,6 @@ def test_release_env_records_non_default_runtime_tuning(tmp_path: Path) -> None:
         repo / "config" / "deploy" / "releases" / "rel-001.env"
     ).read_text(encoding="utf-8")
     assert "CBROWSER_STREAM_ON_DEMAND=0" in env_text
-    assert "CBROWSER_IDLE_SLEEP=0" in env_text
-    assert "CBROWSER_IDLE_SLEEP_THRESHOLD=120" in env_text
     assert "CBROWSER_STREAM_IDLE_GRACE_SEC=5" in env_text
     assert "CBROWSER_WAKE_TIMEOUT_SEC=12.5" in env_text
 

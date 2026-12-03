@@ -52,6 +52,7 @@ from cbrowser.domain.models import (
     UserSettingsUpdateRequest,
     utc_now_iso,
 )
+from cbrowser.shared.state_protocol import IdleSleepPolicy
 from cbrowser.domain.proxy_endpoint import ProxyEndpoint
 from cbrowser.domain.runtime_policy import (
     AUTO_RETRY_DELAYS,
@@ -118,7 +119,7 @@ def _hash_request(action: str, target: str, payload: Any) -> str:
 # config version.  Metadata and the instant preview policy are written
 # directly to the profile row without producing a "pending apply" state.
 METADATA_FIELDS = frozenset({"name", "notes", "sort_order", "group_id"})
-INSTANT_FIELDS = frozenset({"capture_preview"})
+INSTANT_FIELDS = frozenset({"capture_preview", "disable_idle_sleep"})
 CONFIG_VERSION_FIELDS = frozenset(
     set(ProfileConfig.model_fields) - METADATA_FIELDS - INSTANT_FIELDS
 )
@@ -300,6 +301,7 @@ class ProfileRepository:
                     extension_ids=json.dumps(config.extension_ids),
                     set_google_default=config.set_google_default,
                     capture_preview=config.capture_preview,
+                    disable_idle_sleep=config.disable_idle_sleep,
                     restore_session=config.restore_session,
                     mute_audio=config.mute_audio,
                     notes=config.notes,
@@ -676,9 +678,19 @@ class ProfileRepository:
                     )
                 ).all()
             )
+            idle_flags = dict(
+                (
+                    await session.execute(
+                        select(ProfileModel.id, ProfileModel.disable_idle_sleep)
+                        .where(ProfileModel.id.in_(profile_ids))
+                    )
+                ).all()
+            )
             return {
                 m.profile_id: self._to_domain_runtime(
-                    m, display_number=numbers[m.profile_id]
+                    m,
+                    display_number=numbers[m.profile_id],
+                    disable_idle_sleep=bool(idle_flags.get(m.profile_id, False)),
                 )
                 for m in models
             }
@@ -695,15 +707,24 @@ class ProfileRepository:
             ).scalars().all()
             if not models:
                 return []
-            numbers = dict(
-                (
+            profile_meta = {
+                row[0]: (row[1], bool(row[2]))
+                for row in (
                     await session.execute(
-                        select(ProfileModel.id, ProfileModel.display_number)
+                        select(
+                            ProfileModel.id,
+                            ProfileModel.display_number,
+                            ProfileModel.disable_idle_sleep,
+                        )
                     )
                 ).all()
-            )
+            }
             return [
-                self._to_domain_runtime(m, display_number=numbers[m.profile_id])
+                self._to_domain_runtime(
+                    m,
+                    display_number=profile_meta[m.profile_id][0],
+                    disable_idle_sleep=profile_meta[m.profile_id][1],
+                )
                 for m in models
             ]
 
@@ -742,7 +763,7 @@ class ProfileRepository:
             value = getattr(m, name)
             if name == "extension_ids":
                 value = json.loads(value) if value else []
-            elif name == "allow_extensions":
+            elif name in ("allow_extensions", "disable_idle_sleep"):
                 value = bool(value)
             data[name] = value
         return ProfileConfig(**data)
@@ -822,6 +843,36 @@ class ProfileRepository:
             return True, None
         return True, self._to_domain_profile(existing)
 
+    async def _maybe_assert_verified_extensions_in_tx(
+        self,
+        session: AsyncSession,
+        patch_dict: dict[str, Any],
+        merged_cfg: ProfileConfig,
+    ) -> None:
+        if merged_cfg.extension_ids and (
+            "extension_ids" in patch_dict
+            or patch_dict.get("allow_extensions") is True
+        ):
+            await _assert_verified_extensions_in_tx(
+                session, merged_cfg.extension_ids
+            )
+
+    async def _refresh_runtime_revision_if_needed(
+        self,
+        session: AsyncSession,
+        profile_id: str,
+        old_cfg: ProfileConfig,
+        merged_cfg: ProfileConfig,
+        now: str,
+    ) -> None:
+        if old_cfg.disable_idle_sleep == merged_cfg.disable_idle_sleep:
+            return
+        rt_model = await session.get(ProfileRuntimeModel, profile_id)
+        if rt_model is not None:
+            # Trigger mapper's state_revision bump so pushed
+            # StateChangeNotice passes the Supervisor cache fence.
+            rt_model.updated_at = now
+
     async def update_profile(
         self,
         profile_id: str,
@@ -834,8 +885,8 @@ class ProfileRepository:
 
         Only a change to an actual runtime-config field creates a new config
         version (t035 AC-006): metadata (name/notes/sort_order/group_id) and
-        the instant policy (capture_preview) are written directly.
-        Performs update under write_transaction.
+        INSTANT_FIELDS (capture_preview, disable_idle_sleep) are written
+        directly. Performs update under write_transaction.
         """
         patch_dict = (
             patch_data.model_dump()
@@ -860,13 +911,9 @@ class ProfileRepository:
                 current_dict = old_cfg.model_dump()
                 current_dict.update(patch_dict)
                 merged_cfg = ProfileConfig(**current_dict)
-                if merged_cfg.extension_ids and (
-                    "extension_ids" in patch_dict
-                    or patch_dict.get("allow_extensions") is True
-                ):
-                    await _assert_verified_extensions_in_tx(
-                        session, merged_cfg.extension_ids
-                    )
+                await self._maybe_assert_verified_extensions_in_tx(
+                    session, patch_dict, merged_cfg
+                )
 
                 new_version, runtime_changed = await self._next_config_version(
                     session,
@@ -877,6 +924,9 @@ class ProfileRepository:
                 )
                 self._apply_config_to_model(
                     p_model, merged_cfg, old_cfg, new_version, now
+                )
+                await self._refresh_runtime_revision_if_needed(
+                    session, profile_id, old_cfg, merged_cfg, now
                 )
                 if runtime_changed:
                     await self._write_config_version_snapshot(
@@ -1146,7 +1196,9 @@ class ProfileRepository:
             if profile is None or profile.display_number is None:
                 raise RuntimeError("Profile is missing its display number")
             return self._to_domain_runtime(
-                m, display_number=profile.display_number
+                m,
+                display_number=profile.display_number,
+                disable_idle_sleep=bool(profile.disable_idle_sleep),
             )
 
     async def list_runtimes_batch(
@@ -1154,13 +1206,18 @@ class ProfileRepository:
     ) -> list[ProfileRuntime]:
         """One keyset batch of runtimes for the Supervisor state snapshot.
 
-        A single SELECT joining the display number, ordered by
-        profile_id; the caller pages with ``after_profile_id`` so a
-        full alignment costs one SELECT per declared batch (t083).
+        A single SELECT joining the display number and instant exemption
+        flag, ordered by profile_id; the caller pages with
+        ``after_profile_id`` so a full alignment costs one SELECT per
+        declared batch (t083, t119).
         """
         async with self._session_maker() as session:
             stmt = (
-                select(ProfileRuntimeModel, ProfileModel.display_number)
+                select(
+                    ProfileRuntimeModel,
+                    ProfileModel.display_number,
+                    ProfileModel.disable_idle_sleep,
+                )
                 .join(
                     ProfileModel,
                     ProfileModel.id == ProfileRuntimeModel.profile_id,
@@ -1174,14 +1231,16 @@ class ProfileRepository:
                 )
             rows = (await session.execute(stmt)).all()
             result: list[ProfileRuntime] = []
-            for m, display_number in rows:
+            for m, display_number, disable_idle_sleep in rows:
                 if display_number is None:
                     raise RuntimeError(
                         "Profile is missing its display number"
                     )
                 result.append(
                     self._to_domain_runtime(
-                        m, display_number=display_number
+                        m,
+                        display_number=display_number,
+                        disable_idle_sleep=bool(disable_idle_sleep),
                     )
                 )
             return result
@@ -1420,6 +1479,35 @@ class ProfileRepository:
             m.updated_at = now
             return await self._runtime_with_number(session, m)
 
+    async def _allow_idle_sleep_in_tx(
+        self,
+        session: AsyncSession,
+        profile_id: str,
+        runtime_model: ProfileRuntimeModel,
+        expected_intent_generation: int | None,
+    ) -> bool:
+        """Authoritative transactional fence for source='idle_sleep' (t113/t119)."""
+        # A sleep intent without an authoritative generation is a guess, not an
+        # intent. It must not override a newer manual start/stop, nor sleep
+        # when globally disabled or exempted per profile in the same transaction.
+        if expected_intent_generation is None:
+            return False
+        if (runtime_model.intent_generation or 0) != expected_intent_generation:
+            return False
+        if (
+            runtime_model.desired_state == "stopped"
+            and getattr(runtime_model, "desired_state_source", "manual") == "manual"
+        ):
+            return False
+        profile_row = await session.get(ProfileModel, profile_id)
+        if profile_row is None or bool(getattr(profile_row, "disable_idle_sleep", False)):
+            return False
+        existing_models = await self._load_settings_models_in_tx(session)
+        _, policy = self._parse_settings_values(
+            {k: m.value for k, m in existing_models.items()}
+        )
+        return policy.enabled
+
     async def set_desired_state(
         self,
         profile_id: str,
@@ -1479,16 +1567,8 @@ class ProfileRepository:
                     )
 
                 if source == "idle_sleep":
-                    # A sleep intent without an authoritative generation is a
-                    # guess, not an intent. It must not override a newer manual
-                    # start/stop, and it must not silently increment generation.
-                    if expected_intent_generation is None:
-                        return await self._runtime_with_number(session, m)
-                    if (m.intent_generation or 0) != expected_intent_generation:
-                        return await self._runtime_with_number(session, m)
-                    if (
-                        m.desired_state == "stopped"
-                        and getattr(m, "desired_state_source", "manual") == "manual"
+                    if not await self._allow_idle_sleep_in_tx(
+                        session, profile_id, m, expected_intent_generation
                     ):
                         return await self._runtime_with_number(session, m)
                 elif source == "wake":
@@ -1620,11 +1700,18 @@ class ProfileRepository:
         profile = await session.get(ProfileModel, m.profile_id)
         if profile is None or profile.display_number is None:
             raise RuntimeError("Profile is missing its display number")
-        return self._to_domain_runtime(m, display_number=profile.display_number)
+        return self._to_domain_runtime(
+            m,
+            display_number=profile.display_number,
+            disable_idle_sleep=bool(profile.disable_idle_sleep),
+        )
 
     @staticmethod
     def _to_domain_runtime(
-        m: ProfileRuntimeModel, *, display_number: int
+        m: ProfileRuntimeModel,
+        *,
+        display_number: int,
+        disable_idle_sleep: bool = False,
     ) -> ProfileRuntime:
         return ProfileRuntime(
             profile_id=m.profile_id,
@@ -1646,6 +1733,7 @@ class ProfileRepository:
             state_revision=m.state_revision or 0,
             intent_generation=m.intent_generation or 0,
             desired_state_source=getattr(m, "desired_state_source", "manual"),
+            disable_idle_sleep=disable_idle_sleep,
             last_error=m.last_error,
             last_error_intent_generation=m.last_error_intent_generation,
             last_error_config_version=m.last_error_config_version,
@@ -2728,36 +2816,141 @@ class ProfileRepository:
                 converged += 1
         return converged
 
-    _SETTING_KEYS = {"theme": "ui.theme", "locale": "ui.locale"}
+    _SETTING_KEYS = {
+        "theme": "ui.theme",
+        "locale": "ui.locale",
+        "idle_sleep_enabled": "runtime.idle_sleep_enabled",
+        "idle_sleep_minutes": "runtime.idle_sleep_minutes",
+        "idle_sleep_revision": "runtime.idle_sleep_revision",
+    }
 
-    async def get_settings(self) -> UserSettingsResponse:
-        async with self._session_maker() as session:
-            stmt = select(SettingModel).where(
-                SettingModel.key.in_(tuple(self._SETTING_KEYS.values()))
-            )
-            rows = (await session.execute(stmt)).scalars().all()
-        values = {row.key: row.value for row in rows}
+    @staticmethod
+    def _parse_settings_values(
+        values: dict[str, str],
+    ) -> tuple[UserSettingsResponse, IdleSleepPolicy]:
         theme = values.get("ui.theme", "dark")
         locale = values.get("ui.locale", "zh")
-        return UserSettingsResponse(
+        raw_enabled = values.get("runtime.idle_sleep_enabled", "1").strip().lower()
+        idle_enabled = raw_enabled not in ("0", "false", "no")
+        raw_minutes = values.get("runtime.idle_sleep_minutes", "15").strip()
+        try:
+            idle_minutes = int(raw_minutes)
+        except ValueError:
+            idle_minutes = 15
+        if not 1 <= idle_minutes <= 1440:
+            idle_minutes = 15
+        raw_rev = values.get("runtime.idle_sleep_revision", "0").strip()
+        try:
+            idle_revision = max(0, int(raw_rev))
+        except ValueError:
+            idle_revision = 0
+        settings = UserSettingsResponse(
             theme=theme if theme in ("system", "light", "dark") else "dark",  # type: ignore[arg-type]
             locale=locale if locale in ("en", "zh") else "zh",  # type: ignore[arg-type]
+            idle_sleep_enabled=idle_enabled,
+            idle_sleep_minutes=idle_minutes,
         )
+        policy = IdleSleepPolicy(
+            enabled=idle_enabled,
+            minutes=idle_minutes,
+            revision=idle_revision,
+        )
+        return settings, policy
 
-    async def update_settings(
-        self, payload: UserSettingsUpdateRequest
-    ) -> UserSettingsResponse:
-        current = await self.get_settings()
+    async def _load_settings_models_in_tx(
+        self, session: AsyncSession
+    ) -> dict[str, SettingModel]:
+        stmt = select(SettingModel).where(
+            SettingModel.key.in_(tuple(self._SETTING_KEYS.values()))
+        )
+        rows = (await session.execute(stmt)).scalars().all()
+        return {row.key: row for row in rows}
+
+    async def get_settings_with_policy(
+        self,
+    ) -> tuple[UserSettingsResponse, IdleSleepPolicy]:
+        async with self._session_maker() as session:
+            models = await self._load_settings_models_in_tx(session)
+        return self._parse_settings_values({k: m.value for k, m in models.items()})
+
+    async def get_idle_sleep_policy(self) -> IdleSleepPolicy:
+        _, policy = await self.get_settings_with_policy()
+        return policy
+
+    async def get_settings(self) -> UserSettingsResponse:
+        settings, _ = await self.get_settings_with_policy()
+        return settings
+
+    @staticmethod
+    def _build_updated_settings(
+        current: UserSettingsResponse,
+        current_policy: IdleSleepPolicy,
+        payload: UserSettingsUpdateRequest,
+    ) -> tuple[UserSettingsResponse, IdleSleepPolicy]:
         theme = payload.theme if payload.theme is not None else current.theme
         locale = payload.locale if payload.locale is not None else current.locale
+        idle_enabled = (
+            payload.idle_sleep_enabled
+            if payload.idle_sleep_enabled is not None
+            else current.idle_sleep_enabled
+        )
+        idle_minutes = (
+            payload.idle_sleep_minutes
+            if payload.idle_sleep_minutes is not None
+            else current.idle_sleep_minutes
+        )
+        idle_changed = (
+            idle_enabled != current_policy.enabled
+            or idle_minutes != current_policy.minutes
+        )
+        idle_revision = (
+            current_policy.revision + 1 if idle_changed else current_policy.revision
+        )
+        return (
+            UserSettingsResponse(
+                theme=theme,
+                locale=locale,
+                idle_sleep_enabled=idle_enabled,
+                idle_sleep_minutes=idle_minutes,
+            ),
+            IdleSleepPolicy(
+                enabled=idle_enabled,
+                minutes=idle_minutes,
+                revision=idle_revision,
+            ),
+        )
+
+    async def update_settings_with_policy(
+        self, payload: UserSettingsUpdateRequest
+    ) -> tuple[UserSettingsResponse, IdleSleepPolicy]:
         async with self._session_maker() as session, write_transaction(session):
-            for key, value in (("ui.theme", theme), ("ui.locale", locale)):
-                model = await session.get(SettingModel, key)
+            existing_models = await self._load_settings_models_in_tx(session)
+            current, current_policy = self._parse_settings_values(
+                {k: m.value for k, m in existing_models.items()}
+            )
+            next_settings, next_policy = self._build_updated_settings(
+                current, current_policy, payload
+            )
+            updates = (
+                ("ui.theme", next_settings.theme),
+                ("ui.locale", next_settings.locale),
+                ("runtime.idle_sleep_enabled", "1" if next_policy.enabled else "0"),
+                ("runtime.idle_sleep_minutes", str(next_policy.minutes)),
+                ("runtime.idle_sleep_revision", str(next_policy.revision)),
+            )
+            for key, value in updates:
+                model = existing_models.get(key)
                 if model is None:
                     session.add(SettingModel(key=key, value=value))
                 else:
                     model.value = value
-        return UserSettingsResponse(theme=theme, locale=locale)
+        return next_settings, next_policy
+
+    async def update_settings(
+        self, payload: UserSettingsUpdateRequest
+    ) -> UserSettingsResponse:
+        settings, _ = await self.update_settings_with_policy(payload)
+        return settings
 
     async def get_egress_observations(
         self, proxy_id: str
@@ -3104,33 +3297,6 @@ class ProfileRepository:
                 if audit is not None:
                     return True, 0
             raise
-
-    @staticmethod
-    def _profile_config_from_model(m: ProfileModel) -> ProfileConfig:
-        return ProfileConfig(
-            name=m.name,
-            fingerprint_seed=m.fingerprint_seed,
-            group_id=m.group_id,
-            proxy_id=m.proxy_id,
-            timezone=m.timezone,
-            locale=m.locale,
-            screen_width=m.screen_width,
-            screen_height=m.screen_height,
-            geoip=m.geoip,
-            clipboard_sync=m.clipboard_sync,
-            color_scheme=m.color_scheme,  # type: ignore
-            fingerprint_platform=m.fingerprint_platform,  # type: ignore
-            font_set_id=m.font_set_id,  # type: ignore
-            include_cjk_fonts=m.include_cjk_fonts,
-            allow_extensions=bool(m.allow_extensions),
-            extension_ids=json.loads(m.extension_ids) if m.extension_ids else [],
-            set_google_default=m.set_google_default,
-            capture_preview=m.capture_preview,
-            restore_session=m.restore_session,
-            mute_audio=m.mute_audio,
-            notes=m.notes,
-            sort_order=m.sort_order,
-        )
 
     # ---- egress probe jobs (t094) -------------------------------------
 

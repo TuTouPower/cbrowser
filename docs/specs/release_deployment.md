@@ -1,7 +1,7 @@
 ---
 slug: release_deployment
 status: active
-tasks: [t118, baseline, t075, t080, t097, t100, t102, t103, t104]
+tasks: [t119, t118, baseline, t075, t080, t097, t100, t102, t103, t104]
 ---
 # 需求规范：Release 发布与回退
 
@@ -80,14 +80,12 @@ tasks: [t118, baseline, t075, t080, t097, t100, t102, t103, t104]
 - Supervisor 部署实例 ID 是启动必填项：缺失/为空在启动入口即失败，先于任何 Docker 客户端构造与资源变更，不存在未配置降级运行。
 - `network_config_cli render` 只输出部署实际消费的赋值（`HTTPS_PORT`、`CADDYFILE_SHA256`）；无人消费的 `BIND_HOST`、`PUBLIC_ORIGIN` 死输出已删除。
 
-## t113 运行调优变量（t118）
+## t113 运行调优变量（t118，t119 修订）
 
 |变量|单位|默认|消费方|
 |---|---|---|---|
 |`CBROWSER_STREAM_ON_DEMAND`|bool|1|Supervisor|
-|`CBROWSER_IDLE_SLEEP`|bool|1|Supervisor|
-|`CBROWSER_IDLE_SLEEP_THRESHOLD`|秒|900|Supervisor|
 |`CBROWSER_STREAM_IDLE_GRACE_SEC`|秒|30|Supervisor|
 |`CBROWSER_WAKE_TIMEOUT_SEC`|秒|45|API 自动化等待 + Supervisor 需求保留|
 
-- `compose.yaml`、`.env.example` 与 `scripts/deploy.sh` 必须同时登记；release 固定这些值，回退使用目标 release 记录的值。
+- `compose.yaml`、`.env.example` 与 `scripts/deploy.sh` 必须同时登记；release 固定这些值，回退使用目标 release 记录的值。空闲自动休眠开关与等待分钟数已于 `t119` 移至控制面系统设置持久化管理，原 `CBROWSER_IDLE_SLEEP` 与 `CBROWSER_IDLE_SLEEP_THRESHOLD` 已从编排、示例与发布脚本中完全删除。

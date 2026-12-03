@@ -1,6 +1,6 @@
 import { beforeAll, describe, expect, it, vi } from 'vitest';
 import '@testing-library/jest-dom/vitest';
-import { act, fireEvent, render, screen, waitFor } from '@testing-library/react';
+import { act, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
 import { MemoryRouter } from 'react-router';
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
 import { I18nProvider } from '../../i18n';
@@ -84,6 +84,7 @@ function profile(name = 'Profile Alpha'): ProfileResponse {
     extension_ids: [],
     set_google_default: true,
     capture_preview: true,
+    disable_idle_sleep: false,
     restore_session: true,
     mute_audio: false,
     notes: null,
@@ -341,5 +342,44 @@ describe('ConfigTab', () => {
     expect(screen.getByTestId('profile-config-tab')).toBeInTheDocument();
     expect(screen.getByTestId('profile-apply-pending')).toBeInTheDocument();
     expect(screen.getByTestId('profile-form-name')).toHaveValue('Unsaved Edit');
+  });
+
+  it('saves disable_idle_sleep on a running profile without config_pending or apply-restart banner (t119 AC-004)', async () => {
+    const initial = profile('Running Exempt');
+    const saved = { ...profile('Running Exempt'), disable_idle_sleep: true };
+    const get = vi.fn(async () => initial);
+    const stub = makeStub(get);
+    (stub.profiles.getRuntime as ReturnType<typeof vi.fn>).mockImplementation(async () =>
+      runtime('running'),
+    );
+    (stub.profiles.update as ReturnType<typeof vi.fn>).mockResolvedValueOnce(saved);
+    const queryClient = renderTab(stub);
+
+    const checkbox = await within(
+      await screen.findByTestId('profile-form-advanced'),
+    ).findByRole('checkbox', { name: /never auto-sleep|不要自动休眠/i });
+    expect(checkbox).not.toBeChecked();
+    expect(screen.queryByTestId('profile-apply-pending')).toBeNull();
+
+    fireEvent.click(checkbox);
+    fireEvent.click(screen.getByTestId('profile-form-submit'));
+
+    expect(await screen.findByTestId('profile-config-save-success')).toBeInTheDocument();
+    expect(stub.profiles.update).toHaveBeenCalledWith(
+      'p1',
+      { disable_idle_sleep: true },
+      expect.anything(),
+    );
+    expect(screen.queryByTestId('profile-apply-pending')).toBeNull();
+    await waitFor(() =>
+      expect(queryClient.getQueryData<ProfileResponse>(profileKeys.detail('p1'))).toEqual(
+        expect.objectContaining({ disable_idle_sleep: true }),
+      ),
+    );
+    expect(
+      within(screen.getByTestId('profile-form-advanced')).getByRole('checkbox', {
+        name: /never auto-sleep|不要自动休眠/i,
+      }),
+    ).toBeChecked();
   });
 });

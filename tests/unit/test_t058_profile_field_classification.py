@@ -50,4 +50,4 @@ def test_classification_partitions_profile_config_fields():
         | set(INSTANT_FIELDS)
         | set(CONFIG_VERSION_FIELDS)
     ) == set(ProfileConfig.model_fields)
-    assert INSTANT_FIELDS == frozenset({"capture_preview"})
+    assert INSTANT_FIELDS == frozenset({"capture_preview", "disable_idle_sleep"})

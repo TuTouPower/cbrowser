@@ -88,12 +88,16 @@ async def get_state_snapshot(
     runtimes = await service.list_runtime_batch(
         after_profile_id=cursor, limit=limit
     )
+    idle_sleep = await service.get_idle_sleep_policy()
     states = [profile_state_from_runtime(rt) for rt in runtimes]
     next_cursor = (
         states[-1].profile_id if len(states) == limit and states else None
     )
     return StateSnapshot(
-        api_epoch=API_EPOCH, profiles=states, next_cursor=next_cursor
+        api_epoch=API_EPOCH,
+        profiles=states,
+        idle_sleep=idle_sleep,
+        next_cursor=next_cursor,
     )
 
 

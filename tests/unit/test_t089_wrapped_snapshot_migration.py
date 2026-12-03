@@ -23,8 +23,9 @@ REVISION_LEGACY_HEAD = "d7e3a91f4c62"
 REVISION_0014_COMPENSATION = "e89a0014c001"
 REVISION_0015_PROBE = "f1a2b3c4d5e6"
 # t104 appends 0017 (managed extensions) after t103 (0016);
-# t105 appends 0018 (retire observation expiry).
-REVISION_HEAD = "a11800220001"
+# t105 appends 0018 (retire observation expiry);
+# t119 appends 0023 (per-profile disable_idle_sleep).
+REVISION_HEAD = "a11900230001"
 
 WIN_SET = "1" * 64
 MAC_SET = "2" * 64

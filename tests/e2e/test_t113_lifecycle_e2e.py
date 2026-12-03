@@ -61,7 +61,7 @@ pytestmark = [
 
 
 class _T113LifecycleHarness(FrontendAppTopologyHarness):
-    """Configurable Supervisor idle grace & idle-sleep thresholds for t113 E2E."""
+    """Configurable Supervisor idle grace harness for t113/t119 lifecycle E2E."""
 
     prefix_base = "t113_life"
     test_label = "t113-life"
@@ -71,17 +71,8 @@ class _T113LifecycleHarness(FrontendAppTopologyHarness):
         work_dir: Path,
         *,
         stream_idle_grace_sec: float = 6.0,
-        idle_sleep_threshold_sec: float = 900.0,
     ) -> None:
         super().__init__(work_dir, stream_idle_grace_sec=stream_idle_grace_sec)
-        self._idle_sleep_threshold_sec = idle_sleep_threshold_sec
-
-    def supervisor_environment_extra(self) -> dict[str, str]:
-        return {
-            **super().supervisor_environment_extra(),
-            "CBROWSER_IDLE_SLEEP": "1",
-            "CBROWSER_IDLE_SLEEP_THRESHOLD": str(self._idle_sleep_threshold_sec),
-        }
 
 
 async def _create_automation_token(
@@ -294,9 +285,7 @@ async def test_t113_ac004_ac007_ac009_on_demand_stream_first_frame_dedup_and_rea
     tmp_path: Path,
 ) -> None:
     """Prove unauth refusal, on-demand Stream creation, concurrent dedup, idle teardown, reconnect, and restart."""
-    harness = _T113LifecycleHarness(
-        tmp_path, stream_idle_grace_sec=6.0, idle_sleep_threshold_sec=900.0
-    )
+    harness = _T113LifecycleHarness(tmp_path, stream_idle_grace_sec=6.0)
     await harness.start()
     pw, browser, context = await launch_browser()
     try:
@@ -461,12 +450,15 @@ async def test_t113_ac005_ac008_idle_sleep_and_automation_wake_e2e(
     tmp_path: Path,
 ) -> None:
     """Prove idle_sleep source convergence, CDP automation wake, and manual-stop precedence (4404)."""
-    harness = _T113LifecycleHarness(
-        tmp_path, stream_idle_grace_sec=3.0, idle_sleep_threshold_sec=10.0
-    )
+    harness = _T113LifecycleHarness(tmp_path, stream_idle_grace_sec=3.0)
     await harness.start()
     try:
         async with await harness.api_client() as client:
+            settings_resp = await client.patch(
+                "/api/v1/settings",
+                json={"idle_sleep_enabled": True, "idle_sleep_minutes": 1},
+            )
+            settings_resp.raise_for_status()
             create_resp = await client.post(
                 "/api/v1/profiles", json={"name": "T113 IdleSleep", "geoip": False}
             )
@@ -510,7 +502,7 @@ async def test_t113_ac005_ac008_idle_sleep_and_automation_wake_e2e(
         assert throttle_res["restored"]["data"]["targets"] >= 1
         assert throttle_res["restored"]["data"]["active"] is True
 
-        # With zero consumers past idle_sleep_threshold_sec=10s, Supervisor sleeps the instance.
+        # With zero consumers past minimum production idle_sleep_minutes=1 (60s), Supervisor sleeps the instance.
         async def _check_slept() -> dict[str, Any] | None:
             rt = await harness.get_runtime(profile_id)
             st = await _supervisor_state_entry(harness, profile_id)
@@ -527,7 +519,7 @@ async def test_t113_ac005_ac008_idle_sleep_and_automation_wake_e2e(
         st_slept = await poll_until(
             _check_slept,
             lambda st: st is not None,
-            timeout=60.0,
+            timeout=90.0,
             interval=0.5,
             description="idle_sleep convergence and container removal",
         )
@@ -574,4 +566,164 @@ async def test_t113_ac005_ac008_idle_sleep_and_automation_wake_e2e(
                 await asyncio.wait_for(ws.recv(), timeout=10.0)
         assert exc.value.rcvd is not None and exc.value.rcvd.code == 4404
     finally:
+        await harness.cleanup()
+
+
+@pytest.mark.asyncio
+async def test_t119_idle_sleep_settings_and_profile_exemption_e2e(
+    tmp_path: Path,
+) -> None:
+    """Prove UI idle-sleep settings, instant disable_idle_sleep exemption, and Stream/throttling independence."""
+    harness = _T113LifecycleHarness(tmp_path / "t119", stream_idle_grace_sec=3.0)
+    await harness.start()
+    pw, browser, context = await launch_browser()
+    try:
+        page = await context.new_page()
+        await ui_login(page, harness)
+
+        # Configure idle_sleep_minutes=1 via real built frontend SettingsDialog & confirm reload persistence.
+        await page.locator('[data-testid="sidebar-settings-link"]').click()
+        await page.locator('[data-testid="settings-idle-sleep"]').wait_for(state="visible")
+        minutes_input = page.locator('[data-testid="settings-idle-sleep-minutes"]')
+        await minutes_input.fill("1")
+        await page.locator('[data-testid="settings-idle-sleep-save"]').click()
+        await page.locator('[data-testid="settings-idle-sleep-saved"]').wait_for(
+            state="visible"
+        )
+        await page.reload()
+        await page.locator('[data-testid="sidebar-settings-link"]').click()
+        await page.locator('[data-testid="settings-idle-sleep-minutes"]').wait_for(
+            state="visible"
+        )
+        assert await page.locator('[data-testid="settings-idle-sleep-minutes"]').input_value() == "1"
+        await page.keyboard.press("Escape")
+
+        # Create normal + exempt profiles, start both, and toggle disable_idle_sleep=True while running.
+        async with await harness.api_client() as client:
+            r_exempt = await client.post(
+                "/api/v1/profiles",
+                json={"name": "T119 Exempt", "geoip": False, "disable_idle_sleep": False},
+            )
+            r_exempt.raise_for_status()
+            exempt_id = r_exempt.json()["id"]
+
+            r_normal = await client.post(
+                "/api/v1/profiles",
+                json={"name": "T119 Normal", "geoip": False, "disable_idle_sleep": False},
+            )
+            r_normal.raise_for_status()
+            normal_id = r_normal.json()["id"]
+
+            await harness.set_desired_state(exempt_id, "running")
+            await harness.set_desired_state(normal_id, "running")
+
+        rt_exempt_initial = await harness.wait_runtime(
+            exempt_id, desired="running", observed="running"
+        )
+        await harness.wait_runtime(normal_id, desired="running", observed="running")
+
+        async with await harness.api_client() as client:
+            patch_resp = await client.patch(
+                f"/api/v1/profiles/{exempt_id}",
+                json={"disable_idle_sleep": True},
+            )
+            patch_resp.raise_for_status()
+            patched_profile = patch_resp.json()
+            assert patched_profile["disable_idle_sleep"] is True
+            assert patched_profile["current_config_version"] == 1
+
+        rt_exempt_after_patch = await harness.get_runtime(exempt_id)
+        assert rt_exempt_after_patch["config_pending"] is False
+        assert rt_exempt_after_patch["runtime_instance_id"] == rt_exempt_initial["runtime_instance_id"]
+
+        # Open then close Viewer on exempt profile: idle Stream STILL tears down after grace while Browser stays up.
+        await open_session(page, harness, exempt_id)
+        stats = await wait_iframe_stats(page, name="t119 exempt stream", timeout=60.0)
+        assert stats["video"]["framesDecoded"] > 0
+        await page.close()
+        await poll_until(
+            lambda: asyncio.to_thread(harness.container_presence, exempt_id),
+            lambda p: p["browser"] is True and p["stream"] is False,
+            timeout=30.0,
+            interval=0.5,
+            description="exempt profile still tears down idle Stream after grace",
+        )
+        exempt_idle_start = time.monotonic()
+
+        # Wait for the non-exempt sibling to auto-sleep past the 60s threshold.
+        async def _normal_slept() -> dict[str, Any] | None:
+            rt = await harness.get_runtime(normal_id)
+            st = await _supervisor_state_entry(harness, normal_id)
+            if (
+                rt.get("desired_state") == "stopped"
+                and rt.get("observed_state") == "stopped"
+                and st is not None
+                and st.get("desired_state_source") == "idle_sleep"
+                and harness.runtime_containers_gone(normal_id)
+            ):
+                return st
+            return None
+
+        st_normal = await poll_until(
+            _normal_slept,
+            lambda st: st is not None,
+            timeout=90.0,
+            interval=0.5,
+            description="normal sibling idle_sleep convergence",
+        )
+        assert st_normal is not None and st_normal["desired_state_source"] == "idle_sleep"
+
+        # Guarantee exempt_id itself stays zero-consumer idle past >= 65s AFTER Stream teardown (> 60s threshold).
+        remaining_idle = 65.0 - (time.monotonic() - exempt_idle_start)
+        if remaining_idle > 0:
+            await asyncio.sleep(remaining_idle)
+        assert time.monotonic() - exempt_idle_start >= 65.0
+
+        rt_exempt_end = await harness.get_runtime(exempt_id)
+        assert rt_exempt_end["desired_state"] == "running"
+        assert rt_exempt_end["observed_state"] == "running"
+        assert rt_exempt_end["runtime_instance_id"] == rt_exempt_initial["runtime_instance_id"]
+        assert harness.container_presence(exempt_id) == {"browser": True, "stream": False}
+
+        # Verify background CPU throttling still operates on exempt Browser container.
+        b_exempt = harness.browser_container_name(exempt_id)
+        assert b_exempt is not None
+        throttle_script = (
+            "import httpx, json; "
+            "from cbrowser.runtime_agent.socket_root import container_agent_socket_path; "
+            "t = httpx.HTTPTransport(uds=container_agent_socket_path()); "
+            "c = httpx.Client(transport=t, base_url='http://uds', timeout=5.0); "
+            "r1 = c.post('/control', json={'action': 'consumer_state', 'params': {'active': False}}).json(); "
+            "r2 = c.post('/control', json={'action': 'consumer_state', 'params': {'active': True}}).json(); "
+            "print(json.dumps({'frozen': r1, 'restored': r2}))"
+        )
+        throttle_proc = await asyncio.to_thread(
+            subprocess.run,
+            ["docker", "exec", b_exempt, "python3", "-c", throttle_script],
+            capture_output=True,
+            text=True,
+            check=True,
+            timeout=15.0,
+        )
+        throttle_res = json.loads(throttle_proc.stdout.strip())
+        assert throttle_res["frozen"]["status"] == "ok"
+        assert throttle_res["frozen"]["data"]["targets"] >= 1
+        assert throttle_res["frozen"]["data"]["active"] is False
+        assert throttle_res["restored"]["status"] == "ok"
+        assert throttle_res["restored"]["data"]["targets"] >= 1
+        assert throttle_res["restored"]["data"]["active"] is True
+
+        # Verify on-demand Stream recovery under exemption on the untouched Browser instance.
+        page2 = await context.new_page()
+        await open_session(page2, harness, exempt_id)
+        stats2 = await wait_iframe_stats(page2, name="t119 exempt reconnect", timeout=60.0)
+        assert stats2["video"]["framesDecoded"] > 0
+        assert harness.container_presence(exempt_id) == {"browser": True, "stream": True}
+        rt_exempt_reconnect = await harness.get_runtime(exempt_id)
+        assert rt_exempt_reconnect["runtime_instance_id"] == rt_exempt_initial["runtime_instance_id"]
+        await page2.close()
+    finally:
+        await context.close()
+        await browser.close()
+        await pw.stop()
         await harness.cleanup()

@@ -88,6 +88,7 @@ function profile(overrides: Partial<ProfileResponse> = {}): ProfileResponse {
     extension_ids: [],
     set_google_default: true,
     capture_preview: true,
+    disable_idle_sleep: false,
     restore_session: true,
     mute_audio: false,
     notes: null,
@@ -215,6 +216,24 @@ describe("ProfileForm incremental edit submit (t058 A24, AC-001/AC-002)", () => 
 
     await waitFor(() => expect(onSubmit).toHaveBeenCalledTimes(1));
     expect(onSubmit).toHaveBeenCalledWith({ capture_preview: false });
+  });
+
+  it("AC-002 / t119 AC-004: toggling only disable_idle_sleep submits only disable_idle_sleep", async () => {
+    const onSubmit = vi.fn(async () => undefined);
+    renderForm({
+      mode: "edit",
+      initial: profile({ disable_idle_sleep: false }),
+      onSubmit,
+    });
+    await screen.findByTestId("profile-form-name");
+
+    fireEvent.click(
+      screen.getByRole("checkbox", { name: en.formDisableIdleSleep }),
+    );
+    fireEvent.click(screen.getByTestId("profile-form-submit"));
+
+    await waitFor(() => expect(onSubmit).toHaveBeenCalledTimes(1));
+    expect(onSubmit).toHaveBeenCalledWith({ disable_idle_sleep: true });
   });
 
   it("submits an empty diff when nothing changed", async () => {
