@@ -329,6 +329,7 @@ async def create_profile(
         extension_ids=payload.extension_ids,
         set_google_default=payload.set_google_default,
         capture_preview=payload.capture_preview,
+        disable_idle_sleep=payload.disable_idle_sleep,
         restore_session=payload.restore_session,
         mute_audio=payload.mute_audio,
         notes=payload.notes,
@@ -522,6 +523,7 @@ async def update_profile(
     op_id = resolve_operation_id(idempotency_key, x_operation_id, operation_id)
     patch_data = payload.model_dump(exclude_unset=True)
     preview_patch = "capture_preview" in patch_data
+    idle_sleep_patch = "disable_idle_sleep" in patch_data
     try:
         p = await service.update_profile(
             profile_id=profile_id,
@@ -541,6 +543,10 @@ async def update_profile(
         after = await service.get_preview_policy(profile_id)
         if after is not None:
             await _apply_preview_policy(profile_id, after[0], after[1], request, service)
+    if idle_sleep_patch:
+        coordinator = getattr(request.app.state, "coordinator", None)
+        if coordinator is not None:
+            await coordinator.publish_profile_change(profile_id)
     return ProfileResponse.from_domain(p)
 
 

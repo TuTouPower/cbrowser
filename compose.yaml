@@ -176,8 +176,6 @@ services:
       # The release env records the resolved values; rollback adopts the
       # target release's values.
       CBROWSER_STREAM_ON_DEMAND: ${CBROWSER_STREAM_ON_DEMAND:-1}
-      CBROWSER_IDLE_SLEEP: ${CBROWSER_IDLE_SLEEP:-1}
-      CBROWSER_IDLE_SLEEP_THRESHOLD: ${CBROWSER_IDLE_SLEEP_THRESHOLD:-900}
       CBROWSER_STREAM_IDLE_GRACE_SEC: ${CBROWSER_STREAM_IDLE_GRACE_SEC:-30}
       CBROWSER_WAKE_TIMEOUT_SEC: ${CBROWSER_WAKE_TIMEOUT_SEC:-45}
     command: ["--host", "0.0.0.0", "--port", "8005"]

@@ -98,6 +98,7 @@ function toFormValues(initial?: ProfileResponse): ProfileFormValues {
     extension_ids: initial.extension_ids ?? [],
     set_google_default: initial.set_google_default,
     capture_preview: initial.capture_preview,
+    disable_idle_sleep: initial.disable_idle_sleep,
     restore_session: initial.restore_session,
     mute_audio: initial.mute_audio,
     notes: initial.notes ?? null,
@@ -222,6 +223,11 @@ const ADVANCED_BOOL_FIELDS: Array<{
     key: "capture_preview",
     labelKey: "formCapturePreview",
     helpKey: "formCapturePreviewHelp",
+  },
+  {
+    key: "disable_idle_sleep",
+    labelKey: "formDisableIdleSleep",
+    helpKey: "formDisableIdleSleepHelp",
   },
 ];
 

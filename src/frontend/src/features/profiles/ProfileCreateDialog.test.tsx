@@ -81,6 +81,7 @@ function profile(): ProfileResponse {
     extension_ids: [],
     set_google_default: true,
     capture_preview: true,
+    disable_idle_sleep: false,
     restore_session: true,
     mute_audio: false,
     notes: null,
@@ -404,5 +405,28 @@ describe("ProfileCreateDialog", () => {
     );
     await waitFor(() => expect(onOpenChange).toHaveBeenCalledWith(false));
     expect(stub.profiles.create).toHaveBeenCalledTimes(1);
+  });
+
+  it("submits disable_idle_sleep=true from the advanced section when creating a new environment (t119 AC-004)", async () => {
+    const stub = makeStub();
+    const onOpenChange = vi.fn();
+    renderDialog(stub, onOpenChange);
+
+    const dialog = await screen.findByTestId("env-new-dialog");
+    fireEvent.change(within(dialog).getByTestId("profile-form-name"), {
+      target: { value: "Exempt New Env" },
+    });
+    const checkbox = within(within(dialog).getByTestId("profile-form-advanced")).getByRole(
+      "checkbox",
+      { name: /never auto-sleep|不要自动休眠/i },
+    );
+    expect(checkbox).not.toBeChecked();
+    fireEvent.click(checkbox);
+    fireEvent.click(within(dialog).getByTestId("profile-form-submit"));
+
+    await waitFor(() => expect(stub.profiles.create).toHaveBeenCalledTimes(1));
+    const submitted = stub.profiles.create.mock.calls[0]?.[0] as Record<string, unknown>;
+    expect(submitted.disable_idle_sleep).toBe(true);
+    await waitFor(() => expect(onOpenChange).toHaveBeenCalledWith(false));
   });
 });

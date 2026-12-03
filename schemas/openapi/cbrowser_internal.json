@@ -10378,6 +10378,11 @@
             "title": "Capture Preview",
             "default": true
           },
+          "disable_idle_sleep": {
+            "type": "boolean",
+            "title": "Disable Idle Sleep",
+            "default": false
+          },
           "restore_session": {
             "type": "boolean",
             "title": "Restore Session",
@@ -10677,6 +10682,11 @@
             "type": "boolean",
             "title": "Capture Preview",
             "default": true
+          },
+          "disable_idle_sleep": {
+            "type": "boolean",
+            "title": "Disable Idle Sleep",
+            "default": false
           },
           "restore_session": {
             "type": "boolean",
@@ -11041,6 +11051,11 @@
             "type": "boolean",
             "title": "Capture Preview",
             "default": true
+          },
+          "disable_idle_sleep": {
+            "type": "boolean",
+            "title": "Disable Idle Sleep",
+            "default": false
           },
           "restore_session": {
             "type": "boolean",
@@ -11832,6 +11847,17 @@
               }
             ],
             "title": "Capture Preview"
+          },
+          "disable_idle_sleep": {
+            "anyOf": [
+              {
+                "type": "boolean"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Disable Idle Sleep"
           },
           "restore_session": {
             "anyOf": [
@@ -13108,12 +13134,24 @@
             ],
             "title": "Locale",
             "default": "zh"
+          },
+          "idle_sleep_enabled": {
+            "type": "boolean",
+            "title": "Idle Sleep Enabled",
+            "default": true
+          },
+          "idle_sleep_minutes": {
+            "type": "integer",
+            "maximum": 1440.0,
+            "minimum": 1.0,
+            "title": "Idle Sleep Minutes",
+            "default": 15
           }
         },
         "additionalProperties": false,
         "type": "object",
         "title": "UserSettingsResponse",
-        "description": "Server-persisted UI preferences (t074)."
+        "description": "Server-persisted UI and runtime lifecycle preferences (t074, t119)."
       },
       "UserSettingsUpdateRequest": {
         "properties": {
@@ -13147,12 +13185,36 @@
               }
             ],
             "title": "Locale"
+          },
+          "idle_sleep_enabled": {
+            "anyOf": [
+              {
+                "type": "boolean"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Idle Sleep Enabled"
+          },
+          "idle_sleep_minutes": {
+            "anyOf": [
+              {
+                "type": "integer",
+                "maximum": 1440.0,
+                "minimum": 1.0
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Idle Sleep Minutes"
           }
         },
         "additionalProperties": false,
         "type": "object",
         "title": "UserSettingsUpdateRequest",
-        "description": "Partial update; unknown keys are rejected with 422 (t074)."
+        "description": "Partial update; unknown keys or invalid values are rejected with 422 (t074, t119)."
       },
       "ValidationErrorDetail": {
         "properties": {

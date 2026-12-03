@@ -48,6 +48,7 @@ from cbrowser.domain.models import (
     derive_fingerprint_seed,
     generate_fingerprint_seed,
 )
+from cbrowser.shared.state_protocol import IdleSleepPolicy
 from cbrowser.domain.proxy_endpoint import ProxyEndpoint
 from cbrowser.services.egress_probe import EgressProbeRunner
 from cbrowser.services.extension_catalog import (
@@ -468,10 +469,18 @@ class ProfileService:
     async def get_settings(self) -> UserSettingsResponse:
         return await self._repo.get_settings()
 
+    async def get_idle_sleep_policy(self) -> IdleSleepPolicy:
+        return await self._repo.get_idle_sleep_policy()
+
     async def update_settings(
         self, payload: UserSettingsUpdateRequest
     ) -> UserSettingsResponse:
         return await self._repo.update_settings(payload)
+
+    async def update_settings_with_policy(
+        self, payload: UserSettingsUpdateRequest
+    ) -> tuple[UserSettingsResponse, IdleSleepPolicy]:
+        return await self._repo.update_settings_with_policy(payload)
 
     def set_egress_probe_runner(self, runner: EgressProbeRunner | None) -> None:
         """Wire the probe runner after construction (the Supervisor client

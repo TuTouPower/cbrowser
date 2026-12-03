@@ -237,7 +237,7 @@ API 通过 `ExtensionCatalogService`（`services/extension_catalog.py`）与中�
 ### 5.11 消费者感知资源生命周期与按需收敛（t113）
 
 - **唯一消费者感知信号源**：`SupervisorCore` 汇集活跃 Viewer、待接入/鉴权握手需求、CDP 自动化会话与按 Profile 预览订阅形成 `ConsumerInterest`，统一驱动探针、抓拍、按需 Stream、浏览器节流与空闲休眠；消费者状态未知时不触发误休眠或提前销毁，宽限边界新需求重置计时。
-- **「纯浏览器就绪」与按需媒体层**：默认启用 `CBROWSER_STREAM_ON_DEMAND=1`（`CBROWSER_STREAM_IDLE_GRACE_SEC=30`）；零 Viewer 时不启动 Stream 容器（`observed_state=running` 仅要求 Browser + Policy Agent 就绪）。首个合法观看请求经 `request_viewer_media` 触发，并在 `_stream_lock` 下按实例 singleflight 调用 `_replace_stream_only` 拉起 Stream，复用同一 Browser 的 X11/Pulse/IPC 通道；空闲销毁后不误自愈重建，Monitor 重启维持无需求态。
+- **「纯浏览器就绪」与按需媒体层**：默认启用 `CBROWSER_STREAM_ON_DEMAND=1`（`CBROWSER_STREAM_IDLE_GRACE_SEC=30`）；零 Viewer 时不启动 Stream 容器（`observed_state=running` 仅要求 Browser + Policy Agent 就绪）。首个合法观看请求经 `request_viewer_media` 触发，并在 `_stream_lock` 下按实例 singleflight 调用 `_replace_stream_only` 拉起 Stream，复用同一 Browser 的 X11/Pulse/IPC 通道；空闲销毁后不误自愈重建，Monitor 重启维持无需求态。空闲自动休眠策略自 t119 起由控制面系统设置持久化管理并经状态协议实时下发（见下节）。
 - **单进程运行时与可逆 CDP 后台节流**：Browser 容器移除 Node Playwright 驱动，以原生 Python 启动 CloakBrowser 并托管于单进程 `cbrowser.runtime_agent.merged_runtime`（`Xvfb`/`openbox` 独立进程组防 `tini -g` 抢杀 Chrome），保留持久化上下文与 5 秒退出落盘语义；移除 `--disable-dev-shm-usage`，由 Browser 共享 `/dev/shm` 给同 Profile 按需 Stream。无观看且无自动化时 `cdp_proxy` 通过保留节流 session 与 `Browser.setWindowBounds` 最小化窗口控制后台资源与可见性并在消费者到达时恢复。
 - **零 fork 探针、进程内预览校验与资产/容器硬限**：Agent 存活检查完全进程内零 fork，深度自检 60s 低频后台化并汇报 `deep_subsystem_checks`；预览按 Profile 兴趣触发并在进程内经 `_verify_jpeg_bitstream` + Pillow 完整校验（取代 `jpeginfo`），Supervisor 按持久化水位与 `runtime_instance_id` 去重并在 ACK 成功后再推进水位。Policy Agent 拆分独立 `network_policy` 镜像；三类运行时容器均实施可配置 `mem_limit`/`memswap_limit`/`pids_limit` 硬限；GeoIP 使用按文件身份懒加载 mmap 单例，字体采用流式 1 MiB 分块哈希校验，控制面与运行面默认 `MALLOC_ARENA_MAX=2`。
 
@@ -295,3 +295,9 @@ API 通过 `ExtensionCatalogService`（`services/extension_catalog.py`）与中�
 ## 进程级有界资源（t118）
 
 - GeoIP Reader 按文件身份单例，替换后在途查询结束再 close，缓存有界；Native CDP auth/session 状态按终态清理并设容量/TTL 上界；自动与作业探测共享并发预算和排队上界；pending 观测与内部 stop 日志都有持久终态/回收上界。
+
+## 空闲自动休眠全局控制与单环境免休眠同步（t119）
+
+- **单源控制面策略与环境变量退役**：控制面系统设置成为空闲自动休眠的唯一配置来源（`idle_sleep_enabled` 默认 `true`、`idle_sleep_minutes` 默认 `15`、合法整数范围 `1..1440`），持久化于 SQLite `settings` 表键 `runtime.idle_sleep_enabled` / `runtime.idle_sleep_minutes` 与单调修订 `runtime.idle_sleep_revision`；部署配置（`compose.yaml`、`.env.example`、`scripts/deploy.sh`、`shared/runtime_tuning.py`）中退役删除 `CBROWSER_IDLE_SLEEP` 与 `CBROWSER_IDLE_SLEEP_THRESHOLD`。
+- **内部状态协议扩展与围栏**：`StateSnapshot` 与 `StateChangeNotice` 携带可选 `idle_sleep: IdleSleepPolicy(enabled, minutes, revision)`，`SupervisorProfileState` 携带 `disable_idle_sleep: bool = False`。Supervisor 继续严禁直连 SQLite，通过 `SupervisorStateCache` 维护单一实例的 `idle_sleep_policy`（同 `api_epoch` 下按单调 `revision` 防迟到覆盖、跨 epoch 作废重建）。
+- **即时生效、计时重置与边界正交**：Profile 的 `disable_idle_sleep`（默认 `false`）归属 `INSTANT_FIELDS`，更新不生成 `ProfileConfigVersion` 与 `config_pending`，同步推进 `profile_runtimes.state_revision` 并触发 `publish_profile_change`。Supervisor 在全局关闭、单环境 `disable_idle_sleep=True` 或手动停机优先时跳过 `idle_sleep` 自动停机并清空 `_idle_since`（重新恢复受管后从零重新计时），`maybe_idle_sleep` 在写入期望停止前二次复核策略与代数；按需推流空闲拆除（`_stream_idle_since`）与后台渲染降频（`sync_consumer_browser_state`）保持独立运行，不受免休眠或全局关闭开关影响。

@@ -23,8 +23,9 @@ function baseValues(
 }
 
 describe("profile_field_diff (t058 A24)", () => {
-  it("classifies capture_preview as instant, matching the backend", () => {
+  it("classifies capture_preview and disable_idle_sleep as instant, matching the backend", () => {
     expect(classifyProfileField("capture_preview")).toBe("instant");
+    expect(classifyProfileField("disable_idle_sleep")).toBe("instant");
     expect(classifyProfileField("name")).toBe("metadata");
     expect(classifyProfileField("timezone")).toBe("runtime");
     expect(classifyProfileField("allow_extensions")).toBe("runtime");
@@ -68,10 +69,10 @@ describe("profile_field_diff (t058 A24)", () => {
     ).toEqual({ extension_ids: ["a".repeat(64), "b".repeat(64)] });
   });
 
-  it("does not count a metadata-only change as a runtime change", () => {
+  it("does not count a metadata-only or instant disable_idle_sleep change as a runtime change", () => {
     expect(
       hasRuntimeConfigChange(
-        baseValues({ notes: "a note" }),
+        baseValues({ notes: "a note", disable_idle_sleep: true }),
         baseValues(),
       ),
     ).toBe(false);

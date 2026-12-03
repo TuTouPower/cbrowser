@@ -1,7 +1,7 @@
 ---
 slug: runtime_lifecycle
 status: active
-tasks: [t118, baseline, t075, t076, t078, t082, t083, t091, t097, t098, t107, t112, t113, t114, t115, t117]
+tasks: [t119, t118, baseline, t075, t076, t078, t082, t083, t091, t097, t098, t107, t112, t113, t114, t115, t117]
 ---
 # 需求规范：Runtime 生命周期协调
 
@@ -122,7 +122,7 @@ Gateway 与 Supervisor 的双向依赖已删除：端点/Origin、Agent 凭证�
 ## 消费者感知资源生命周期与按需收敛（t113）
 
 - **统一消费者感知模型**：以合法 Viewer 请求/在途握手、活跃 WebRTC consumer、自动化会话（含 UDS 代理与接续中租约）与按 Profile 预览观察者作为唯一消费者信号源，驱动探针、按需媒体、预览抓拍、后台渲染节流与空闲休眠；消费者状态未知时保护性阻止误休眠。
-- **休眠与唤醒边界**：默认启用空闲休眠（`CBROWSER_IDLE_SLEEP=1`，默认阈值 `CBROWSER_IDLE_SLEEP_THRESHOLD=900`）。超时无任何消费者时写入 `desired_state="stopped"` 与 `desired_state_source="idle_sleep"`；合法 Viewer 媒体需求（`request_viewer_media`）或自动化连接请求按新代次写入 `desired_state="running"` 与 `desired_state_source="wake"`；用户手动启停置 `desired_state_source="manual"` 且优先于自动休眠，宽限期新需求到达即重置计时。
+- **休眠与唤醒边界**：空闲自动休眠改由控制面系统设置持久化权威驱动（默认 `idle_sleep_enabled=true`、`idle_sleep_minutes=15`，整数范围 `1..1440` 分钟），连同 `idle_sleep` 策略修订号及单环境「不要自动休眠」开关（`disable_idle_sleep`，默认 `false`）经 `StateSnapshot` / `StateChangeNotice` 实时下发至 Supervisor；原部署环境变量 `CBROWSER_IDLE_SLEEP` 与 `CBROWSER_IDLE_SLEEP_THRESHOLD` 已于 t119 退役删除。全局禁用或单环境豁免仅跳过容器自动停机（并在期间重置 `_idle_since` 空闲计时，恢复受管后从零重新计时），不影响按需推流空闲回收与后台降频。超时无任何消费者时写入 `desired_state="stopped"` 与 `desired_state_source="idle_sleep"`；合法 Viewer 媒体需求（`request_viewer_media`）或自动化连接请求按新代次写入 `desired_state="running"` 与 `desired_state_source="wake"`；用户手动启停置 `desired_state_source="manual"` 且优先于自动休眠，宽限期新需求到达即重置计时。
 - **按需媒体与「纯浏览器就绪」**：默认启用按需媒体（`CBROWSER_STREAM_ON_DEMAND=1`、`CBROWSER_STREAM_IDLE_GRACE_SEC=30`）。Browser + Policy Agent 就绪即构成 `observed_state="running"`，零 Viewer 时不常驻 Stream 容器；首个合法请求在 `_stream_lock` 下按实例 singleflight 触发 `_replace_stream_only` 拉起 Stream，空闲断开超宽限期后拆除 Stream 并回收 UDP mux 端口；空闲销毁不触发稳态自愈拉起，Monitor 重启保持无需求态。
 - **单进程运行时、极简策略镜像与容器硬限**：Browser 容器移除 Node Playwright 驱动，运行器与 UDS Agent 合并为 `cbrowser.runtime_agent.merged_runtime`，探针存活检查零 fork、深度自检 60s 低频后台化；Policy Agent 改用精简 `network_policy` 镜像并按 browser / stream / policy-agent 三角色施加可配置的 `mem_limit`、`memswap_limit`、`pids_limit` 硬限与控制面/运行面 `MALLOC_ARENA_MAX=2`。
 

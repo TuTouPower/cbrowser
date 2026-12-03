@@ -28,6 +28,7 @@ from typing import Any
 
 from cbrowser.shared.state_protocol import (
     MAX_STATE_BATCH,
+    IdleSleepPolicy,
     StateChangeNotice,
     StateSnapshot,
     SupervisorProfileState,
@@ -67,6 +68,7 @@ class SupervisorStateCache:
         self._clock = clock
         self._epoch: str | None = None
         self._entries: dict[str, dict[str, Any]] = {}
+        self._idle_sleep: IdleSleepPolicy | None = None
         self._complete = False
         self._last_contact: float | None = None
         self._last_full_sync: float | None = None
@@ -107,6 +109,11 @@ class SupervisorStateCache:
         clock = self._clock() if now is None else now
         return clock - self._last_contact <= self._authority_window
 
+    @property
+    def idle_sleep_policy(self) -> IdleSleepPolicy | None:
+        """Global idle-sleep policy mirrored from API settings DB (t119)."""
+        return self._idle_sleep
+
     def get(self, profile_id: str) -> dict[str, Any] | None:
         entry = self._entries.get(profile_id)
         return dict(entry) if entry is not None else None
@@ -129,11 +136,17 @@ class SupervisorStateCache:
             # complete view anymore; force a fresh snapshot.
             logger.warning("State notice epoch mismatch; invalidating cache")
             self._complete = False
+            self._idle_sleep = None
             self._epoch = notice.api_epoch
             self._last_full_sync = None
             return
         if self._epoch is None:
             self._epoch = notice.api_epoch
+        if notice.idle_sleep is not None and (
+            self._idle_sleep is None
+            or notice.idle_sleep.revision > self._idle_sleep.revision
+        ):
+            self._idle_sleep = notice.idle_sleep
         for state in notice.states:
             existing = self._entries.get(state.profile_id)
             if (
@@ -181,6 +194,7 @@ class SupervisorStateCache:
         try:
             epoch: str | None = None
             collected: dict[str, dict[str, Any]] = {}
+            snapshot_idle_sleep: IdleSleepPolicy | None = None
             cursor: str | None = None
             while True:
                 batch = await self._fetch(cursor, MAX_STATE_BATCH)
@@ -188,14 +202,24 @@ class SupervisorStateCache:
                     epoch = batch.api_epoch
                 elif batch.api_epoch != epoch:
                     raise ValueError("snapshot epoch changed mid-read")
+                if batch.idle_sleep is not None:
+                    snapshot_idle_sleep = batch.idle_sleep
                 for state in batch.profiles:
                     collected[state.profile_id] = _entry_dict(state)
                 cursor = batch.next_cursor
                 if cursor is None:
                     break
             now = self._clock()
+            epoch_changed = self._epoch is not None and epoch != self._epoch
             self._epoch = epoch
             self._entries = collected
+            if epoch_changed:
+                self._idle_sleep = snapshot_idle_sleep
+            elif snapshot_idle_sleep is not None and (
+                self._idle_sleep is None
+                or snapshot_idle_sleep.revision >= self._idle_sleep.revision
+            ):
+                self._idle_sleep = snapshot_idle_sleep
             self._complete = True
             self._last_contact = now
             self._last_full_sync = now

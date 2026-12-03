@@ -40,6 +40,20 @@ function renderPages(fontSets: FontSetFixture[] = []) {
       getUsedBy: vi.fn(async () => ({ asset_id: "", entries: [] })),
       remove: vi.fn(async () => undefined),
     },
+    settings: {
+      get: vi.fn(async () => ({
+        theme: "dark" as const,
+        locale: "zh" as const,
+        idle_sleep_enabled: true,
+        idle_sleep_minutes: 15,
+      })),
+      update: vi.fn(async () => ({
+        theme: "dark" as const,
+        locale: "zh" as const,
+        idle_sleep_enabled: true,
+        idle_sleep_minutes: 15,
+      })),
+    },
     request: vi.fn(async () => fontSets),
   } as unknown as ApiClient;
   return render(
@@ -228,6 +242,20 @@ describe("settings managed extensions library (t104)", () => {
         getUsedBy: usedByFn,
         remove: removeFn,
       },
+      settings: {
+        get: vi.fn(async () => ({
+          theme: "dark" as const,
+          locale: "zh" as const,
+          idle_sleep_enabled: true,
+          idle_sleep_minutes: 15,
+        })),
+        update: vi.fn(async () => ({
+          theme: "dark" as const,
+          locale: "zh" as const,
+          idle_sleep_enabled: true,
+          idle_sleep_minutes: 15,
+        })),
+      },
     } as unknown as ApiClient;
 
     render(
@@ -265,5 +293,62 @@ describe("settings managed extensions library (t104)", () => {
     expect(await screen.findByTestId("extensions-action-error")).toHaveTextContent(
       "indeterminate_extension_identity",
     );
+  });
+
+  it("renders shared IdleSleepSettingsSection on SettingsPage and saves minutes update (t119 AC-002)", async () => {
+    localStorage.setItem("cbrowser.locale", "zh");
+    const updateFn = vi.fn(async (patch: Record<string, unknown>) => ({
+      theme: "dark" as const,
+      locale: "zh" as const,
+      idle_sleep_enabled: true,
+      idle_sleep_minutes: 15,
+      ...patch,
+    }));
+    const queryClient = new QueryClient({
+      defaultOptions: { queries: { retry: false } },
+    });
+    const client = {
+      health: { check: vi.fn(async () => undefined) },
+      fontSets: {
+        list: vi.fn(async () => ({
+          items: [],
+          default_font_set_id: { windows: null, macos: null },
+        })),
+      },
+      extensions: { list: vi.fn(async () => ({ items: [] })) },
+      settings: {
+        get: vi.fn(async () => ({
+          theme: "dark" as const,
+          locale: "zh" as const,
+          idle_sleep_enabled: true,
+          idle_sleep_minutes: 25,
+        })),
+        update: updateFn,
+      },
+    } as unknown as ApiClient;
+
+    render(
+      <I18nProvider>
+        <ThemeProvider>
+          <QueryClientProvider client={queryClient}>
+            <ApiClientContext.Provider value={client}>
+              <MemoryRouter>
+                <SettingsPage />
+              </MemoryRouter>
+            </ApiClientContext.Provider>
+          </QueryClientProvider>
+        </ThemeProvider>
+      </I18nProvider>,
+    );
+
+    const input = await screen.findByTestId("settings-idle-sleep-minutes");
+    expect(input).toHaveValue(25);
+    fireEvent.change(input, { target: { value: "60" } });
+    fireEvent.click(screen.getByTestId("settings-idle-sleep-save"));
+    await waitFor(() =>
+      expect(updateFn).toHaveBeenCalledWith({ idle_sleep_minutes: 60 }),
+    );
+    expect(await screen.findByTestId("settings-idle-sleep-saved")).toBeInTheDocument();
+    localStorage.clear();
   });
 });

@@ -265,6 +265,7 @@ def _profile_model(**overrides):
         extension_ids="[]",
         set_google_default=True,
         capture_preview=True,
+        disable_idle_sleep=False,
         restore_session=True,
         mute_audio=False,
         notes=None,

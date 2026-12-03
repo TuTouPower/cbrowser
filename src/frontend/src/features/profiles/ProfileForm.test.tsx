@@ -111,6 +111,7 @@ function profile(overrides: Partial<ProfileResponse> = {}): ProfileResponse {
     capture_preview: true,
     restore_session: true,
     mute_audio: false,
+    disable_idle_sleep: false,
     notes: null,
     user_data_dir: "/data/p1",
     sort_order: 0,
@@ -245,6 +246,60 @@ describe("ProfileForm", () => {
     fireEvent.click(screen.getByTestId("profile-form-submit"));
     await waitFor(() => expect(onSubmit).toHaveBeenCalledTimes(2));
     expect(onSubmit.mock.calls[1]?.[0]).toMatchObject({ mute_audio: true });
+  });
+
+  it("exposes never-auto-sleep (disable_idle_sleep) in advanced section with bilingual stream/throttling help, initial echo, and submit (t119 AC-004)", async () => {
+    const onSubmit = vi.fn(async (_payload: unknown) => undefined);
+    const { unmount } = renderForm({ mode: "create", stub: makeStub(), onSubmit });
+    const advanced = screen.getByTestId("profile-form-advanced");
+    expect(advanced).not.toHaveAttribute("open");
+    fireEvent.click(within(advanced).getByText(en.formSectionAdvanced));
+    expect(advanced).toHaveAttribute("open");
+
+    const enCheckbox = within(advanced).getByRole("checkbox", {
+      name: en.formDisableIdleSleep,
+    });
+    expect(enCheckbox).not.toBeChecked();
+    const enHelpTrigger = within(advanced).getByRole("button", {
+      name: en.formShowHelp.replace("{field}", en.formDisableIdleSleep),
+    });
+    fireEvent.focus(enHelpTrigger);
+    const enTip = await screen.findByRole("tooltip");
+    expect(enTip).toHaveTextContent("30s");
+    expect(enTip).toHaveTextContent("background CPU throttling");
+
+    fireEvent.change(screen.getByTestId("profile-form-name"), {
+      target: { value: "StayAwake" },
+    });
+    fireEvent.click(enCheckbox);
+    fireEvent.click(screen.getByTestId("profile-form-submit"));
+    await waitFor(() => expect(onSubmit).toHaveBeenCalledTimes(1));
+    expect(onSubmit.mock.calls[0]?.[0]).toMatchObject({
+      disable_idle_sleep: true,
+    });
+    unmount();
+
+    // Verify Chinese labels, help text (30秒推流回收与后台降频), and edit initial checked echo
+    localStorage.setItem("cbrowser.locale", "zh");
+    renderForm({
+      mode: "edit",
+      initial: profile({ disable_idle_sleep: true }),
+      stub: makeStub(),
+      onSubmit: vi.fn(async () => undefined),
+    });
+    const zhAdvanced = screen.getByTestId("profile-form-advanced");
+    const zhCheckbox = within(zhAdvanced).getByRole("checkbox", {
+      name: zh.formDisableIdleSleep,
+    });
+    expect(zhCheckbox).toBeChecked();
+    const zhHelpTrigger = within(zhAdvanced).getByRole("button", {
+      name: zh.formShowHelp.replace("{field}", zh.formDisableIdleSleep),
+    });
+    fireEvent.focus(zhHelpTrigger);
+    const zhTip = await screen.findByRole("tooltip");
+    expect(zhTip).toHaveTextContent("30 秒无人观看回收画面推流");
+    expect(zhTip).toHaveTextContent("后台 CPU 降频");
+    localStorage.clear();
   });
 
   it("links language to the timezone and allows a manual override", async () => {
@@ -799,6 +854,7 @@ describe("ProfileForm (t077)", () => {
       en.formRestoreSession,
       en.formMuteAudio,
       en.formCapturePreview,
+      en.formDisableIdleSleep,
       en.formAllowExtensions,
     ];
     for (const field of fields) {

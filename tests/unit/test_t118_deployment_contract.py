@@ -23,10 +23,11 @@ from cbrowser.supervisor.port_allocator import PortAllocator
 
 ROOT = Path(__file__).resolve().parents[2]
 
+# t119 retired CBROWSER_IDLE_SLEEP and CBROWSER_IDLE_SLEEP_THRESHOLD from
+# deployment tuning so Settings DB is the single runtime authority; absence
+# is enforced by tests/unit/test_t119_idle_sleep_behavior_and_contracts.py.
 TUNING_ENV = (
     tuning.STREAM_ON_DEMAND_ENV,
-    tuning.IDLE_SLEEP_ENV,
-    tuning.IDLE_SLEEP_THRESHOLD_ENV,
     tuning.STREAM_IDLE_GRACE_ENV,
     tuning.WAKE_TIMEOUT_ENV,
 )
@@ -64,8 +65,6 @@ def test_compose_documents_supervisor_tuning_and_api_wake_timeout() -> None:
 
     expected = {
         tuning.STREAM_ON_DEMAND_ENV: "1",
-        tuning.IDLE_SLEEP_ENV: "1",
-        tuning.IDLE_SLEEP_THRESHOLD_ENV: "900",
         tuning.STREAM_IDLE_GRACE_ENV: "30",
         tuning.WAKE_TIMEOUT_ENV: "45",
     }
@@ -78,8 +77,6 @@ def test_env_example_documents_names_units_and_defaults() -> None:
     text = (ROOT / ".env.example").read_text(encoding="utf-8")
     expected = {
         tuning.STREAM_ON_DEMAND_ENV: "1",
-        tuning.IDLE_SLEEP_ENV: "1",
-        tuning.IDLE_SLEEP_THRESHOLD_ENV: "900",
         tuning.STREAM_IDLE_GRACE_ENV: "30",
         tuning.WAKE_TIMEOUT_ENV: "45",
     }
@@ -93,8 +90,6 @@ def test_release_env_fixes_values_and_rollback_adopts_target_release() -> None:
     text = (ROOT / "scripts" / "deploy.sh").read_text(encoding="utf-8")
     for name, default in (
         (tuning.STREAM_ON_DEMAND_ENV, "1"),
-        (tuning.IDLE_SLEEP_ENV, "1"),
-        (tuning.IDLE_SLEEP_THRESHOLD_ENV, "900"),
         (tuning.STREAM_IDLE_GRACE_ENV, "30"),
         (tuning.WAKE_TIMEOUT_ENV, "45"),
     ):
@@ -122,11 +117,12 @@ def test_explicit_switches_can_disable_media_tuning(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
     monkeypatch.setenv(tuning.STREAM_ON_DEMAND_ENV, "0")
-    monkeypatch.setenv(tuning.IDLE_SLEEP_ENV, "false")
     core = _core(tmp_path)
 
     assert core.stream_on_demand is False
-    assert core.idle_sleep_enabled is False
+    # Global idle auto-sleep toggle is governed by Settings DB (t119),
+    # defaulting to enabled on fresh Supervisor instances.
+    assert core.idle_sleep_enabled is True
 
 
 @pytest.mark.asyncio
@@ -148,8 +144,6 @@ async def test_non_default_values_are_consumed_by_supervisor_and_api(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
     monkeypatch.setenv(tuning.STREAM_ON_DEMAND_ENV, "1")
-    monkeypatch.setenv(tuning.IDLE_SLEEP_ENV, "1")
-    monkeypatch.setenv(tuning.IDLE_SLEEP_THRESHOLD_ENV, "1234")
     monkeypatch.setenv(tuning.STREAM_IDLE_GRACE_ENV, "7.5")
     monkeypatch.setenv(tuning.WAKE_TIMEOUT_ENV, "12.5")
     core = _core(tmp_path)
@@ -157,7 +151,6 @@ async def test_non_default_values_are_consumed_by_supervisor_and_api(
     clock = [100.0]
     monkeypatch.setattr(core_mod.time, "monotonic", lambda: clock[0])
 
-    assert core.idle_sleep_threshold_seconds == 1234.0
     assert core.stream_idle_grace_seconds == 7.5
     assert wake_wait_budget_seconds() == 12.5
     await core.handle_consumer_demand("p1", automation=True)

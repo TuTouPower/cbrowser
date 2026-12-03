@@ -1,6 +1,7 @@
 import { useEffect, useState, type ReactNode } from "react";
 import { useNavigate } from "react-router";
 import {
+  Clock,
   Globe,
   LogOut,
   Network,
@@ -16,6 +17,7 @@ import { useApiClient } from "../../shared/api/client_context";
 import { Banner, Button, Dialog, Select, StatusBadge } from "../../shared/ui";
 import { ExtensionLibrarySection } from "../extensions/ExtensionLibrarySection";
 import { useFontSetsQuery } from "../profiles/useProfilesQuery";
+import { IdleSleepSettingsSection } from "./IdleSleepSettingsSection";
 import { formatFontSetDisplayName } from "./SettingsPage";
 
 function Block({
@@ -200,6 +202,15 @@ export function SettingsDialog({
             </p>
           </div>
         </Block>
+
+        <div className="md:col-span-2">
+          <Block
+            icon={<Clock aria-hidden="true" className="size-(--component-icon-lg-size)" />}
+            title={t("idleSleepTitle")}
+          >
+            <IdleSleepSettingsSection />
+          </Block>
+        </div>
 
         <div className="md:col-span-2">
           <Block

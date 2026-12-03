@@ -11,7 +11,7 @@ from alembic.script import ScriptDirectory
 from cbrowser.adapters.database.migrations import get_alembic_config
 
 REVISION_0017 = "e10400170001"
-REVISION_HEAD = "a11800220001"
+REVISION_HEAD = "a11900230001"
 
 
 def test_migration_0018_drops_expires_at_and_keeps_history(tmp_path: Path) -> None:

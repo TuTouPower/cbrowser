@@ -84,6 +84,20 @@ function renderShell() {
     extensions: {
       list: vi.fn(async () => ({ items: [] })),
     },
+    settings: {
+      get: vi.fn(async () => ({
+        theme: "dark",
+        locale: "zh",
+        idle_sleep_enabled: true,
+        idle_sleep_minutes: 15,
+      })),
+      update: vi.fn(async () => ({
+        theme: "dark",
+        locale: "zh",
+        idle_sleep_enabled: true,
+        idle_sleep_minutes: 15,
+      })),
+    },
   } as unknown as ApiClient;
   const view = render(
     <QueryClientProvider client={queryClient}>

@@ -337,15 +337,18 @@ async def test_t117_zero_viewer_media_network_loss_and_gateway_reattach(
 @pytest.mark.asyncio
 async def test_t117_idle_wake_first_frame_three_samples(tmp_path: Path) -> None:
     """t117 AC-004: three idle_sleep -> Viewer wake cycles stay within 20s median (p189)."""
-    harness = _T113LifecycleHarness(
-        tmp_path / "wake", stream_idle_grace_sec=1.0, idle_sleep_threshold_sec=5.0
-    )
+    harness = _T113LifecycleHarness(tmp_path / "wake", stream_idle_grace_sec=1.0)
     await harness.start()
     pw, browser, context = await launch_browser()
     try:
         page = await context.new_page()
         await ui_login(page, harness)
         async with await harness.api_client() as client:
+            settings_resp = await client.patch(
+                "/api/v1/settings",
+                json={"idle_sleep_enabled": True, "idle_sleep_minutes": 1},
+            )
+            settings_resp.raise_for_status()
             created = await client.post(
                 "/api/v1/profiles",
                 json={"name": "t117 wake samples", "geoip": False},
@@ -362,7 +365,7 @@ async def test_t117_idle_wake_first_frame_three_samples(tmp_path: Path) -> None:
                     harness.runtime_containers_gone, profile_id
                 ),
                 bool,
-                timeout=60.0,
+                timeout=90.0,
                 interval=0.5,
                 description=f"instance sleeps before wake sample {index + 1}",
             )

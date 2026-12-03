@@ -239,6 +239,9 @@ class ProfileModel(Base):
     capture_preview_epoch: Mapped[int] = mapped_column(
         Integer, default=0, nullable=False
     )
+    disable_idle_sleep: Mapped[bool] = mapped_column(
+        Boolean, default=False, server_default="0", nullable=False
+    )
     restore_session: Mapped[bool] = mapped_column(Boolean, default=True, nullable=False)
     mute_audio: Mapped[bool] = mapped_column(
         Boolean, default=False, server_default="0", nullable=False

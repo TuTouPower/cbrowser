@@ -1,6 +1,7 @@
 import { useEffect, useState, type ReactNode } from "react";
 import { useNavigate } from "react-router";
 import {
+  Clock,
   Globe,
   LogOut,
   Network,
@@ -17,6 +18,7 @@ import type { FontSetInfo } from "../../shared/api/types";
 import { Banner, Button, Select, StatusBadge } from "../../shared/ui";
 import { ExtensionLibrarySection } from "../extensions/ExtensionLibrarySection";
 import { useFontSetsQuery } from "../profiles/useProfilesQuery";
+import { IdleSleepSettingsSection } from "./IdleSleepSettingsSection";
 
 function Section({
   icon,
@@ -137,6 +139,13 @@ export function SettingsPage() {
             {t("languageZh")}
           </Button>
         </div>
+      </Section>
+
+      <Section
+        icon={<Clock aria-hidden="true" className="size-(--component-icon-lg-size)" />}
+        title={t("idleSleepTitle")}
+      >
+        <IdleSleepSettingsSection />
       </Section>
 
       <Section

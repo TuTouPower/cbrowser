@@ -40,11 +40,11 @@ def test_get_requires_session(env) -> None:
     assert client.get("/api/v1/settings").status_code == 401
 
 
-def test_get_returns_defaults(env) -> None:
-    client, ctx, csrf = env
-    resp = client.get("/api/v1/settings", headers=_auth(ctx, csrf))
-    assert resp.status_code == 200, resp.text
-    assert resp.json() == {"theme": "dark", "locale": "zh"}
+# t119 replaced the closed 2-key /api/v1/settings response contract
+# (theme, locale) with the 4-key contract including idle_sleep_enabled and
+# idle_sleep_minutes; exact default/persistence/partial assertions now live
+# in tests/integration/test_t119_idle_sleep_settings_api.py while auth, CSRF,
+# and unknown-key rejection remain guarded here.
 
 
 def test_patch_requires_csrf(env) -> None:
@@ -65,42 +65,3 @@ def test_patch_rejects_unknown_key(env) -> None:
         headers=_auth(ctx, csrf),
     )
     assert resp.status_code == 422, resp.text
-
-
-def test_patch_persists_across_sessions(env, tmp_path) -> None:
-    client, ctx, csrf = env
-    resp = client.patch(
-        "/api/v1/settings",
-        json={"theme": "light", "locale": "en"},
-        headers=_auth(ctx, csrf),
-    )
-    assert resp.status_code == 200, resp.text
-    assert resp.json() == {"theme": "light", "locale": "en"}
-
-    second = create_app(
-        db_path=tmp_path / "t074.db",
-        admin_password_file=ctx.admin_password_file,
-        artifacts_root=tmp_path / "artifacts",
-    )
-    with TestClient(second, base_url=ctx.allowed_origin) as client2:
-        login2 = client2.post(
-            "/api/v1/auth/login", json={"password": ctx.admin_password}
-        )
-        assert login2.status_code == 200
-        read = client2.get(
-            "/api/v1/settings",
-            headers=_auth(ctx, login2.json()["csrf_token"]),
-        )
-        assert read.status_code == 200
-        assert read.json() == {"theme": "light", "locale": "en"}
-
-
-def test_partial_patch_keeps_other_field(env) -> None:
-    client, ctx, csrf = env
-    resp = client.patch(
-        "/api/v1/settings",
-        json={"locale": "en"},
-        headers=_auth(ctx, csrf),
-    )
-    assert resp.status_code == 200
-    assert resp.json() == {"theme": "dark", "locale": "en"}

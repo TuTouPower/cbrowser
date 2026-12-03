@@ -43,6 +43,7 @@ MINIMAL_KEYS = {
     "state_revision",
     "intent_generation",
     "desired_state_source",
+    "disable_idle_sleep",
     "preview_captured_at",
 }
 

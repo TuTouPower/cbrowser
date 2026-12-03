@@ -11,7 +11,7 @@
 |**代理**|`Proxy`|可复用的代理连接库条目。录入唯一入口是代理链接（t052，见下）；密码只存于代理库，版本号 `credential_revision` 随密码变更递增；被任一 Profile 引用时删除返回 409 `proxy_in_use`。国家码不再是可写字段，是出口观测的只读派生值。|
 |**代理端点**|`ProxyEndpoint`|代理连接的值对象（t052）：`scheme` / `host` / `port` / `username` + 只写秘密 `password`。端点指纹由 scheme/host/port/username 派生（sha256，不含密码）；密码轮换不改变指纹。|
 |**出口观测**|`ProxyEgressObservation`|一次出口探测的结果（t052，t074 扩展，t105 取消 TTL）：代理、端点指纹、凭据版本、视角（`browser`）、出口 IP、国家码 / 国家名 / 城市、经代理真实网络往返延迟毫秒（`latency_ms`）、来源、状态（`unknown` / `pending` / `ok` / `failed`）、脱敏错误码与观测时间。出口地理与测速结果同属一条快照元组，同生共死；观测只追加历史行，无过期时间。当前有效观测 = 最新一行且端点指纹与凭据版本匹配当前端点；`ok` 另需出口 IP 与国家码。|
-|**用户设置**|`UserSettings`|控制面系统级 UI 偏好（t074）：`theme: Literal["system","light","dark"]`（默认 `dark`）、`locale: Literal["en","zh"]`（默认 `zh`）。持久化于 `settings` 表键 `ui.theme` / `ui.locale`，经 `GET /api/v1/settings` / `PATCH /api/v1/settings` 受会话鉴权与 CSRF 保护读写；清缓存或重新登录后保持。|
+|**用户设置**|`UserSettings`|控制面系统级偏好（t074，t119 扩展）：`theme: Literal["system","light","dark"]`（默认 `dark`）、`locale: Literal["en","zh"]`（默认 `zh`）、`idle_sleep_enabled: bool`（默认 `true`）、`idle_sleep_minutes: int`（默认 `15`，范围 `1..1440`）。持久化于 `settings` 表键 `ui.theme` / `ui.locale` / `runtime.idle_sleep_enabled` / `runtime.idle_sleep_minutes`（含单调修订 `runtime.idle_sleep_revision`），经 `GET /api/v1/settings` / `PATCH /api/v1/settings` 受会话鉴权与 CSRF 保护读写；清缓存或重新登录后保持。|
 |**运行配置版本**|`ProfileConfigVersion`|不可变的运行参数快照。只有运行配置字段值变化才生成新版本，需重启运行时才能生效；配置版本快照只存 `proxy_id` 与 `proxy_credential_revision`，不含密码（t035）。|
 |**期望状态**|`DesiredState`|用户或系统声明的目标运行态（如 `running` 或 `stopped`）。持久化于数据库。|
 |**观测状态**|`ObservedState`|运行时容器与进程的真实观测状态（`stopped` / `starting` / `running` / `stopping` / `error`）。|
@@ -28,6 +28,7 @@
 |**配色方案**|`ProfileConfig.color_scheme`|只允许 `light` / `dark`（默认 `light`）；旧 `null` / `no-preference` 已由迁移 0013 统一映射为 `light`。属运行配置（t075 收敛）；同一值同时派生网页配色偏好与浏览器原生外壳主题（t099）。|
 |**语言**|`ProfileConfig.locale`|Profile 的浏览器语言，封闭枚举 `zh-CN` / `en-US`（新建默认 `en-US`）。属运行配置，变更产生新 `ProfileConfigVersion`，重启后生效（t053）。|
 |**静音启动**|`ProfileConfig.mute_audio`|Profile 的音频静音开关（默认 `False`），开启时注入 `--mute-audio`。属运行配置，变更产生新 `ProfileConfigVersion`（t103，替代 `--mute-audio` 启动参数）。|
+|**不要自动休眠**|`ProfileConfig.disable_idle_sleep`|单环境免休眠开关（默认 `False`，t119）。开启后即使全局启用空闲自动休眠且当前无连接也不会自动停止该环境。属 `INSTANT_FIELDS` 即时策略，修改不生成 `ProfileConfigVersion` 或 `config_pending`，保存后通过 `state_revision` 与状态通知即时生效无需重启。|
 |**时区**|`ProfileConfig.timezone`|Profile 的时区，合法 IANA 时区名或 null（null 表示自动、随出口 IP）；非法时区在写入边界 422 拒绝。时区只决定语言联动的输入，不直接决定浏览器时区以外的行为（t053）。|
 
 ## 状态转换规则
@@ -55,7 +56,7 @@
 
 - **引用代替内嵌**：Profile 通过 `group_id` / `proxy_id` 引用分组库与代理库；引用不存在的分组或代理在写入边界被拒绝。业务 Tag 与 `ProfileConfig.proxy` 内嵌字段已移除（AC-012）。
 - **引用校验是字段级 422（t056 A28）**：创建或更新 Profile 时引用不存在的分组 / 代理，返回 422 `validation_error`，`details` 列出每个缺失字段的 `loc` / `msg` / `type`（两个字段同时缺失时一次报出两个）；PATCH 只校验请求中出现的引用键，显式 null 清除引用不查库。分组重排（`POST /groups/reorder`）必须提交全集：缺失、未知或重复 id 一律 422。
-- **配置版本三分**：修改分为「元数据」（`name` / `notes` / `sort_order` / `group_id`，即时生效且不生成新版本）、「即时策略」（`capture_preview`，不生成新版本）、「运行配置」（其余字段；值变化才生成新版本，运行中产生待应用版本）。提交与当前值相同的运行配置也不生成。
+- **配置版本三分**：修改分为「元数据」（`name` / `notes` / `sort_order` / `group_id`，即时生效且不生成新版本）、「即时策略」（`capture_preview`、`disable_idle_sleep`，不生成新版本也不产生 `config_pending`；其中 `disable_idle_sleep` 同步递增运行态 `state_revision` 并通知 Supervisor）、「运行配置」（其余字段；值变化才生成新版本，运行中产生待应用版本）。提交与当前值相同的运行配置也不生成。
 - **代理连接变更的联动（t056 A17 修订）**：`update_proxy` 改连接字段（scheme/host/port/username/password）时，在同一事务内只为**当前配置**引用它的 Profile 生成新版本并广播 SSE；只改 name/region/notes 不生成。仅被运行中绑定版本引用（当前配置已改绑他处）的 Profile 不生成新版本，只收到运行事件。快照中的 `proxy_credential_revision` 与代理库 `credential_revision` 对齐，Runner 据此判定凭据是否变更并失败封闭 `proxy_credentials_changed`。**冻结修订取实际引用者**：绑定快照冻结的修订号取该快照实际引用的代理的当前修订，不是被改代理的修订；凭据变更后旧绑定版本重启仍按冻结修订校验、失败封闭，应用新版本后启动成功。
 
 ## 集合查询与代理引用并集（t076）
@@ -105,8 +106,8 @@
 
 ## 用户设置（t074）
 
-- **系统级 UI 偏好**：`UserSettingsResponse` 含 `theme: Literal["system","light","dark"]`（默认 `dark`）与 `locale: Literal["en","zh"]`（默认 `zh`）；`UserSettingsUpdateRequest` 用 `ConfigDict(extra="forbid")`，未知键在 DTO 边界 422。二者与 Profile 的 `color_scheme` / `ProfileConfig.locale`（浏览器语言 `zh-CN` / `en-US`）互不影响，分属控制面 UI 与运行环境配置。
-- **持久化与读写**：控制面 `settings` 表键 `ui.theme` / `ui.locale`，`repository.get_settings()` / `update_settings()` 以 `BEGIN IMMEDIATE` 单写者事务读写；`GET /api/v1/settings` 需会话鉴权、`PATCH /api/v1/settings` 还需 `require_csrf_and_origin`。清缓存或重新登录后仍保持。
+- **系统级设置与空闲策略**：`UserSettingsResponse` 含 `theme: Literal["system","light","dark"]`（默认 `dark`）、`locale: Literal["en","zh"]`（默认 `zh`）、`idle_sleep_enabled: bool`（默认 `true`）与 `idle_sleep_minutes: int`（默认 `15`，范围 `1..1440`）；`UserSettingsUpdateRequest` 使用 `ConfigDict(extra="forbid")` 与严格数值/布尔校验（拒绝 `true`/`false` 充当整数及越界/小数/未知键），非法输入 422 `ErrorResponse`。UI 主题/语言与 Profile 的 `color_scheme` / `ProfileConfig.locale` 互不影响；空闲休眠开关与等待分钟数作用于全局自动休眠策略，优先级低于单环境的 `disable_idle_sleep`。
+- **持久化与读写**：控制面 `settings` 表键 `ui.theme` / `ui.locale` / `runtime.idle_sleep_enabled` / `runtime.idle_sleep_minutes` 与单调修订 `runtime.idle_sleep_revision`，`repository.get_settings()` / `update_settings_with_policy()` 以 `BEGIN IMMEDIATE` 单写者事务读写并推送 `StateChangeNotice(idle_sleep=...)`；`GET /api/v1/settings` 需会话鉴权、`PATCH /api/v1/settings` 还需 `require_csrf_and_origin`。清缓存或重新登录后仍保持。
 - **前端同步边界**：`SettingsSync` 在 `AppProviders` 内、`I18nProvider` / `ThemeProvider` 之外，负责登录后 hydrate 与后续变更写服务端；两个 provider 不依赖 auth 与 API client，未登录页只读写本地 `localStorage` 镜像，不发 401 请求。
 
 ## 显示编号必填（t056 A21）
@@ -138,7 +139,7 @@
 ## 状态同步围栏与最小协调字段（t083）
 
 - **state_revision**：`profile_runtimes.state_revision` 为每 Profile 单调修订，ORM `before_update` 事件在任意运行时行更新时统一自增（迁移 0013），是 Supervisor 状态同步的版本围栏；与 API 进程 `api_epoch`（进程启动生成、随每份快照与通知携带）共同决定一份状态是否可信：跨 epoch 不比 revision、未完整读完的快照不是权威、迟到通知按 revision 丢弃。
-- **最小协调字段**：跨 API→Supervisor 的协调只允许 `SupervisorProfileState` 的字段集（意愿、绑定实例/配置版本、终态事件、重试/封锁、display_number、修订与更新时间）；字体覆盖、transport、search-defaults、control 与 UI 投影永不进入协调协议，观测新鲜度由缓存权威窗口（40 秒）与「未确认标未知」表达，读取路径不因观测缺失改写意愿。
+- **最小协调字段**：跨 API→Supervisor 的协调只允许 `SupervisorProfileState` 的字段集（意愿、绑定实例/配置版本、终态事件、重试/封锁、`display_number`、`disable_idle_sleep`、修订与更新时间）以及顶层全局策略 `idle_sleep: IdleSleepPolicy | None`（t119）；字体覆盖、transport、search-defaults、control 与 UI 投影永不进入协调协议，观测新鲜度由缓存权威窗口（40 秒）与「未确认标未知」表达，读取路径不因观测缺失改写意愿。
 
 ## 包装配置快照身份迁移与补偿（t089）
 

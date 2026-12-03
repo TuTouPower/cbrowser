@@ -38,6 +38,16 @@ MAX_STATE_BATCH = 200
 API_EPOCH = uuid.uuid4().hex
 
 
+class IdleSleepPolicy(BaseModel):
+    """Global idle-sleep policy synced from API settings (t119)."""
+
+    model_config = ConfigDict(extra="forbid")
+
+    enabled: bool = True
+    minutes: int = Field(default=15, ge=1, le=1440)
+    revision: int = Field(default=0, ge=0)
+
+
 class SupervisorProfileState(BaseModel):
     """One Profile's minimal coordination state."""
 
@@ -63,6 +73,8 @@ class SupervisorProfileState(BaseModel):
     preview_captured_at: str | None = None
     # t113 AC-005: authoritative origin of current desired_state intent.
     desired_state_source: str = "manual"
+    # t119: per-profile instant exemption from global idle auto-sleep.
+    disable_idle_sleep: bool = False
 
 
 class StateSnapshot(BaseModel):
@@ -72,6 +84,7 @@ class StateSnapshot(BaseModel):
 
     api_epoch: str
     profiles: list[SupervisorProfileState]
+    idle_sleep: IdleSleepPolicy | None = None
     # Keyset cursor for the next batch; None marks the final batch.
     next_cursor: str | None = None
 
@@ -81,8 +94,9 @@ class StateChangeNotice(BaseModel):
 
     Carries the full minimal state of each changed Profile (fenced by
     ``state_revision``) plus the ids of Profiles removed since the
-    previous notice.  Delivery is best-effort: the 30-second snapshot
-    fallback realigns anything a lost notice missed.
+    previous notice and any updated global idle-sleep policy.
+    Delivery is best-effort: the 30-second snapshot fallback realigns
+    anything a lost notice missed.
     """
 
     model_config = ConfigDict(extra="forbid")
@@ -90,4 +104,5 @@ class StateChangeNotice(BaseModel):
     api_epoch: str
     states: list[SupervisorProfileState] = Field(default_factory=list)
     removed: list[str] = Field(default_factory=list)
+    idle_sleep: IdleSleepPolicy | None = None
 

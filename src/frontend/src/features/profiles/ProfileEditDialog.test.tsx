@@ -71,6 +71,7 @@ function profile(): ProfileResponse {
     extension_ids: [],
     set_google_default: true,
     capture_preview: true,
+    disable_idle_sleep: false,
     restore_session: true,
     mute_audio: false,
     notes: null,
@@ -192,5 +193,79 @@ describe("ProfileEditDialog", () => {
     await waitFor(() =>
       expect(screen.queryByTestId("env-edit-error")).toBeNull(),
     );
+  });
+
+  it("submits only disable_idle_sleep on toggle and echoes saved state when reopened (t119 AC-004)", async () => {
+    const saved = { ...profile(), disable_idle_sleep: true };
+    const stub = makeStub(async () => saved);
+    const onOpenChange = vi.fn();
+    const view = renderDialog(stub, onOpenChange);
+
+    const dialog = await screen.findByTestId("env-edit-dialog");
+    const checkbox = within(within(dialog).getByTestId("profile-form-advanced")).getByRole(
+      "checkbox",
+      { name: /never auto-sleep|不要自动休眠/i },
+    );
+    expect(checkbox).not.toBeChecked();
+    fireEvent.click(checkbox);
+    fireEvent.click(within(dialog).getByTestId("profile-form-submit"));
+
+    await waitFor(() => expect(stub.profiles.update).toHaveBeenCalledTimes(1));
+    expect(stub.profiles.update.mock.calls[0]?.[1]).toEqual({ disable_idle_sleep: true });
+    await waitFor(() => expect(onOpenChange).toHaveBeenCalledWith(false));
+
+    // Close and reopen dialog with updated profile and verify checked state echoes
+    const queryClient = new QueryClient({
+      defaultOptions: { queries: { retry: false }, mutations: { retry: false } },
+    });
+    view.rerender(
+      <QueryClientProvider client={queryClient}>
+        <I18nProvider>
+          <ThemeProvider>
+            <ToastProvider>
+              <ApiClientContext.Provider value={stub}>
+                <MemoryRouter>
+                  <ProfileEditDialog
+                    open={false}
+                    profile={saved}
+                    onOpenChange={onOpenChange}
+                  />
+                </MemoryRouter>
+              </ApiClientContext.Provider>
+            </ToastProvider>
+          </ThemeProvider>
+        </I18nProvider>
+      </QueryClientProvider>,
+    );
+    await waitFor(() =>
+      expect(screen.queryByTestId("env-edit-dialog")).toBeNull(),
+    );
+
+    view.rerender(
+      <QueryClientProvider client={queryClient}>
+        <I18nProvider>
+          <ThemeProvider>
+            <ToastProvider>
+              <ApiClientContext.Provider value={stub}>
+                <MemoryRouter>
+                  <ProfileEditDialog
+                    open={true}
+                    profile={saved}
+                    onOpenChange={onOpenChange}
+                  />
+                </MemoryRouter>
+              </ApiClientContext.Provider>
+            </ToastProvider>
+          </ThemeProvider>
+        </I18nProvider>
+      </QueryClientProvider>,
+    );
+    const reopened = await screen.findByTestId("env-edit-dialog");
+    expect(
+      within(within(reopened).getByTestId("profile-form-advanced")).getByRole(
+        "checkbox",
+        { name: /never auto-sleep|不要自动休眠/i },
+      ),
+    ).toBeChecked();
   });
 });

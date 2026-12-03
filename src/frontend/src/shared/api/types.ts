@@ -64,6 +64,7 @@ export const DEFAULT_PROFILE_CREATE_VALUES: Omit<ProfileCreateRequest, "name"> =
   clipboard_sync: true,
   set_google_default: true,
   capture_preview: true,
+  disable_idle_sleep: false,
   restore_session: true,
   mute_audio: false,
   sort_order: 0,

@@ -44,9 +44,6 @@ from cbrowser.domain.models import (
 from cbrowser.shared.endpoints import DEFAULT_GATEWAY_PORT, GatewayEndpoint
 from cbrowser.shared.profile_locks import ProfileLockRegistry
 from cbrowser.shared.runtime_tuning import (
-    IDLE_SLEEP_DEFAULT,
-    IDLE_SLEEP_ENV,
-    IDLE_SLEEP_THRESHOLD_ENV,
     IDLE_SLEEP_THRESHOLD_SEC_DEFAULT,
     STREAM_IDLE_GRACE_ENV,
     STREAM_IDLE_GRACE_SEC_DEFAULT,
@@ -292,6 +289,7 @@ class SupervisorCore:
         gateway_port: int | None = None,
         stream_on_demand: bool | None = None,
         idle_sleep_enabled: bool | None = None,
+        idle_sleep_threshold_seconds: float | None = None,
         stop_journal_per_profile_limit: int | None = None,
         stop_journal_global_limit: int | None = None,
     ):
@@ -345,12 +343,12 @@ class SupervisorCore:
             else env_flag(STREAM_ON_DEMAND_ENV, STREAM_ON_DEMAND_DEFAULT)
         )
         self.idle_sleep_enabled = (
-            idle_sleep_enabled
-            if idle_sleep_enabled is not None
-            else env_flag(IDLE_SLEEP_ENV, IDLE_SLEEP_DEFAULT)
+            True if idle_sleep_enabled is None else idle_sleep_enabled
         )
-        self.idle_sleep_threshold_seconds = env_seconds(
-            IDLE_SLEEP_THRESHOLD_ENV, IDLE_SLEEP_THRESHOLD_SEC_DEFAULT
+        self.idle_sleep_threshold_seconds = (
+            IDLE_SLEEP_THRESHOLD_SEC_DEFAULT
+            if idle_sleep_threshold_seconds is None
+            else idle_sleep_threshold_seconds
         )
         self.stream_idle_grace_seconds = env_seconds(
             STREAM_IDLE_GRACE_ENV, STREAM_IDLE_GRACE_SEC_DEFAULT
@@ -2001,34 +1999,7 @@ class SupervisorCore:
                 # is never reported as a container exit.
 
             if desired == "stopped":
-                if (
-                    desired_source == "idle_sleep"
-                    and self.get_consumer_interest(pid).has_consumer
-                ):
-                    # A late consumer arrived while the sleep PATCH was in
-                    # flight (or compensation failed). Never tear down a
-                    # Browser that now has a lawful consumer; wake it first.
-                    logger.info(
-                        "Idle-sleep stop cancelled by consumer: profile=%s",
-                        pid,
-                    )
-                    await self.handle_consumer_demand(pid, active=True)
-                    return
-                logger.info(
-                    "Stopping sandbox for stopped intent: profile=%s",
-                    pid,
-                )
-                if pid not in self._sessions:
-                    self._sessions[pid] = ActiveSession(
-                        pid,
-                        b_inst,
-                        rt.get("config_version", 1),
-                        0,
-                        b_c["id"],
-                        s_c["id"] if s_c is not None else None,
-                        desired_state="stopped",
-                    )
-                await self.stop_profile(pid)
+                await self._reconcile_stopped_intent(pid, rt, b_c, s_c, b_inst)
             else:
                 # The per-container gate protects Browser. Stream is
                 # guarded by the media bridge ACL before startup or adoption.
@@ -2979,6 +2950,76 @@ class SupervisorCore:
             logger.info("Tore down idle Stream container: profile=%s", profile_id)
             return True
 
+    async def _send_wake_intent(
+        self, profile_id: str, expected_generation: int | None
+    ) -> None:
+        headers = dict(
+            self._auth_headers(),
+            **{"X-Cbrowser-Intent-Source": "wake"},
+        )
+        if isinstance(expected_generation, int):
+            headers["X-Cbrowser-Expected-Intent-Generation"] = str(
+                expected_generation
+            )
+        try:
+            resp = await self.api.patch(
+                f"/api/v1/internal/supervisor/profiles/{quote(profile_id, safe='')}/runtime/desired-state",
+                headers=headers,
+                json={"desired_state": "running"},
+            )
+            if resp.status_code in (200, 202):
+                self.state_cache.note_local_write()
+                self._scan_requested = True
+        except Exception as exc:  # noqa: BLE001
+            logger.warning(
+                "Idle sleep wake failed: profile=%s error_type=%s",
+                profile_id,
+                type(exc).__name__,
+            )
+
+    async def _reconcile_stopped_intent(
+        self,
+        pid: str,
+        rt: dict[str, Any],
+        b_c: dict[str, Any],
+        s_c: dict[str, Any] | None,
+        b_inst: str,
+    ) -> None:
+        desired_source = rt.get("desired_state_source", "manual")
+        if desired_source == "idle_sleep":
+            if self.get_consumer_interest(pid).has_consumer:
+                # A late consumer arrived while the sleep PATCH was in
+                # flight (or compensation failed). Never tear down a
+                # Browser that now has a lawful consumer; wake it first.
+                logger.info(
+                    "Idle-sleep stop cancelled by consumer: profile=%s",
+                    pid,
+                )
+                await self.handle_consumer_demand(pid, active=True)
+                return
+            global_enabled, profile_exempt, _ = self._resolved_idle_sleep_policy(
+                pid, rt
+            )
+            if not global_enabled or profile_exempt:
+                logger.info(
+                    "Idle-sleep stop cancelled by policy exemption: profile=%s",
+                    pid,
+                )
+                await self._send_wake_intent(pid, rt.get("intent_generation"))
+                return
+        logger.info("Stopping sandbox for stopped intent: profile=%s", pid)
+        if pid not in self._sessions:
+            self._sessions[pid] = ActiveSession(
+                pid,
+                b_inst,
+                rt.get("config_version", 1),
+                0,
+                b_c["id"],
+                s_c["id"] if s_c is not None else None,
+                desired_state="stopped",
+            )
+        await self.stop_profile(pid)
+
     async def handle_consumer_demand(
         self,
         profile_id: str,
@@ -3029,28 +3070,7 @@ class SupervisorCore:
                         "waking": False,
                     }
             if active and desired == "stopped" and source == "idle_sleep" and should_wake(interest):
-                headers = dict(
-                    self._auth_headers(),
-                    **{"X-Cbrowser-Intent-Source": "wake"},
-                )
-                gen = entry.get("intent_generation")
-                if isinstance(gen, int):
-                    headers["X-Cbrowser-Expected-Intent-Generation"] = str(gen)
-                try:
-                    resp = await self.api.patch(
-                        f"/api/v1/internal/supervisor/profiles/{quote(profile_id, safe='')}/runtime/desired-state",
-                        headers=headers,
-                        json={"desired_state": "running"},
-                    )
-                    if resp.status_code in (200, 202):
-                        self.state_cache.note_local_write()
-                        self._scan_requested = True
-                except Exception as exc:  # noqa: BLE001
-                    logger.warning(
-                        "Idle sleep wake failed: profile=%s error_type=%s",
-                        profile_id,
-                        type(exc).__name__,
-                    )
+                await self._send_wake_intent(profile_id, entry.get("intent_generation"))
                 return {
                     "profile_id": profile_id,
                     "stream_requested": bool(viewer_handshake),
@@ -3083,27 +3103,35 @@ class SupervisorCore:
             "waking": False,
         }
 
-    async def maybe_idle_sleep(
+    def _resolved_idle_sleep_policy(
+        self, profile_id: str, cached: dict[str, Any] | None = None
+    ) -> tuple[bool, bool, float]:
+        """Return (global_enabled, profile_exempt, threshold_seconds) (t119)."""
+        policy = self.state_cache.idle_sleep_policy
+        if policy is not None:
+            global_enabled = policy.enabled
+            threshold_seconds = float(policy.minutes) * 60.0
+        else:
+            global_enabled = self.idle_sleep_enabled
+            threshold_seconds = self.idle_sleep_threshold_seconds
+        entry = cached if cached is not None else self.state_cache.get(profile_id)
+        profile_exempt = (
+            bool(entry.get("disable_idle_sleep", False))
+            if entry is not None
+            else False
+        )
+        return global_enabled, profile_exempt, threshold_seconds
+
+    def _eligible_idle_sleep_generation(
         self,
         profile_id: str,
         idle_seconds: float,
-        *,
-        manually_stopped: bool | None = None,
-    ) -> bool:
-        """t113 AC-005: converge an idle profile to stopped when safe.
-
-        Uses the single consumer-interest source; unknown signals and manual
-        stop/start priority never trigger sleep. Writes a new desired-state
-        intent with ``idle_sleep`` source and fences against concurrent manual
-        intent writes.
-        """
+        manually_stopped: bool | None,
+    ) -> int | None:
         from cbrowser.supervisor.consumer_interest import should_idle_sleep
 
-        if not self.idle_sleep_enabled:
-            return False
-        session = self._sessions.get(profile_id)
-        if session is None:
-            return False
+        if self._sessions.get(profile_id) is None:
+            return None
         cached = (
             self.state_cache.get(profile_id)
             if self.state_cache.authoritative()
@@ -3111,43 +3139,121 @@ class SupervisorCore:
         )
         # Sleeping without an authoritative current generation is a guess;
         # wait for the state cache/snapshot instead of racing a manual write.
-        if cached is None:
-            return False
+        if cached is None or cached.get("desired_state") == "stopped":
+            return None
+        gen = cached.get("intent_generation")
+        if not isinstance(gen, int):
+            return None
+        global_enabled, profile_exempt, threshold_seconds = (
+            self._resolved_idle_sleep_policy(profile_id, cached)
+        )
+        if not global_enabled or profile_exempt:
+            return None
         is_manual = (
             manually_stopped
             if manually_stopped is not None
             else (profile_id in self._manual_stopped_profiles)
         )
-        expected_generation: int | None = None
-        if cached.get("desired_state") == "stopped":
-            if cached.get("desired_state_source", "manual") == "manual":
-                is_manual = True
-            return False
-        gen = cached.get("intent_generation")
-        if not isinstance(gen, int):
-            return False
-        expected_generation = gen
         interest = self.get_consumer_interest(profile_id)
         if not should_idle_sleep(
             interest,
             idle_seconds=idle_seconds,
-            threshold_seconds=self.idle_sleep_threshold_seconds,
+            threshold_seconds=threshold_seconds,
             manually_stopped=is_manual,
         ):
-            return False
-        # Late-event/grace-boundary re-check before network RPC.
+            return None
+        latest_enabled, latest_exempt, _ = self._resolved_idle_sleep_policy(
+            profile_id, self.state_cache.get(profile_id)
+        )
+        if not latest_enabled or latest_exempt:
+            return None
         if self.get_consumer_interest(profile_id).has_consumer:
+            return None
+        return gen
+
+    @staticmethod
+    def _extract_response_generation(response: Any) -> int | None:
+        headers = getattr(response, "headers", None)
+        raw_generation = (
+            headers.get("X-Cbrowser-Intent-Generation")
+            if headers is not None
+            else None
+        )
+        if raw_generation is not None:
+            try:
+                return int(raw_generation)
+            except (TypeError, ValueError):
+                pass
+        decoder = getattr(response, "json", None)
+        if callable(decoder):
+            try:
+                body = decoder()
+            except ValueError:
+                body = None
+            if isinstance(body, dict) and isinstance(
+                body.get("intent_generation"), int
+            ):
+                return body["intent_generation"]
+        return None
+
+    async def _compensate_idle_sleep_if_consumer_arrived(
+        self, profile_id: str, response: Any
+    ) -> bool:
+        if not self.get_consumer_interest(profile_id).has_consumer:
             return False
-        decision_at = time.time()
+        wake_headers = dict(
+            self._auth_headers(),
+            **{"X-Cbrowser-Intent-Source": "wake"},
+        )
+        generation = self._extract_response_generation(response)
+        if generation is not None:
+            wake_headers["X-Cbrowser-Expected-Intent-Generation"] = str(generation)
+        try:
+            wake = await self.api.patch(
+                f"/api/v1/internal/supervisor/profiles/{quote(profile_id, safe='')}/runtime/desired-state",
+                headers=wake_headers,
+                json={"desired_state": "running"},
+            )
+            wake.raise_for_status()
+            self.state_cache.note_local_write()
+            self._scan_requested = True
+        except Exception as exc:  # noqa: BLE001 - compensation is best-effort; scanner retries
+            logger.warning(
+                "Idle sleep compensation wake failed: profile=%s error_type=%s",
+                profile_id,
+                type(exc).__name__,
+            )
+        logger.info("Idle sleep cancelled by late consumer: profile=%s", profile_id)
+        return True
+
+    async def maybe_idle_sleep(
+        self,
+        profile_id: str,
+        idle_seconds: float,
+        *,
+        manually_stopped: bool | None = None,
+    ) -> bool:
+        """t113 AC-005 / t119: converge an idle profile to stopped when safe.
+
+        Uses the single consumer-interest source plus authoritative global
+        and per-profile idle-sleep settings; unknown signals, manual
+        stop/start priority, disabled global setting, or per-profile
+        exemption never trigger sleep. Writes a new desired-state intent with
+        ``idle_sleep`` source and fences against concurrent manual writes.
+        """
+        expected_generation = self._eligible_idle_sleep_generation(
+            profile_id, idle_seconds, manually_stopped
+        )
+        if expected_generation is None:
+            return False
         headers = dict(
             self._auth_headers(),
             **{
                 "X-Cbrowser-Intent-Source": "idle_sleep",
-                "X-Cbrowser-Idle-Decision-At": f"{decision_at:.6f}",
+                "X-Cbrowser-Idle-Decision-At": f"{time.time():.6f}",
+                "X-Cbrowser-Expected-Intent-Generation": str(expected_generation),
             },
         )
-        if expected_generation is not None:
-            headers["X-Cbrowser-Expected-Intent-Generation"] = str(expected_generation)
         response = await self.api.patch(
             f"/api/v1/internal/supervisor/profiles/{quote(profile_id, safe='')}/runtime/desired-state",
             headers=headers,
@@ -3158,57 +3264,10 @@ class SupervisorCore:
         # The PATCH round-trip is not atomic with consumer arrival. If a
         # lawful consumer landed while it was in flight, compensate with a
         # wake intent before the scanner tears down the already-handshaking
-        # Viewer. Exact generation is used when the API echoes it.
-        if self.get_consumer_interest(profile_id).has_consumer:
-            wake_headers = dict(
-                self._auth_headers(),
-                **{"X-Cbrowser-Intent-Source": "wake"},
-            )
-            generation = None
-            headers = getattr(response, "headers", None)
-            raw_generation = (
-                headers.get("X-Cbrowser-Intent-Generation")
-                if headers is not None
-                else None
-            )
-            if raw_generation is not None:
-                try:
-                    generation = int(raw_generation)
-                except (TypeError, ValueError):
-                    generation = None
-            if generation is None:
-                decoder = getattr(response, "json", None)
-                if callable(decoder):
-                    try:
-                        body = decoder()
-                    except ValueError:
-                        body = None
-                    if isinstance(body, dict) and isinstance(
-                        body.get("intent_generation"), int
-                    ):
-                        generation = body["intent_generation"]
-            if generation is not None:
-                wake_headers["X-Cbrowser-Expected-Intent-Generation"] = str(
-                    generation
-                )
-            try:
-                wake = await self.api.patch(
-                    f"/api/v1/internal/supervisor/profiles/{quote(profile_id, safe='')}/runtime/desired-state",
-                    headers=wake_headers,
-                    json={"desired_state": "running"},
-                )
-                wake.raise_for_status()
-                self.state_cache.note_local_write()
-                self._scan_requested = True
-            except Exception as exc:  # noqa: BLE001 - compensation is best-effort; scanner retries
-                logger.warning(
-                    "Idle sleep compensation wake failed: profile=%s error_type=%s",
-                    profile_id,
-                    type(exc).__name__,
-                )
-            logger.info(
-                "Idle sleep cancelled by late consumer: profile=%s", profile_id
-            )
+        # Viewer.
+        if await self._compensate_idle_sleep_if_consumer_arrived(
+            profile_id, response
+        ):
             return False
         logger.info("Idle sleep intent written for profile=%s", profile_id)
         return True
@@ -4513,6 +4572,89 @@ class SupervisorCore:
             updates["handshaking"] = handshaking
         self.update_consumer_interest(profile_id, **updates)
 
+    async def _expire_preview_interest_if_due(self, profile_id: str) -> None:
+        preview_deadline = self._preview_interest_expiry.get(profile_id)
+        if preview_deadline is not None and time.monotonic() >= preview_deadline:
+            self._preview_interest_expiry.pop(profile_id, None)
+            await self.set_preview_interest(profile_id, False)
+
+    def _reap_expired_automation_demand(self, profile_id: str) -> None:
+        demand_until = getattr(self, "_automation_demand_until", None)
+        if not isinstance(demand_until, dict) or profile_id not in demand_until:
+            return
+        if self._cdp_tunnel_counts.get(profile_id, 0) > 0:
+            demand_until.pop(profile_id, None)
+        elif time.monotonic() >= demand_until[profile_id]:
+            demand_until.pop(profile_id, None)
+            self.set_automation_interest(profile_id, False)
+
+    def _update_idle_sleep_timer(
+        self, profile_id: str, interest: Any
+    ) -> float:
+        # t113 AC-005 / t119: track idle duration only while managed by
+        # auto-sleep; consumers, disabled global setting, or per-profile
+        # exemption clear it so recovery restarts the idle timer cleanly.
+        global_enabled, profile_exempt, _ = self._resolved_idle_sleep_policy(
+            profile_id
+        )
+        if interest.has_consumer or not global_enabled or profile_exempt:
+            self._idle_since.pop(profile_id, None)
+            return 0.0
+        started = self._idle_since.setdefault(profile_id, time.monotonic())
+        return time.monotonic() - started
+
+    async def _sample_running_session(
+        self, session: ActiveSession
+    ) -> ProfileResourceTarget | None:
+        revision = self._consumer_revision.get(session.profile_id, 0)
+        viewer_signal, handshaking_signal, foreground = (
+            await self._viewer_presence_signals(
+                session.profile_id, session.runtime_instance_id
+            )
+        )
+        if self._sessions.get(session.profile_id) is not session:
+            return None
+        # t113 AC-001/007: feed the single consumer-interest source.
+        # A failed presence read is "unknown" (fail-safe: keep the
+        # instance up), never an excuse to sleep or tear down media.
+        # A snapshot that raced a newer demand/release is dropped.
+        if self._consumer_revision.get(session.profile_id, 0) == revision:
+            updates: dict[str, bool | None] = {"viewer": viewer_signal}
+            if handshaking_signal is not None:
+                updates["handshaking"] = handshaking_signal
+            self.update_consumer_interest(session.profile_id, **updates)
+        await self._expire_preview_interest_if_due(session.profile_id)
+        self._reap_expired_automation_demand(session.profile_id)
+        interest = self.get_consumer_interest(session.profile_id)
+        if self.stream_on_demand:
+            if interest.wants_media:
+                await self.ensure_stream_for_consumer(session.profile_id)
+            else:
+                await self._maybe_teardown_idle_stream(
+                    session.profile_id, session, interest
+                )
+        await self.sync_consumer_browser_state(session.profile_id)
+        interest = self.get_consumer_interest(session.profile_id)
+        idle_seconds = self._update_idle_sleep_timer(session.profile_id, interest)
+        await self.maybe_idle_sleep(session.profile_id, idle_seconds)
+        if interest.viewer or interest.handshaking or interest.automation:
+            visible_for_target: bool | None = True
+        elif foreground is None:
+            visible_for_target = None
+        else:
+            visible_for_target = False
+        container_ids = tuple(
+            cid
+            for cid in (session.browser_container_id, session.stream_container_id)
+            if cid
+        )
+        return ProfileResourceTarget(
+            session.profile_id,
+            session.runtime_instance_id,
+            container_ids,
+            visible_for_target,
+        )
+
     async def sample_resources(self) -> None:
         if self.gateway_control is None or self.resource_monitor is None:
             raise RuntimeError("Supervisor resource control is not configured")
@@ -4520,79 +4662,9 @@ class SupervisorCore:
         for session in list(self._sessions.values()):
             if session.observed_state != "running":
                 continue
-            revision = self._consumer_revision.get(session.profile_id, 0)
-            viewer_signal, handshaking_signal, foreground = (
-                await self._viewer_presence_signals(
-                    session.profile_id, session.runtime_instance_id
-                )
-            )
-            if self._sessions.get(session.profile_id) is not session:
-                continue
-            # t113 AC-001/007: feed the single consumer-interest source.
-            # A failed presence read is "unknown" (fail-safe: keep the
-            # instance up), never an excuse to sleep or tear down media.
-            # A snapshot that raced a newer demand/release is dropped.
-            if self._consumer_revision.get(session.profile_id, 0) == revision:
-                updates: dict[str, bool | None] = {"viewer": viewer_signal}
-                if handshaking_signal is not None:
-                    updates["handshaking"] = handshaking_signal
-                self.update_consumer_interest(session.profile_id, **updates)
-            preview_deadline = self._preview_interest_expiry.get(session.profile_id)
-            if (
-                preview_deadline is not None
-                and time.monotonic() >= preview_deadline
-            ):
-                self._preview_interest_expiry.pop(session.profile_id, None)
-                await self.set_preview_interest(session.profile_id, False)
-            visible = foreground
-            demand_until = getattr(self, "_automation_demand_until", None)
-            if isinstance(demand_until, dict) and session.profile_id in demand_until:
-                if self._cdp_tunnel_counts.get(session.profile_id, 0) > 0:
-                    demand_until.pop(session.profile_id, None)
-                elif time.monotonic() >= demand_until[session.profile_id]:
-                    demand_until.pop(session.profile_id, None)
-                    self.set_automation_interest(session.profile_id, False)
-            interest = self.get_consumer_interest(session.profile_id)
-            if self.stream_on_demand:
-                if interest.wants_media:
-                    await self.ensure_stream_for_consumer(session.profile_id)
-                else:
-                    await self._maybe_teardown_idle_stream(
-                        session.profile_id, session, interest
-                    )
-            await self.sync_consumer_browser_state(session.profile_id)
-            # t113 AC-005: track idle duration from the single interest
-            # source; a consumer resets it, no consumer lets it grow.
-            interest = self.get_consumer_interest(session.profile_id)
-            if interest.has_consumer:
-                self._idle_since.pop(session.profile_id, None)
-            else:
-                self._idle_since.setdefault(session.profile_id, time.monotonic())
-            idle_seconds = (
-                time.monotonic() - self._idle_since[session.profile_id]
-                if session.profile_id in self._idle_since
-                else 0.0
-            )
-            await self.maybe_idle_sleep(session.profile_id, idle_seconds)
-            if interest.viewer or interest.handshaking or interest.automation:
-                visible_for_target: bool | None = True
-            elif visible is None:
-                visible_for_target = None
-            else:
-                visible_for_target = False
-            container_ids = tuple(
-                cid
-                for cid in (session.browser_container_id, session.stream_container_id)
-                if cid
-            )
-            targets.append(
-                ProfileResourceTarget(
-                    session.profile_id,
-                    session.runtime_instance_id,
-                    container_ids,
-                    visible_for_target,
-                )
-            )
+            target = await self._sample_running_session(session)
+            if target is not None:
+                targets.append(target)
         await self.resource_monitor.sample(targets)
 
     async def report_terminal_observation(

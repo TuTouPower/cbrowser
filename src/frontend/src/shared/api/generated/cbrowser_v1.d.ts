@@ -1717,6 +1717,11 @@ export interface components {
              */
             capture_preview: boolean;
             /**
+             * Disable Idle Sleep
+             * @default false
+             */
+            disable_idle_sleep: boolean;
+            /**
              * Restore Session
              * @default true
              */
@@ -1861,6 +1866,11 @@ export interface components {
              * @default true
              */
             capture_preview: boolean;
+            /**
+             * Disable Idle Sleep
+             * @default false
+             */
+            disable_idle_sleep: boolean;
             /**
              * Restore Session
              * @default true
@@ -2021,6 +2031,11 @@ export interface components {
              * @default true
              */
             capture_preview: boolean;
+            /**
+             * Disable Idle Sleep
+             * @default false
+             */
+            disable_idle_sleep: boolean;
             /**
              * Restore Session
              * @default true
@@ -2261,6 +2276,8 @@ export interface components {
             set_google_default?: boolean | null;
             /** Capture Preview */
             capture_preview?: boolean | null;
+            /** Disable Idle Sleep */
+            disable_idle_sleep?: boolean | null;
             /** Restore Session */
             restore_session?: boolean | null;
             /** Mute Audio */
@@ -2616,7 +2633,7 @@ export interface components {
         };
         /**
          * UserSettingsResponse
-         * @description Server-persisted UI preferences (t074).
+         * @description Server-persisted UI and runtime lifecycle preferences (t074, t119).
          */
         UserSettingsResponse: {
             /**
@@ -2631,16 +2648,30 @@ export interface components {
              * @enum {string}
              */
             locale: "en" | "zh";
+            /**
+             * Idle Sleep Enabled
+             * @default true
+             */
+            idle_sleep_enabled: boolean;
+            /**
+             * Idle Sleep Minutes
+             * @default 15
+             */
+            idle_sleep_minutes: number;
         };
         /**
          * UserSettingsUpdateRequest
-         * @description Partial update; unknown keys are rejected with 422 (t074).
+         * @description Partial update; unknown keys or invalid values are rejected with 422 (t074, t119).
          */
         UserSettingsUpdateRequest: {
             /** Theme */
             theme?: ("system" | "light" | "dark") | null;
             /** Locale */
             locale?: ("en" | "zh") | null;
+            /** Idle Sleep Enabled */
+            idle_sleep_enabled?: boolean | null;
+            /** Idle Sleep Minutes */
+            idle_sleep_minutes?: number | null;
         };
         /** ValidationErrorDetail */
         ValidationErrorDetail: {

@@ -446,6 +446,7 @@ def test_fresh_db_schema_matches_golden_after_t103(
     assert sorted(set(after_lines) - set(before_lines)) == [
         "allow_extensions BOOLEAN DEFAULT '0' NOT NULL",
         "color_scheme VARCHAR(32) DEFAULT 'light' NOT NULL",
+        "disable_idle_sleep BOOLEAN DEFAULT '0' NOT NULL",
         "display_number INTEGER NOT NULL",
         "extension_ids TEXT DEFAULT '[]' NOT NULL",
         "include_cjk_fonts BOOLEAN DEFAULT '1' NOT NULL",

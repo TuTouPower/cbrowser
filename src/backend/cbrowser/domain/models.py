@@ -6,12 +6,14 @@ import datetime
 from enum import Enum
 import hashlib
 import random
-from typing import Any, Generic, Literal, TypeVar
+from typing import Annotated, Any, Generic, Literal, TypeVar
 
 from pydantic import (
     BaseModel,
     ConfigDict,
     Field,
+    StrictBool,
+    ValidationInfo,
     computed_field,
     field_validator,
     model_validator,
@@ -164,19 +166,23 @@ class ProxyResponse(BaseModel):
 
 
 class UserSettingsResponse(BaseModel):
-    """Server-persisted UI preferences (t074)."""
+    """Server-persisted UI and runtime lifecycle preferences (t074, t119)."""
 
     model_config = ConfigDict(extra="forbid")
     theme: Literal["system", "light", "dark"] = "dark"
     locale: Literal["en", "zh"] = "zh"
+    idle_sleep_enabled: bool = True
+    idle_sleep_minutes: int = Field(default=15, ge=1, le=1440)
 
 
 class UserSettingsUpdateRequest(BaseModel):
-    """Partial update; unknown keys are rejected with 422 (t074)."""
+    """Partial update; unknown keys or invalid values are rejected with 422 (t074, t119)."""
 
     model_config = ConfigDict(extra="forbid")
     theme: Literal["system", "light", "dark"] | None = None
     locale: Literal["en", "zh"] | None = None
+    idle_sleep_enabled: StrictBool | None = None
+    idle_sleep_minutes: Annotated[int, Field(strict=True, ge=1, le=1440)] | None = None
 
 
 class ExtensionIntegrity(BaseModel):
@@ -336,6 +342,7 @@ class ProfileConfig(BaseModel):
     extension_ids: list[str] = Field(default_factory=list)
     set_google_default: bool = True
     capture_preview: bool = True
+    disable_idle_sleep: bool = False
     restore_session: bool = True
     mute_audio: bool = False
     notes: str | None = None
@@ -424,6 +431,7 @@ class ProfileRuntime(BaseModel):
     last_error_intent_generation: int | None = None
     last_error_config_version: int | None = None
     desired_state_source: str = "manual"
+    disable_idle_sleep: bool = False
     updated_at: str
 
 
@@ -574,6 +582,7 @@ class ProfileCreateRequest(BaseModel):
     extension_ids: list[str] = Field(default_factory=list)
     set_google_default: bool = True
     capture_preview: bool = True
+    disable_idle_sleep: bool = False
     restore_session: bool = True
     mute_audio: bool = False
     notes: str | None = None
@@ -633,6 +642,7 @@ class ProfileUpdateRequest(BaseModel):
     extension_ids: list[str] | None = None
     set_google_default: bool | None = None
     capture_preview: bool | None = None
+    disable_idle_sleep: bool | None = None
     restore_session: bool | None = None
     mute_audio: bool | None = None
     notes: str | None = None
@@ -659,11 +669,13 @@ class ProfileUpdateRequest(BaseModel):
             raise ValueError("dimensions cannot be null")
         return value
 
-    @field_validator("allow_extensions", mode="before")
+    @field_validator("allow_extensions", "disable_idle_sleep", mode="before")
     @classmethod
-    def reject_null_allow_extensions(cls, value: object) -> object:
+    def reject_null_non_nullable_booleans(
+        cls, value: object, info: ValidationInfo
+    ) -> object:
         if value is None:
-            raise ValueError("allow_extensions cannot be null")
+            raise ValueError(f"{info.field_name} cannot be null")
         return value
 
     @field_validator("extension_ids")
@@ -708,6 +720,7 @@ class ProfileResponse(BaseModel):
     extension_ids: list[str] = Field(default_factory=list)
     set_google_default: bool = True
     capture_preview: bool = True
+    disable_idle_sleep: bool = False
     restore_session: bool = True
     mute_audio: bool = False
     notes: str | None = None
@@ -744,6 +757,7 @@ class ProfileResponse(BaseModel):
             extension_ids=cfg.extension_ids,
             set_google_default=cfg.set_google_default,
             capture_preview=cfg.capture_preview,
+            disable_idle_sleep=cfg.disable_idle_sleep,
             restore_session=cfg.restore_session,
             mute_audio=cfg.mute_audio,
             notes=cfg.notes,

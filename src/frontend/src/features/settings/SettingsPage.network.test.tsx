@@ -63,6 +63,20 @@ describe("SettingsPage network section is read-only (t054)", () => {
       extensions: {
         list: vi.fn(async () => ({ items: [] })),
       },
+      settings: {
+        get: vi.fn(async () => ({
+          theme: "dark" as const,
+          locale: "zh" as const,
+          idle_sleep_enabled: true,
+          idle_sleep_minutes: 15,
+        })),
+        update: vi.fn(async () => ({
+          theme: "dark" as const,
+          locale: "zh" as const,
+          idle_sleep_enabled: true,
+          idle_sleep_minutes: 15,
+        })),
+      },
     } as unknown as ApiClient;
     renderWithProviders(client);
 

@@ -26,6 +26,7 @@ const PROFILE: ProfileResponse = {
   extension_ids: [],
   set_google_default: true,
   capture_preview: true,
+  disable_idle_sleep: false,
   restore_session: true,
   mute_audio: false,
   user_data_dir: "/data/p1",
@@ -129,6 +130,20 @@ function mockApi(authenticated: boolean): MockedApi {
     },
     extensions: {
       list: vi.fn(async () => ({ items: [] })),
+    },
+    settings: {
+      get: vi.fn(async () => ({
+        theme: "dark" as const,
+        locale: "zh" as const,
+        idle_sleep_enabled: true,
+        idle_sleep_minutes: 15,
+      })),
+      update: vi.fn(async () => ({
+        theme: "dark" as const,
+        locale: "zh" as const,
+        idle_sleep_enabled: true,
+        idle_sleep_minutes: 15,
+      })),
     },
   } as unknown as ApiClient;
 

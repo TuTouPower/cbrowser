@@ -32,4 +32,5 @@ def profile_state_from_runtime(
         intent_generation=runtime.intent_generation,
         preview_captured_at=runtime.preview_captured_at,
         desired_state_source=runtime.desired_state_source,
+        disable_idle_sleep=runtime.disable_idle_sleep,
     )
