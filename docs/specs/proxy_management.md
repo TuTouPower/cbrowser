@@ -1,7 +1,7 @@
 ---
 slug: proxy_management
 status: active
-tasks: [t122, t118, baseline, t076, t077, t079, t082, t094, t095, t096, t105]
+tasks: [t130, t128, t122, t118, baseline, t076, t077, t079, t082, t094, t095, t096, t105]
 ---
 # 代理库界面
 
@@ -77,7 +77,7 @@ tasks: [t122, t118, baseline, t076, t077, t079, t082, t094, t095, t096, t105]
 - **设置宽弹窗**：`SettingsDialog` 复用 t073 `<Dialog size="lg">`，由 `AppLayout` 侧栏「设置」按钮直接打开，不离开当前页面上下文；旧 `/settings` 窄页改为 `<Navigate to="/" replace />`。弹窗分三块：外观与语言、Control API 健康状态 + 退出登录 + 只读网络访问摘要、平台字体包卡片（默认隐去 `source_version`，仅完整性异常展开 `problems`）。`I18nProvider` / `ThemeProvider` 保持不依赖 auth 与 API client。
 - **会话静音持久化**：`useBrowserSession` 的 `audioMuted` 存按标签页隔离的 `sessionStorage`（`cbrowser.session.audio_muted.${profileId}`），刷新本标签页保持静音，双标签页打开同 Profile 互不串扰。
 - **代理列表 8 列**：名称 | 协议 | 地址 | 国家 | 城市 | 状态 | 使用环境 | 操作；卡片视图同构。状态列 `pending` 显示探测中、`ok` 仅以绿色语义文字显示 `{latency_ms}ms`（无延迟显示「可用」）、`failed` 以红色语义文字显示脱敏 `observation_error_code`、`unknown` 显示中性未测速提示；删除按钮用 `IconButton variant="danger"`。`ProxyFormDialog` 升级 `Dialog size="lg"`，`SessionDetailsPanel` 同步适配国家 / 城市 / 延迟 / 失败态。
-- **筛选与交互持久化**：`useProxyFilters`（URL SearchParams 存 `q` / `scheme` / `country` / `city`）与 `useProxyLayout`（`localStorage` 存 `list` / `card`）；国家与城市为独立筛选且联动去重，切换国家时原子重置城市（单次 `setFilters` 提交）。使用环境 `0` 禁点 / `1` 点击直进环境配置页 / `>=2` 点击先弹 `ProxyUsedByPopover` 再点选进入。
+- **筛选、多维排序与常驻分页持久化（t130 扩展）**：`useProxyFilters` 在 URL SearchParams 同步保存 `q` / `scheme` / `country` / `city` / `status`（`all | ok | failed | pending | unknown`）与 `sort`（`default` 最新添加 / `latency` 可用且延迟升序优先 / `name` A–Z / `name_desc` Z–A / `used_by` 引用数降序 / `status` 可用→测速中→未测速→不可用），并支持名称、状态与使用环境列表头点击快捷切换排序；批量测速 `POST /api/v1/proxies/probe-jobs` 的 `filters` 同步透传 `status` 筛选。`ProxyListPage` 采用与环境列表一致的 `p-lg` 内边距与粘性底栏 `CollectionPagination`（`total > 0` 即常驻显示，支持 `20 / 50 / 100 / 200` 页容量切换并记忆于 `cbrowser.proxies.page_size`、数字页码直达与 `keepPreviousData` 零闪烁翻页）。国家与城市保持独立筛选且联动去重，切换国家时原子重置城市（单次 `setFilters` 提交）。使用环境 `0` 禁点 / `1` 点击直进环境配置页 / `>=2` 点击先弹 `ProxyUsedByPopover` 再点选进入。
 - **待部署验证**：真实部署下在线 Geo 服务在线率、城市主观准确度、可用/不可用代理端到端毫秒级延迟与红色失败原因、刷新持久化、容器隔离与私有地址阻断边界，按 AC-006 `[deploy]` 顺延，不以本机门禁或 spike 原型冒充已验。
 
 ## 探测配额与观测终态（t118）

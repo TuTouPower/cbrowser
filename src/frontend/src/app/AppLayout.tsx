@@ -236,7 +236,7 @@ export function AppLayout() {
   const sidebarWidth = collapsed ? COLLAPSED_WIDTH : width;
 
   return (
-    <div className={`flex h-screen overflow-hidden bg-background text-on-surface${narrow ? " flex-col" : ""}`}>
+    <div className={`relative flex h-dvh overflow-hidden bg-background text-on-surface${narrow ? " flex-col" : ""}`}>
       {narrow ? (
         <>
           <div className={`flex h-(--component-app-height) shrink-0 items-center gap-sm border-b border-outline bg-sidebar px-md${focusMode ? " hidden" : ""}`}>
@@ -289,12 +289,12 @@ export function AppLayout() {
         </div>
       )}
 
-      <main className="flex min-h-none min-w-none flex-1 flex-col overflow-y-auto">
+      <main className="relative flex min-h-none min-w-none flex-1 flex-col overflow-y-auto">
         <div
           className={
             isSessionPage
               ? "flex min-h-none flex-1 flex-col"
-              : "mx-auto flex min-h-none w-full max-w-page flex-1 flex-col px-lg py-md"
+              : "mx-auto flex w-full max-w-page flex-1 flex-col px-lg py-md"
           }
         >
           {runtimeBanner && (
@@ -304,7 +304,13 @@ export function AppLayout() {
               </Banner>
             </div>
           )}
-          <div className="flex min-h-none flex-1 flex-col">
+          <div
+            className={
+              isSessionPage
+                ? "flex min-h-none flex-1 flex-col"
+                : "flex flex-1 flex-col"
+            }
+          >
             <Outlet />
           </div>
         </div>

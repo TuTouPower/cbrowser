@@ -158,7 +158,7 @@ export function EnvironmentSwitcher({
           }}
           className="flex w-full cursor-pointer items-center justify-between gap-sm rounded-sm px-sm py-xs text-left font-ui text-body-md text-on-surface hover:bg-surface-hover focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-focus"
         >
-          <span className="flex min-w-none items-center gap-sm truncate">
+          <span className="relative flex min-w-none items-center gap-sm truncate">
             <span
               data-testid={sessId("switcher-dot", profile.id)}
               aria-hidden="true"
@@ -296,7 +296,7 @@ export function EnvironmentSwitcher({
                           aria-label={`${profile.name} (${itemStatus.label})`}
                           className="flex items-center gap-sm rounded-sm px-sm py-xs font-ui text-body-md text-on-surface hover:bg-surface-hover focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-focus"
                         >
-                          <span className="flex min-w-none items-center gap-sm truncate">
+                          <span className="relative flex min-w-none items-center gap-sm truncate">
                             <span
                               data-testid={sessId("switcher-dot", profile.id)}
                               aria-hidden="true"

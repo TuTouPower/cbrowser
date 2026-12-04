@@ -8,7 +8,14 @@ import type {
 
 export type EnvironmentStatusFilter = "all" | "running" | "stopped" | "error";
 export type EnvironmentPlatformFilter = "all" | "windows" | "macos";
-export type EnvironmentSort = "manual" | "name" | "recent" | "created";
+export type EnvironmentSort =
+  | "manual"
+  | "default"
+  | "status"
+  | "name"
+  | "name_desc"
+  | "recent"
+  | "created";
 
 export interface EnvironmentFilters {
   q: string;
@@ -44,7 +51,23 @@ const PLATFORM_VALUES: EnvironmentPlatformFilter[] = [
   "windows",
   "macos",
 ];
-const SORT_VALUES: EnvironmentSort[] = ["manual", "name", "recent", "created"];
+const SORT_VALUES: EnvironmentSort[] = [
+  "manual",
+  "default",
+  "status",
+  "name",
+  "name_desc",
+  "recent",
+  "created",
+];
+
+const STATUS_SORT_RANK: Record<string, number> = {
+  running: 0,
+  starting: 1,
+  stopping: 2,
+  error: 3,
+  stopped: 4,
+};
 
 function isStatus(value: string | null): value is EnvironmentStatusFilter {
   return value !== null && STATUS_VALUES.includes(value as EnvironmentStatusFilter);
@@ -85,8 +108,13 @@ export function useEnvironmentFilters(): {
         (prev) => {
           const next = new URLSearchParams(prev);
           const fallback = DEFAULTS[key];
-          if (value === "" || value === fallback) next.delete(key);
-          else next.set(key, String(value));
+          const isDefaultSort =
+            key === "sort" && (value === "manual" || value === "default");
+          if (value === "" || value === fallback || isDefaultSort) {
+            next.delete(key);
+          } else {
+            next.set(key, String(value));
+          }
           return next;
         },
         { replace: true },
@@ -185,12 +213,32 @@ export function sortEnvironmentRows<T extends FilterableEnvironmentRow>(
 ): T[] {
   const copy = [...rows];
   switch (sort) {
+    case "status":
+      return copy.sort((a, b) => {
+        const rankA = STATUS_SORT_RANK[a.runtime?.observed_state ?? "stopped"] ?? 5;
+        const rankB = STATUS_SORT_RANK[b.runtime?.observed_state ?? "stopped"] ?? 5;
+        if (rankA !== rankB) return rankA - rankB;
+        if (a.profile.sort_order !== b.profile.sort_order) {
+          return a.profile.sort_order - b.profile.sort_order;
+        }
+        return a.profile.name.localeCompare(b.profile.name);
+      });
     case "name":
       return copy.sort((a, b) =>
         a.profile.name.localeCompare(b.profile.name),
       );
+    case "name_desc":
+      return copy.sort((a, b) =>
+        b.profile.name.localeCompare(a.profile.name),
+      );
     case "recent":
-      return copy.sort((a, b) => lastActivity(b) - lastActivity(a));
+      return copy.sort((a, b) => {
+        const actA = lastActivity(a);
+        const actB = lastActivity(b);
+        if ((actA > 0) !== (actB > 0)) return actB > 0 ? 1 : -1;
+        if (actA !== actB) return actB - actA;
+        return a.profile.sort_order - b.profile.sort_order;
+      });
     case "created":
       return copy.sort(
         (a, b) =>

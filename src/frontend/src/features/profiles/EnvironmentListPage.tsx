@@ -6,7 +6,13 @@ import type {
   ProfileCollectionItem,
   ProfileRuntimeResponse,
 } from "../../shared/api/types";
-import { Banner, Button, useToast } from "../../shared/ui";
+import {
+  Banner,
+  Button,
+  CollectionPagination,
+  usePersistentPageSize,
+  useToast,
+} from "../../shared/ui";
 import { BatchActionBar } from "./BatchActionBar";
 import {
   DeleteEnvironmentsDialog,
@@ -83,9 +89,13 @@ export function EnvironmentListPage() {
   const { filters, setFilter, clearFilters } = useEnvironmentFilters();
   const [layout, setLayout] = useEnvironmentLayout();
   const [selected, setSelected] = useState<Set<string>>(() => new Set());
-  // t076 AC-001: server-side paging (50/page); the page resets whenever
-  // any filter changes, so a filtered view never strands on an empty
-  // page. Header select-all below is page-scoped by definition.
+  const [pageSize, setPageSize] = usePersistentPageSize(
+    "cbrowser.environments.page_size",
+    50,
+  );
+  // Server-side paging; the page resets whenever any filter or pageSize
+  // changes, so a filtered view never strands on an empty page. Header
+  // select-all below is page-scoped by definition.
   const [page, setPage] = useState(1);
   useEffect(() => {
     setPage(1);
@@ -96,6 +106,7 @@ export function EnvironmentListPage() {
     filters.platform,
     filters.proxy,
     filters.sort,
+    pageSize,
   ]);
   const [createOpen, setCreateOpen] = useState(false);
   const [editingRow, setEditingRow] = useState<EnvironmentRow | null>(null);
@@ -114,7 +125,7 @@ export function EnvironmentListPage() {
       platform: filters.platform === "all" ? undefined : filters.platform,
       sort: filters.sort === "manual" ? "default" : filters.sort,
       page,
-      page_size: 50,
+      page_size: pageSize,
     },
     client,
   );
@@ -137,7 +148,7 @@ export function EnvironmentListPage() {
   const selectedProxyQuery = useProxyQuery(selectedProxyId, client);
   const profiles = profilesQuery.data?.items ?? [];
   const total = profilesQuery.data?.total ?? 0;
-  const totalPages = Math.max(1, Math.ceil(total / 50));
+  const totalPages = Math.max(1, Math.ceil(total / pageSize));
   const groups = [
     ...(groupsQuery.data ?? []),
     ...(selectedGroupQuery.data &&
@@ -405,6 +416,8 @@ export function EnvironmentListPage() {
           onApplyConfig={(id) => apply.apply(id)}
           applyPendingId={applyPendingId}
           deletionStatusById={deletionStatusById}
+          sort={filters.sort}
+          onSortChange={(next) => setFilter("sort", next)}
         />
       ) : (
         <EnvironmentCardGrid
@@ -417,33 +430,6 @@ export function EnvironmentListPage() {
           applyPendingId={applyPendingId}
           deletionStatusById={deletionStatusById}
         />
-      )}
-
-      {totalPages > 1 && (
-        <div
-          data-testid="env-list-pager"
-          className="flex items-center gap-sm font-ui text-body-md text-on-surface"
-        >
-          <Button
-            size="sm"
-            data-testid="env-list-prev-page"
-            disabled={page <= 1}
-            onClick={() => setPage((current) => Math.max(1, current - 1))}
-          >
-            {t("pagePrev")}
-          </Button>
-          <span data-testid="env-list-page-status">
-            {t("pageStatus", { page, pages: totalPages, total })}
-          </span>
-          <Button
-            size="sm"
-            data-testid="env-list-next-page"
-            disabled={page >= totalPages}
-            onClick={() => setPage((current) => Math.min(totalPages, current + 1))}
-          >
-            {t("pageNext")}
-          </Button>
-        </div>
       )}
 
       {deletion.sessions.length > 0 && (
@@ -571,25 +557,46 @@ export function EnvironmentListPage() {
         </div>
       )}
 
-      {selected.size > 0 && (
-        <BatchActionBar
-          count={selected.size}
-          onStart={() => runBatch("start")}
-          onStop={() => runBatch("stop")}
-          moveControl={
-            <MoveGroupMenu
-              groups={groups}
+      {(selected.size > 0 || total > 0) && (
+        <div
+          data-testid="env-bottom-dock"
+          className="sticky bottom-none z-20 mt-auto flex flex-col gap-sm bg-background pt-xs"
+        >
+          {selected.size > 0 && (
+            <BatchActionBar
+              count={selected.size}
+              onStart={() => runBatch("start")}
+              onStop={() => runBatch("stop")}
+              moveControl={
+                <MoveGroupMenu
+                  groups={groups}
+                  pending={pending}
+                  onMove={handleMove}
+                />
+              }
+              onDelete={() =>
+                openDeleteDialog(
+                  visibleRows.filter((row) => selected.has(row.profile.id)),
+                )
+              }
               pending={pending}
-              onMove={handleMove}
             />
-          }
-          onDelete={() =>
-            openDeleteDialog(
-              visibleRows.filter((row) => selected.has(row.profile.id)),
-            )
-          }
-          pending={pending}
-        />
+          )}
+          {total > 0 && (
+            <CollectionPagination
+              testIdPrefix="env-list"
+              page={page}
+              totalPages={totalPages}
+              total={total}
+              pageSize={pageSize}
+              onPageChange={setPage}
+              onPageSizeChange={(next) => {
+                setPageSize(next);
+                setPage(1);
+              }}
+            />
+          )}
+        </div>
       )}
 
       <ProfileCreateDialog open={createOpen} onOpenChange={setCreateOpen} />

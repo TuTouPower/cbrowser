@@ -37,3 +37,15 @@ export type { MenuAction } from "./DropdownMenu";
 export { Popover } from "./Popover";
 export { Tooltip } from "./Tooltip";
 export { ToastProvider, useToast } from "./Toast";
+export {
+  COLLECTION_PAGE_SIZES,
+  CollectionPagination,
+  buildPaginationTokens,
+  isCollectionPageSize,
+  usePersistentPageSize,
+} from "./CollectionPagination";
+export type {
+  CollectionPageSize,
+  CollectionPaginationProps,
+  PaginationToken,
+} from "./CollectionPagination";

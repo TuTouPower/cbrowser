@@ -14,12 +14,14 @@ import type {
 import {
   Banner,
   Button,
+  CollectionPagination,
   EmptyState,
   IconButton,
   MonoValue,
   ProtocolChip,
   RegionBadge,
   Tooltip,
+  usePersistentPageSize,
   useToast,
 } from "../../shared/ui";
 import {
@@ -47,11 +49,19 @@ import { useProxyLayout } from "./useProxyLayout";
 
 export function filterProxies(
   proxies: ProxyResponse[],
-  filters: ProxyFilters,
+  filters: Pick<ProxyFilters, "q" | "scheme" | "country" | "city"> &
+    Partial<Pick<ProxyFilters, "status">>,
 ): ProxyResponse[] {
   const q = filters.q.trim().toLowerCase();
   return proxies.filter((proxy) => {
     if (filters.scheme !== "all" && proxy.scheme !== filters.scheme) {
+      return false;
+    }
+    if (
+      filters.status &&
+      filters.status !== "all" &&
+      proxy.observation_status !== filters.status
+    ) {
       return false;
     }
     if (filters.country !== "all") {
@@ -157,28 +167,41 @@ export function ProxyListPage() {
   const toast = useToast();
   const { filters, setFilter, setFilters } = useProxyFilters();
   const [layout, setLayout] = useProxyLayout();
-  // t076 AC-001: server-side collection page (50/page); the page resets
-  // whenever any filter changes, so a filtered view never strands on an
-  // empty page.
+  const [pageSize, setPageSize] = usePersistentPageSize(
+    "cbrowser.proxies.page_size",
+    50,
+  );
+  // Server-side collection page; resets whenever any filter, sort or
+  // pageSize changes so a filtered view never strands on an empty page.
   const [page, setPage] = useState(1);
   useEffect(() => {
     setPage(1);
-  }, [filters.q, filters.scheme, filters.country, filters.city]);
+  }, [
+    filters.q,
+    filters.scheme,
+    filters.country,
+    filters.city,
+    filters.status,
+    filters.sort,
+    pageSize,
+  ]);
   const proxiesQuery = useProxiesCollectionQuery(
     {
       search: filters.q || undefined,
       scheme: filters.scheme === "all" ? undefined : filters.scheme,
       country_code: filters.country === "all" ? undefined : filters.country,
       city: filters.city === "all" ? undefined : filters.city,
+      status: filters.status === "all" ? undefined : filters.status,
+      sort: filters.sort,
       page,
-      page_size: 50,
+      page_size: pageSize,
     },
     client,
   );
   const countriesQuery = useProxyCountriesQuery(client);
   const proxies = proxiesQuery.data?.items ?? [];
   const total = proxiesQuery.data?.total ?? 0;
-  const totalPages = Math.max(1, Math.ceil(total / 50));
+  const totalPages = Math.max(1, Math.ceil(total / pageSize));
   const ranges = countriesQuery.data ?? [];
   const deleteMutation = useDeleteProxyMutation(client);
   const submitProbeJob = useSubmitProbeJobMutation(client);
@@ -339,6 +362,7 @@ export function ProxyListPage() {
         country_code: filters.country === "all" ? undefined : filters.country,
         city: filters.city === "all" ? undefined : filters.city,
         scheme: filters.scheme === "all" ? undefined : filters.scheme,
+        status: filters.status === "all" ? undefined : filters.status,
       },
     };
     submitProbeJob.mutate(input, {
@@ -378,7 +402,7 @@ export function ProxyListPage() {
   };
 
   return (
-    <div data-testid="proxy-list-page" className="flex flex-col gap-md">
+    <div data-testid="proxy-list-page" className="flex flex-col gap-lg p-lg">
       <ProxyListToolbar
         query={filters.q}
         onQueryChange={(value) => setFilter("q", value)}
@@ -390,6 +414,10 @@ export function ProxyListPage() {
         city={filters.city}
         onCityChange={(value) => setFilter("city", value)}
         cities={cityOptions}
+        status={filters.status}
+        onStatusChange={(value) => setFilter("status", value)}
+        sort={filters.sort}
+        onSortChange={(value) => setFilter("sort", value)}
         layout={layout}
         onLayoutChange={setLayout}
         onProbeAll={() => handleProbeAll()}
@@ -551,7 +579,7 @@ export function ProxyListPage() {
                     >
                       <Zap
                         aria-hidden="true"
-                        className="size-(--component-icon-md-size)"
+                        className="size-(--component-icon-sm-size)"
                       />
                     </IconButton>
                     <IconButton
@@ -561,7 +589,7 @@ export function ProxyListPage() {
                     >
                       <Pencil
                         aria-hidden="true"
-                        className="size-(--component-icon-md-size)"
+                        className="size-(--component-icon-sm-size)"
                       />
                     </IconButton>
                     <IconButton
@@ -573,7 +601,7 @@ export function ProxyListPage() {
                     >
                       <Trash2
                         aria-hidden="true"
-                        className="size-(--component-icon-md-size)"
+                        className="size-(--component-icon-sm-size)"
                       />
                     </IconButton>
                   </div>
@@ -591,33 +619,28 @@ export function ProxyListPage() {
           pendingProbeIds={pendingProbeIds}
           probeJobRunning={probeJobRunning}
           onUsedByClick={(proxy) => void handleUsedByClick(proxy)}
+          sort={filters.sort}
+          onSortChange={(next) => setFilter("sort", next)}
         />
       )}
 
-      {totalPages > 1 && (
+      {total > 0 && (
         <div
-          data-testid="proxy-list-pager"
-          className="flex items-center gap-sm font-ui text-body-md text-on-surface"
+          data-testid="proxy-bottom-dock"
+          className="sticky bottom-none z-20 mt-auto bg-background pt-xs"
         >
-          <Button
-            size="sm"
-            data-testid="proxy-list-prev-page"
-            disabled={page <= 1}
-            onClick={() => setPage((current) => Math.max(1, current - 1))}
-          >
-            {t("pagePrev")}
-          </Button>
-          <span data-testid="proxy-list-page-status">
-            {t("pageStatus", { page, pages: totalPages, total })}
-          </span>
-          <Button
-            size="sm"
-            data-testid="proxy-list-next-page"
-            disabled={page >= totalPages}
-            onClick={() => setPage((current) => Math.min(totalPages, current + 1))}
-          >
-            {t("pageNext")}
-          </Button>
+          <CollectionPagination
+            testIdPrefix="proxy-list"
+            page={page}
+            totalPages={totalPages}
+            total={total}
+            pageSize={pageSize}
+            onPageChange={setPage}
+            onPageSizeChange={(next) => {
+              setPageSize(next);
+              setPage(1);
+            }}
+          />
         </div>
       )}
 

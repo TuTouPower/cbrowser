@@ -790,6 +790,38 @@ class SingleCoreControlHub:
                 changes[k] = v
         return changes
 
+    def _filter_serialized_proxies(
+        self,
+        items: list[dict[str, Any]],
+        filters: dict[str, Any],
+    ) -> list[dict[str, Any]]:
+        search = str(filters.get("search") or "").strip().lower()
+        country_filter = filters.get("country_code")
+        city_filter = filters.get("city")
+        scheme_filter = filters.get("scheme")
+        status_filter = filters.get("status")
+        out = items
+        if country_filter and str(country_filter).lower() != "all":
+            cc_u = str(country_filter).upper()
+            out = [i for i in out if (i["country_code"] or "").upper() == cc_u]
+        if city_filter and str(city_filter).lower() != "all":
+            ct_l = str(city_filter).lower()
+            out = [i for i in out if (i["city"] or "").lower() == ct_l]
+        if scheme_filter and str(scheme_filter).lower() != "all":
+            sc_l = str(scheme_filter).lower()
+            out = [i for i in out if i["scheme"] == sc_l]
+        if status_filter and str(status_filter).lower() != "all":
+            st_l = str(status_filter).lower()
+            out = [i for i in out if (i["observation_status"] or "unknown").lower() == st_l]
+        if search:
+            out = [
+                i
+                for i in out
+                if search
+                in f"{i['name']} {i['host']} {i['port']} {i['notes'] or ''} {i['city'] or ''} {i['country_name'] or ''} {i['region_label'] or ''}".lower()
+            ]
+        return out
+
     def _filter_and_sort_profiles(self, query: dict[str, Any]) -> tuple[int, int, int, list[ProfileRecord]]:
         search = str(query.get("search") or query.get("q") or "").strip().lower()
         status = query.get("status") or query.get("state")
@@ -798,7 +830,7 @@ class SingleCoreControlHub:
         proxy_id = query.get("proxy_id")
         sort_by = str(query.get("sort") or "default")
         page = max(1, int(query.get("page", 1)))
-        page_size = max(1, min(100, int(query.get("page_size", 50))))
+        page_size = max(1, min(200, int(query.get("page_size", 50))))
 
         matched: list[ProfileRecord] = []
         for prof in self.store.profiles.values():
@@ -826,17 +858,52 @@ class SingleCoreControlHub:
             elif proxy_id and prof.proxy_id != proxy_id:
                 continue
             if search:
-                hay = f"{prof.name} {prof.notes} #{prof.display_number}".lower()
+                prx_name = (
+                    self.store.proxies[prof.proxy_id].name
+                    if prof.proxy_id and prof.proxy_id in self.store.proxies
+                    else ""
+                )
+                hay = f"{prof.name} {prof.notes} {prx_name} #{prof.display_number}".lower()
                 if search not in hay:
                     continue
             matched.append(prof)
 
         if sort_by == "name":
             matched.sort(key=lambda p: (p.name.lower(), p.display_number))
+        elif sort_by == "name_desc":
+            matched.sort(key=lambda p: p.display_number)
+            matched.sort(key=lambda p: p.name.lower(), reverse=True)
+        elif sort_by == "status":
+            env_status_rank = {
+                "running": 0,
+                "starting": 1,
+                "stopping": 2,
+                "error": 3,
+                "stopped": 4,
+            }
+            matched.sort(
+                key=lambda p: (
+                    env_status_rank.get(_normalize_observed_state(p.runtime.observed_state), 5),
+                    p.sort_order,
+                    p.display_number,
+                )
+            )
         elif sort_by == "recent":
-            matched.sort(key=lambda p: (p.runtime.last_started_at or p.updated_at, p.display_number), reverse=True)
+            matched.sort(key=lambda p: (p.sort_order, p.display_number))
+            matched.sort(
+                key=lambda p: max(
+                    p.runtime.last_started_at or "",
+                    p.runtime.last_stopped_at or "",
+                ),
+                reverse=True,
+            )
+            matched.sort(
+                key=lambda p: 0
+                if max(p.runtime.last_started_at or "", p.runtime.last_stopped_at or "")
+                else 1
+            )
         elif sort_by == "created":
-            matched.sort(key=lambda p: p.display_number, reverse=True)
+            matched.sort(key=lambda p: (p.created_at, p.display_number), reverse=True)
         else:
             matched.sort(key=lambda p: (p.sort_order, p.display_number))
 
@@ -1162,7 +1229,7 @@ class SingleCoreControlHub:
             if path == "/api/v1/groups/collection" and method == "GET":
                 q = str(query.get("search") or "").strip().lower()
                 page = max(1, int(query.get("page", 1)))
-                page_size = max(1, min(100, int(query.get("page_size", 50))))
+                page_size = max(1, min(200, int(query.get("page_size", 50))))
                 matched_g = [g for g in self.store.list_groups() if not q or q in g.name.lower()]
                 start = (page - 1) * page_size
                 return 200, {
@@ -1217,33 +1284,47 @@ class SingleCoreControlHub:
                     items = [i for i in items if i["scheme"] == sc_l]
                 return 200, items
             if path == "/api/v1/proxies/collection" and method == "GET":
-                search = str(query.get("search") or "").strip().lower()
-                country_filter = query.get("country_code")
-                city_filter = query.get("city")
-                scheme_filter = query.get("scheme")
                 sort_by = str(query.get("sort") or "default")
                 page = max(1, int(query.get("page", 1)))
-                page_size = max(1, min(100, int(query.get("page_size", 50))))
+                page_size = max(1, min(200, int(query.get("page_size", 50))))
                 items = [_serialize_proxy(p, self.store) for p in self.store.proxies.values()]
-                if country_filter:
-                    cc_u = str(country_filter).upper()
-                    items = [i for i in items if (i["country_code"] or "").upper() == cc_u]
-                if city_filter:
-                    ct_l = str(city_filter).lower()
-                    items = [i for i in items if (i["city"] or "").lower() == ct_l]
-                if scheme_filter:
-                    sc_l = str(scheme_filter).lower()
-                    items = [i for i in items if i["scheme"] == sc_l]
-                if search:
-                    items = [
-                        i
-                        for i in items
-                        if search in f"{i['name']} {i['host']} {i['port']} {i['notes'] or ''} {i['city'] or ''} {i['country_name'] or ''}".lower()
-                    ]
+                items = self._filter_serialized_proxies(items, query)
+                proxy_status_rank = {"ok": 0, "pending": 1, "unknown": 2, "failed": 3}
                 if sort_by == "name":
                     items.sort(key=lambda i: i["name"].lower())
+                elif sort_by == "name_desc":
+                    items.sort(key=lambda i: i["name"].lower(), reverse=True)
+                elif sort_by == "latency":
+                    items.sort(
+                        key=lambda i: (
+                            0
+                            if i["observation_status"] == "ok"
+                            and i["latency_ms"] is not None
+                            else 1,
+                            i["latency_ms"]
+                            if i["observation_status"] == "ok"
+                            and i["latency_ms"] is not None
+                            else 10**9,
+                            proxy_status_rank.get(i["observation_status"], 2),
+                            i["name"].lower(),
+                        )
+                    )
+                elif sort_by == "used_by":
+                    items.sort(key=lambda i: (-int(i["used_by_count"]), i["name"].lower()))
+                elif sort_by == "status":
+                    items.sort(
+                        key=lambda i: (
+                            proxy_status_rank.get(i["observation_status"], 2),
+                            i["latency_ms"]
+                            if i["observation_status"] == "ok"
+                            and i["latency_ms"] is not None
+                            else 10**9,
+                            i["name"].lower(),
+                        )
+                    )
                 else:
-                    items.sort(key=lambda i: (i["created_at"], i["name"].lower()))
+                    items.sort(key=lambda i: i["name"].lower())
+                    items.sort(key=lambda i: i["created_at"], reverse=True)
                 total = len(items)
                 start = (page - 1) * page_size
                 return 200, {
@@ -1293,14 +1374,8 @@ class SingleCoreControlHub:
                     targets = [str(x) for x in req_ids if str(x) in self.store.proxies]
                 else:
                     filters = body.get("filters") or {}
-                    targets = []
-                    for p in self.store.proxies.values():
-                        obs = p.observation
-                        if filters.get("country_code") and (not obs or (obs.country_code or "").upper() != str(filters["country_code"]).upper()):
-                            continue
-                        if filters.get("scheme") and p.scheme != str(filters["scheme"]).lower():
-                            continue
-                        targets.append(p.proxy_id)
+                    serialized = [_serialize_proxy(p, self.store) for p in self.store.proxies.values()]
+                    targets = [str(i["id"]) for i in self._filter_serialized_proxies(serialized, filters)]
                 job = self.intents.submit(action=IntentAction.PROXY_PROBE, target_ids=targets)
                 return 202, _serialize_probe_job(job)
             if len(parts) == 5 and parts[:4] == ["api", "v1", "proxies", "probe-jobs"] and method == "GET":

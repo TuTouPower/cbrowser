@@ -615,7 +615,7 @@ export function NativeSurfaceCanvas({
       onCompositionUpdate={handleCompositionUpdate}
       onCompositionEnd={handleCompositionEnd}
       onPaste={handlePaste}
-      className="flex h-full w-full items-center justify-center overflow-hidden bg-stage outline-none"
+      className="relative flex h-full w-full items-center justify-center overflow-hidden bg-stage outline-none"
     >
       <textarea
         ref={imeInputRef}

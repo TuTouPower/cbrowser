@@ -778,7 +778,7 @@ class AuthoritativeStateStore:
         page_size: int = 50,
     ) -> tuple[int, list[dict[str, Any]]]:
         q = search.strip().lower()
-        page_size = max(1, min(100, page_size))
+        page_size = max(1, min(200, page_size))
         matched: list[ProfileRecord] = []
         for prof in self.profiles.values():
             if state and prof.runtime.observed_state != state:
