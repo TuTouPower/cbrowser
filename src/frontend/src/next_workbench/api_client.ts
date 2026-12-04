@@ -92,7 +92,10 @@ export class SingleCoreApiClient {
 
   constructor(options?: { origin?: string; fetchImpl?: typeof fetch; initialCsrfToken?: string }) {
     this.origin = options?.origin ?? (typeof window !== "undefined" ? window.location.origin : "https://127.0.0.1:56661");
-    this.fetchImpl = options?.fetchImpl ?? fetch;
+    this.fetchImpl =
+      options?.fetchImpl && options.fetchImpl !== globalThis.fetch
+        ? options.fetchImpl
+        : (input, init) => globalThis.fetch(input, init);
     this.csrfToken = options?.initialCsrfToken ?? null;
   }
 

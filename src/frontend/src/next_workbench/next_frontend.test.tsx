@@ -58,6 +58,25 @@ describe("clean-slate frontend API security, SSE stream, and UI guards", () => {
     expect(auth.csrf_token).toBe("csrf_123");
   });
 
+  it("invokes globalThis.fetch with globalThis receiver to avoid browser Illegal invocation", async () => {
+    const origFetch = globalThis.fetch;
+    const strictBrowserFetch = vi.fn(function (this: unknown) {
+      if (this !== globalThis) {
+        throw new TypeError("Failed to execute 'fetch' on 'Window': Illegal invocation");
+      }
+      return Promise.resolve(new Response(JSON.stringify({ authenticated: true, csrf_token: "csrf_bound" }), { status: 200 }));
+    });
+    globalThis.fetch = strictBrowserFetch as unknown as typeof fetch;
+    try {
+      const client = new SingleCoreApiClient({ origin: "https://127.0.0.1:56661" });
+      const res = await client.login("secret-admin-pass");
+      expect(res.csrf_token).toBe("csrf_bound");
+      expect(strictBrowserFetch).toHaveBeenCalledTimes(1);
+    } finally {
+      globalThis.fetch = origFetch;
+    }
+  });
+
   it("renders IdentityGuardBanner, DualModeCloneDialog, and 4-way ProxyDiagnosticBadge cleanly", () => {
     const onAlign = vi.fn();
     const onClone = vi.fn();

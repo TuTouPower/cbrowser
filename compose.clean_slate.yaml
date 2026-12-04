@@ -1,12 +1,12 @@
 # Clean-slate single-core stack definition.
 # Replaces the 4-daemon + 3-per-profile-container topology with 1 unified HTTPS hub,
 # 1 pre-warmed zygote sandbox image, and 1 global managed bridge.
-name: ${CBROWSER_COMPOSE_PROJECT:-cbrowser-clean-slate}
+name: ${CBROWSER_COMPOSE_PROJECT:-cbrowser}
 
 services:
   core:
     image: ${CBROWSER_CORE_IMAGE:-cbrowser-core:clean-slate}
-    container_name: ${CBROWSER_PREFIX:-cbrowser-cs}-core
+    container_name: ${CBROWSER_CONTAINER_NAME:-cbrowser-core}
     read_only: true
     group_add:
       - "0"
