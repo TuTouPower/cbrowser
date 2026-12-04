@@ -22,7 +22,7 @@ RUN sed -i "s|^URIs: http://deb.debian.org/|URIs: http://$APT_MIRROR/|" /etc/apt
 
 WORKDIR /app
 COPY src/backend/cbrowser /app/src/backend/cbrowser
-COPY src/frontend/dist-clean-slate /app/static
+COPY src/frontend/dist /app/static
 
 USER 1000:1000
 EXPOSE 8443

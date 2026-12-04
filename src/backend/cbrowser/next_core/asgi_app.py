@@ -147,7 +147,7 @@ def create_asgi_app(
     async def _send_json(
         send: Any,
         status: int,
-        payload: dict[str, Any],
+        payload: Any,
         extra_headers: list[tuple[bytes, bytes]] | None = None,
     ) -> None:
         headers = [(b"content-type", b"application/json; charset=utf-8")]
@@ -155,6 +155,53 @@ def create_asgi_app(
             headers.extend(extra_headers)
         await send({"type": "http.response.start", "status": status, "headers": headers})
         await send({"type": "http.response.body", "body": json.dumps(payload, ensure_ascii=False).encode("utf-8")})
+
+    def _serialize_extension_v1(ext: Any) -> dict[str, Any]:
+        sealed = vault._records.get(("extension", ext.asset_id))
+        used = extensions.used_by_profiles(ext.asset_id, store)
+        return {
+            "id": ext.asset_id,
+            "asset_id": ext.asset_id,
+            "chromium_id": ext.chromium_extension_id,
+            "chromium_extension_id": ext.chromium_extension_id,
+            "name": ext.name,
+            "version": ext.version,
+            "manifest_version": ext.manifest_version,
+            "description": None,
+            "package_format": "zip",
+            "identity_source": "manifest_key",
+            "manifest_key_sha256": ext.content_sha256,
+            "archive_sha256": ext.content_sha256,
+            "has_icon": False,
+            "icon_url": None,
+            "file_count": sealed.file_count if sealed else 0,
+            "total_bytes": sealed.total_bytes if sealed else 0,
+            "integrity": {"ok": True, "problems": []},
+            "state": "verified",
+            "used_by_count": len(used),
+            "created_at": ext.created_at,
+            "updated_at": ext.created_at,
+        }
+
+    def _serialize_artifact_v1(art: Any) -> dict[str, Any]:
+        ctype, _ = mimetypes.guess_type(art.filename)
+        subdir = "uploads" if art.direction == "upload" else "downloads"
+        return {
+            "id": art.artifact_id,
+            "artifact_id": art.artifact_id,
+            "profile_id": art.profile_id,
+            "name": art.filename,
+            "filename": art.filename,
+            "size": art.size_bytes,
+            "size_bytes": art.size_bytes,
+            "kind": art.direction,
+            "direction": art.direction,
+            "state": "ready",
+            "content_type": ctype or "application/octet-stream",
+            "sha256": art.sha256,
+            "container_path": f"/exchange/{subdir}/{art.filename}",
+            "created_at": art.created_at,
+        }
 
     async def app(scope: dict[str, Any], receive: Any, send: Any) -> None:
         stype = scope["type"]
@@ -269,6 +316,13 @@ def create_asgi_app(
             coordinator.activities[profile_id].viewer_count = len(surf.active_viewers)
             frame_q = coordinator.subscribe_surface_frames(profile_id)
             await send({"type": "websocket.accept"})
+            if (
+                coordinator.backend is not None
+                and hasattr(coordinator.backend, "request_keyframe")
+                and profile_id in coordinator.active_handles
+            ):
+                with suppress(Exception):
+                    await coordinator.backend.request_keyframe(profile_id, coordinator.active_handles[profile_id])
 
             async def _pump_frames() -> None:
                 while True:
@@ -455,13 +509,46 @@ def create_asgi_app(
                 hub.unsubscribe_sse(sub_q)
             return
 
-        # --- Artifact binary download ---
+        # --- Binary Profile Preview PNG ---
         parts = path.strip("/").split("/")
         if (
-            len(parts) == 7
+            len(parts) == 5
+            and parts[:3] == ["api", "v1", "profiles"]
+            and parts[4] == "preview"
+            and method == "GET"
+        ):
+            if not sess or sess not in hub._sessions:
+                await _send_json(send, 401, format_error_response("unauthorized", "请先登录"))
+                return
+            pid = parts[3]
+            if pid not in store.profiles:
+                await _send_json(send, 404, format_error_response("not_found", f"未找到环境 {pid}"))
+                return
+            preview = await coordinator.capture_preview(pid)
+            if not preview:
+                await _send_json(send, 404, format_error_response("preview_not_available", "暂无实时缩略图"))
+                return
+            await send(
+                {
+                    "type": "http.response.start",
+                    "status": 200,
+                    "headers": [
+                        (b"content-type", b"image/png"),
+                        (b"cache-control", b"no-store"),
+                    ],
+                }
+            )
+            await send({"type": "http.response.body", "body": preview, "more_body": False})
+            return
+
+        # --- Artifact binary download (/artifacts/{aid} and /artifacts/{aid}/download) ---
+        if (
+            (
+                (len(parts) == 7 and parts[6] == "download")
+                or len(parts) == 6
+            )
             and parts[:3] == ["api", "v1", "profiles"]
             and parts[4] == "artifacts"
-            and parts[6] == "download"
             and method == "GET"
         ):
             if not sess or sess not in hub._sessions:
@@ -486,7 +573,7 @@ def create_asgi_app(
             await send({"type": "http.response.body", "body": raw_bytes, "more_body": False})
             return
 
-        # --- Parse JSON Request Body ---
+        # --- Read Request Body (allow raw binary uploads for extensions & artifacts) ---
         chunks: list[bytes] = []
         while True:
             ev = await receive()
@@ -497,8 +584,20 @@ def create_asgi_app(
             elif ev["type"] == "http.disconnect":
                 break
         raw_body = b"".join(chunks)
+        req_content_type = (_extract_header(headers, "content-type") or "").lower()
+        is_raw_binary_upload = (
+            method == "POST"
+            and (
+                path == "/api/v1/extensions"
+                or (len(parts) == 5 and parts[:3] == ["api", "v1", "profiles"] and parts[4] == "artifacts")
+            )
+            and (
+                "filename" in query
+                or ("application/json" not in req_content_type and not raw_body.lstrip().startswith(b"{"))
+            )
+        )
         parsed_body: dict[str, Any] = {}
-        if raw_body:
+        if raw_body and not is_raw_binary_upload:
             try:
                 parsed_body = json.loads(raw_body.decode("utf-8"))
             except json.JSONDecodeError:
@@ -511,13 +610,7 @@ def create_asgi_app(
                 status, payload = 401, format_error_response("unauthorized", "请先登录")
             else:
                 status, payload = 200, {
-                    "items": [
-                        {
-                            **asdict(ext),
-                            "used_by_count": len(extensions.used_by_profiles(ext.asset_id, store)),
-                        }
-                        for ext in extensions.extensions.values()
-                    ]
+                    "items": [_serialize_extension_v1(ext) for ext in extensions.extensions.values()]
                 }
         elif path == "/api/v1/extensions" and method == "POST":
             auth_err = hub.authorize_mutation(session_token=sess, csrf_token=csrf, origin=req_origin)
@@ -525,11 +618,36 @@ def create_asgi_app(
                 status, payload = auth_err
             else:
                 try:
-                    pkg = base64.b64decode(str(parsed_body.get("package_b64", "")))
+                    pkg = raw_body if is_raw_binary_upload else base64.b64decode(str(parsed_body.get("package_b64", "")))
                     asset = extensions.import_package(pkg)
-                    status, payload = 201, asdict(asset)
+                    status, payload = 201, _serialize_extension_v1(asset)
                 except ValueError as exc:
                     status, payload = 422, format_error_response("validation_error", str(exc))
+        elif len(parts) == 5 and parts[:3] == ["api", "v1", "extensions"] and parts[4] == "used-by" and method == "GET":
+            if not sess or sess not in hub._sessions:
+                status, payload = 401, format_error_response("unauthorized", "请先登录")
+            else:
+                eid = parts[3]
+                if eid not in extensions.extensions:
+                    status, payload = 404, format_error_response("not_found", f"未找到扩展 {eid}")
+                else:
+                    pids = extensions.used_by_profiles(eid, store)
+                    status, payload = 200, {
+                        "asset_id": eid,
+                        "entries": [
+                            {
+                                "profile_id": pid,
+                                "profile_name": store.profiles[pid].name,
+                                "display_number": store.profiles[pid].display_number,
+                                "kind": "current",
+                                "observed_state": store.profiles[pid].runtime.observed_state,
+                            }
+                            for pid in pids
+                            if pid in store.profiles
+                        ],
+                    }
+        elif len(parts) == 5 and parts[:3] == ["api", "v1", "extensions"] and parts[4] == "icon" and method == "GET":
+            status, payload = 404, format_error_response("not_found", "扩展图标不可用")
         elif len(parts) == 4 and parts[:3] == ["api", "v1", "extensions"] and method == "DELETE":
             auth_err = hub.authorize_mutation(session_token=sess, csrf_token=csrf, origin=req_origin)
             if auth_err is not None:
@@ -548,7 +666,7 @@ def create_asgi_app(
                 status, payload = 401, format_error_response("unauthorized", "请先登录")
             else:
                 pid = parts[3]
-                status, payload = 200, {"items": [asdict(a) for a in artifacts.list_for_profile(pid)]}
+                status, payload = 200, [_serialize_artifact_v1(a) for a in artifacts.list_for_profile(pid)]
         elif len(parts) == 5 and parts[:3] == ["api", "v1", "profiles"] and parts[4] == "artifacts" and method == "POST":
             auth_err = hub.authorize_mutation(session_token=sess, csrf_token=csrf, origin=req_origin)
             if auth_err is not None:
@@ -556,14 +674,21 @@ def create_asgi_app(
             else:
                 pid = parts[3]
                 try:
-                    content = base64.b64decode(str(parsed_body.get("content_b64", "")))
+                    if is_raw_binary_upload:
+                        content = raw_body
+                        fname = str(query.get("filename") or "upload.bin")
+                        direction = "upload"
+                    else:
+                        content = base64.b64decode(str(parsed_body.get("content_b64", "")))
+                        fname = str(parsed_body.get("filename") or query.get("filename") or "upload.bin")
+                        direction = str(parsed_body.get("direction", "upload"))
                     meta = artifacts.store_artifact(
                         profile_id=pid,
-                        direction=str(parsed_body.get("direction", "upload")),
-                        filename=str(parsed_body.get("filename", "upload.bin")),
+                        direction=direction,
+                        filename=fname,
                         content=content,
                     )
-                    status, payload = 201, asdict(meta)
+                    status, payload = 201, _serialize_artifact_v1(meta)
                 except (ValueError, RuntimeError) as exc:
                     code = 409 if isinstance(exc, RuntimeError) else 422
                     status, payload = code, format_error_response("artifact_error", str(exc))

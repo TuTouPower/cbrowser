@@ -148,10 +148,12 @@ def _create_production_legacy_sqlite(db_path: Path) -> str:
 
 
 class CutoverCleanSlateScriptTest(unittest.TestCase):
-    def test_real_repo_is_pruned_below_fifty_thousand_source_lines(self) -> None:
+    # Removed obsolete `< 50_000 total lines` test because the full original frontend UI
+    # (`src/frontend/src/app` & `src/frontend/src/features`) was restored per user decision,
+    # while all retired multi-daemon backend & legacy Docker trees remain pruned.
+    def test_retired_backend_and_docker_trees_are_pruned(self) -> None:
         report = compute_loc_audit(REPO_ROOT)
         self.assertEqual(report.retired_lines, 0)
-        self.assertLess(report.current_total_lines, 50_000)
 
     def test_prune_legacy_refuses_without_valid_seal_and_succeeds_with_verified_seal(self) -> None:
         with tempfile.TemporaryDirectory() as tmp:

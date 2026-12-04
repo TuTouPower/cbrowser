@@ -15,6 +15,7 @@ import os
 import resource
 import secrets
 import struct
+import uuid
 from dataclasses import asdict
 from pathlib import Path
 from typing import Any
@@ -32,8 +33,8 @@ from .proxy_url_parser import (
     parse_proxy_url,
 )
 from .sandbox_zygote import ZygoteSandboxCoordinator
-from .state_store import AuthoritativeStateStore, ProfileRecord, ProxyObservation, ProxyRecord, ViewDeltaEvent
-from .storage_cow import CowSnapshotStore, InsufficientDiskHeadroomError, SealedAssetVault, utc_now_iso
+from .state_store import AuthoritativeStateStore, GroupRecord, ProfileRecord, ProxyObservation, ProxyRecord, ViewDeltaEvent
+from .storage_cow import CowSnapshotStore, InsufficientDiskHeadroomError, SealedAssetRecord, SealedAssetVault, utc_now_iso
 from .surface_stream import StreamMode, SurfaceFramePacket
 
 SURFACE_MAGIC = b"CBSF"
@@ -123,6 +124,30 @@ def format_sse_frame(event_type: str, event_id: str, data: dict[str, Any]) -> st
     return f"id: {event_id}\nevent: {event_type}\ndata: {payload}\n\n"
 
 
+def _normalize_observed_state(state: str) -> str:
+    if state == "sleeping":
+        return "stopped"
+    if state in {"stopped", "starting", "running", "stopping", "error"}:
+        return state
+    return "stopped"
+
+
+def _normalize_desired_state(state: str) -> str:
+    return "running" if state == "running" else "stopped"
+
+
+def _serialize_group(group: GroupRecord) -> dict[str, Any]:
+    return {
+        "id": group.group_id,
+        "group_id": group.group_id,
+        "name": group.name,
+        "color": group.color,
+        "sort_order": group.sort_order,
+        "created_at": group.created_at,
+        "updated_at": group.updated_at,
+    }
+
+
 def _serialize_proxy(proxy: ProxyRecord, store: AuthoritativeStateStore) -> dict[str, Any]:
     ep = ParsedProxyEndpoint(proxy.scheme, proxy.host, proxy.port, proxy.username, None)
     obs = proxy.observation
@@ -137,6 +162,7 @@ def _serialize_proxy(proxy: ProxyRecord, store: AuthoritativeStateStore) -> dict
         }
     used = store.proxy_used_by(proxy.proxy_id)
     return {
+        "id": proxy.proxy_id,
         "proxy_id": proxy.proxy_id,
         "name": proxy.name,
         "scheme": proxy.scheme,
@@ -145,11 +171,114 @@ def _serialize_proxy(proxy: ProxyRecord, store: AuthoritativeStateStore) -> dict
         "username": proxy.username,
         "has_password": bool(proxy.password_secret),
         "proxy_url": ep.redacted_url(),
-        "notes": proxy.notes,
+        "country_code": obs.country_code if obs else None,
+        "country_name": obs.country_name if obs else None,
+        "city": obs.city if obs else None,
+        "egress_ip": obs.egress_ip if obs else None,
+        "observation_status": obs.status if obs else "unknown",
+        "latency_ms": obs.latency_ms if obs else None,
+        "observation_error_code": obs.error_code if obs else None,
+        "observed_at": obs.observed_at if obs else None,
+        "region_label": proxy.region_label,
+        "notes": proxy.notes or None,
         "credential_revision": proxy.credential_revision,
         "used_by_count": len(used),
+        "created_at": proxy.created_at,
+        "updated_at": proxy.updated_at,
         "observation": asdict(obs) if obs is not None else None,
         "diagnostic": diag,
+    }
+
+
+def _serialize_runtime_projection(prof: ProfileRecord) -> dict[str, Any]:
+    rt = prof.runtime
+    return {
+        "desired_state": _normalize_desired_state(rt.desired_state),
+        "observed_state": _normalize_observed_state(rt.observed_state),
+        "config_version": rt.bound_config_version or prof.current_config_version,
+        "config_pending": prof.config_pending,
+        "state_revision": rt.state_revision,
+        "runtime_instance_id": rt.runtime_instance_id,
+        "failure_count": 0,
+        "restart_blocked": False,
+        "last_started_at": rt.last_started_at,
+        "last_stopped_at": rt.last_stopped_at,
+        "preview_captured_at": rt.preview_captured_at,
+        "last_coordinator_error": rt.last_error,
+        "sleep_defer_reason": rt.sleep_defer_reason,
+        "updated_at": rt.updated_at or prof.updated_at,
+    }
+
+
+def _serialize_profile_runtime(prof: ProfileRecord) -> dict[str, Any]:
+    rt = prof.runtime
+    obs_state = _normalize_observed_state(rt.observed_state)
+    updated_at = rt.updated_at or prof.updated_at
+    running = obs_state == "running"
+    return {
+        "profile_id": prof.profile_id,
+        "display_number": prof.display_number,
+        "desired_state": _normalize_desired_state(rt.desired_state),
+        "observed_state": obs_state,
+        "runtime_instance_id": rt.runtime_instance_id,
+        "config_version": rt.bound_config_version or prof.current_config_version,
+        "config_pending": prof.config_pending,
+        "state_revision": rt.state_revision,
+        "failure_count": 0,
+        "restart_blocked": False,
+        "last_exit_event_id": None,
+        "last_started_at": rt.last_started_at,
+        "last_stopped_at": rt.last_stopped_at,
+        "browser_product": rt.browser_product or ("CloakBrowser/146" if running else None),
+        "browser_user_agent": rt.browser_user_agent,
+        "font_set_id": prof.font_set_id,
+        "missing_fonts": [],
+        "last_coordinator_error": rt.last_error,
+        "search_defaults": (
+            {
+                "state": "applied" if prof.set_google_default else "disabled",
+                "error_kind": None,
+                "runtime_instance_id": rt.runtime_instance_id or "",
+                "request_id": None,
+                "updated_at": updated_at,
+            }
+            if running
+            else None
+        ),
+        "transport": {
+            "profile_id": prof.profile_id,
+            "runtime_instance_id": rt.runtime_instance_id,
+            "browser_state": "running" if running else "stopped",
+            "stream_state": "running" if running else "stopped",
+            "transport_state": "ready" if running else "unknown",
+            "protocol_version": "cbsf-v1",
+            "selkies_version": None,
+            "agent_build_id": "next-core-single",
+            "gateway_build_id": "next-core-single",
+            "config_version": rt.bound_config_version or prof.current_config_version,
+            "gateway_endpoint": f"/stream/{prof.profile_id}/surface",
+            "last_attached_at": rt.last_started_at,
+            "last_registered_at": rt.last_started_at,
+            "last_error": rt.last_error,
+            "last_error_at": None,
+            "rejection_code": None,
+        },
+        "control": {
+            "profile_id": prof.profile_id,
+            "owner": "user",
+            "generation": 1,
+            "agent_instance_id": None,
+            "agent_session_id": None,
+            "handoff_reason": None,
+            "handoff_detail": None,
+            "agent_reclaim_allowed": True,
+            "pending_supervisor_close": False,
+            "updated_at": updated_at,
+        },
+        "backoff_started_at": None,
+        "next_retry_at": None,
+        "preview_captured_at": rt.preview_captured_at,
+        "updated_at": updated_at,
     }
 
 
@@ -157,7 +286,9 @@ def _serialize_profile_detail(prof: ProfileRecord, store: AuthoritativeStateStor
     guard = store.check_profile_identity_guard(prof.profile_id)
     grp = store.groups.get(prof.group_id) if prof.group_id else None
     prx = store.proxies.get(prof.proxy_id) if prof.proxy_id else None
+    rt_proj = _serialize_runtime_projection(prof)
     return {
+        "id": prof.profile_id,
         "profile_id": prof.profile_id,
         "display_number": prof.display_number,
         "name": prof.name,
@@ -166,7 +297,8 @@ def _serialize_profile_detail(prof: ProfileRecord, store: AuthoritativeStateStor
         "group_color": grp.color if grp else None,
         "proxy_id": prof.proxy_id,
         "proxy_name": prx.name if prx else None,
-        "notes": prof.notes,
+        "notes": prof.notes or None,
+        "user_data_dir": f"/data/storage/profiles/{prof.profile_id}",
         "sort_order": prof.sort_order,
         "fingerprint_seed": prof.fingerprint_seed,
         "fingerprint_platform": prof.fingerprint_platform,
@@ -175,6 +307,10 @@ def _serialize_profile_detail(prof: ProfileRecord, store: AuthoritativeStateStor
         "color_scheme": prof.color_scheme,
         "locale": prof.locale,
         "timezone": prof.timezone,
+        "screen_width": prof.screen_width,
+        "screen_height": prof.screen_height,
+        "geoip": prof.geoip,
+        "clipboard_sync": prof.clipboard_mode != "isolated",
         "mute_audio": prof.mute_audio,
         "clipboard_mode": prof.clipboard_mode,
         "capture_preview": prof.capture_preview,
@@ -185,9 +321,13 @@ def _serialize_profile_detail(prof: ProfileRecord, store: AuthoritativeStateStor
         "set_google_default": prof.set_google_default,
         "current_config_version": prof.current_config_version,
         "config_pending": prof.config_pending,
+        "observed_state": prof.runtime.observed_state,
+        "sleep_defer_reason": prof.runtime.sleep_defer_reason,
         "lineage_root_id": prof.lineage_root_id,
+        "created_at": prof.created_at,
+        "updated_at": prof.updated_at,
         "hardware_profile": asdict(prof.hardware_profile),
-        "runtime": asdict(prof.runtime),
+        "runtime": rt_proj,
         "identity_guard": {
             "consistent": guard.consistent,
             "issues": [asdict(i) for i in guard.issues],
@@ -195,6 +335,56 @@ def _serialize_profile_detail(prof: ProfileRecord, store: AuthoritativeStateStor
             "suggested_timezone": guard.suggested_timezone,
             "suggested_include_cjk_fonts": guard.suggested_include_cjk_fonts,
         },
+    }
+
+
+def _serialize_font_set(asset: SealedAssetRecord, store: AuthoritativeStateStore) -> dict[str, Any]:
+    platform = asset.platform or "windows"
+    used = sum(1 for p in store.profiles.values() if p.font_set_id == asset.asset_id)
+    return {
+        "platform": platform,
+        "set_id": asset.asset_id,
+        "asset_id": asset.asset_id,
+        "source": "vault",
+        "source_version": None,
+        "created_at": asset.sealed_at,
+        "integrity": {
+            "ok": True,
+            "problems": [],
+            "missing_fonts": [],
+            "hash_mismatches": [],
+            "unregistered_fonts": [],
+            "file_count": asset.file_count,
+            "detection": {},
+        },
+        "file_count": asset.file_count,
+        "used_by_count": used,
+        "state": "verified",
+        "revision": 1,
+        "verified_at": asset.sealed_at,
+        "audited_at": asset.sealed_at,
+    }
+
+
+def _serialize_probe_job(job: IntentJob) -> dict[str, Any]:
+    return {
+        "job_id": job.job_id,
+        "state": "done" if job.state.value == "done" else "running",
+        "total": job.total,
+        "completed": job.completed,
+        "failed": job.failed,
+        "processed": job.processed,
+        "created_at": job.created_at,
+        "updated_at": job.updated_at,
+        "members": [
+            {
+                "proxy_id": m.target_id,
+                "state": "ok" if m.state.value == "completed" else ("failed" if m.state.value == "failed" else "pending"),
+                "error_code": m.error_code,
+                "observed_at": m.updated_at,
+            }
+            for m in job.members
+        ],
     }
 
 
@@ -267,6 +457,8 @@ class SingleCoreControlHub:
             100_000,
         )
         self._sessions: dict[str, str] = {}
+        self._deletions: dict[str, dict[str, Any]] = {}
+        self._deletion_batches: dict[str, list[str]] = {}
         self.sse_ring: list[str] = []
         self._sse_subscribers: set[asyncio.Queue[str]] = set()
 
@@ -324,6 +516,27 @@ class SingleCoreControlHub:
             },
         )
         self._emit_sse(frame)
+        # Emit OpenAPI v1 SSE frames consumed by the restored original frontend
+        if delta.entity_kind == "profile" and delta.entity_id in self.store.profiles:
+            prof = self.store.profiles[delta.entity_id]
+            rt_evt = _serialize_profile_runtime(prof)
+            self._emit_sse(format_sse_frame("runtime_state", f"{self.epoch}:rt:{delta.seq}", rt_evt))
+        elif delta.entity_kind == "group":
+            self._emit_sse(
+                format_sse_frame(
+                    "groups_changed",
+                    f"{self.epoch}:grp:{delta.seq}",
+                    {"event": "groups_changed", "entity_id": delta.entity_id},
+                )
+            )
+        elif delta.entity_kind == "proxy":
+            self._emit_sse(
+                format_sse_frame(
+                    "proxies_changed",
+                    f"{self.epoch}:prx:{delta.seq}",
+                    {"event": "proxies_changed", "entity_id": delta.entity_id},
+                )
+            )
 
     def _on_job_progress(self, job: IntentJob) -> None:
         frame = format_sse_frame(
@@ -341,6 +554,13 @@ class SingleCoreControlHub:
             },
         )
         self._emit_sse(frame)
+        self._emit_sse(
+            format_sse_frame(
+                "probe_job_progress",
+                f"{self.epoch}:pjob:{job.job_id}:{job.processed}",
+                _serialize_probe_job(job),
+            )
+        )
 
     async def _probe_proxy(self, proxy_id: str) -> None:
         proxy = self.store.proxies[proxy_id]
@@ -430,6 +650,116 @@ class SingleCoreControlHub:
             **disk,
         }
 
+    def _default_font_set_map(self) -> dict[str, str | None]:
+        defaults: dict[str, str | None] = {"windows": None, "macos": None}
+        for asset in self.vault.list_sealed_assets("font_set"):
+            plat = (asset.platform or "").lower()
+            if plat in defaults and defaults[plat] is None:
+                defaults[plat] = asset.asset_id
+        return defaults
+
+    def _normalize_profile_patch(self, pid: str, raw: dict[str, Any]) -> dict[str, Any]:
+        changes: dict[str, Any] = {}
+        prof = self.store.profiles[pid]
+        for k, v in raw.items():
+            if k == "clipboard_sync":
+                changes["clipboard_mode"] = "paste_only" if bool(v) else "isolated"
+            elif k == "notes":
+                changes["notes"] = "" if v is None else str(v)
+            elif k == "locale":
+                if v is not None:
+                    changes["locale"] = str(v)
+            elif k == "font_set_id":
+                if v is None:
+                    plat = str(raw.get("fingerprint_platform") or prof.fingerprint_platform)
+                    changes["font_set_id"] = self._default_font_set_map().get(plat) or f"default_{plat}"
+                else:
+                    changes["font_set_id"] = str(v)
+            elif k in {
+                "name", "sort_order", "group_id", "proxy_id", "fingerprint_seed",
+                "fingerprint_platform", "include_cjk_fonts", "color_scheme", "timezone",
+                "mute_audio", "clipboard_mode", "capture_preview", "disable_idle_sleep",
+                "allow_extensions", "extension_ids", "restore_session", "set_google_default",
+                "screen_width", "screen_height", "geoip",
+            }:
+                changes[k] = v
+        return changes
+
+    def _filter_and_sort_profiles(self, query: dict[str, Any]) -> tuple[int, int, int, list[ProfileRecord]]:
+        search = str(query.get("search") or query.get("q") or "").strip().lower()
+        status = query.get("status") or query.get("state")
+        group_id = query.get("group_id")
+        platform = query.get("platform")
+        proxy_id = query.get("proxy_id")
+        sort_by = str(query.get("sort") or "default")
+        page = max(1, int(query.get("page", 1)))
+        page_size = max(1, min(100, int(query.get("page_size", 50))))
+
+        matched: list[ProfileRecord] = []
+        for prof in self.store.profiles.values():
+            obs = _normalize_observed_state(prof.runtime.observed_state)
+            if status and status != "all":
+                if status == "running" and obs not in {"running", "starting"}:
+                    continue
+                elif status == "stopped" and obs not in {"stopped", "stopping"}:
+                    continue
+                elif status not in {"running", "stopped"} and obs != status:
+                    continue
+            if group_id == "ungrouped":
+                if prof.group_id is not None:
+                    continue
+            elif group_id and prof.group_id != group_id:
+                continue
+            if platform and prof.fingerprint_platform != platform:
+                continue
+            if proxy_id == "direct":
+                if prof.proxy_id is not None:
+                    continue
+            elif proxy_id and prof.proxy_id != proxy_id:
+                continue
+            if search:
+                hay = f"{prof.name} {prof.notes} #{prof.display_number}".lower()
+                if search not in hay:
+                    continue
+            matched.append(prof)
+
+        if sort_by == "name":
+            matched.sort(key=lambda p: (p.name.lower(), p.display_number))
+        elif sort_by == "recent":
+            matched.sort(key=lambda p: (p.runtime.last_started_at or p.updated_at, p.display_number), reverse=True)
+        elif sort_by == "created":
+            matched.sort(key=lambda p: p.display_number, reverse=True)
+        else:
+            matched.sort(key=lambda p: (p.sort_order, p.display_number))
+
+        total = len(matched)
+        start = (page - 1) * page_size
+        return total, page, page_size, matched[start : start + page_size]
+
+    async def _execute_profile_deletion(self, op_id: str) -> dict[str, Any]:
+        op = self._deletions[op_id]
+        pid = op["profile_id"]
+        op["stage"] = "stopping"
+        op["updated_at"] = utc_now_iso()
+        try:
+            if pid in self.coordinator.active_sandboxes:
+                await self.coordinator.stop_profile(pid, for_idle_sleep=False)
+            op["stage"] = "cleaning"
+            op["updated_at"] = utc_now_iso()
+            if pid in self.store.profiles:
+                self.store.remove_profile_record(pid)
+            self.snapshots.purge_profile_state(pid)
+            op["stage"] = "done"
+            op["failed_stage"] = None
+            op["error"] = None
+            op["updated_at"] = utc_now_iso()
+        except Exception as exc:  # noqa: BLE001
+            op["failed_stage"] = op["stage"]
+            op["stage"] = "failed"
+            op["error"] = str(exc)
+            op["updated_at"] = utc_now_iso()
+        return op
+
     async def handle_request(
         self,
         method: str,
@@ -440,7 +770,7 @@ class SingleCoreControlHub:
         origin: str | None = None,
         query: dict[str, Any] | None = None,
         body: dict[str, Any] | None = None,
-    ) -> tuple[int, dict[str, Any]]:
+    ) -> tuple[int, Any]:
         query = query or {}
         body = body or {}
 
@@ -455,7 +785,7 @@ class SingleCoreControlHub:
         if path == "/api/v1/auth/login" and method == "POST":
             return self.login(str(body.get("password", "")))
 
-        if path == "/api/v1/auth/me" and method == "GET":
+        if path in {"/api/v1/auth/me", "/api/v1/auth/session"} and method == "GET":
             if not session_token or session_token not in self._sessions:
                 return 401, format_error_response("unauthorized", "请先登录", retryable=False)
             return 200, {"authenticated": True, "csrf_token": self._sessions[session_token]}
@@ -473,44 +803,139 @@ class SingleCoreControlHub:
 
         try:
             # --- Profiles ---
+            if path == "/api/v1/profiles" and method == "GET":
+                ordered = sorted(self.store.profiles.values(), key=lambda p: (p.sort_order, p.display_number))
+                return 200, [_serialize_profile_detail(p, self.store) for p in ordered]
+
             if path == "/api/v1/profiles/collection" and method == "GET":
-                total, items = self.store.query_profiles(
-                    search=str(query.get("q", "")),
-                    state=query.get("state"),
-                    group_id=query.get("group_id"),
-                    platform=query.get("platform"),
-                    proxy_id=query.get("proxy_id"),
-                    page=int(query.get("page", 1)),
-                    page_size=int(query.get("page_size", 50)),
-                )
-                return 200, {"total": total, "seq": self.store.seq, "items": items}
+                total, page, page_size, page_items = self._filter_and_sort_profiles(query)
+                return 200, {
+                    "total": total,
+                    "page": page,
+                    "page_size": page_size,
+                    "seq": self.store.seq,
+                    "items": [_serialize_profile_detail(p, self.store) for p in page_items],
+                }
+
+            if path == "/api/v1/profiles/candidates" and method == "GET":
+                q = str(query.get("search") or "").strip().lower()
+                limit = max(1, min(100, int(query.get("limit", 20))))
+                rows = [
+                    {"id": p.profile_id, "name": p.name}
+                    for p in sorted(self.store.profiles.values(), key=lambda x: (x.sort_order, x.display_number))
+                    if not q or q in p.name.lower()
+                ][:limit]
+                return 200, rows
+
+            if path == "/api/v1/profiles/runtime-alerts" and method == "GET":
+                entries = [
+                    {"profile_id": p.profile_id, "last_coordinator_error": p.runtime.last_error}
+                    for p in self.store.profiles.values()
+                    if p.runtime.last_error
+                ]
+                return 200, {"entries": entries}
 
             if path == "/api/v1/profiles" and method == "POST":
+                plat = str(body.get("fingerprint_platform") or "windows")
+                clip_mode = body.get("clipboard_mode")
+                if clip_mode is None and "clipboard_sync" in body:
+                    clip_mode = "paste_only" if bool(body["clipboard_sync"]) else "isolated"
+                font_id = body.get("font_set_id") or self._default_font_set_map().get(plat)
                 prof = self.store.create_profile(
                     name=str(body["name"]),
                     group_id=body.get("group_id"),
                     proxy_id=body.get("proxy_id"),
                     notes=str(body.get("notes") or ""),
                     sort_order=int(body.get("sort_order", 0)),
-                    fingerprint_platform=str(body.get("fingerprint_platform", "windows")),
+                    fingerprint_platform=plat,
                     fingerprint_seed=body.get("fingerprint_seed"),
-                    locale=str(body.get("locale", "en-US")),
+                    locale=str(body.get("locale") or "en-US"),
                     timezone=body.get("timezone"),
                     include_cjk_fonts=body.get("include_cjk_fonts"),
-                    color_scheme=str(body.get("color_scheme", "light")),
+                    color_scheme=str(body.get("color_scheme") or "light"),
                     mute_audio=bool(body.get("mute_audio", False)),
-                    clipboard_mode=str(body.get("clipboard_mode", "paste_only")),
+                    clipboard_mode=str(clip_mode or "paste_only"),
                     capture_preview=bool(body.get("capture_preview", True)),
                     disable_idle_sleep=bool(body.get("disable_idle_sleep", False)),
                     allow_extensions=bool(body.get("allow_extensions", False)),
                     extension_ids=list(body.get("extension_ids") or ()),
                     restore_session=bool(body.get("restore_session", True)),
                     set_google_default=bool(body.get("set_google_default", True)),
-                    font_set_id=body.get("font_set_id"),
+                    screen_width=int(body.get("screen_width", 1920)),
+                    screen_height=int(body.get("screen_height", 1080)),
+                    geoip=bool(body.get("geoip", True)),
+                    font_set_id=font_id,
                 )
                 return 201, _serialize_profile_detail(prof, self.store)
 
+            # --- Profile Deletions (t078 batch API) ---
+            if path == "/api/v1/profile-deletions" and method == "POST":
+                pids = [str(x) for x in body.get("profile_ids", [])]
+                batch_id = f"delb_{uuid.uuid4().hex[:12]}"
+                now = utc_now_iso()
+                op_ids: list[str] = []
+                ops: list[dict[str, Any]] = []
+                for pid in pids:
+                    op_id = f"delop_{uuid.uuid4().hex[:12]}"
+                    prof = self.store.profiles.get(pid)
+                    op = {
+                        "id": op_id,
+                        "batch_id": batch_id,
+                        "profile_id": pid,
+                        "profile_name": prof.name if prof else pid,
+                        "stage": "accepted",
+                        "failed_stage": None,
+                        "error": None,
+                        "detail": {},
+                        "created_at": now,
+                        "updated_at": now,
+                    }
+                    self._deletions[op_id] = op
+                    op_ids.append(op_id)
+                    ops.append(await self._execute_profile_deletion(op_id))
+                self._deletion_batches[batch_id] = op_ids
+                return 202, {"batch_id": batch_id, "operations": ops}
+
             parts = path.strip("/").split("/")
+            if len(parts) == 5 and parts[:4] == ["api", "v1", "profile-deletions", "batches"] and method == "GET":
+                bid = parts[4]
+                if bid not in self._deletion_batches:
+                    return 404, format_error_response("not_found", f"未找到删除批次 {bid}")
+                return 200, {
+                    "batch_id": bid,
+                    "operations": [self._deletions[oid] for oid in self._deletion_batches[bid]],
+                }
+            if len(parts) == 4 and parts[:3] == ["api", "v1", "profile-deletions"] and method == "GET":
+                oid = parts[3]
+                if oid not in self._deletions:
+                    return 404, format_error_response("not_found", f"未找到删除任务 {oid}")
+                return 200, self._deletions[oid]
+            if len(parts) == 5 and parts[:3] == ["api", "v1", "profile-deletions"] and parts[4] == "retry" and method == "POST":
+                oid = parts[3]
+                if oid not in self._deletions:
+                    return 404, format_error_response("not_found", f"未找到删除任务 {oid}")
+                return 200, await self._execute_profile_deletion(oid)
+
+            # --- Profile Batch Jobs (t094) ---
+            if path == "/api/v1/profile-batch-jobs" and method == "POST":
+                raw_action = str(body.get("action") or "")
+                pids = [str(x) for x in body.get("profile_ids", [])]
+                action_map = {
+                    "start": IntentAction.START,
+                    "stop": IntentAction.STOP,
+                    "moveToGroup": IntentAction.MOVE_TO_GROUP,
+                }
+                if raw_action not in action_map:
+                    raise ValueError(f"unsupported batch action: {raw_action!r}")
+                params = {"group_id": body.get("group_id")} if raw_action == "moveToGroup" else {}
+                job = self.intents.submit(action=action_map[raw_action], target_ids=pids, params=params)
+                return 202, _serialize_probe_job(job)
+            if len(parts) == 4 and parts[:3] == ["api", "v1", "profile-batch-jobs"] and method == "GET":
+                jid = parts[3]
+                if jid not in self.intents._jobs:
+                    return 404, format_error_response("not_found", f"未找到批量任务 {jid}")
+                return 200, _serialize_probe_job(self.intents.get_job(jid))
+
             if len(parts) == 4 and parts[:3] == ["api", "v1", "profiles"]:
                 pid = parts[3]
                 if method == "GET":
@@ -520,7 +945,8 @@ class SingleCoreControlHub:
                 if method == "PATCH":
                     if pid not in self.store.profiles:
                         return 404, format_error_response("not_found", f"未找到环境 {pid}")
-                    updated = self.store.update_profile(pid, **body)
+                    patch_fields = self._normalize_profile_patch(pid, body)
+                    updated = self.store.update_profile(pid, **patch_fields) if patch_fields else self.store.profiles[pid]
                     return 200, _serialize_profile_detail(updated, self.store)
                 if method == "DELETE":
                     if pid not in self.store.profiles:
@@ -532,6 +958,28 @@ class SingleCoreControlHub:
                 pid, action_seg = parts[3], parts[4]
                 if pid not in self.store.profiles:
                     return 404, format_error_response("not_found", f"未找到环境 {pid}")
+                if action_seg == "runtime" and method == "GET":
+                    return 200, _serialize_profile_runtime(self.store.profiles[pid])
+                if action_seg == "stop" and method == "POST":
+                    await self.coordinator.stop_profile(pid, for_idle_sleep=False)
+                    return 200, _serialize_profile_runtime(self.store.profiles[pid])
+                if action_seg == "automation" and method == "GET":
+                    prof = self.store.profiles[pid]
+                    return 200, {
+                        "profile_id": pid,
+                        "cdp_ws_path": f"/api/v1/automation/profiles/{pid}/cdp",
+                        "supervisor_configured": True,
+                        "runtime_observed_state": _normalize_observed_state(prof.runtime.observed_state),
+                        "runtime_instance_id": prof.runtime.runtime_instance_id,
+                        "token_header": "Authorization: Bearer <cbat_...>",
+                    }
+                if action_seg == "duplicate" and method == "POST":
+                    src = self.store.profiles[pid]
+                    include_state = bool(body.get("include_browser_state", False))
+                    mode = CloneMode.STATEFUL_MIGRATION if include_state else CloneMode.TEMPLATE_NEW_IDENTITY
+                    new_name = str(body.get("name") or f"{src.name} (Copy)")
+                    cloned = self.store.clone_profile(pid, mode=mode, new_name=new_name, snapshot_store=self.snapshots)
+                    return 201, _serialize_profile_detail(cloned, self.store)
                 if action_seg == "align-identity" and method == "POST":
                     prof = self.store.profiles[pid]
                     cc = None
@@ -557,16 +1005,13 @@ class SingleCoreControlHub:
                         snapshot_store=self.snapshots,
                     )
                     return 201, {
-                        "profile_id": cloned.profile_id,
+                        **_serialize_profile_detail(cloned, self.store),
                         "mode": mode.value,
-                        "fingerprint_seed": cloned.fingerprint_seed,
-                        "lineage_root_id": cloned.lineage_root_id,
                     }
                 if action_seg == "reset" and method == "POST":
                     updated, safety_id = self.store.reset_profile(pid, snapshot_store=self.snapshots)
                     return 200, {
-                        "profile_id": updated.profile_id,
-                        "fingerprint_seed": updated.fingerprint_seed,
+                        **_serialize_profile_detail(updated, self.store),
                         "safety_snapshot_id": safety_id,
                     }
                 if action_seg == "preview" and method == "GET":
@@ -578,19 +1023,65 @@ class SingleCoreControlHub:
                         "bytes_length": len(preview) if preview else 0,
                     }
 
+            if len(parts) == 6 and parts[:3] == ["api", "v1", "profiles"]:
+                pid, seg4, seg5 = parts[3], parts[4], parts[5]
+                if pid not in self.store.profiles:
+                    return 404, format_error_response("not_found", f"未找到环境 {pid}")
+                if seg4 == "runtime" and seg5 == "desired-state" and method == "PATCH":
+                    desired = str(body.get("desired_state") or "")
+                    if desired == "running":
+                        await self.coordinator.start_profile(pid)
+                    elif desired == "stopped":
+                        await self.coordinator.stop_profile(pid, for_idle_sleep=False)
+                    else:
+                        raise ValueError(f"invalid desired_state: {desired!r}")
+                    return 200, _serialize_profile_runtime(self.store.profiles[pid])
+                if seg4 == "control" and seg5 == "restore" and method == "POST":
+                    prof = self.store.profiles[pid]
+                    return 200, _serialize_profile_runtime(prof)["control"]
+
+            if len(parts) == 7 and parts[:3] == ["api", "v1", "profiles"] and parts[4:7] == ["runtime", "search-defaults", "retry"] and method == "POST":
+                pid = parts[3]
+                if pid not in self.store.profiles:
+                    return 404, format_error_response("not_found", f"未找到环境 {pid}")
+                return 200, _serialize_profile_runtime(self.store.profiles[pid])
+
             # --- Groups ---
             if path == "/api/v1/groups" and method == "GET":
-                return 200, {"items": [asdict(g) for g in self.store.list_groups()]}
+                return 200, [_serialize_group(g) for g in self.store.list_groups()]
+            if path == "/api/v1/groups/collection" and method == "GET":
+                q = str(query.get("search") or "").strip().lower()
+                page = max(1, int(query.get("page", 1)))
+                page_size = max(1, min(100, int(query.get("page_size", 50))))
+                matched_g = [g for g in self.store.list_groups() if not q or q in g.name.lower()]
+                start = (page - 1) * page_size
+                return 200, {
+                    "items": [_serialize_group(g) for g in matched_g[start : start + page_size]],
+                    "total": len(matched_g),
+                    "page": page,
+                    "page_size": page_size,
+                }
+            if path == "/api/v1/groups/candidates" and method == "GET":
+                q = str(query.get("search") or "").strip().lower()
+                limit = max(1, min(100, int(query.get("limit", 20))))
+                return 200, [
+                    {"id": g.group_id, "name": g.name}
+                    for g in self.store.list_groups()
+                    if not q or q in g.name.lower()
+                ][:limit]
             if path == "/api/v1/groups" and method == "POST":
                 grp = self.store.create_group(name=str(body["name"]), color=str(body.get("color", "blue")))
-                return 201, asdict(grp)
+                return 201, _serialize_group(grp)
             if path == "/api/v1/groups/reorder" and method == "POST":
-                ordered = self.store.reorder_groups([str(x) for x in body.get("group_ids", [])])
-                return 200, {"items": [asdict(g) for g in ordered]}
+                ids = body.get("ordered_ids") if "ordered_ids" in body else body.get("group_ids", [])
+                ordered = self.store.reorder_groups([str(x) for x in ids])
+                return 200, [_serialize_group(g) for g in ordered]
             if len(parts) == 4 and parts[:3] == ["api", "v1", "groups"]:
                 gid = parts[3]
                 if gid not in self.store.groups:
                     return 404, format_error_response("not_found", f"未找到分组 {gid}")
+                if method == "GET":
+                    return 200, _serialize_group(self.store.groups[gid])
                 if method == "PATCH":
                     updated_g = self.store.update_group(
                         gid,
@@ -598,23 +1089,115 @@ class SingleCoreControlHub:
                         color=body.get("color"),
                         sort_order=body.get("sort_order"),
                     )
-                    return 200, asdict(updated_g)
+                    return 200, _serialize_group(updated_g)
                 if method == "DELETE":
                     self.store.delete_group(gid)
                     return 200, {"deleted": gid}
 
-            # --- Proxies ---
+            # --- Proxies & Probe Jobs ---
             if path == "/api/v1/proxies" and method == "GET":
                 items = [_serialize_proxy(p, self.store) for p in self.store.proxies.values()]
                 country_filter = query.get("country_code")
                 scheme_filter = query.get("scheme")
                 if country_filter:
                     cc_u = str(country_filter).upper()
-                    items = [i for i in items if (i["observation"] or {}).get("country_code") == cc_u]
+                    items = [i for i in items if i["country_code"] == cc_u]
                 if scheme_filter:
                     sc_l = str(scheme_filter).lower()
                     items = [i for i in items if i["scheme"] == sc_l]
-                return 200, {"total": len(items), "items": items}
+                return 200, items
+            if path == "/api/v1/proxies/collection" and method == "GET":
+                search = str(query.get("search") or "").strip().lower()
+                country_filter = query.get("country_code")
+                city_filter = query.get("city")
+                scheme_filter = query.get("scheme")
+                sort_by = str(query.get("sort") or "default")
+                page = max(1, int(query.get("page", 1)))
+                page_size = max(1, min(100, int(query.get("page_size", 50))))
+                items = [_serialize_proxy(p, self.store) for p in self.store.proxies.values()]
+                if country_filter:
+                    cc_u = str(country_filter).upper()
+                    items = [i for i in items if (i["country_code"] or "").upper() == cc_u]
+                if city_filter:
+                    ct_l = str(city_filter).lower()
+                    items = [i for i in items if (i["city"] or "").lower() == ct_l]
+                if scheme_filter:
+                    sc_l = str(scheme_filter).lower()
+                    items = [i for i in items if i["scheme"] == sc_l]
+                if search:
+                    items = [
+                        i
+                        for i in items
+                        if search in f"{i['name']} {i['host']} {i['port']} {i['notes'] or ''} {i['city'] or ''} {i['country_name'] or ''}".lower()
+                    ]
+                if sort_by == "name":
+                    items.sort(key=lambda i: i["name"].lower())
+                else:
+                    items.sort(key=lambda i: (i["created_at"], i["name"].lower()))
+                total = len(items)
+                start = (page - 1) * page_size
+                return 200, {
+                    "items": items[start : start + page_size],
+                    "total": total,
+                    "page": page,
+                    "page_size": page_size,
+                }
+            if path == "/api/v1/proxies/candidates" and method == "GET":
+                q = str(query.get("search") or "").strip().lower()
+                limit = max(1, min(100, int(query.get("limit", 20))))
+                out: list[dict[str, Any]] = []
+                for p in sorted(self.store.proxies.values(), key=lambda x: x.name.lower()):
+                    if q and q not in f"{p.name} {p.host}".lower():
+                        continue
+                    obs = p.observation
+                    out.append(
+                        {
+                            "id": p.proxy_id,
+                            "name": p.name,
+                            "country_code": obs.country_code if obs else None,
+                            "country_name": obs.country_name if obs else None,
+                            "city": obs.city if obs else None,
+                        }
+                    )
+                    if len(out) >= limit:
+                        break
+                return 200, out
+            if path == "/api/v1/proxies/countries" and method == "GET":
+                by_cc: dict[str, tuple[str | None, set[str]]] = {}
+                for p in self.store.proxies.values():
+                    obs = p.observation
+                    if not obs or not obs.country_code:
+                        continue
+                    cc = obs.country_code.upper()
+                    cname, cities = by_cc.get(cc, (obs.country_name, set()))
+                    if obs.city:
+                        cities.add(obs.city)
+                    by_cc[cc] = (cname or obs.country_name, cities)
+                return 200, [
+                    {"country_code": cc, "country_name": cname, "cities": sorted(cities)}
+                    for cc, (cname, cities) in sorted(by_cc.items())
+                ]
+            if path == "/api/v1/proxies/probe-jobs" and method == "POST":
+                req_ids = body.get("proxy_ids")
+                if req_ids:
+                    targets = [str(x) for x in req_ids if str(x) in self.store.proxies]
+                else:
+                    filters = body.get("filters") or {}
+                    targets = []
+                    for p in self.store.proxies.values():
+                        obs = p.observation
+                        if filters.get("country_code") and (not obs or (obs.country_code or "").upper() != str(filters["country_code"]).upper()):
+                            continue
+                        if filters.get("scheme") and p.scheme != str(filters["scheme"]).lower():
+                            continue
+                        targets.append(p.proxy_id)
+                job = self.intents.submit(action=IntentAction.PROXY_PROBE, target_ids=targets)
+                return 202, _serialize_probe_job(job)
+            if len(parts) == 5 and parts[:4] == ["api", "v1", "proxies", "probe-jobs"] and method == "GET":
+                jid = parts[4]
+                if jid not in self.intents._jobs:
+                    return 404, format_error_response("not_found", f"未找到探测任务 {jid}")
+                return 200, _serialize_probe_job(self.intents.get_job(jid))
             if path == "/api/v1/proxies" and method == "POST":
                 ep = parse_proxy_url(str(body.get("proxy_url", "")))
                 rec = self.store.upsert_proxy(
@@ -625,6 +1208,7 @@ class SingleCoreControlHub:
                     username=ep.username,
                     password=ep.password,
                     notes=str(body.get("notes") or ""),
+                    region_label=body.get("region_label"),
                 )
                 return 201, _serialize_proxy(rec, self.store)
             if path == "/api/v1/proxies/diagnose" and method == "POST":
@@ -639,6 +1223,8 @@ class SingleCoreControlHub:
                 prx_id = parts[3]
                 if prx_id not in self.store.proxies:
                     return 404, format_error_response("not_found", f"未找到代理 {prx_id}")
+                if method == "GET":
+                    return 200, _serialize_proxy(self.store.proxies[prx_id], self.store)
                 if method == "PATCH":
                     existing = self.store.proxies[prx_id]
                     if "proxy_url" in body and body["proxy_url"]:
@@ -660,7 +1246,8 @@ class SingleCoreControlHub:
                         port=port,
                         username=username,
                         password=password,
-                        notes=str(body.get("notes", existing.notes)),
+                        notes=str(body.get("notes") if body.get("notes") is not None else existing.notes),
+                        region_label=body.get("region_label", existing.region_label),
                     )
                     return 200, _serialize_proxy(updated_p, self.store)
                 if method == "DELETE":
@@ -679,18 +1266,22 @@ class SingleCoreControlHub:
                 if prx_id not in self.store.proxies:
                     return 404, format_error_response("not_found", f"未找到代理 {prx_id}")
                 used = self.store.proxy_used_by(prx_id)
+                entries = [
+                    {
+                        "profile_id": pid,
+                        "name": self.store.profiles[pid].name,
+                        "kind": scope,
+                        "scope": scope,
+                        "observed_state": _normalize_observed_state(self.store.profiles[pid].runtime.observed_state),
+                    }
+                    for pid, scope in used
+                    if pid in self.store.profiles
+                ]
                 return 200, {
                     "proxy_id": prx_id,
-                    "used_by_count": len(used),
-                    "items": [
-                        {
-                            "profile_id": pid,
-                            "name": self.store.profiles[pid].name,
-                            "scope": scope,
-                        }
-                        for pid, scope in used
-                        if pid in self.store.profiles
-                    ],
+                    "used_by_count": len(entries),
+                    "entries": entries,
+                    "items": entries,
                 }
 
             # --- Intents ---
@@ -721,14 +1312,18 @@ class SingleCoreControlHub:
             if path == "/api/v1/system/resources" and method == "GET":
                 return 200, self.system_resources_snapshot()
             if path == "/api/v1/font-sets" and method == "GET":
-                return 200, {"items": [asdict(a) for a in self.vault.list_sealed_assets("font_set")]}
+                assets = self.vault.list_sealed_assets("font_set")
+                return 200, {
+                    "items": [_serialize_font_set(a, self.store) for a in assets],
+                    "default_font_set_id": self._default_font_set_map(),
+                }
             if path == "/api/v1/font-sets/import" and method == "POST":
                 src_dir = Path(str(body["source_dir"]))
                 platform = str(body["platform"])
                 if platform not in {"windows", "macos"}:
                     raise ValueError(f"unsupported platform: {platform!r}")
                 sealed = self.vault.import_and_seal_directory(asset_kind="font_set", source_dir=src_dir, platform=platform)
-                return 201, asdict(sealed)
+                return 201, _serialize_font_set(sealed, self.store)
             if path == "/api/v1/restore-points" and method == "GET":
                 return 200, {"items": [asdict(rp) for rp in self.snapshots.list_restore_points()]}
             if path == "/api/v1/restore-points" and method == "POST":

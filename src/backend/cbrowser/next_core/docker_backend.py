@@ -514,6 +514,9 @@ class DockerSandboxBackend:
             return int(resp["pending_write_bytes"])
         return 0
 
+    async def request_keyframe(self, profile_id: str, handle: DockerSandboxHandle) -> None:
+        await self._send_cmd(handle, {"action": "request_keyframe"})
+
     async def stop(self, profile_id: str, handle: DockerSandboxHandle, *, max_wait_sec: float = 15.0) -> None:
         with suppress(Exception):
             await self._send_cmd(handle, {"action": "stop"})

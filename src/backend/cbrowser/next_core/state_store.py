@@ -24,7 +24,7 @@ from .identity_guard import (
     derive_hardware_profile,
     derive_seed_from_key,
 )
-from .storage_cow import CowSnapshotStore, atomic_write_bytes
+from .storage_cow import CowSnapshotStore, atomic_write_bytes, utc_now_iso
 
 METADATA_FIELDS = frozenset({"name", "notes", "sort_order", "group_id"})
 INSTANT_FIELDS = frozenset({"capture_preview", "disable_idle_sleep", "clipboard_mode"})
@@ -43,6 +43,9 @@ RUNTIME_CONFIG_FIELDS = frozenset(
         "extension_ids",
         "restore_session",
         "set_google_default",
+        "screen_width",
+        "screen_height",
+        "geoip",
     }
 )
 
@@ -53,6 +56,8 @@ class GroupRecord:
     name: str
     color: str
     sort_order: int
+    created_at: str = "2026-01-01T00:00:00+00:00"
+    updated_at: str = "2026-01-01T00:00:00+00:00"
 
 
 @dataclass(frozen=True)
@@ -82,6 +87,9 @@ class ProxyRecord:
     credential_revision: int
     notes: str = ""
     observation: ProxyObservation | None = None
+    region_label: str | None = None
+    created_at: str = "2026-01-01T00:00:00+00:00"
+    updated_at: str = "2026-01-01T00:00:00+00:00"
 
 
 @dataclass(frozen=True)
@@ -96,6 +104,11 @@ class RuntimeProjection:
     last_error: str | None = None
     sleep_defer_reason: str | None = None
     preview_captured_at: str | None = None
+    last_started_at: str | None = None
+    last_stopped_at: str | None = None
+    browser_product: str | None = None
+    browser_user_agent: str | None = None
+    updated_at: str = "2026-01-01T00:00:00+00:00"
 
 
 @dataclass(frozen=True)
@@ -122,8 +135,13 @@ class ProfileRecord:
     extension_ids: tuple[str, ...] = ()
     restore_session: bool = True
     set_google_default: bool = True
+    screen_width: int = 1920
+    screen_height: int = 1080
+    geoip: bool = True
     current_config_version: int = 1
     lineage_root_id: str | None = None
+    created_at: str = "2026-01-01T00:00:00+00:00"
+    updated_at: str = "2026-01-01T00:00:00+00:00"
     runtime: RuntimeProjection = field(default_factory=RuntimeProjection)
 
     @property
@@ -328,11 +346,14 @@ class AuthoritativeStateStore:
     def create_group(self, *, name: str, color: str, group_id: str | None = None, sort_order: int | None = None) -> GroupRecord:
         if any(g.name == name for g in self.groups.values()):
             raise ValueError(f"group name already exists: {name!r}")
+        now = utc_now_iso()
         rec = GroupRecord(
             group_id=group_id or f"grp_{uuid.uuid4().hex[:12]}",
             name=name,
             color=color,
             sort_order=len(self.groups) if sort_order is None else sort_order,
+            created_at=now,
+            updated_at=now,
         )
         data = asdict(rec)
         self._commit_frame("upsert_group", data, ViewDeltaEvent(0, "group", rec.group_id, "upserted", data))
@@ -357,6 +378,7 @@ class AuthoritativeStateStore:
             name=next_name,
             color=grp.color if color is None else color,
             sort_order=grp.sort_order if sort_order is None else sort_order,
+            updated_at=utc_now_iso(),
         )
         data = asdict(updated)
         self._commit_frame("upsert_group", data, ViewDeltaEvent(0, "group", group_id, "upserted", data))
@@ -405,6 +427,7 @@ class AuthoritativeStateStore:
         username: str | None = None,
         password: str | None = None,
         notes: str = "",
+        region_label: str | None = None,
     ) -> ProxyRecord:
         import hashlib
 
@@ -418,6 +441,7 @@ class AuthoritativeStateStore:
         pid = existing.proxy_id if existing else (proxy_id or f"prx_{uuid.uuid4().hex[:12]}")
         cred_rev = 1
         obs: ProxyObservation | None = None
+        now = utc_now_iso()
         if existing:
             cred_rev = existing.credential_revision + (1 if password != existing.password_secret else 0)
             if existing.observation and existing.observation.endpoint_fingerprint == fp and cred_rev == existing.credential_revision:
@@ -434,6 +458,9 @@ class AuthoritativeStateStore:
             credential_revision=cred_rev,
             notes=notes,
             observation=obs,
+            region_label=region_label if region_label is not None else (existing.region_label if existing else None),
+            created_at=existing.created_at if existing else now,
+            updated_at=now,
         )
         data = asdict(rec)
         self._commit_frame("upsert_proxy", data, ViewDeltaEvent(0, "proxy", rec.proxy_id, "upserted", data))
@@ -498,6 +525,9 @@ class AuthoritativeStateStore:
         extension_ids: tuple[str, ...] | list[str] = (),
         restore_session: bool = True,
         set_google_default: bool = True,
+        screen_width: int = 1920,
+        screen_height: int = 1080,
+        geoip: bool = True,
         font_set_id: str | None = None,
         lineage_root_id: str | None = None,
     ) -> ProfileRecord:
@@ -515,6 +545,7 @@ class AuthoritativeStateStore:
         disp_num = display_number if display_number is not None else self.next_display_number
         seed = fingerprint_seed if fingerprint_seed is not None else derive_seed_from_key(pid)
         cjk = (locale == "zh-CN") if include_cjk_fonts is None else include_cjk_fonts
+        now = utc_now_iso()
         rec = ProfileRecord(
             profile_id=pid,
             display_number=disp_num,
@@ -538,7 +569,13 @@ class AuthoritativeStateStore:
             extension_ids=tuple(extension_ids),
             restore_session=restore_session,
             set_google_default=set_google_default,
+            screen_width=screen_width,
+            screen_height=screen_height,
+            geoip=geoip,
             lineage_root_id=lineage_root_id or pid,
+            created_at=now,
+            updated_at=now,
+            runtime=RuntimeProjection(updated_at=now),
         )
         data = {**asdict(rec), "extension_ids": list(rec.extension_ids)}
         self._commit_frame("upsert_profile", data, ViewDeltaEvent(0, "profile", rec.profile_id, "upserted", data))
@@ -589,11 +626,17 @@ class AuthoritativeStateStore:
         if "extension_ids" in changes:
             changes["extension_ids"] = tuple(changes["extension_ids"])
 
+        now = utc_now_iso()
         updated = replace(
             prof,
             **changes,
+            updated_at=now,
             current_config_version=prof.current_config_version + (1 if bump_config else 0),
-            runtime=replace(prof.runtime, state_revision=prof.runtime.state_revision + (1 if bump_rev else 0)),
+            runtime=replace(
+                prof.runtime,
+                state_revision=prof.runtime.state_revision + (1 if bump_rev else 0),
+                updated_at=now,
+            ),
         )
         data = {**asdict(updated), "extension_ids": list(updated.extension_ids)}
         self._commit_frame("upsert_profile", data, ViewDeltaEvent(0, "profile", profile_id, "upserted", data))
@@ -649,12 +692,18 @@ class AuthoritativeStateStore:
 
     def transition_runtime(self, profile_id: str, **rt_updates: Any) -> ProfileRecord:
         prof = self.profiles[profile_id]
+        now = utc_now_iso()
+        if rt_updates.get("observed_state") == "running" and "last_started_at" not in rt_updates:
+            rt_updates["last_started_at"] = now
+        if rt_updates.get("observed_state") in {"stopped", "sleeping"} and "last_stopped_at" not in rt_updates:
+            rt_updates["last_stopped_at"] = now
+        rt_updates.setdefault("updated_at", now)
         next_rt = replace(
             prof.runtime,
             **rt_updates,
             state_revision=prof.runtime.state_revision + 1,
         )
-        updated = replace(prof, runtime=next_rt)
+        updated = replace(prof, updated_at=now, runtime=next_rt)
         data = {**asdict(updated), "extension_ids": list(updated.extension_ids)}
         self._commit_frame("upsert_profile", data, ViewDeltaEvent(0, "profile", profile_id, "upserted", data))
         return updated

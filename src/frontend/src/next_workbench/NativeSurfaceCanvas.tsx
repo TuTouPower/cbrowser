@@ -22,6 +22,13 @@ import { decodeSurfacePacketBinary } from "./surface_canvas_decoder";
 
 export type ClipboardTier = "isolated" | "paste_only" | "seamless";
 
+export interface SurfaceConnectionStatus {
+  readonly connected: boolean;
+  readonly hasFrames: boolean;
+  readonly framesDecoded: number;
+  readonly errorMessage?: string | null;
+}
+
 export interface NativeSurfaceCanvasProps {
   readonly profileId: string;
   readonly remoteWidth: number;
@@ -29,7 +36,11 @@ export interface NativeSurfaceCanvasProps {
   readonly focused: boolean;
   readonly clipboardMode: ClipboardTier;
   readonly wsUrl?: string;
+  readonly testId?: string;
+  readonly dataStage?: string;
+  readonly workbenchPane?: boolean;
   readonly onFocusRequest: (profileId: string) => void;
+  readonly onConnectionStateChange?: (status: SurfaceConnectionStatus) => void;
   readonly sendWireMessage?: (profileId: string, payload: Record<string, unknown>) => void;
 }
 
@@ -37,13 +48,10 @@ async function inflateZlibBytes(compressed: Uint8Array): Promise<Uint8Array> {
   if (typeof DecompressionStream === "undefined") {
     return compressed;
   }
-  const stream = new DecompressionStream("deflate");
-  const writer = stream.writable.getWriter();
   const copy = new Uint8Array(compressed.byteLength);
   copy.set(compressed);
-  await writer.write(copy);
-  await writer.close();
-  const buf = await new Response(stream.readable).arrayBuffer();
+  const decompressed = new Blob([copy]).stream().pipeThrough(new DecompressionStream("deflate"));
+  const buf = await new Response(decompressed).arrayBuffer();
   return new Uint8Array(buf);
 }
 
@@ -95,11 +103,19 @@ export function NativeSurfaceCanvas({
   focused,
   clipboardMode,
   wsUrl,
+  testId,
+  dataStage,
+  workbenchPane,
   onFocusRequest,
+  onConnectionStateChange,
   sendWireMessage,
 }: NativeSurfaceCanvasProps) {
   const canvasRef = useRef<HTMLCanvasElement | null>(null);
   const wsRef = useRef<WebSocket | null>(null);
+  const framesRef = useRef<number>(0);
+  const paintChainRef = useRef<Promise<void>>(Promise.resolve());
+  const statusCbRef = useRef(onConnectionStateChange);
+  statusCbRef.current = onConnectionStateChange;
   const heldKeysRef = useRef<Set<string>>(new Set());
   const heldButtonsRef = useRef<Set<string>>(new Set());
 
@@ -112,16 +128,54 @@ export function NativeSurfaceCanvas({
   };
 
   useEffect(() => {
+    framesRef.current = 0;
     if (!wsUrl || typeof WebSocket === "undefined") {
+      statusCbRef.current?.({ connected: false, hasFrames: false, framesDecoded: 0, errorMessage: null });
       return;
     }
     const sock = new WebSocket(wsUrl);
     sock.binaryType = "arraybuffer";
     wsRef.current = sock;
+    sock.onopen = () => {
+      statusCbRef.current?.({ connected: true, hasFrames: framesRef.current > 0, framesDecoded: framesRef.current, errorMessage: null });
+      if (focused) {
+        sock.send(JSON.stringify({ action: "focus" }));
+      }
+      sock.send(JSON.stringify({ action: "clipboard_mode", mode: clipboardMode }));
+    };
     sock.onmessage = (event) => {
       if (event.data instanceof ArrayBuffer && canvasRef.current) {
-        void paintSurfaceFrameToCanvas(canvasRef.current, event.data);
+        const buf = event.data;
+        const canvas = canvasRef.current;
+        paintChainRef.current = paintChainRef.current
+          .then(async () => {
+            await paintSurfaceFrameToCanvas(canvas, buf);
+            framesRef.current += 1;
+            statusCbRef.current?.({
+              connected: true,
+              hasFrames: true,
+              framesDecoded: framesRef.current,
+              errorMessage: null,
+            });
+          })
+          .catch(() => {});
       }
+    };
+    sock.onerror = () => {
+      statusCbRef.current?.({
+        connected: false,
+        hasFrames: framesRef.current > 0,
+        framesDecoded: framesRef.current,
+        errorMessage: "Surface WebSocket error",
+      });
+    };
+    sock.onclose = () => {
+      statusCbRef.current?.({
+        connected: false,
+        hasFrames: framesRef.current > 0,
+        framesDecoded: framesRef.current,
+        errorMessage: null,
+      });
     };
     return () => {
       wsRef.current = null;
@@ -188,6 +242,9 @@ export function NativeSurfaceCanvas({
     }
     heldKeysRef.current.add(ev.code);
     emitWire({ action: "input", kind: "key_down", code: ev.code });
+    if (ev.key.length === 1 && !ev.ctrlKey && !ev.metaKey && !ev.altKey && !ev.nativeEvent.isComposing) {
+      emitWire({ action: "input", kind: "text_commit", text: ev.key });
+    }
   };
 
   const handleKeyUp = (ev: KeyboardEvent<HTMLDivElement>): void => {
@@ -267,7 +324,9 @@ export function NativeSurfaceCanvas({
 
   return (
     <div
-      data-testid={`sess-surface-${profileId}`}
+      data-testid={testId ?? `sess-surface-${profileId}`}
+      data-stage={dataStage}
+      data-workbench-pane={workbenchPane ? "" : undefined}
       tabIndex={0}
       role="application"
       aria-label={`Privacy Browser Surface ${profileId}`}
@@ -284,6 +343,7 @@ export function NativeSurfaceCanvas({
         ref={canvasRef}
         width={remoteWidth}
         height={remoteHeight}
+        onContextMenu={(ev) => ev.preventDefault()}
         onMouseDown={handlePointerDown}
         onMouseUp={handlePointerUp}
         onMouseMove={handlePointerMove}

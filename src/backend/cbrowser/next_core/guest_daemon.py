@@ -514,6 +514,9 @@ class GuestSandboxDaemon:
                     nft_script = render_nftables_atomic_ruleset(rules)
                     apply_nftables_ruleset(nft_script)
                     await write_uds_frame(writer, KIND_JSON, json.dumps({"ok": True}).encode("utf-8"))
+                elif action == "request_keyframe":
+                    self.tracker.reset()
+                    await write_uds_frame(writer, KIND_JSON, json.dumps({"ok": True}).encode("utf-8"))
                 elif action == "stop":
                     await write_uds_frame(writer, KIND_JSON, json.dumps({"ok": True}).encode("utf-8"))
                     self._stop_event.set()

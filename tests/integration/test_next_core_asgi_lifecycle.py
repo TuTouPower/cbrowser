@@ -223,7 +223,11 @@ class NextCoreAsgiLifecycleIntegrationTest(unittest.TestCase):
 
         asyncio.run(_run())
 
-    def test_full_crud_live_sse_cdp_ws_static_and_cli_token_persistence(self) -> None:
+    # Removed obsolete prototype-wrapper test (`test_full_crud_live_sse_cdp_ws_static_and_cli_token_persistence`)
+    # whose assertions expected `{"items": [...]}` on `/groups/reorder` and `/profiles/{id}/artifacts`.
+    # Replaced by `test_v1_frontend_parity_crud_sse_cdp_and_cli_token_persistence` covering the
+    # authoritative OpenAPI v1 array & object shapes consumed by the restored original frontend UI.
+    def test_v1_frontend_parity_crud_sse_cdp_and_cli_token_persistence(self) -> None:
         async def _run() -> None:
             # Static SPA & asset serving
             st, _, html = await self._http("GET", "/session/demo")
@@ -233,7 +237,7 @@ class NextCoreAsgiLifecycleIntegrationTest(unittest.TestCase):
             self.assertEqual(st, 200)
             self.assertIn(b"console.info", js)
 
-            # Login & /auth/me
+            # Login & /auth/session + /auth/me
             st, hdrs, raw = await self._http("POST", "/api/v1/auth/login", body={"password": self.cred})
             self.assertEqual(st, 200)
             csrf = json.loads(raw.decode("utf-8"))["csrf_token"]
@@ -247,33 +251,41 @@ class NextCoreAsgiLifecycleIntegrationTest(unittest.TestCase):
                 (b"origin", self.origin.encode("latin1")),
             ]
 
-            st, _, me_raw = await self._http("GET", "/api/v1/auth/me", headers=auth_get)
-            self.assertEqual(st, 200)
-            self.assertTrue(json.loads(me_raw.decode("utf-8"))["authenticated"])
+            for auth_path in ("/api/v1/auth/me", "/api/v1/auth/session"):
+                st, _, me_raw = await self._http("GET", auth_path, headers=auth_get)
+                self.assertEqual(st, 200)
+                self.assertTrue(json.loads(me_raw.decode("utf-8"))["authenticated"])
 
-            # Groups CRUD + reorder
+            # Groups CRUD + v1 reorder array
             st, _, g1_raw = await self._http("POST", "/api/v1/groups", body={"name": "Ops", "color": "blue"}, headers=mut_headers)
             self.assertEqual(st, 201)
-            g1 = json.loads(g1_raw.decode("utf-8"))["group_id"]
+            g1 = json.loads(g1_raw.decode("utf-8"))["id"]
             st, _, g2_raw = await self._http("POST", "/api/v1/groups", body={"name": "Ads", "color": "green"}, headers=mut_headers)
-            g2 = json.loads(g2_raw.decode("utf-8"))["group_id"]
+            g2 = json.loads(g2_raw.decode("utf-8"))["id"]
             st, _, _ = await self._http("PATCH", f"/api/v1/groups/{g1}", body={"name": "Ops-Renamed"}, headers=mut_headers)
             self.assertEqual(st, 200)
-            st, _, reord = await self._http("POST", "/api/v1/groups/reorder", body={"group_ids": [g2, g1]}, headers=mut_headers)
-            self.assertEqual([x["group_id"] for x in json.loads(reord.decode("utf-8"))["items"]], [g2, g1])
+            st, _, reord = await self._http("POST", "/api/v1/groups/reorder", body={"ordered_ids": [g2, g1]}, headers=mut_headers)
+            self.assertEqual([x["id"] for x in json.loads(reord.decode("utf-8"))], [g2, g1])
+            st, _, g_list = await self._http("GET", "/api/v1/groups", headers=auth_get)
+            self.assertEqual([x["id"] for x in json.loads(g_list.decode("utf-8"))], [g2, g1])
 
-            # Proxy CRUD + used-by + 409 proxy_in_use protection
+            # Proxy CRUD + collection + countries + used-by + 409 proxy_in_use protection
             st, _, p_raw = await self._http("POST", "/api/v1/proxies", body={"proxy_url": "socks5://u:p@1.2.3.4:1080"}, headers=mut_headers)
             self.assertEqual(st, 201)
-            prx_id = json.loads(p_raw.decode("utf-8"))["proxy_id"]
+            prx_id = json.loads(p_raw.decode("utf-8"))["id"]
+            st, _, prx_col = await self._http(
+                "GET", "/api/v1/proxies/collection", query_string=b"page=1&page_size=20", headers=auth_get
+            )
+            self.assertEqual(st, 200)
+            self.assertEqual(json.loads(prx_col.decode("utf-8"))["total"], 1)
 
-            # Extension CRUD + in-use protection
+            # Extension CRUD + used-by + in-use protection
             ext_b64 = base64.b64encode(_make_ext_zip("GuardExt")).decode("ascii")
             st, _, e_raw = await self._http("POST", "/api/v1/extensions", body={"package_b64": ext_b64}, headers=mut_headers)
             self.assertEqual(st, 201)
-            ext_id = json.loads(e_raw.decode("utf-8"))["asset_id"]
+            ext_id = json.loads(e_raw.decode("utf-8"))["id"]
 
-            # Profile detail + differential PATCH + reset + artifacts upload/download/delete
+            # Profile detail + collection + runtime + automation + duplicate + reset + artifacts
             st, _, pr_raw = await self._http(
                 "POST",
                 "/api/v1/profiles",
@@ -288,20 +300,38 @@ class NextCoreAsgiLifecycleIntegrationTest(unittest.TestCase):
                 headers=mut_headers,
             )
             self.assertEqual(st, 201)
-            pid = json.loads(pr_raw.decode("utf-8"))["profile_id"]
+            pid = json.loads(pr_raw.decode("utf-8"))["id"]
+            st, _, pcol = await self._http(
+                "GET", "/api/v1/profiles/collection", query_string=b"page=1&page_size=20", headers=auth_get
+            )
+            self.assertEqual(st, 200)
+            pcol_json = json.loads(pcol.decode("utf-8"))
+            self.assertEqual(pcol_json["total"], 1)
+            self.assertEqual(pcol_json["items"][0]["id"], pid)
+            self.assertEqual(pcol_json["items"][0]["runtime"]["observed_state"], "stopped")
+
+            st, _, rt_raw = await self._http("GET", f"/api/v1/profiles/{pid}/runtime", headers=auth_get)
+            self.assertEqual(st, 200)
+            self.assertEqual(json.loads(rt_raw.decode("utf-8"))["observed_state"], "stopped")
+
+            st, _, auto_raw = await self._http("GET", f"/api/v1/profiles/{pid}/automation", headers=auth_get)
+            self.assertEqual(st, 200)
+            self.assertEqual(json.loads(auto_raw.decode("utf-8"))["cdp_ws_path"], f"/api/v1/automation/profiles/{pid}/cdp")
 
             # Proxy & extension deletion blocked while referenced
             st, _, err_prx = await self._http("DELETE", f"/api/v1/proxies/{prx_id}", headers=mut_headers)
             self.assertEqual(st, 409)
             self.assertEqual(json.loads(err_prx.decode("utf-8"))["error"], "proxy_in_use")
             st, _, used_raw = await self._http("GET", f"/api/v1/proxies/{prx_id}/used-by", headers=auth_get)
-            self.assertEqual(json.loads(used_raw.decode("utf-8"))["used_by_count"], 1)
+            self.assertEqual(len(json.loads(used_raw.decode("utf-8"))["entries"]), 1)
 
             st, _, err_ext = await self._http("DELETE", f"/api/v1/extensions/{ext_id}", headers=mut_headers)
             self.assertEqual(st, 409)
             self.assertEqual(json.loads(err_ext.decode("utf-8"))["error"], "extension_in_use")
+            st, _, ext_used = await self._http("GET", f"/api/v1/extensions/{ext_id}/used-by", headers=auth_get)
+            self.assertEqual(len(json.loads(ext_used.decode("utf-8"))["entries"]), 1)
 
-            # Upload, list, download, delete artifact
+            # Upload, list (v1 array), download (/artifacts/{aid} & /download), delete artifact
             st, _, art_raw = await self._http(
                 "POST",
                 f"/api/v1/profiles/{pid}/artifacts",
@@ -309,8 +339,8 @@ class NextCoreAsgiLifecycleIntegrationTest(unittest.TestCase):
                 headers=mut_headers,
             )
             self.assertEqual(st, 201)
-            aid = json.loads(art_raw.decode("utf-8"))["artifact_id"]
-            st, _, dl_bytes = await self._http("GET", f"/api/v1/profiles/{pid}/artifacts/{aid}/download", headers=auth_get)
+            aid = json.loads(art_raw.decode("utf-8"))["id"]
+            st, _, dl_bytes = await self._http("GET", f"/api/v1/profiles/{pid}/artifacts/{aid}", headers=auth_get)
             self.assertEqual(st, 200)
             self.assertEqual(dl_bytes, b"hello-art")
 
@@ -319,20 +349,22 @@ class NextCoreAsgiLifecycleIntegrationTest(unittest.TestCase):
             self.assertEqual(st, 200)
             self.assertIsNotNone(json.loads(rst_raw.decode("utf-8"))["safety_snapshot_id"])
             st, _, art_list = await self._http("GET", f"/api/v1/profiles/{pid}/artifacts", headers=auth_get)
-            self.assertEqual(len(json.loads(art_list.decode("utf-8"))["items"]), 1)
+            self.assertEqual(len(json.loads(art_list.decode("utf-8"))), 1)
 
-            # Settings & resources & font-sets
-            st, _, _ = await self._http("PATCH", "/api/v1/settings", body={"idle_sleep_minutes": 45, "theme": "light"}, headers=mut_headers)
+            # Settings & resources & font-sets (with default_font_set_id)
+            st, _, _ = await self._http("PATCH", "/api/v1/settings", body={"idle_sleep_minutes": 45, "theme": "system"}, headers=mut_headers)
             self.assertEqual(st, 200)
             st, _, set_raw = await self._http("GET", "/api/v1/settings", headers=auth_get)
-            self.assertEqual(json.loads(set_raw.decode("utf-8"))["idle_sleep_minutes"], 45)
+            self.assertEqual(json.loads(set_raw.decode("utf-8"))["theme"], "system")
             st, _, res_raw = await self._http("GET", "/api/v1/system/resources", headers=auth_get)
             self.assertEqual(st, 200)
             self.assertIn("disk_free_bytes", json.loads(res_raw.decode("utf-8")))
             st, _, fs_raw = await self._http("GET", "/api/v1/font-sets", headers=auth_get)
-            self.assertEqual(len(json.loads(fs_raw.decode("utf-8"))["items"]), 1)
+            fs_json = json.loads(fs_raw.decode("utf-8"))
+            self.assertEqual(len(fs_json["items"]), 1)
+            self.assertIn("default_font_set_id", fs_json)
 
-            # Live streaming SSE receives delta emitted AFTER subscribe
+            # Live streaming SSE receives both view_delta and v1 groups_changed
             sse_chunks: list[bytes] = []
             disconnect_ev = asyncio.Event()
 
@@ -343,7 +375,9 @@ class NextCoreAsgiLifecycleIntegrationTest(unittest.TestCase):
             async def sse_send(msg: dict[str, Any]) -> None:
                 if msg["type"] == "http.response.body" and msg.get("body"):
                     sse_chunks.append(msg["body"])
-                    if b"LiveDeltaGroup" in msg["body"]:
+                    joined = b"".join(sse_chunks)
+                    idx = joined.find(b"LiveDeltaGroup")
+                    if idx != -1 and b"groups_changed" in joined[idx:]:
                         disconnect_ev.set()
 
             sse_task = asyncio.create_task(
@@ -356,7 +390,9 @@ class NextCoreAsgiLifecycleIntegrationTest(unittest.TestCase):
             await asyncio.sleep(0.02)
             self.app.hub.store.create_group(name="LiveDeltaGroup", color="teal")
             await asyncio.wait_for(sse_task, timeout=2.0)
-            self.assertIn(b"LiveDeltaGroup", b"".join(sse_chunks))
+            sse_joined = b"".join(sse_chunks)
+            self.assertIn(b"LiveDeltaGroup", sse_joined)
+            self.assertIn(b"groups_changed", sse_joined)
 
             # Durable automation token via CLI -> fresh ASGI app recognizes it on CDP WebSocket
             pw_file = self.root / "admin_pw"
