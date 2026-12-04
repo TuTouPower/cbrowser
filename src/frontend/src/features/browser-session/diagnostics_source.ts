@@ -123,6 +123,7 @@ export class SessionDiagnosticsSource {
   private timer: ReturnType<typeof setTimeout> | null = null;
   private inFlight = false;
   private audioSamples: AudioStatsSample[] = [];
+  private lastSurfaceStats: SelkiesStats | null = null;
   private connectionSnapshot: ConnectionSnapshot = EMPTY_CONNECTION;
   private diagnosticsSnapshot: DiagnosticsSnapshot = EMPTY_DIAGNOSTICS;
   private storeSnapshot: SessionDiagnosticsStoreSnapshot = EMPTY_STORE;
@@ -153,6 +154,7 @@ export class SessionDiagnosticsSource {
     this.generation = gen;
     this.loopToken += 1;
     this.audioSamples = [];
+    this.lastSurfaceStats = null;
     this.connectionSnapshot = EMPTY_CONNECTION;
     this.diagnosticsSnapshot = EMPTY_DIAGNOSTICS;
     this.publish();
@@ -174,7 +176,11 @@ export class SessionDiagnosticsSource {
   }
 
   setDiagnosticsEnabled(enabled: boolean): void {
+    const wasEnabled = this.diagnosticsEnabled;
     this.diagnosticsEnabled = enabled;
+    if (!wasEnabled && enabled && this.lastSurfaceStats) {
+      this.apply(this.lastSurfaceStats);
+    }
   }
 
   setMuted(muted: boolean): void {
@@ -182,6 +188,7 @@ export class SessionDiagnosticsSource {
   }
 
   ingestSurfaceTelemetry(stats: SelkiesStats): void {
+    this.lastSurfaceStats = stats;
     this.apply(stats);
   }
 
@@ -190,6 +197,7 @@ export class SessionDiagnosticsSource {
     this.loopToken += 1;
     this.inFlight = false;
     this.audioSamples = [];
+    this.lastSurfaceStats = null;
     this.cancelTimer();
     this.listeners.clear();
   }

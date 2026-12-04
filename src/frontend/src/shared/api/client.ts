@@ -91,17 +91,20 @@ export interface ApiClientOptions {
   defaultTimeoutMs?: number;
   uploadTimeoutMs?: number;
   longOperationTimeoutMs?: number;
+  fetchImpl?: typeof fetch;
 }
 
 export class ApiClient {
   private onUnauthorized?: () => void;
   private inMemoryCsrfToken: string | null = null;
+  private readonly fetchImpl?: typeof fetch;
   readonly defaultTimeoutMs: number;
   readonly uploadTimeoutMs: number;
   readonly longOperationTimeoutMs: number;
 
   constructor(options: ApiClientOptions = {}) {
     this.onUnauthorized = options.onUnauthorized;
+    this.fetchImpl = options.fetchImpl;
     this.defaultTimeoutMs = options.defaultTimeoutMs ?? 30_000;
     this.uploadTimeoutMs = options.uploadTimeoutMs ?? 5 * 60_000;
     this.longOperationTimeoutMs = options.longOperationTimeoutMs ?? 120_000;
@@ -166,7 +169,8 @@ export class ApiClient {
     }
     let response: Response;
     try {
-      response = await fetch(url, {
+      const fetchFn = this.fetchImpl ?? globalThis.fetch;
+      response = await fetchFn.call(globalThis, url, {
         ...init,
         method,
         headers,

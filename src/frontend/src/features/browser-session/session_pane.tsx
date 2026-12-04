@@ -205,16 +205,24 @@ export function SessionPane({
       connectionState: "connected",
       iceConnectionState: "connected",
       signalingState: "stable",
+      pair: null,
+      tab_id: id,
       video: {
         framesDecoded: surfaceStatus.framesDecoded,
+        keyFramesDecoded: surfaceStatus.framesDecoded > 0 ? 1 : 0,
+        bytesReceived: 0,
+        packetsLost: 0,
+        packetsReceived: surfaceStatus.framesDecoded,
       },
       audio: {
         bytesReceived: surfaceStatus.audioBytesReceived ?? 0,
         packetsReceived: surfaceStatus.audioPacketsReceived ?? 0,
+        packetsLost: 0,
         totalAudioEnergy: surfaceStatus.totalAudioEnergy ?? 0,
+        trackIdentifier: "cbau-pcm0",
       },
     });
-  }, [surfaceStatus, session.diagnosticsSource]);
+  }, [id, diagnosticsEnabled, surfaceStatus, session.diagnosticsSource]);
   const diagnosticsView: SessionDiagnosticsData = {
     ...session.diagnostics,
     stage,

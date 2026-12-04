@@ -243,6 +243,22 @@ describe("SessionDiagnosticsSource sampling loop (A40)", () => {
     expect(source.getDiagnosticsSnapshot().framesDecoded).toBe(20);
   });
 
+  it("hydrates latest pushed native surface telemetry immediately when diagnostics reopen", () => {
+    const controlled = new ControlledStats();
+    const { source } = makeSource(controlled);
+    source.setDiagnosticsEnabled(true);
+    source.ingestSurfaceTelemetry(stats({ video: video(0), connectionState: "connected" }));
+    expect(source.getDiagnosticsSnapshot().framesDecoded).toBe(0);
+
+    source.setDiagnosticsEnabled(false);
+    source.ingestSurfaceTelemetry(stats({ video: video(3), connectionState: "connected" }));
+    expect(source.getConnectionSnapshot().hasFrames).toBe(true);
+    expect(source.getDiagnosticsSnapshot().framesDecoded).toBe(0);
+
+    source.setDiagnosticsEnabled(true);
+    expect(source.getDiagnosticsSnapshot().framesDecoded).toBe(3);
+  });
+
   it("keeps connection facts but freezes diagnostics while document is hidden", async () => {
     const controlled = new ControlledStats();
     const { source } = makeSource(controlled);

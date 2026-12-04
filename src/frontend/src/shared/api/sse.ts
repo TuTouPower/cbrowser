@@ -301,6 +301,7 @@ export interface ProfileEventsClientOptions {
   reconnectIntervalMs?: number;
   maxReconnectIntervalMs?: number;
   onUnauthorized?: () => void;
+  fetchImpl?: typeof fetch;
 }
 
 const EVENTS_PATH = "/api/v1/events";
@@ -311,6 +312,7 @@ export class ProfileEventsClient {
   private maxReconnectIntervalMs: number;
   private currentReconnectInterval: number;
   private onUnauthorized?: () => void;
+  private readonly fetchImpl?: typeof fetch;
   private lastEventId: string | null = null;
   private isClosed = true;
   // Connection generation: every start/stop advances it, and only the
@@ -331,6 +333,7 @@ export class ProfileEventsClient {
     this.maxReconnectIntervalMs = options.maxReconnectIntervalMs ?? 30000;
     this.currentReconnectInterval = this.reconnectIntervalMs;
     this.onUnauthorized = options.onUnauthorized;
+    this.fetchImpl = options.fetchImpl;
   }
 
   onEvent(listener: ProfileEventListener): () => void {
@@ -424,7 +427,8 @@ export class ProfileEventsClient {
     }
 
     try {
-      const response = await fetch(target.href, {
+      const fetchFn = this.fetchImpl ?? globalThis.fetch;
+      const response = await fetchFn.call(globalThis, target.href, {
         method: "GET",
         headers,
         credentials: "include",
