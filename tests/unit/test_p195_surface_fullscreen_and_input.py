@@ -130,7 +130,7 @@ class P195SurfaceFullscreenAndInputTest(unittest.TestCase):
         self.assertEqual((spec.hardware.screen_width, spec.hardware.screen_height), (1920, 1080))
 
         backend = DockerSandboxBackend(
-            zygote_image="cbrowser-zygote:clean-slate",
+            zygote_image="cbrowser-zygote:2.0.0",
             storage_volume="cb-storage",
             vault_volume="cb-vault",
             runtime_volume="cb-runtime",
@@ -229,7 +229,7 @@ class P195SurfaceFullscreenAndInputTest(unittest.TestCase):
 
             srv_task = asyncio.create_task(daemon._handle_client(srv_reader, srv_writer))
             cap_task = asyncio.create_task(daemon._capture_loop())
-            backend = DockerSandboxBackend(zygote_image="cbrowser-zygote:clean-slate")
+            backend = DockerSandboxBackend(zygote_image="cbrowser-zygote:2.0.0")
             frame_q = backend.subscribe_frames("prf_0094")
 
             from cbrowser.next_core.guest_daemon import read_uds_frame

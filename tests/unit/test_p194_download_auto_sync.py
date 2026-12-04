@@ -104,7 +104,7 @@ class P194DownloadAutoSyncTest(unittest.TestCase):
 
             # 1. Host CLI mode mounts host artifacts_root/{pid}/exchange/{uploads,downloads}
             cli_backend = DockerSandboxBackend(
-                zygote_image="cbrowser-zygote:clean-slate",
+                zygote_image="cbrowser-zygote:2.0.0",
                 artifacts_root=self.root / "artifacts",
             )
             run_args = cli_backend.build_docker_run_args(
@@ -120,7 +120,7 @@ class P194DownloadAutoSyncTest(unittest.TestCase):
 
             # 2. Engine UDS API mode mounts named volume subpaths for /exchange/uploads (ro) and /exchange/downloads (rw)
             uds_backend = DockerSandboxBackend(
-                zygote_image="cbrowser-zygote:clean-slate",
+                zygote_image="cbrowser-zygote:2.0.0",
                 storage_volume="cb-storage",
                 vault_volume="cb-vault",
                 runtime_volume="cb-runtime",

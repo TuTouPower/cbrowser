@@ -74,7 +74,7 @@ class SingleCoreHttpDeployAndCookieTests(unittest.TestCase):
         self.assertIn('"--port", "8080"', dockerfile)
         self.assertNotIn('"--tls-dir"', dockerfile)
 
-        compose = (REPO_ROOT / "compose.clean_slate.yaml").read_text(encoding="utf-8")
+        compose = (REPO_ROOT / "compose.core.yaml").read_text(encoding="utf-8")
         expected_origin = urlunsplit(("http", f"127.0.0.1:{DEFAULT_HTTPS_PORT}", "", "", ""))
         self.assertIn(expected_origin, compose)
         self.assertIn(":8080", compose)

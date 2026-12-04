@@ -123,7 +123,7 @@ class P193RemoteAudioStreamTest(unittest.TestCase):
                 srv_task = asyncio.create_task(daemon._handle_client(srv_reader, srv_writer))
                 aud_task = asyncio.create_task(daemon._audio_capture_loop())
 
-                backend = DockerSandboxBackend(zygote_image="cbrowser-zygote:clean-slate")
+                backend = DockerSandboxBackend(zygote_image="cbrowser-zygote:2.0.0")
                 coord = ZygoteSandboxCoordinator(store, snaps, vault)
                 # Simulate active sandbox registration without invoking external docker CLI
                 await coord.start_profile(prof.profile_id)

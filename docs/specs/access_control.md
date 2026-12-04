@@ -82,6 +82,6 @@ tasks: [t126, t120, baseline]
 
 ## 单核默认 HTTP 部署、动态安全会话标记与前端剪贴板能力开关（t126）
 
-- 单核控制枢纽（`next_core`）及容器编排（`Dockerfile.core`、`compose.clean_slate.yaml`、`cli.py serve`）默认采用明文 HTTP 监听，默认允许来源为本机回环 HTTP（`http://127.0.0.1:56661` 与 `http://localhost:56661`），未显式传入 `--tls-dir` 时不生成或要求自签名证书；传入 `--tls-dir` 或经外层反向代理接入时完整支持 HTTPS。
+- 单核控制枢纽（`next_core`）及容器编排（`Dockerfile.core`、`compose.core.yaml`、`cli.py serve`）默认采用明文 HTTP 监听，默认允许来源为本机回环 HTTP（`http://127.0.0.1:56661` 与 `http://localhost:56661`），未显式传入 `--tls-dir` 时不生成或要求自签名证书；传入 `--tls-dir` 或经外层反向代理接入时完整支持 HTTPS。
 - 登录与登出接口下发会话及防跨站 Cookie 时，按当前请求真实来源协议动态决定是否附带安全传输标记（优先读取反代 `X-Forwarded-Proto`，其次读取请求 `Origin` / `Referer` 协议，最后回退 ASGI `scope["scheme"]`）：HTTPS 请求附带 `Secure`，本机或局域网明文 HTTP 请求不附带，即使多源配置同时含 HTTPS 与 HTTP 亦互不干扰。
 - 前端所有「一键复制」入口（`SessionDetailsPanel` 参数值点击复制、`ProfileAutomationTab` 端点复制等）统一以浏览器安全上下文且系统剪贴板写入接口可用（`isSecureContext && navigator.clipboard.writeText`）为唯一开关：本机回环 HTTP 与 HTTPS 下完整开启；局域网明文 HTTP 等非安全上下文下直接静默关闭复制交互、隐藏复制按钮与可点击态提示，且不展示任何剪贴板权限或非安全上下文警告条。

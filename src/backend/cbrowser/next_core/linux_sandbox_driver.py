@@ -2,7 +2,7 @@
 
 Implements the physical runtime execution layer of the clean-slate design:
 1. Minimal-privilege sandbox spawner building exact dual-stack `nftables` atomic rulesets
-   (no companion `policy-agent` container, single `cbrowser-isolated-br0` bridge)
+   (no companion `policy-agent` container, single `cbrowser-core-net` bridge)
 2. Pre-warmed zygote fork command builder with CloakBrowser anti-fingerprint flags,
    full-desktop initial window placement (preserving popup window geometry per p175),
    per-profile fontconfig CJK `<rejectfont>` generation, and 4-state extension flags

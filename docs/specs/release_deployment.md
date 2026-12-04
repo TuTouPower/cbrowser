@@ -92,4 +92,4 @@ tasks: [t126, t119, t118, baseline, t075, t080, t097, t100, t102, t103, t104]
 
 ## 单核默认明文 HTTP 容器编排与可选 TLS（t126）
 
-- `config/docker/single_core/Dockerfile.core` 默认暴露并监听容器内明文 HTTP `8080` 端口，`compose.clean_slate.yaml` 默认映射至宿主机回环 `56661` 端口并将 `CBROWSER_ALLOWED_ORIGIN` 默认设为 `http://127.0.0.1:56661,http://localhost:56661`，消除首次本地访问的自签名证书拦截页；当部署需要内置 TLS 时，显式挂载并指定 `--tls-dir` 即可启用 HTTPS。
+- `config/docker/single_core/Dockerfile.core` 默认暴露并监听容器内明文 HTTP `8080` 端口，`compose.core.yaml` 默认映射至宿主机回环 `56661` 端口并将 `CBROWSER_ALLOWED_ORIGIN` 默认设为 `http://127.0.0.1:56661,http://localhost:56661`，消除首次本地访问的自签名证书拦截页；当部署需要内置 TLS 时，显式挂载并指定 `--tls-dir` 即可启用 HTTPS。

@@ -59,7 +59,7 @@ class DockerSandboxBackend:
         *,
         zygote_image: str,
         bridge_name: str = GLOBAL_MANAGED_BRIDGE,
-        container_prefix: str = "cbrowser-cs",
+        container_prefix: str = "cbrowser-sandbox",
         runtime_sock_root: Path = Path("/run/cbrowser"),
         apply_nftables: bool = True,
         docker_sock: Path = Path("/var/run/docker.sock"),

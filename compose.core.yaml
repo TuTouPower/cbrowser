@@ -5,7 +5,7 @@ name: ${CBROWSER_COMPOSE_PROJECT:-cbrowser}
 
 services:
   core:
-    image: ${CBROWSER_CORE_IMAGE:-cbrowser-core:clean-slate}
+    image: ${CBROWSER_CORE_IMAGE:-cbrowser-core:2.0.0}
     container_name: ${CBROWSER_CONTAINER_NAME:-cbrowser-core}
     read_only: true
     group_add:
@@ -22,17 +22,18 @@ services:
       CBROWSER_ALLOWED_ORIGIN: "${CBROWSER_ALLOWED_ORIGIN:-http://127.0.0.1:56661,http://localhost:56661}"
       CBROWSER_ADMIN_PASSWORD_FILE: /run/secrets/admin_password
       CBROWSER_DOCKER_BACKEND: "1"
-      CBROWSER_ZYGOTE_IMAGE: ${CBROWSER_ZYGOTE_IMAGE:-cbrowser-zygote:clean-slate}
-      CBROWSER_STORAGE_VOLUME: ${CBROWSER_PREFIX:-cbrowser-cs}-storage
-      CBROWSER_VAULT_VOLUME: ${CBROWSER_PREFIX:-cbrowser-cs}-vault
-      CBROWSER_RUNTIME_VOLUME: ${CBROWSER_PREFIX:-cbrowser-cs}-runtime
-      CBROWSER_ARTIFACTS_VOLUME: ${CBROWSER_PREFIX:-cbrowser-cs}-artifacts
+      CBROWSER_ZYGOTE_IMAGE: ${CBROWSER_ZYGOTE_IMAGE:-cbrowser-zygote:2.0.0}
+      CBROWSER_STORAGE_VOLUME: ${CBROWSER_PREFIX:-cbrowser-core}-storage
+      CBROWSER_VAULT_VOLUME: ${CBROWSER_PREFIX:-cbrowser-core}-vault
+      CBROWSER_RUNTIME_VOLUME: ${CBROWSER_PREFIX:-cbrowser-core}-runtime
+      CBROWSER_ARTIFACTS_VOLUME: ${CBROWSER_PREFIX:-cbrowser-core}-artifacts
       CBROWSER_ENGINE_CACHE_VOLUME: ${CBROWSER_ENGINE_CACHE_VOLUME:-cbrowser-data}
       CBROWSER_RUNTIME_SOCK_ROOT: /run/cbrowser
     ports:
       - "127.0.0.1:${CBROWSER_HTTPS_PORT:-56661}:8080"
     volumes:
       - state:/data/state
+      - auth:/data/auth
       - storage:/data/storage
       - vault:/data/vault
       - artifacts:/data/artifacts
@@ -51,20 +52,22 @@ services:
 
 networks:
   isolated_br0:
-    name: cbrowser-isolated-br0
+    name: cbrowser-core-net
     internal: false
 
 volumes:
   state:
-    name: ${CBROWSER_PREFIX:-cbrowser-cs}-state
+    name: ${CBROWSER_PREFIX:-cbrowser-core}-state
+  auth:
+    name: ${CBROWSER_PREFIX:-cbrowser-core}-auth
   storage:
-    name: ${CBROWSER_PREFIX:-cbrowser-cs}-storage
+    name: ${CBROWSER_PREFIX:-cbrowser-core}-storage
   vault:
-    name: ${CBROWSER_PREFIX:-cbrowser-cs}-vault
+    name: ${CBROWSER_PREFIX:-cbrowser-core}-vault
   artifacts:
-    name: ${CBROWSER_PREFIX:-cbrowser-cs}-artifacts
+    name: ${CBROWSER_PREFIX:-cbrowser-core}-artifacts
   runtime:
-    name: ${CBROWSER_PREFIX:-cbrowser-cs}-runtime
+    name: ${CBROWSER_PREFIX:-cbrowser-core}-runtime
   engine_cache:
     external: true
     name: ${CBROWSER_ENGINE_CACHE_VOLUME:-cbrowser-data}

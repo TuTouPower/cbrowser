@@ -283,11 +283,11 @@ class NextCoreSubsystemsTest(unittest.TestCase):
         prof = self.store.create_profile(name="DockerSpec", font_set_id=self.font_rec.asset_id)
         coord = ZygoteSandboxCoordinator(self.store, self.snapshots, self.vault)
         spec = asyncio.run(coord.start_profile(prof.profile_id))
-        backend = DockerSandboxBackend(zygote_image="cbrowser-zygote:clean-slate", bridge_name="cbrowser-test-br0")
+        backend = DockerSandboxBackend(zygote_image="cbrowser-zygote:2.0.0", bridge_name="cbrowser-test-br0")
         args = backend.build_docker_run_args(
             prof,
             spec,
-            container_name="cbrowser-cs-0001-abcdef",
+            container_name="cbrowser-sandbox-0001-abcdef",
             spec_dir=self.root / "spec",
             sock_dir=self.root / "sock",
         )

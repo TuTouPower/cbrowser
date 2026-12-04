@@ -25,6 +25,11 @@ WORKDIR /app
 COPY src/backend/cbrowser /app/src/backend/cbrowser
 COPY src/frontend/dist /app/static
 
+# Pre-create the named-volume mount points with the runtime user's ownership so
+# Docker initializes fresh empty volumes as writable instead of root-owned.
+RUN mkdir -p /data/state /data/auth /data/storage /data/vault /data/artifacts /run/cbrowser \
+    && chown -R 1000:1000 /data /run/cbrowser
+
 USER 1000:1000
 EXPOSE 8080
 

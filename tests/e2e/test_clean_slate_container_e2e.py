@@ -2,7 +2,7 @@
 
 Runs ONLY when ``CBROWSER_RUN_E2E=1`` is explicitly set on a Linux / OrbStack Docker host.
 Uses strictly isolated container names, ports, and a dedicated test bridge
-(`cbrowser-e2e-cs-br0`) with deterministic cleanup so live instances are never touched.
+(`cbrowser-e2e-core-br0`) with deterministic cleanup so live instances are never touched.
 
 Verifies:
 1. Per-profile fontconfig `<rejectfont>` hiding Linux base & CJK fonts (`fc-list` == "")
@@ -10,7 +10,7 @@ Verifies:
    `decode_surface_packet`, a valid PNG thumbnail, and strictly 0 frames when static
 3. Real atomic dual-stack `nftables` `policy drop;` load inside an isolated container netns
    physically blocking non-proxy TCP egress while preserving loopback
-4. Real `cbrowser-core:clean-slate` HTTPS container serving `/api/v1/health`, embedded
+4. Real `cbrowser-core:2.0.0` HTTPS container serving `/api/v1/health`, embedded
    clean-slate SPA `index.html`, `/api/v1/auth/login`, profile CRUD, restore-points & SSE
 5. Real `DockerSandboxBackend` spawning isolated Zygote sandboxes on one shared bridge,
    streaming live binary `CBSF` frames over UDS, forwarding structured CJK input, and stopping cleanly
@@ -616,7 +616,7 @@ class CleanSlateContainerE2ETest(unittest.TestCase):
         """[deploy] t120 AC-005: rebuilding cbrowser-core on the same data volume keeps login active; logout revokes permanently."""
         import httpx
 
-        core_img = os.environ.get("CBROWSER_CORE_IMAGE", "cbrowser-core:clean-slate")
+        core_img = os.environ.get("CBROWSER_CORE_IMAGE", "cbrowser-core:2.0.0")
         inspect_core = subprocess.run(["docker", "image", "inspect", core_img], capture_output=True)
         if inspect_core.returncode != 0:
             self.skipTest(f"{core_img} image not built locally")

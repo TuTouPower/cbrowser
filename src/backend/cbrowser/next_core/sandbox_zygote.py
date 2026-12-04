@@ -26,7 +26,7 @@ from .state_store import AuthoritativeStateStore, ProfileRecord
 from .storage_cow import CowSnapshotStore, SealedAssetVault
 from .surface_stream import InputEventFrame
 
-GLOBAL_MANAGED_BRIDGE = "cbrowser-isolated-br0"
+GLOBAL_MANAGED_BRIDGE = "cbrowser-core-net"
 
 
 class SandboxBackend(Protocol):

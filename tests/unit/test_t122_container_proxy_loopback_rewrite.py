@@ -192,7 +192,7 @@ class ContainerProxyLoopbackRewriteTest(unittest.TestCase):
                 cli_args = docker_cli.build_docker_run_args(
                     l_prof,
                     l_spec,
-                    container_name="cbrowser-cs-0001-test",
+                    container_name="cbrowser-sandbox-0001-test",
                     spec_dir=root / "spec",
                     sock_dir=root / "sock",
                 )
@@ -338,7 +338,7 @@ class ContainerProxyLoopbackRewriteTest(unittest.TestCase):
         )
         self.assertIn("CBROWSER_CONTAINER_MODE=1", dockerfile_text)
 
-        compose_text = (repo_root / "compose.clean_slate.yaml").read_text(encoding="utf-8")
+        compose_text = (repo_root / "compose.core.yaml").read_text(encoding="utf-8")
         self.assertIn("host.docker.internal:host-gateway", compose_text)
 
         seen_targets: list[tuple[str | None, int | None]] = []
