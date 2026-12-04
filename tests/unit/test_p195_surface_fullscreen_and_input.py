@@ -152,8 +152,6 @@ class P195SurfaceFullscreenAndInputTest(unittest.TestCase):
         self.assertEqual(cmd[cmd.index("--height") + 1], "1080")
 
         argv = build_cloakbrowser_launch_argv(prof, spec, chrome_binary=Path("/opt/chrome"))
-        self.assertIn("--window-position=0,0", argv)
-        self.assertIn("--window-size=1920,1080", argv)
         self.assertIn("--start-maximized", argv)
 
         sync_chromium_theme_preferences(
@@ -171,6 +169,23 @@ class P195SurfaceFullscreenAndInputTest(unittest.TestCase):
         rc_xml = render_openbox_rc_xml()
         self.assertIn("<top>0</top>", rc_xml)
         self.assertNotIn("<maximized>yes</maximized>", rc_xml)
+
+    def test_launch_argv_omits_window_size_override_to_preserve_p175_popups(self) -> None:
+        # Passing --window-size/--window-position forces Chromium 146 window.open popups to full desktop size.
+        prof = self.store.create_profile(
+            name="PopupGuard",
+            fingerprint_seed=100001,
+            fingerprint_platform="windows",
+            screen_width=1440,
+            screen_height=900,
+            font_set_id=self.font_rec.asset_id,
+        )
+        coord = ZygoteSandboxCoordinator(self.store, self.snapshots, self.vault)
+        spec = asyncio.run(coord.start_profile(prof.profile_id))
+        argv = build_cloakbrowser_launch_argv(prof, spec, chrome_binary=Path("/opt/chrome"))
+        self.assertIn("--start-maximized", argv)
+        self.assertFalse(any(a.startswith("--window-size=") for a in argv))
+        self.assertFalse(any(a.startswith("--window-position=") for a in argv))
 
     def test_x11_button_keysym_unicode_and_cdp_fallback_mapping(self) -> None:
         self.assertEqual(dom_button_to_x11_button("0"), 1)
@@ -342,3 +357,69 @@ class P195SurfaceFullscreenAndInputTest(unittest.TestCase):
             self.assertTrue(any(m.get("type") == "surface_info" and m.get("width") == 1600 and m.get("height") == 900 for m in text_msgs))
         finally:
             app.hub.store.close()
+
+    def test_text_commit_and_ime_preedit_prefer_cdp_over_x11_when_cdp_available(self) -> None:
+        import socket
+
+        async def _run() -> None:
+            daemon = GuestSandboxDaemon(width=64, height=64, control_sock=None)
+            daemon.reader = _StubFramebufferReader(64, 64)  # type: ignore[assignment]
+            injector = _RecordingInputInjector()
+            daemon.input_injector = injector  # type: ignore[attr-defined]
+            daemon._cdp_port = 9222
+
+            cdp_calls: list[tuple[str, dict[str, Any]]] = []
+
+            async def _fake_cdp(method: str, params: dict[str, Any]) -> bool:
+                cdp_calls.append((method, params))
+                return True
+
+            daemon._dispatch_cdp_input = _fake_cdp  # type: ignore[method-assign]
+
+            srv_sock, cli_sock = socket.socketpair(socket.AF_UNIX, socket.SOCK_STREAM)
+            srv_reader, srv_writer = await asyncio.open_unix_connection(sock=srv_sock)
+            cli_reader, cli_writer = await asyncio.open_unix_connection(sock=cli_sock)
+            srv_task = asyncio.create_task(daemon._handle_client(srv_reader, srv_writer))
+
+            from cbrowser.next_core.guest_daemon import KIND_JSON, read_uds_frame, write_uds_frame
+
+            try:
+                hello = await read_uds_frame(cli_reader)
+                self.assertIsNotNone(hello)
+
+                await write_uds_frame(
+                    cli_writer,
+                    KIND_JSON,
+                    json.dumps({"req_id": 1, "action": "input", "kind": "ime_preedit", "text": "zhongwen"}).encode(),
+                )
+                r1 = await read_uds_frame(cli_reader)
+                assert r1 is not None
+                b1 = json.loads(r1[1].decode())
+                self.assertEqual(b1["driver"], "cdp_ime")
+                self.assertTrue(b1["dispatched"])
+
+                await write_uds_frame(
+                    cli_writer,
+                    KIND_JSON,
+                    json.dumps({"req_id": 2, "action": "input", "kind": "text_commit", "text": "中文测试"}).encode(),
+                )
+                r2 = await read_uds_frame(cli_reader)
+                assert r2 is not None
+                b2 = json.loads(r2[1].decode())
+                self.assertEqual(b2["driver"], "cdp_ime")
+                self.assertTrue(b2["dispatched"])
+
+                self.assertEqual(
+                    cdp_calls,
+                    [
+                        ("Input.imeSetComposition", {"text": "zhongwen", "selectionStart": 8, "selectionEnd": 8}),
+                        ("Input.insertText", {"text": "中文测试"}),
+                    ],
+                )
+                self.assertEqual(injector.events, [])
+            finally:
+                daemon._stop_event.set()
+                cli_writer.close()
+                srv_task.cancel()
+
+        asyncio.run(_run())

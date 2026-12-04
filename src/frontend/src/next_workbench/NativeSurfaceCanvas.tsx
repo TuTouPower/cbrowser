@@ -268,6 +268,7 @@ export function NativeSurfaceCanvas({
   sendWireMessage,
 }: NativeSurfaceCanvasProps) {
   const canvasRef = useRef<HTMLCanvasElement | null>(null);
+  const imeInputRef = useRef<HTMLTextAreaElement | null>(null);
   const wsRef = useRef<WebSocket | null>(null);
   const framesRef = useRef<number>(0);
   const audioPacketsRef = useRef<number>(0);
@@ -461,7 +462,7 @@ export function NativeSurfaceCanvas({
 
   const handleKeyDown = (ev: KeyboardEvent<HTMLDivElement>): void => {
     playerRef.current?.resumeOnGesture();
-    if (!focused || ev.nativeEvent.isComposing) {
+    if (!focused || ev.nativeEvent.isComposing || ev.key === "Process") {
       return;
     }
     const isClipboardCombo = (ev.metaKey || ev.ctrlKey) && (ev.code === "KeyV" || ev.code === "KeyC");
@@ -473,7 +474,7 @@ export function NativeSurfaceCanvas({
   };
 
   const handleKeyUp = (ev: KeyboardEvent<HTMLDivElement>): void => {
-    if (!focused || ev.nativeEvent.isComposing) {
+    if (!focused || ev.nativeEvent.isComposing || ev.key === "Process") {
       return;
     }
     heldKeysRef.current.delete(ev.code);
@@ -488,6 +489,9 @@ export function NativeSurfaceCanvas({
   };
 
   const handleCompositionEnd = (ev: CompositionEvent<HTMLDivElement>): void => {
+    if (imeInputRef.current) {
+      imeInputRef.current.value = "";
+    }
     if (!focused || !ev.data) {
       return;
     }
@@ -507,8 +511,13 @@ export function NativeSurfaceCanvas({
   };
 
   const handlePointerDown = (ev: MouseEvent<HTMLCanvasElement>): void => {
+    ev.preventDefault();
     playerRef.current?.resumeOnGesture();
-    ev.currentTarget.parentElement?.focus({ preventScroll: true });
+    if (imeInputRef.current) {
+      imeInputRef.current.focus({ preventScroll: true });
+    } else {
+      ev.currentTarget.parentElement?.focus({ preventScroll: true });
+    }
     onFocusRequest(profileId);
     const pt = toRemoteCoords(ev);
     const btn = String(ev.button);
@@ -558,7 +567,11 @@ export function NativeSurfaceCanvas({
       role="application"
       aria-label={`Privacy Browser Surface ${profileId}`}
       onMouseDown={() => onFocusRequest(profileId)}
-      onBlur={releaseHeldInputs}
+      onBlur={(ev) => {
+        if (!ev.currentTarget.contains(ev.relatedTarget as Node | null)) {
+          releaseHeldInputs();
+        }
+      }}
       onKeyDown={handleKeyDown}
       onKeyUp={handleKeyUp}
       onCompositionUpdate={handleCompositionUpdate}
@@ -566,6 +579,21 @@ export function NativeSurfaceCanvas({
       onPaste={handlePaste}
       className="flex h-full w-full items-center justify-center overflow-hidden bg-stage outline-none"
     >
+      <textarea
+        ref={imeInputRef}
+        tabIndex={-1}
+        aria-hidden="true"
+        autoComplete="off"
+        autoCorrect="off"
+        autoCapitalize="off"
+        spellCheck={false}
+        onInput={(ev) => {
+          if (!(ev.nativeEvent as InputEvent).isComposing) {
+            ev.currentTarget.value = "";
+          }
+        }}
+        className="sr-only"
+      />
       <canvas
         ref={canvasRef}
         width={effectiveWidth}

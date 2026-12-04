@@ -294,8 +294,8 @@ def build_cloakbrowser_launch_argv(
         f"--fingerprint={prof.fingerprint_seed}",
         f"--fingerprint-platform={prof.fingerprint_platform}",
         f"--fingerprint-hardware-concurrency={hw.cpu_cores}",
-        "--window-position=0,0",
-        f"--window-size={hw.screen_width},{hw.screen_height}",
+        # Use --start-maximized + Preferences window_placement instead of --window-size/--window-position:
+        # Chromium applies --window-size to newly opened popup windows too, which breaks p175 popup bounds.
         "--start-maximized",
         f"--lang={prof.locale}",
         "--disable-gtk-ime",

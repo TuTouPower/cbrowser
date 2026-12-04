@@ -23,7 +23,6 @@ from dataclasses import asdict, dataclass
 from pathlib import Path
 from typing import Any
 
-from ..network_config import DEFAULT_HTTPS_PORT
 from .cdp_automation import AutomationController
 from .identity_guard import CloneMode, align_identity_to_egress, classify_proxy_failure
 from .intent_engine import IntentAction, IntentEngine, IntentJob
@@ -481,6 +480,12 @@ def _serialize_job(job: IntentJob) -> dict[str, Any]:
     }
 
 
+def _default_allowed_origin() -> str:
+    from ..network_config import DEFAULT_HTTPS_PORT
+
+    return f"https://127.0.0.1:{DEFAULT_HTTPS_PORT}"
+
+
 class SingleCoreControlHub:
     """In-memory single-core application facade uniting auth, state, intents, and snapshots."""
 
@@ -492,7 +497,7 @@ class SingleCoreControlHub:
         vault: SealedAssetVault,
         coordinator: ZygoteSandboxCoordinator,
         admin_password: str,
-        allowed_origin: str = f"https://127.0.0.1:{DEFAULT_HTTPS_PORT}",
+        allowed_origin: str | None = None,
         geoip_db_path: Path | None = None,
         transport_fetch: TransportFetcher | None = None,
         geo_resolve: GeoResolver | None = None,
@@ -504,9 +509,10 @@ class SingleCoreControlHub:
         self.snapshots = snapshots
         self.vault = vault
         self.coordinator = coordinator
-        self.allowed_origin = allowed_origin
+        resolved_origin = allowed_origin if allowed_origin is not None else _default_allowed_origin()
+        self.allowed_origin = resolved_origin
         self.allowed_origins: frozenset[str] = frozenset(
-            o.strip() for o in allowed_origin.split(",") if o.strip()
+            o.strip() for o in resolved_origin.split(",") if o.strip()
         )
         self.epoch = secrets.token_hex(8)
         self._transport_fetch: TransportFetcher = transport_fetch or httpx_proxy_transport_fetch

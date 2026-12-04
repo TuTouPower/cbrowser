@@ -745,9 +745,17 @@ class GuestSandboxDaemon:
                 self._cdp_ws_url = target_ws_url
 
             self._cdp_seq += 1
-            await self._cdp_ws.send(json.dumps({"id": self._cdp_seq, "method": method, "params": params}))
-            await asyncio.wait_for(self._cdp_ws.recv(), timeout=1.0)
-            return True
+            req_id = self._cdp_seq
+            await self._cdp_ws.send(json.dumps({"id": req_id, "method": method, "params": params}))
+            deadline = time.monotonic() + 1.0
+            while True:
+                remaining = deadline - time.monotonic()
+                if remaining <= 0:
+                    raise TimeoutError("CDP input response timed out")
+                raw_resp = await asyncio.wait_for(self._cdp_ws.recv(), timeout=remaining)
+                resp = json.loads(raw_resp) if isinstance(raw_resp, (str, bytes)) else {}
+                if resp.get("id") == req_id:
+                    return "error" not in resp
         except Exception:  # noqa: BLE001
             self._cdp_ws = None
             self._cdp_ws_url = None
@@ -870,7 +878,23 @@ class GuestSandboxDaemon:
 
                     dispatched = False
                     driver_used = "x11_xtest"
-                    if self.input_injector is not None and ev_kind != "ime_preedit":
+                    if ev_kind in {"ime_preedit", "text_commit"} and self._cdp_port is not None:
+                        # Chromium 146 Ozone/X11 uses XKB and maps core XChangeKeyboardMapping
+                        # scratch keycodes to '\x00'; route IME/text commits via CDP first.
+                        driver_used = "cdp_ime"
+                        cdp_cmd = translate_structured_input_to_cdp(
+                            ev_kind,
+                            code=ev_code,
+                            key=ev_key,
+                            text=ev_text,
+                            x=ev_x,
+                            y=ev_y,
+                            delta_x=ev_dx,
+                            delta_y=ev_dy,
+                        )
+                        dispatched = await self._dispatch_cdp_input(cdp_cmd.method, cdp_cmd.params)
+                    if not dispatched and self.input_injector is not None and ev_kind != "ime_preedit":
+                        driver_used = "x11_xtest"
                         dispatched = await asyncio.to_thread(
                             self.input_injector.dispatch,
                             ev_kind,
@@ -882,7 +906,7 @@ class GuestSandboxDaemon:
                             delta_x=ev_dx,
                             delta_y=ev_dy,
                         )
-                    if not dispatched:
+                    if not dispatched and ev_kind not in {"ime_preedit", "text_commit"}:
                         driver_used = "cdp_fallback"
                         cdp_cmd = translate_structured_input_to_cdp(
                             ev_kind,

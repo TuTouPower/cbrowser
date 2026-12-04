@@ -105,11 +105,20 @@ describe("p195 NativeSurfaceCanvas fullscreen scaling, letterbox coords, and X11
       { action: "input", kind: "key_up", code: "KeyA", key: "a" },
     ]);
 
-    // CJK IME compositionEnd still dispatches text_commit
+    // CJK IME compositionEnd still dispatches text_commit & Process key is ignored
     sock.sent = [];
-    fireEvent.compositionEnd(surfaceRoot, { data: "你好" });
+    const imeInput = surfaceRoot.querySelector("textarea")!;
+    expect(imeInput).not.toBeNull();
+    fireEvent.mouseDown(canvas, { clientX: 400, clientY: 225, button: 0 });
+    expect(document.activeElement).toBe(imeInput);
+    sock.sent = [];
+    fireEvent.keyDown(imeInput, { code: "KeyZ", key: "Process" });
+    fireEvent.keyUp(imeInput, { code: "KeyZ", key: "Process" });
+    expect(sock.sent).toEqual([]);
+    fireEvent.compositionEnd(imeInput, { data: "你好" });
     expect(sock.sent).toEqual([
       { action: "input", kind: "text_commit", text: "你好" },
     ]);
+    expect(imeInput.value).toBe("");
   });
 });
