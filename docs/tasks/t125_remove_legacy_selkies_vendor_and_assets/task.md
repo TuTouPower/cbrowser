@@ -33,10 +33,10 @@
 
 <!-- /规范 -->
 
-- [ ] AC-001：`src/frontend/public/selkies/`、`src/frontend/vite.selkies.config.ts`、`config/selkies/`、`scripts/vendor_selkies_web.py`、`scripts/build_selkies_controlled.py`、`scripts/ensure_selkies_wheel_cache.py` 以及未使用的前端 Selkies iframe 适配源码均已彻底移除；执行 `npm run build --prefix src/frontend` 无需任何 Selkies wheel 或网络下载即可离线完成，且构建产物 `src/frontend/dist/` 中不存在 `selkies/` 目录或 `jsdb` 静态文件。
-- [ ] AC-002：`scripts/verify_frontend_dist.py` 在无 `dist/selkies/` 的情况下可独立校验 `src/frontend/dist/index.html`、主包脚本、设计系统 CSS token/禁用默认调色板规则与 `build-stamp.json` 新鲜度，且当 `dist/index.html` 缺失、设计 token 缺失、默认调色板类泄漏、构建指纹过期或残留 `dist/selkies` 目录时均失败封闭报错。
-- [ ] AC-003：`pyproject.toml`、`uv.lock`、`scripts/run_gates.sh` 与 `tests/fixtures/e2e_prerequisites.py` 中不再包含无消费方的 `selkies` 依赖或 `CBROWSER_SELKIES_WHEEL_CACHE` 门禁检查；全仓前端测试（`npm test --prefix src/frontend`）、设计门禁（`design:lint` / `design:check`）与后端单元测试全部通过。
-- [ ] AC-004：`AGENTS.md`、`docs/specs/gate_verification.md`、`docs/specs/webrtc_remote_display.md` 与 `docs/blueprint/frontend.md` 已同步清理过时的 Selkies 2.2.1 前端 vendor / 受控 wheel 构建描述并准确反映原生 `CBSF/CBAU` 架构与新构建产物校验契约。
+- [x] AC-001：`src/frontend/public/selkies/`、`src/frontend/vite.selkies.config.ts`、`config/selkies/`、`scripts/vendor_selkies_web.py`、`scripts/build_selkies_controlled.py`、`scripts/ensure_selkies_wheel_cache.py` 以及未使用的前端 Selkies iframe 适配源码均已彻底移除；执行 `npm run build --prefix src/frontend` 无需任何 Selkies wheel 或网络下载即可离线完成，且构建产物 `src/frontend/dist/` 中不存在 `selkies/` 目录或 `jsdb` 静态文件。
+- [x] AC-002：`scripts/verify_frontend_dist.py` 在无 `dist/selkies/` 的情况下可独立校验 `src/frontend/dist/index.html`、主包脚本、设计系统 CSS token/禁用默认调色板规则与 `build-stamp.json` 新鲜度，且当 `dist/index.html` 缺失、设计 token 缺失、默认调色板类泄漏、构建指纹过期或残留 `dist/selkies` 目录时均失败封闭报错。
+- [x] AC-003：`pyproject.toml`、`uv.lock`、`scripts/run_gates.sh` 与 `tests/fixtures/e2e_prerequisites.py` 中不再包含无消费方的 `selkies` 依赖或 `CBROWSER_SELKIES_WHEEL_CACHE` 门禁检查；全仓前端测试（`npm test --prefix src/frontend`）、设计门禁（`design:lint` / `design:check`）与后端单元测试全部通过。
+- [x] AC-004：`AGENTS.md`、`docs/specs/gate_verification.md`、`docs/specs/webrtc_remote_display.md` 与 `docs/blueprint/frontend.md` 已同步清理过时的 Selkies 2.2.1 前端 vendor / 受控 wheel 构建描述并准确反映原生 `CBSF/CBAU` 架构与新构建产物校验契约。
 
 ### 可测试性声明
 

@@ -18,11 +18,9 @@ export UV_OFFLINE=1
 export UV_NO_SYNC=1
 # uv needs an interpreter satisfying requires-python to export; resolve it
 # from the repo-pinned .mise.toml rather than hard-coding a local path.
-UV_PYTHON="$(mise which python)" || {
-    echo "mise python (pinned in .mise.toml) unavailable; install Python 3.15 first" >&2
-    exit 1
-}
-: "${UV_PYTHON:?mise returned no python interpreter}"
+if [ -z "${UV_PYTHON:-}" ]; then
+    UV_PYTHON="$(mise which python 2>/dev/null || echo 3.15)"
+fi
 export UV_PYTHON
 
 REQ_GROUPS=(

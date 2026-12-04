@@ -11,9 +11,9 @@ from pathlib import Path
 # Reviewed single-core baselines; maintained with docs/blueprint/testing.md.
 MINIMUM_CASES = {
     "contract": 389,
-    "unit": 600,
+    "unit": 580,
     "integration": 3,
-    "e2e": 11,
+    "e2e": 7,
     "frontend_test": 800,
 }
 logger = logging.getLogger(__name__)

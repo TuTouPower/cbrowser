@@ -1,15 +1,13 @@
 ---
 slug: webrtc_remote_display
 status: active
-tasks: [t121, baseline, t004, t006, t007, t014, t015, t019, t022, t023, t024, t026, t043, t039, t042, t054, t058, t061, t064, t063, t069, t097, t102, t108, t117]
+tasks: [t125, t121, baseline, t004, t006, t007, t014, t015, t019, t022, t023, t024, t026, t043, t039, t042, t054, t058, t061, t064, t063, t069, t097, t102, t108, t117]
 ---
 # 需求规范：WebRTC 远程画面传输与输入
 
 ## 适用范围
 
-单机 Docker 中，每个 Profile 使用独立 Browser/Stream Runtime；外部官方 Google Chrome 页面通过 Selkies WebRTC 接收画面和音频、提交原生输入。t004 提供 Stream 组件，t006 交付 Gateway，t007 交付前端会话与 Selkies token；部署与旧入口切换由后续 task 完成。
-
-上游 Selkies 2.2.1 默认以 WebSocket 传输，WebRTC 是显式开启的 opt-in；本部署以 `SELKIES_MODE=webrtc` + `SELKIES_WEBRTC_ICE_LITE=true` 强制开启。「同机直连不部署 TURN」是当前拓扑结论，不是协议前提：跨机、非 host 网络或公网时官方注明 WebRTC 需要 TURN，须按条件启用 coTURN，不把无 TURN 写成架构前提。
+单机 Docker 单核架构（`next_core`）中，每个运行态 Profile 使用独立 Zygote 沙箱容器，外部浏览器页面通过同源 WebSocket（`/stream/{profileId}/surface`）承载二进制 `CBSF` 增量脏矩形画面流与 `CBAU` 音频流，并经 `NativeSurfaceCanvas` 直接渲染与提交原生鼠标/滚轮/键盘/IME/粘贴事件。历史 Selkies 2.2.1 Web 客户端静态资产（含 `public/selkies/jsdb`）、`selkies_adapter.js` IIFE 二次构建、受控 wheel 补丁包及 `selkies` Python 依赖已于 `t125` 全面退役清理（下文保留的早期 `t004`–`t069` 条目仅作阶段性行为演进记录，传输实现以原生 `CBSF/CBAU` + `NativeSurfaceCanvas` 为准）。
 
 ## 显示、页面与策略
 

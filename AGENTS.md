@@ -1,12 +1,10 @@
 # cbrowser
 
-cbrowser 是面向隐私浏览器与多身份隔离的单机 Docker 管理系统。系统以 Google Chrome 作为唯一官方支持的外部标签页客户端，通过 Selkies 2.2.1 显式开启 WebRTC 实现低延迟远程画面传输（当前同机直连拓扑无需 TURN），由独立的 Docker 容器沙箱实现严格的 Profile 隔离与多页面连接管理。
+cbrowser 是面向隐私浏览器与多身份隔离的单机 Docker 管理系统。系统以 Google Chrome 作为唯一官方支持的外部标签页客户端，通过同源二进制 `CBSF/CBAU` WebSocket 流与原生 Canvas 实现低延迟远程画面与音频传输，由独立的 Docker 容器沙箱（Zygote 预热）实现严格的 Profile 隔离与多页面连接管理。
 
-本项目基于上游仓库 [CloakHQ/CloakBrowser-Manager](https://github.com/CloakHQ/CloakBrowser-Manager) 衍生开发，并在架构上彻底重构为独立 Docker 容器沙箱与 WebRTC 架构。底层核心依赖包括：
+本项目基于上游仓库 [CloakHQ/CloakBrowser-Manager](https://github.com/CloakHQ/CloakBrowser-Manager) 衍生开发，并在架构上彻底重构为单核控制枢纽（`next_core`）+ 独立 Docker 容器沙箱与原生 `CBSF/CBAU` 表面流架构。底层核心依赖包括：
 
 - [PyPI: cloakbrowser](https://pypi.org/project/cloakbrowser/)（CloakBrowser 隐私指纹对抗引擎）
-- [selkies-project/selkies](https://github.com/selkies-project/selkies)（远程画面传输组件，版本 2.2.1；上游默认 WebSocket，WebRTC 为显式开启）
-- [caddyserver/caddy](https://github.com/caddyserver/caddy)（自动化 TLS 与反向代理网关）
 
 本项目使用模板仓 repo_template。此声明必须保留，消费仓不得删除。
 

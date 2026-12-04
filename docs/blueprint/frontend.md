@@ -34,8 +34,8 @@
 
 ## 3. Selkies 官方客户端薄适配
 
-- 官方 Selkies 2.2.1 Web 客户端由 `scripts/vendor_selkies_web.py` 从固定 wheel（SHA-256 固定）解出并校验文件清单（`config/selkies/selkies_web_sha256.txt`，不依赖测试目录），放到 `src/frontend/public/selkies/`（gitignore）。`npm run build` 的 `prebuild` 自动执行 vendor，`postbuild` 自动执行 `scripts/verify_frontend_dist.py`，校验 `dist/selkies/index.html` 的 adapter tag 顺序、`selkies_adapter.js` 的经典 IIFE 形态与全部官方资源哈希；生产镜像在 COPY `dist/` 后必须再次运行同一校验，禁止绕过。会话页以同源 iframe `/selkies/index.html?profileId=` 加载。
-- 适配层唯一实现为 `features/browser-session/adapter.ts`，经 `vite.selkies.config.ts`（入口 `selkies_adapter_entry.ts`）构建为经典 IIFE 脚本 `dist/selkies/selkies_adapter.js`，vendor 脚本只在官方 `index.html` 的 module bundle 之前注入 `<script src="./selkies_adapter.js">`，不携带任何适配代码。职责：信令改写到 `/stream/{profileId}/signal`；不改写官方 HELLO、`client_tab_id`、`resume_key`；复制标签页经 Web Locks 探测冲突并重映射身份，不踢原页（d007）；锁定远端分辨率/DPR，外部 resize 不改变远端；新窗口强制 `noopener`；键盘焦点守卫（未聚焦时 `stopImmediatePropagation()` 阻断向远端转发，配合宿主 `AppLayout` 在外部点击时主动 `blur()` iframe，隔离宿主浏览器全局快捷键）。媒体为同机直连，适配层不再处理 RTC/TURN 配置或 ICE restart。生产代码不暴露任何测试用全局；测试需要的 DataChannel/PeerConnection 探针由测试夹具写入复制后的 Selkies 目录，并在 `selkies_adapter.js` 之前插入 `<script>`，保证探针先于 adapter 包装原生接口。
+- 单核架构（`t125` 清理收口后）已彻底退役历史 Selkies Web 静态资源（`public/selkies/` 及 `jsdb`）、`vite.selkies.config.ts` 与 `selkies_adapter.js` IIFE 适配层。会话页统一通过 `next_workbench/NativeSurfaceCanvas.tsx` 直连同源 `/stream/{profileId}/surface` 二进制 `CBSF/CBAU` 流渲染远端画面、播放 PCM 音频并采集键盘/IME/指针/显式粘贴输入。
+- `npm run build` 仅构建单一原生前端包（`check:node && tsc -b && vite build`），`postbuild` 自动执行 `scripts/write_frontend_build_stamp.py` 与 `scripts/verify_frontend_dist.py --check-freshness`，强制校验 `dist/index.html` 模块入口、JS/CSS 产物、设计系统语义类（`.bg-accent`、`--color-accent`、`--color-surface`、无默认调色板泄漏）、构建指纹新鲜度及无 `dist/selkies` 遗留目录。
 - 页面可见性只由官方客户端每 Peer `STOP_VIDEO`/`START_VIDEO` 处理（计划 9.3），适配层丢弃 activity/visibility 帧，不向 Gateway 上报。
 - 宿主与 iframe 的唯一生产统计契约为 `window.__getWebRTCStats()`；适配层另向父窗口发送 `CBROWSER_PC_STATE`、`CBROWSER_WS_CLOSE`、`CBROWSER_LIFECYCLE_STALE` 与 `CBROWSER_WEB_LOCKS_UNAVAILABLE` 消息。
 - 页面不持有任何 Selkies token；controller token 由 Stream Agent 在转发 HELLO 时代注入（d024）。

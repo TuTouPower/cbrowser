@@ -15,7 +15,6 @@ place that turns that report into a ``pytest.exit``.
 
 from __future__ import annotations
 
-import hashlib
 import os
 from pathlib import Path
 from typing import Callable, Mapping
@@ -34,7 +33,6 @@ _CACHE_NAMES = frozenset(
     {"CBROWSER_RUNTIME_ENGINE_CACHE", "CBROWSER_RUNTIME_GEOIP_CACHE"}
 )
 _FONTS_SUITE = "test_fingerprint_platform_e2e.py"
-_SELKIES_SUITE = "test_frontend_adapter_build.py"
 
 
 def _item_needs_host_chrome(item) -> bool:
@@ -137,7 +135,6 @@ def collect_prerequisite_problems(
     a per-test skip here; the caller decides whether to exit.
     """
     env = os.environ if environ is None else environ
-    root = REPO_ROOT if repo_root is None else repo_root
     required = required_e2e_names(items)
     problems: list[str] = []
 
@@ -193,27 +190,6 @@ def collect_prerequisite_problems(
                         "- CBROWSER_E2E_FONTS_DIR: missing complete imported "
                         f"{platform} font set (ok=True)"
                     )
-
-    # Pinned local Selkies wheel (only the adapter-build suite).
-    if any(Path(str(item.fspath)).name == _SELKIES_SUITE for item in items):
-        from scripts import vendor_selkies_web as vendor_module
-
-        cache = Path(
-            env.get(
-                "CBROWSER_SELKIES_WHEEL_CACHE",
-                str(root / ".scratch" / "selkies_wheels"),
-            )
-        )
-        wheel = cache / vendor_module.PINNED_WHEEL_FILENAME
-        if not wheel.is_file():
-            problems.append(f"- Local Selkies wheel cache missing: {wheel}")
-        else:
-            digest = hashlib.sha256(wheel.read_bytes()).hexdigest()
-            if digest != vendor_module.PINNED_WHEEL_SHA256:
-                problems.append(
-                    "- Local Selkies wheel SHA256 mismatch: "
-                    f"{wheel}: {vendor_module.PINNED_WHEEL_SHA256} != {digest}"
-                )
 
     return problems
 

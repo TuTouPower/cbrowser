@@ -167,11 +167,9 @@ describe("SessionStagePanelConnected high-frequency diagnostics (A40)", () => {
       hostRenders += 1;
       return (
         <>
-          <iframe
-            key="session-iframe"
+          <canvas
+            key="session-surface"
             data-testid="sess-iframe"
-            src="/selkies/index.html?profileId=p1&_k=0"
-            title="session"
           />
           <SessionStagePanelConnected
             stage="ice_failed"
@@ -187,7 +185,7 @@ describe("SessionStagePanelConnected high-frequency diagnostics (A40)", () => {
         <Host />
       </I18nProvider>
     );
-    const iframeBefore = container.querySelector("iframe");
+    const canvasBefore = container.querySelector("canvas");
 
     source.setActive(true);
     await advance(10);
@@ -206,9 +204,6 @@ describe("SessionStagePanelConnected high-frequency diagnostics (A40)", () => {
 
     expect(screen.getByTestId(SESS_STAGE_PANEL).textContent).toContain("6");
     expect(hostRenders).toBe(rendersAfterFirstSample);
-    expect(container.querySelector("iframe")).toBe(iframeBefore);
-    expect(iframeBefore?.getAttribute("src")).toBe(
-      "/selkies/index.html?profileId=p1&_k=0"
-    );
+    expect(container.querySelector("canvas")).toBe(canvasBefore);
   });
 });
