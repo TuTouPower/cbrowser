@@ -7,6 +7,7 @@ import type {
   ProfileRuntimeResponse,
   ProxyResponse,
 } from "../../shared/api/types";
+import { canWriteClipboard } from "../../shared/clipboard";
 import { Banner, ConfigPendingNotice, MonoValue } from "../../shared/ui";
 import { proxyProbeErrorLabelKey } from "../../shared/presentation";
 import { ProfileFilesTab } from "../artifacts/ProfileFilesTab";
@@ -36,6 +37,7 @@ interface ValueRowProps {
   value: string;
   copyKey: string;
   mono?: boolean;
+  copySupported: boolean;
   onCopy: (key: string, value: string) => void;
   copied: boolean;
   copyLabel: string;
@@ -91,30 +93,36 @@ function ValueRow({
   value,
   copyKey,
   mono = false,
+  copySupported,
   onCopy,
   copied,
   copyLabel,
   copiedLabel,
 }: ValueRowProps) {
+  const inner = mono ? (
+    <MonoValue>{value}</MonoValue>
+  ) : (
+    <span className="font-ui text-body-sm text-on-surface">{value}</span>
+  );
   return (
     <div className="flex items-start justify-between gap-sm">
       <dt className="font-ui text-label-sm text-on-surface-muted">{label}</dt>
-      <dd className="min-w-none flex-1 text-right">
-        <CopyableValue
-          value={value}
-          copyKey={copyKey}
-          onCopy={onCopy}
-          copied={copied}
-          copyLabel={copyLabel}
-          copiedLabel={copiedLabel}
-          className="block w-full break-words text-right"
-        >
-          {mono ? (
-            <MonoValue>{value}</MonoValue>
-          ) : (
-            <span className="font-ui text-body-sm text-on-surface">{value}</span>
-          )}
-        </CopyableValue>
+      <dd className="min-w-none flex-1 break-words text-right">
+        {copySupported ? (
+          <CopyableValue
+            value={value}
+            copyKey={copyKey}
+            onCopy={onCopy}
+            copied={copied}
+            copyLabel={copyLabel}
+            copiedLabel={copiedLabel}
+            className="block w-full break-words text-right"
+          >
+            {inner}
+          </CopyableValue>
+        ) : (
+          inner
+        )}
       </dd>
     </div>
   );
@@ -156,7 +164,10 @@ export function SessionDetailsPanel(props: SessionDetailsPanelProps): JSX.Elemen
     [],
   );
 
+  const copySupported = canWriteClipboard();
+
   const copyValue = (key: string, value: string) => {
+    if (!canWriteClipboard()) return;
     const clipboard = navigator.clipboard;
     if (!clipboard?.writeText) return;
     void clipboard.writeText(value).then(
@@ -170,6 +181,7 @@ export function SessionDetailsPanel(props: SessionDetailsPanelProps): JSX.Elemen
   };
 
   const rowProps = {
+    copySupported,
     onCopy: copyValue,
     copyLabel: t("sessCopy"),
     copiedLabel: t("sessCopied"),

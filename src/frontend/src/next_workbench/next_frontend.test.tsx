@@ -112,6 +112,10 @@ describe("clean-slate frontend API security, SSE stream, and UI guards", () => {
 
   it("supports 2-pane split workbench swap, keyboard ratio resize, and fullscreen focus without remount", () => {
     const wireSpy = vi.fn();
+    Object.defineProperty(navigator, "clipboard", {
+      configurable: true,
+      value: { writeText: vi.fn(async () => undefined) },
+    });
     render(
       <WorkbenchSessionPage
         environments={[

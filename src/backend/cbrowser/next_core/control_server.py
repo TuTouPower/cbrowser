@@ -485,7 +485,7 @@ def _serialize_job(job: IntentJob) -> dict[str, Any]:
 def _default_allowed_origin() -> str:
     from ..network_config import DEFAULT_HTTPS_PORT
 
-    return f"https://127.0.0.1:{DEFAULT_HTTPS_PORT}"
+    return f"http://127.0.0.1:{DEFAULT_HTTPS_PORT},http://localhost:{DEFAULT_HTTPS_PORT}"
 
 
 class SingleCoreControlHub:
@@ -519,10 +519,9 @@ class SingleCoreControlHub:
             bool(coordinator.container_mode) if container_mode is None else bool(container_mode)
         )
         resolved_origin = allowed_origin if allowed_origin is not None else _default_allowed_origin()
-        self.allowed_origin = resolved_origin
-        self.allowed_origins: frozenset[str] = frozenset(
-            o.strip() for o in resolved_origin.split(",") if o.strip()
-        )
+        parsed_origins = [o.strip() for o in resolved_origin.split(",") if o.strip()]
+        self.allowed_origin = parsed_origins[0] if parsed_origins else ""
+        self.allowed_origins: frozenset[str] = frozenset(parsed_origins)
         self.epoch = secrets.token_hex(8)
         self._transport_fetch: TransportFetcher = transport_fetch or httpx_proxy_transport_fetch
         self._geo_resolve: GeoResolver = geo_resolve or make_geoip2_resolver(geoip_db_path)

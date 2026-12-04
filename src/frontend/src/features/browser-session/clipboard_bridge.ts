@@ -1,5 +1,7 @@
 /** Read-only clipboard permission probe; never reads or writes clipboard data. */
 
+import { isBrowserSecureContext } from "../../shared/clipboard";
+
 export type ClipboardPermissionState =
   | "granted"
   | "denied"
@@ -19,6 +21,10 @@ interface PermissionsLike {
 export async function watchClipboardPermission(
   onChange: (state: ClipboardPermissionState) => void,
 ): Promise<() => void> {
+  if (!isBrowserSecureContext()) {
+    onChange("unsupported");
+    return () => undefined;
+  }
   const permissions = (navigator as Navigator & { permissions?: PermissionsLike })
     .permissions;
   if (!permissions?.query) {

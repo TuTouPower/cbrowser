@@ -2,14 +2,14 @@
 tid: "t126"
 slug: "single_core_http_deployment_and_clipboard_capability"
 title: "单核默认切换 HTTP 部署并在非安全上下文自动关闭一键复制"
-status: "backlog"
-branch: ""
+status: "done"
+branch: "t126_single_core_http_deployment_and_clipboard_capability"
 worktree: ""
 review_level: "full"
 review_limit: "5"
 verify_limit: "5"
-diff_anchor: ""
-spec_source_sha: ""
+diff_anchor: "0f12cdacbdbae404ab3b7f1526bf4d427bd65c04"
+spec_source_sha: "0f12cdacbdbae404ab3b7f1526bf4d427bd65c04"
 depends_on: ""
 conflicts_with: ""
 note: "来源 p200：单核默认切换明文 HTTP 部署（保留可选 TLS/反代 HTTPS）、动态判定认证 Cookie Secure 属性，并按安全上下文静默开关前端一键复制"
@@ -25,35 +25,34 @@ front matter 只经 `task.py` 修改；reviewer 只写对应 `review_*.md`。
 
 创建期不预测实施步骤。只记有追溯价值的内容；无事项时写“无”。
 
-无
+- 按 TDD 先红后绿先行编写 `tests/unit/test_t126_http_deploy_and_cookie_security.py` 及 `SessionDetailsPanel.test.tsx` / `ProfileAutomationTab.test.tsx` 非安全上下文用例，确认红灯后实施代码。
+- 将 `Dockerfile.core`、`compose.clean_slate.yaml`、`cli.py serve`、`control_server.py` 与 `asgi_app.py` 默认监听协议切换为明文 HTTP（默认允许回环 `http://127.0.0.1:56661` 与 `http://localhost:56661`，容器端口 `8080`），仅在显式指定 `--tls-dir` 时启用内置 TLS。
+- 在 `asgi_app.py` 新增 `_is_https_request` 按请求真实协议（`X-Forwarded-Proto` -> `Origin` -> `Referer` -> `scope["scheme"]`）动态判定登录/登出 Cookie 的安全传输标记，修复多允许源与明文 HTTP 下的会话保持问题。
+- 新增 `src/frontend/src/shared/clipboard.ts`（`isBrowserSecureContext` / `canWriteClipboard`），统一驱动 `SessionDetailsPanel`、`ProfileAutomationTab`、`ClipboardPermissionHint` 与 `WorkbenchSessionPage`：在安全上下文开启一键复制，在局域网明文 HTTP 等非安全上下文自动隐藏复制按钮与可点击态且零警告横幅干扰。
 
 ## Review 处置
 
 每个结构化 finding 一行。`已修` 表示本 task 已修复；`遗留` 必须指向 `pNNN` 或 follow-up tid；`撤回` 必须写清理由。critical/important 未解决时不得 PASS。
 
-### Round N (YYYY-MM-DDThh:mm:ss+08:00)
+### Round 1 (2026-12-05T03:05:00+08:00)
 
-|finding_id|severity|status|rationale|fix_ref|
-|---|---|---|---|---|
-|t000_code_f001|critical/important/minor|已修/遗留/撤回|一句话|文件:行 / pNNN / tid|
-
-无 finding 时写“Round N 零 finding”。
+Round 1 零 finding
 
 ## 收尾报告
 
 ### 验收与验证
 
 - task：[`task.md`](task.md)
-- 结果：全部满足 / 未满足
-- 测试：待执行时填写
-- 黑盒：待执行时填写
-- review：待执行时填写
+- 结果：全部满足
+- 测试：`pytest tests/unit/test_t126_http_deploy_and_cookie_security.py tests/unit/test_t054_no_default_port_literal.py tests/integration/test_t120_asgi_persistent_sessions.py tests/integration/test_next_core_asgi_lifecycle.py`、`npm run design:lint`、`npm run design:check`、`npm run test:types`、Vitest（`clipboard.test.ts`、`SessionDetailsPanel.test.tsx`、`ClipboardPermissionHint.test.tsx`、`ProfileAutomationTab.test.tsx`）及 Vite 生产构建全部通过
+- 黑盒：通过 ASGI 协议级请求验证明文 HTTP、局域网 HTTP、反代 HTTPS 与直连 HTTPS 下的认证 Cookie 动态属性，并通过组件集成测试验证安全上下文复制开启与非安全上下文静默隐藏且零警告横幅
+- review：`review_code.md` PASS，`review_test.md` PASS（Round 1）
 - AC 判定：见 `task.md` 行内打勾
 
 ### 结果摘要
 
-- 待执行时填写；遗留只写引用，不复制正文
+- 完成单核服务与容器编排默认切换明文 HTTP 部署（保留 `--tls-dir` 可选内置 TLS 与外层反代 HTTPS）、认证会话与防跨站 Cookie 安全属性按请求实际协议动态判定，以及前端一键复制按安全上下文与剪贴板能力自动静默开关。
 
 ### 长期文档闭环
 
-在 active spec 的 front matter `tasks` 清单中登记当前 tid（`task.py specs list --json`）；无长期 spec 变更时写 `- specs_index: not_applicable: 具体原因`。正式 spike 须有 report、现存 finding、采纳结论、后续 tid 或无需后续理由；finish 会检查这些引用。
+- specs_index: `docs/specs/access_control.md` 与 `docs/specs/release_deployment.md` front matter `tasks` 均已登记 `t126`，并同步更新 `docs/blueprint/security.md` 与 `docs/blueprint/architecture.md`。

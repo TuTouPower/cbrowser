@@ -7,6 +7,7 @@
  */
 
 import { useState, type DragEvent, type KeyboardEvent } from "react";
+import { canWriteClipboard } from "../shared/clipboard";
 import { NativeSurfaceCanvas, type ClipboardTier } from "./NativeSurfaceCanvas";
 
 export interface WorkbenchEnvironmentItem {
@@ -114,10 +115,11 @@ export function WorkbenchSessionPage({
     });
   };
 
+  const copySupported = canWriteClipboard();
+
   const copyValue = (key: string, text: string): void => {
-    if (typeof navigator !== "undefined" && navigator.clipboard?.writeText) {
-      void navigator.clipboard.writeText(text);
-    }
+    if (!canWriteClipboard()) return;
+    void navigator.clipboard.writeText(text);
     setCopiedField(key);
   };
 
@@ -310,28 +312,32 @@ export function WorkbenchSessionPage({
                 <span className="text-on-surface-muted">系统平台</span>
                 <span className="font-mono text-on-surface">{activeEnv.platformLabel}</span>
               </div>
-              <button
-                type="button"
-                data-testid="sess-copy-platform"
-                onClick={() => copyValue("platform", activeEnv.platformLabel)}
-                className="rounded-sm border border-outline bg-surface px-xs py-2xs text-label-sm text-on-surface"
-              >
-                {copiedField === "platform" ? "已复制" : "复制"}
-              </button>
+              {copySupported ? (
+                <button
+                  type="button"
+                  data-testid="sess-copy-platform"
+                  onClick={() => copyValue("platform", activeEnv.platformLabel)}
+                  className="rounded-sm border border-outline bg-surface px-xs py-2xs text-label-sm text-on-surface"
+                >
+                  {copiedField === "platform" ? "已复制" : "复制"}
+                </button>
+              ) : null}
             </div>
             <div className="flex items-center justify-between gap-xs">
               <div className="flex flex-col gap-2xs">
                 <span className="text-on-surface-muted">代理出口</span>
                 <span className="font-mono text-on-surface">{activeEnv.proxyLabel}</span>
               </div>
-              <button
-                type="button"
-                data-testid="sess-copy-proxy"
-                onClick={() => copyValue("proxy", activeEnv.proxyLabel)}
-                className="rounded-sm border border-outline bg-surface px-xs py-2xs text-label-sm text-on-surface"
-              >
-                {copiedField === "proxy" ? "已复制" : "复制"}
-              </button>
+              {copySupported ? (
+                <button
+                  type="button"
+                  data-testid="sess-copy-proxy"
+                  onClick={() => copyValue("proxy", activeEnv.proxyLabel)}
+                  className="rounded-sm border border-outline bg-surface px-xs py-2xs text-label-sm text-on-surface"
+                >
+                  {copiedField === "proxy" ? "已复制" : "复制"}
+                </button>
+              ) : null}
             </div>
             <div className="flex items-center justify-between gap-xs">
               <div className="flex flex-col gap-2xs">
@@ -340,14 +346,16 @@ export function WorkbenchSessionPage({
                   {activeEnv.remoteWidth}×{activeEnv.remoteHeight}
                 </span>
               </div>
-              <button
-                type="button"
-                data-testid="sess-copy-resolution"
-                onClick={() => copyValue("resolution", `${activeEnv.remoteWidth}x${activeEnv.remoteHeight}`)}
-                className="rounded-sm border border-outline bg-surface px-xs py-2xs text-label-sm text-on-surface"
-              >
-                {copiedField === "resolution" ? "已复制" : "复制"}
-              </button>
+              {copySupported ? (
+                <button
+                  type="button"
+                  data-testid="sess-copy-resolution"
+                  onClick={() => copyValue("resolution", `${activeEnv.remoteWidth}x${activeEnv.remoteHeight}`)}
+                  className="rounded-sm border border-outline bg-surface px-xs py-2xs text-label-sm text-on-surface"
+                >
+                  {copiedField === "resolution" ? "已复制" : "复制"}
+                </button>
+              ) : null}
             </div>
           </aside>
         )}

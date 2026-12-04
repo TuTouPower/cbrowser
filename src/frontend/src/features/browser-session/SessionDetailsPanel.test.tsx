@@ -227,6 +227,7 @@ let clipboardWriteText: ReturnType<typeof makeClipboard>;
 
 beforeEach(() => {
   localStorage.clear();
+  Object.defineProperty(window, "isSecureContext", { configurable: true, value: true });
   clipboardWriteText = makeClipboard();
   stub = makeStubClient();
 });
@@ -374,5 +375,20 @@ describe("SessionDetailsPanel", () => {
     await waitFor(() =>
       expect(clipboardWriteText).toHaveBeenCalledWith("Noto Sans CJK SC"),
     );
+  });
+
+  it("silently disables click-to-copy and renders plain static values without warning banners in non-secure LAN HTTP context (t126 AC-004)", () => {
+    Object.defineProperty(window, "isSecureContext", {
+      configurable: true,
+      value: false,
+    });
+    const view = renderPanel();
+    expect(screen.getByTestId(SESS_DETAILS_PANEL)).toHaveTextContent("Alpha");
+    expect(screen.getByTestId(SESS_DETAILS_PANEL)).toHaveTextContent("1.2.3.4:1080");
+    expect(screen.queryAllByTestId(SESS_COPY_VALUE)).toHaveLength(0);
+    expect(view.container.querySelector("[data-copy-key]")).toBeNull();
+    expect(screen.queryByRole("alert")).toBeNull();
+    fireEvent.click(screen.getByText("Alpha"));
+    expect(clipboardWriteText).not.toHaveBeenCalled();
   });
 });

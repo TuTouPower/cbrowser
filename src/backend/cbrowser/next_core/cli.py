@@ -9,6 +9,7 @@ import os
 import subprocess
 from pathlib import Path
 
+from ..network_config import DEFAULT_HTTPS_PORT
 from .asgi_app import create_asgi_app
 
 logger = logging.getLogger("cbrowser.next_core.cli")
@@ -55,7 +56,7 @@ def main(argv: list[str] | None = None) -> int:
 
     p_serve = sub.add_parser("serve", help="Run the unified single-core ASGI server")
     p_serve.add_argument("--host", default="127.0.0.1")
-    p_serve.add_argument("--port", type=int, default=8443)
+    p_serve.add_argument("--port", type=int, default=DEFAULT_HTTPS_PORT)
     p_serve.add_argument("--data-root", type=Path, required=True)
     p_serve.add_argument("--admin-password-file", type=Path, required=True)
     p_serve.add_argument("--allowed-origin", default=None)
@@ -121,10 +122,12 @@ def main(argv: list[str] | None = None) -> int:
                 engine_cache_volume=args.engine_cache_volume,
             )
 
+        use_tls = bool(args.tls_dir) and not getattr(args, "insecure_http", False)
         origin = args.allowed_origin
         if origin is None:
-            scheme = "http" if args.insecure_http else "https"
-            origin = os.environ.get("CBROWSER_ALLOWED_ORIGIN", f"{scheme}://127.0.0.1:{args.port}")
+            scheme = "https" if use_tls else "http"
+            default_origins = f"{scheme}://127.0.0.1:{args.port},{scheme}://localhost:{args.port}"
+            origin = os.environ.get("CBROWSER_ALLOWED_ORIGIN", default_origins)
 
         app = create_asgi_app(
             data_root=args.data_root,
@@ -145,9 +148,8 @@ def main(argv: list[str] | None = None) -> int:
             ),
         )
         run_kwargs: dict[str, object] = {"host": args.host, "port": args.port}
-        if not args.insecure_http:
-            tls_dir = args.tls_dir or (args.data_root / "tls")
-            cert_path, key_path = ensure_loopback_tls_cert(tls_dir)
+        if use_tls and args.tls_dir is not None:
+            cert_path, key_path = ensure_loopback_tls_cert(args.tls_dir)
             run_kwargs["ssl_certfile"] = str(cert_path)
             run_kwargs["ssl_keyfile"] = str(key_path)
         uvicorn.run(app, **run_kwargs)  # type: ignore[arg-type]

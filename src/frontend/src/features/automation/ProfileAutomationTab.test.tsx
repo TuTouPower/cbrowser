@@ -112,6 +112,7 @@ function renderTab(control: ProfileControlStateData | null) {
 describe('ProfileAutomationTab', () => {
   beforeEach(() => {
     localStorage.clear();
+    Object.defineProperty(window, 'isSecureContext', { configurable: true, value: true });
     Object.defineProperty(navigator, 'clipboard', {
       configurable: true,
       value: { writeText: vi.fn(async () => undefined) },
@@ -173,5 +174,20 @@ describe('ProfileAutomationTab', () => {
     const view = renderTab(null);
     await view.findByTestId('automation-endpoint');
     expect(view.queryByTestId('automation-control-panel')).not.toBeInTheDocument();
+  });
+
+  it('hides the copy button in non-secure LAN HTTP context while keeping endpoint and token header visible with zero warning banners (t126 AC-004)', async () => {
+    Object.defineProperty(window, 'isSecureContext', {
+      configurable: true,
+      value: false,
+    });
+    const view = renderTab(null);
+    const endpoint = await view.findByTestId('automation-endpoint');
+    expect(endpoint.textContent).toMatch(
+      /^wss?:\/\/.+\/api\/v1\/automation\/profiles\/p1\/cdp$/,
+    );
+    expect(view.getByText(/Authorization: Bearer/)).toBeInTheDocument();
+    expect(view.queryByTestId('automation-copy')).toBeNull();
+    expect(view.queryByRole('alert')).toBeNull();
   });
 });

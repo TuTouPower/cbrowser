@@ -32,11 +32,11 @@
 
 <!-- /规范 -->
 
-- [ ] AC-001：`cli.py serve`、`asgi_app.py` 默认源、`Dockerfile.core` 与 `compose.clean_slate.yaml` 默认均以明文 HTTP 启动并将默认 `CBROWSER_ALLOWED_ORIGIN` 设为回环明文 HTTP 地址，未显式启用 TLS 时不生成或要求自签名证书；显式指定 `--tls-dir` 时仍可按 HTTPS 启动。
-- [ ] AC-002：登录与登出接口下发的认证 Cookie 按当前请求实际协议动态设置 `Secure` 属性：通过明文 HTTP（含本机与局域网 HTTP，即使配置中同时允许 HTTPS 源）请求时不附带 `Secure`；通过直接 HTTPS 或反代 HTTPS（`X-Forwarded-Proto: https` 或 `https://` Origin）请求时严格附带 `Secure`。
-- [ ] AC-003：在安全上下文（`window.isSecureContext === true` 且剪贴板写入方法可用，含本机回环 HTTP 与 HTTPS）下，`SessionDetailsPanel` 点击参数值复制与 `ProfileAutomationTab` 端点/新令牌复制按钮及复制成功反馈均正常生效。
-- [ ] AC-004：在非安全上下文（`window.isSecureContext === false`，如局域网明文 HTTP）或剪贴板写入方法不可用时，`SessionDetailsPanel` 参数值渲染为纯静态文本（无 button 角色、无悬浮手型或复制提示、点击不触发剪贴板调用），`ProfileAutomationTab` 隐藏端点与令牌的复制按钮（明文文本本身仍完整展示供人工选中），且页面不出现任何剪贴板不可用或非安全上下文警告提示。
-- [ ] AC-005：相关后端单测/集成测试、前端单测、设计门禁（`design:lint` / `design:check`）与部署/访问控制规格文档（`docs/specs/release_deployment.md`、`docs/specs/access_control.md`、`docs/blueprint/security.md`）全部同步并通过。
+- [x] AC-001：`cli.py serve`、`asgi_app.py` 默认源、`Dockerfile.core` 与 `compose.clean_slate.yaml` 默认均以明文 HTTP 启动并将默认 `CBROWSER_ALLOWED_ORIGIN` 设为回环明文 HTTP 地址，未显式启用 TLS 时不生成或要求自签名证书；显式指定 `--tls-dir` 时仍可按 HTTPS 启动。
+- [x] AC-002：登录与登出接口下发的认证 Cookie 按当前请求实际协议动态设置 `Secure` 属性：通过明文 HTTP（含本机与局域网 HTTP，即使配置中同时允许 HTTPS 源）请求时不附带 `Secure`；通过直接 HTTPS 或反代 HTTPS（`X-Forwarded-Proto: https` 或 `https://` Origin）请求时严格附带 `Secure`。
+- [x] AC-003：在安全上下文（`window.isSecureContext === true` 且剪贴板写入方法可用，含本机回环 HTTP 与 HTTPS）下，`SessionDetailsPanel` 点击参数值复制与 `ProfileAutomationTab` 端点/新令牌复制按钮及复制成功反馈均正常生效。
+- [x] AC-004：在非安全上下文（`window.isSecureContext === false`，如局域网明文 HTTP）或剪贴板写入方法不可用时，`SessionDetailsPanel` 参数值渲染为纯静态文本（无 button 角色、无悬浮手型或复制提示、点击不触发剪贴板调用），`ProfileAutomationTab` 隐藏端点与令牌的复制按钮（明文文本本身仍完整展示供人工选中），且页面不出现任何剪贴板不可用或非安全上下文警告提示。
+- [x] AC-005：相关后端单测/集成测试、前端单测、设计门禁（`design:lint` / `design:check`）与部署/访问控制规格文档（`docs/specs/release_deployment.md`、`docs/specs/access_control.md`、`docs/blueprint/security.md`）全部同步并通过。
 
 ### 可测试性声明
 
