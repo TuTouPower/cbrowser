@@ -58,6 +58,9 @@ from .identity_guard import (
     check_identity_consistency,
     classify_proxy_failure,
     derive_hardware_profile,
+    detect_host_timezone,
+    infer_proxy_timezone,
+    resolve_effective_timezone,
 )
 from .intent_engine import (
     IntentAction,
@@ -217,6 +220,7 @@ __all__ = [
     "decode_surface_packet",
     "derive_chromium_extension_id",
     "derive_hardware_profile",
+    "detect_host_timezone",
     "encode_audio_packet",
     "encode_rgba_to_png",
     "encode_surface_packet",
@@ -226,6 +230,7 @@ __all__ = [
     "format_sse_frame",
     "httpx_proxy_transport_fetch",
     "import_legacy_sqlite_db",
+    "infer_proxy_timezone",
     "is_loopback_host_header",
     "is_loopback_proxy_host",
     "make_geoip2_resolver",
@@ -234,6 +239,7 @@ __all__ = [
     "read_proc_write_bytes",
     "render_nftables_atomic_ruleset",
     "render_profile_fontconfig_xml",
+    "resolve_effective_timezone",
     "resolve_proxy_target_host",
     "resolve_session_ttl_seconds",
     "sanitize_filename",

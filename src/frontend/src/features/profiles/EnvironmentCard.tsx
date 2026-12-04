@@ -6,6 +6,7 @@ import { formatRelativeTime } from "./formatRelativeTime";
 import {
   DirectNetwork,
   EnvironmentRowActions,
+  formatEffectiveTimezoneLabel,
   formatPlatformLabel,
   PlatformIcon,
   ProxyNetwork,
@@ -51,7 +52,7 @@ export function EnvironmentCard({
     row.profile.fingerprint_platform,
     t,
   );
-  const tzLabel = row.profile.timezone || "";
+  const tzLabel = formatEffectiveTimezoneLabel(row.profile, t);
 
   return (
     <div

@@ -23,6 +23,7 @@ from .identity_guard import (
     check_identity_consistency,
     derive_hardware_profile,
     derive_seed_from_key,
+    resolve_effective_timezone,
 )
 from .storage_cow import CowSnapshotStore, atomic_write_bytes, utc_now_iso
 
@@ -730,6 +731,26 @@ class AuthoritativeStateStore:
         data = asdict(updated)
         self._commit_frame("update_settings", data, ViewDeltaEvent(0, "settings", "global", "upserted", data))
         return updated
+
+    def resolve_profile_effective_timezone(
+        self,
+        profile_id: str,
+        *,
+        host_timezone: str | None = None,
+    ) -> tuple[str, str]:
+        prof = self.profiles[profile_id]
+        prx = self.proxies.get(prof.proxy_id) if prof.proxy_id else None
+        obs = prx.observation if prx is not None else None
+        return resolve_effective_timezone(
+            timezone=prof.timezone,
+            proxy_id=prof.proxy_id,
+            country_code=obs.country_code if obs else None,
+            city=obs.city if obs else None,
+            region_label=prx.region_label if prx else None,
+            proxy_name=prx.name if prx else None,
+            locale=prof.locale,
+            host_timezone=host_timezone,
+        )
 
     def check_profile_identity_guard(self, profile_id: str) -> IdentityConsistencyReport:
         prof = self.profiles[profile_id]

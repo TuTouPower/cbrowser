@@ -96,6 +96,24 @@ export function formatPlatformLabel(
     : t("formPlatformWindows");
 }
 
+export function formatEffectiveTimezoneLabel(
+  profile: Pick<
+    ProfileResponse,
+    "timezone" | "effective_timezone" | "timezone_source"
+  >,
+  t: (key: TranslationKey) => string,
+): string {
+  const explicitTz = (profile.timezone ?? "").trim();
+  if (explicitTz !== "") {
+    return explicitTz;
+  }
+  const effective = (profile.effective_timezone ?? "").trim();
+  if (effective !== "") {
+    return `${effective} (${t("envTimezoneAutoShort")})`;
+  }
+  return "";
+}
+
 export function EnvironmentRowActions({
   row,
   onAction,
@@ -271,7 +289,7 @@ export function EnvironmentTable({
               row.profile.fingerprint_platform,
               t,
             );
-            const tzLabel = row.profile.timezone || "";
+            const tzLabel = formatEffectiveTimezoneLabel(row.profile, t);
             return (
               <TableRow
                 key={id}

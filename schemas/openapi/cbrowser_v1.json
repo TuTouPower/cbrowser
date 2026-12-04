@@ -9003,6 +9003,21 @@
                 "type": "null"
               }
             ]
+          },
+          "effective_timezone": {
+            "type": "string",
+            "title": "Effective Timezone",
+            "description": "Resolved runtime IANA timezone injected via --timezone and TZ (t129)."
+          },
+          "timezone_source": {
+            "type": "string",
+            "enum": [
+              "manual",
+              "proxy",
+              "host"
+            ],
+            "title": "Timezone Source",
+            "description": "Origin of effective_timezone: manual, proxy, or host (t129)."
           }
         },
         "type": "object",
@@ -9667,6 +9682,21 @@
           "updated_at": {
             "type": "string",
             "title": "Updated At"
+          },
+          "effective_timezone": {
+            "type": "string",
+            "title": "Effective Timezone",
+            "description": "Resolved runtime IANA timezone injected via --timezone and TZ (t129)."
+          },
+          "timezone_source": {
+            "type": "string",
+            "enum": [
+              "manual",
+              "proxy",
+              "host"
+            ],
+            "title": "Timezone Source",
+            "description": "Origin of effective_timezone: manual, proxy, or host (t129)."
           }
         },
         "type": "object",

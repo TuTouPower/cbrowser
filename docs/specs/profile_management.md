@@ -1,7 +1,7 @@
 ---
 slug: profile_management
 status: active
-tasks: [t128, t127, t124, t119, baseline, t075, t076, t077, t078, t079, t090, t094, t095, t098, t099, t101, t103, t104, t106, t107, t108, t111]
+tasks: [t129, t128, t127, t124, t119, baseline, t075, t076, t077, t078, t079, t090, t094, t095, t098, t099, t101, t103, t104, t106, t107, t108, t111]
 ---
 # 需求规范：Profile 管理与外部标签页
 
@@ -172,3 +172,9 @@ tasks: [t128, t127, t124, t119, baseline, t075, t076, t077, t078, t079, t090, t0
 
 - 新建与编辑环境弹窗的代理选择框（`ProfileNetworkSection`）通过 `SelectOption.suffix` / `suffixTitle` 在下拉选项右侧与选中触发器内实时展示代理探测状态：「直连」不展示后缀；`observation_status === "ok"` 以成功色展示 `{latency_ms}ms`（缺延迟时展示「可用」）；`failed` 以危险色展示 `proxyProbeErrorLabelKey` 映射的具体失败原因并在 `title` 暴露原始错误码；`pending` 与 `unknown` 以弱化色分别展示「探测中」与「未测速」。
 - 后缀节点独立于 `SelectPrimitive.ItemText` 与 `option.label`，`SearchableSelect` 搜索输入严格只匹配代理名称 `label`，不会因状态或毫秒数文本误命中无关代理。
+
+## 自动时区确定性解析、语言切换解耦与生效时区展示（t129）
+
+- Profile 详情与集合响应统一附带只读字段 `effective_timezone: string` 与 `timezone_source: "manual" | "proxy" | "host"`（原 `timezone: string | null` 继续表示持久化配置，`null` 即自动模式）。
+- 表单切换浏览器语言（`zh-CN` / `en-US`）仅同步 `include_cjk_fonts`，不再静默将自动时区（`timezone: null`）改写为手动固定字符串（修订 t090 未选代理空时区切语言写死 `Asia/Shanghai` 的旧规则）；表单在 `timezone === null` 时实时展示预计生效时区及来源提示（随代理地区 / 随本机时区）。
+- 环境列表（表格与卡片）与会话详情栏始终展示 `effective_timezone`，自动模式附带 `（自动）` / `(Auto)` 标识，不再因 `timezone === null` 留白。

@@ -6,9 +6,15 @@ architecture specification.
 
 from __future__ import annotations
 
+import datetime
 import enum
 import hashlib
+import os
+import re
+from collections.abc import Mapping
 from dataclasses import dataclass
+from pathlib import Path
+from zoneinfo import ZoneInfo, ZoneInfoNotFoundError
 
 FINGERPRINT_SEED_MIN = 100_000
 FINGERPRINT_SEED_MAX = 999_999
@@ -38,11 +44,226 @@ COUNTRY_DEFAULT_TIMEZONE: dict[str, str] = {
     "US": "America/New_York",
     "CA": "America/Toronto",
     "GB": "Europe/London",
+    "UK": "Europe/London",
     "DE": "Europe/Berlin",
     "FR": "Europe/Paris",
     "NL": "Europe/Amsterdam",
+    "CH": "Europe/Zurich",
+    "SE": "Europe/Stockholm",
+    "PL": "Europe/Warsaw",
+    "IT": "Europe/Rome",
+    "ES": "Europe/Madrid",
+    "RU": "Europe/Moscow",
+    "TR": "Europe/Istanbul",
+    "IN": "Asia/Kolkata",
+    "AE": "Asia/Dubai",
+    "MY": "Asia/Kuala_Lumpur",
+    "TH": "Asia/Bangkok",
+    "VN": "Asia/Ho_Chi_Minh",
+    "ID": "Asia/Jakarta",
+    "PH": "Asia/Manila",
     "AU": "Australia/Sydney",
+    "NZ": "Pacific/Auckland",
+    "BR": "America/Sao_Paulo",
 }
+
+_UTC_ALIASES = frozenset({"UTC", "ETC/UTC", "ETC/GMT", "GMT", "UCT", "UNIVERSAL"})
+
+_OFFSET_MINUTES_TO_TIMEZONE: dict[int, str] = {
+    480: "Asia/Shanghai",
+    540: "Asia/Tokyo",
+    420: "Asia/Bangkok",
+    330: "Asia/Kolkata",
+    240: "Asia/Dubai",
+    180: "Europe/Moscow",
+    60: "Europe/Berlin",
+    120: "Europe/Berlin",
+    -240: "America/New_York",
+    -300: "America/New_York",
+    -360: "America/Chicago",
+    -420: "America/Los_Angeles",
+    -480: "America/Los_Angeles",
+    600: "Australia/Sydney",
+    660: "Australia/Sydney",
+}
+
+
+def _is_valid_iana_timezone(value: str) -> bool:
+    candidate = value.strip()
+    if not candidate:
+        return False
+    if candidate.upper() in _UTC_ALIASES:
+        return True
+    try:
+        ZoneInfo(candidate)
+        return True
+    except (ZoneInfoNotFoundError, KeyError, ValueError):
+        return False
+
+
+def _extract_zoneinfo_suffix(raw_path: str) -> str | None:
+    marker = "zoneinfo/"
+    idx = raw_path.find(marker)
+    if idx < 0:
+        return None
+    zone = raw_path[idx + len(marker) :].strip("/")
+    for prefix in ("posix/", "right/"):
+        if zone.startswith(prefix):
+            zone = zone[len(prefix) :]
+    return zone if _is_valid_iana_timezone(zone) else None
+
+
+def _has_region_term(text: str, terms: tuple[str, ...]) -> bool:
+    for term in terms:
+        if re.fullmatch(r"[a-z0-9 ]+", term):
+            escaped = re.escape(term).replace(r"\ ", r"\s+")
+            if re.search(rf"(?:^|[^a-z]){escaped}(?:$|[^a-z])", text, flags=re.IGNORECASE):
+                return True
+        elif term in text:
+            return True
+    return False
+
+
+def infer_proxy_timezone(
+    *,
+    country_code: str | None = None,
+    city: str | None = None,
+    region_label: str | None = None,
+    name: str | None = None,
+) -> str | None:
+    """Infer representative IANA timezone from proxy observation or region/name hints."""
+    cc = (country_code or "").strip().upper()
+    text = f"{city or ''} {region_label or ''} {name or ''}".lower()
+
+    if _has_region_term(text, ("new york", "ny", "纽约", "美东")):
+        return "America/New_York"
+    if _has_region_term(text, ("chicago", "芝加哥", "美中")):
+        return "America/Chicago"
+    if _has_region_term(text, ("denver", "丹佛")):
+        return "America/Denver"
+    if _has_region_term(text, ("los angeles", "california", "la", "seattle", "san jose", "洛杉矶", "美西")):
+        return "America/Los_Angeles"
+    if _has_region_term(text, ("london", "united kingdom", "uk", "伦敦", "英国")) or cc in {"GB", "UK"}:
+        return "Europe/London"
+    if _has_region_term(text, ("frankfurt", "berlin", "germany", "法兰克福", "德国")) or cc == "DE":
+        return "Europe/Berlin"
+    if _has_region_term(text, ("paris", "france", "巴黎", "法国")) or cc == "FR":
+        return "Europe/Paris"
+    if _has_region_term(text, ("singapore", "新加坡")) or cc == "SG":
+        return "Asia/Singapore"
+    if _has_region_term(text, ("hong kong", "香港")) or cc == "HK":
+        return "Asia/Hong_Kong"
+    if _has_region_term(text, ("taipei", "taiwan", "台北", "台湾")) or cc == "TW":
+        return "Asia/Taipei"
+    if _has_region_term(text, ("macau", "澳门")) or cc == "MO":
+        return "Asia/Macau"
+    if _has_region_term(text, ("shanghai", "beijing", "china", "shenzhen", "guangzhou", "上海", "北京", "中国")) or cc == "CN":
+        return "Asia/Shanghai"
+    if _has_region_term(text, ("tokyo", "osaka", "japan", "东京", "大阪", "日本")) or cc == "JP":
+        return "Asia/Tokyo"
+    if _has_region_term(text, ("seoul", "korea", "首尔", "韩国")) or cc == "KR":
+        return "Asia/Seoul"
+    if _has_region_term(text, ("sydney", "australia", "悉尼", "澳大利亚")) or cc == "AU":
+        return "Australia/Sydney"
+    if cc == "US":
+        return "America/Los_Angeles"
+    return COUNTRY_DEFAULT_TIMEZONE.get(cc)
+
+
+def detect_host_timezone(
+    *,
+    env: Mapping[str, str] | None = None,
+    localtime_path: Path = Path("/etc/localtime"),
+    timezone_file: Path = Path("/etc/timezone"),
+    fallback_locale: str | None = None,
+) -> str:
+    """Resolve host machine IANA timezone deterministically with zero network I/O."""
+    active_env = os.environ if env is None else env
+    explicit_host = (active_env.get("CBROWSER_HOST_TIMEZONE") or "").strip()
+    if _is_valid_iana_timezone(explicit_host):
+        return "UTC" if explicit_host.upper() in _UTC_ALIASES else explicit_host
+
+    tz_env = (active_env.get("TZ") or "").strip()
+    if _is_valid_iana_timezone(tz_env) and tz_env.upper() not in _UTC_ALIASES:
+        return tz_env
+
+    saw_utc = tz_env.upper() in _UTC_ALIASES and bool(tz_env)
+    for candidate_path in (localtime_path,):
+        try:
+            if candidate_path.is_symlink():
+                target = os.readlink(candidate_path)
+                zone = _extract_zoneinfo_suffix(target)
+                if zone:
+                    if zone.upper() not in _UTC_ALIASES:
+                        return zone
+                    saw_utc = True
+            if candidate_path.exists():
+                resolved = str(candidate_path.resolve())
+                zone = _extract_zoneinfo_suffix(resolved)
+                if zone:
+                    if zone.upper() not in _UTC_ALIASES:
+                        return zone
+                    saw_utc = True
+        except OSError:
+            pass
+
+    try:
+        if timezone_file.is_file():
+            raw_tz = timezone_file.read_text(encoding="utf-8").strip()
+            if _is_valid_iana_timezone(raw_tz):
+                if raw_tz.upper() not in _UTC_ALIASES:
+                    return raw_tz
+                saw_utc = True
+    except OSError:
+        pass
+
+    if env is None:
+        now_local = datetime.datetime.now().astimezone()
+        tz_key = getattr(now_local.tzinfo, "key", None)
+        if isinstance(tz_key, str) and _is_valid_iana_timezone(tz_key) and tz_key.upper() not in _UTC_ALIASES:
+            return tz_key
+        offset = now_local.utcoffset()
+        if offset is not None:
+            mins = int(offset.total_seconds() // 60)
+            if mins in _OFFSET_MINUTES_TO_TIMEZONE:
+                return _OFFSET_MINUTES_TO_TIMEZONE[mins]
+
+    if fallback_locale in {"zh-CN", "zh"}:
+        return "Asia/Shanghai"
+    if saw_utc:
+        return "UTC"
+    return "Asia/Shanghai" if fallback_locale else "UTC"
+
+
+def resolve_effective_timezone(
+    *,
+    timezone: str | None,
+    proxy_id: str | None,
+    country_code: str | None = None,
+    city: str | None = None,
+    region_label: str | None = None,
+    proxy_name: str | None = None,
+    locale: str = "en-US",
+    host_timezone: str | None = None,
+) -> tuple[str, str]:
+    """Resolve `(effective_timezone, timezone_source)` where source is `manual | proxy | host`."""
+    if timezone is not None and timezone.strip():
+        return timezone.strip(), "manual"
+    if proxy_id:
+        inferred = infer_proxy_timezone(
+            country_code=country_code,
+            city=city,
+            region_label=region_label,
+            name=proxy_name,
+        )
+        if inferred:
+            return inferred, "proxy"
+    resolved_host = (
+        host_timezone
+        if (host_timezone and _is_valid_iana_timezone(host_timezone))
+        else detect_host_timezone(fallback_locale=locale)
+    )
+    return resolved_host, "host"
 
 _MACOS_HARDWARE_TIERS: tuple[tuple[int, int, int, int], ...] = (
     (8, 8, 1440, 900),

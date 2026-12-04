@@ -226,3 +226,71 @@ export function filterTimezones(query: string): readonly string[] {
   }
   return zones.filter((zone) => zone.toLowerCase().includes(needle));
 }
+
+export type EffectiveTimezoneSource = "manual" | "proxy" | "host";
+
+export function detectBrowserLocalTimezone(): string {
+  try {
+    const zone = Intl.DateTimeFormat().resolvedOptions().timeZone;
+    if (zone && zone.trim() !== "") {
+      return zone.trim();
+    }
+  } catch {
+    // ignore
+  }
+  return "Asia/Shanghai";
+}
+
+export function resolveClientEffectiveTimezone(opts: {
+  timezone: string | null | undefined;
+  proxy?:
+    | {
+        country_code?: string | null;
+        region_label?: string | null;
+        name?: string | null;
+      }
+    | null;
+  serverEffectiveTimezone?: string | null;
+  serverTimezoneSource?: EffectiveTimezoneSource | null;
+}): { effectiveTimezone: string; timezoneSource: EffectiveTimezoneSource } {
+  const manual = (opts.timezone ?? "").trim();
+  if (manual !== "") {
+    return { effectiveTimezone: manual, timezoneSource: "manual" };
+  }
+  if (opts.proxy) {
+    const proxyTz = timezoneForProxy(opts.proxy);
+    if (proxyTz) {
+      return { effectiveTimezone: proxyTz, timezoneSource: "proxy" };
+    }
+    if (
+      opts.serverTimezoneSource === "proxy" &&
+      opts.serverEffectiveTimezone &&
+      opts.serverEffectiveTimezone.trim() !== ""
+    ) {
+      return {
+        effectiveTimezone: opts.serverEffectiveTimezone.trim(),
+        timezoneSource: "proxy",
+      };
+    }
+    const fallbackHost =
+      opts.serverEffectiveTimezone && opts.serverEffectiveTimezone.trim() !== ""
+        ? opts.serverEffectiveTimezone.trim()
+        : detectBrowserLocalTimezone();
+    return { effectiveTimezone: fallbackHost, timezoneSource: "proxy" };
+  }
+  if (
+    opts.serverTimezoneSource === "host" &&
+    opts.serverEffectiveTimezone &&
+    opts.serverEffectiveTimezone.trim() !== ""
+  ) {
+    return {
+      effectiveTimezone: opts.serverEffectiveTimezone.trim(),
+      timezoneSource: "host",
+    };
+  }
+  return {
+    effectiveTimezone: detectBrowserLocalTimezone(),
+    timezoneSource: "host",
+  };
+}
+

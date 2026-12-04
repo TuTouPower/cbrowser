@@ -195,6 +195,8 @@ class DockerSandboxBackend:
                 f"{sock_dir}:/run/cbrowser:rw",
                 "-e",
                 "FONTCONFIG_FILE=/mnt/spec/fonts.conf",
+                "-e",
+                f"TZ={spec.effective_timezone}",
             ]
         )
         if self.artifacts_root is not None:
@@ -321,7 +323,7 @@ class DockerSandboxBackend:
         cap_add = ["NET_ADMIN", "SETUID", "SETGID", "CHOWN", "DAC_OVERRIDE"] if self.apply_nftables else []
         return {
             "Image": self.zygote_image,
-            "Env": ["FONTCONFIG_FILE=/mnt/spec/fonts.conf"],
+            "Env": ["FONTCONFIG_FILE=/mnt/spec/fonts.conf", f"TZ={spec.effective_timezone}"],
             "Cmd": [
                 "python3",
                 "-m",
@@ -468,6 +470,8 @@ class DockerSandboxBackend:
             readonly_font_mount=Path("/mnt/fonts"),
             readonly_extension_mounts=container_ext_mounts,
             user_data_dir=Path("/data/profile"),
+            effective_timezone=spec.effective_timezone,
+            timezone_source=spec.timezone_source,
         )
         chrome_argv = build_cloakbrowser_launch_argv(
             prof,
@@ -482,6 +486,7 @@ class DockerSandboxBackend:
             "apply_nftables": self.apply_nftables,
             "color_scheme": prof.color_scheme,
             "mute_audio": prof.mute_audio,
+            "timezone": spec.effective_timezone,
             "cdp_port": 9222,
             "chrome_argv": chrome_argv if self.engine_cache_volume else [],
         }

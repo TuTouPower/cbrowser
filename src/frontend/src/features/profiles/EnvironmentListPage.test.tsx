@@ -693,14 +693,35 @@ describe("EnvironmentListPage AC-001 列展示", () => {
     expect(p1.textContent).not.toContain(en.envGeoipFollowProxy);
   });
 
-  it("仅显式设置的自定义时区出现在环境行中（AC-004）", async () => {
+  // p202/t129 AC-003 contract change: replaces `仅显式设置的自定义时区出现在环境行中（AC-004）`.
+  // Auto-timezone (`timezone: null`) environments now display their resolved `effective_timezone`
+  // with an `(Auto)` / `(自动)` marker instead of leaving the timezone slot blank.
+  it("displays explicit timezone directly and effective_timezone with Auto badge for auto-timezone profiles (t129 AC-003)", async () => {
     stub = makeStub({
-      profiles: [profile({ id: "p1", timezone: "Asia/Shanghai" })],
+      profiles: [
+        profile({
+          id: "p1",
+          timezone: "Asia/Shanghai",
+          effective_timezone: "Asia/Shanghai",
+          timezone_source: "manual",
+        }),
+        profile({
+          id: "p2",
+          name: "AutoHost",
+          timezone: null,
+          effective_timezone: "Asia/Tokyo",
+          timezone_source: "host",
+        }),
+      ],
     });
     renderPage();
     await screen.findByTestId("env-table");
     expect(screen.getByTestId("env-row-p1").textContent).toContain(
       "Asia/Shanghai",
+    );
+    expect(screen.getByTestId("env-row-p1").textContent).not.toContain("(Auto)");
+    expect(screen.getByTestId("env-row-p2").textContent).toContain(
+      "Asia/Tokyo (Auto)",
     );
   });
 

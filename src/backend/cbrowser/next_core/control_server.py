@@ -355,6 +355,7 @@ def _serialize_profile_detail(prof: ProfileRecord, store: AuthoritativeStateStor
     guard = store.check_profile_identity_guard(prof.profile_id)
     grp = store.groups.get(prof.group_id) if prof.group_id else None
     prx = store.proxies.get(prof.proxy_id) if prof.proxy_id else None
+    eff_tz, tz_src = store.resolve_profile_effective_timezone(prof.profile_id)
     rt_proj = _serialize_runtime_projection(prof)
     return {
         "id": prof.profile_id,
@@ -376,6 +377,8 @@ def _serialize_profile_detail(prof: ProfileRecord, store: AuthoritativeStateStor
         "color_scheme": prof.color_scheme,
         "locale": prof.locale,
         "timezone": prof.timezone,
+        "effective_timezone": eff_tz,
+        "timezone_source": tz_src,
         "screen_width": prof.screen_width,
         "screen_height": prof.screen_height,
         "geoip": prof.geoip,

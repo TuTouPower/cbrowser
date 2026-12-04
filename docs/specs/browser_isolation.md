@@ -1,7 +1,7 @@
 ---
 slug: browser_isolation
 status: active
-tasks: [baseline, t003, t041, t051, t075, t080, t097, t102, t104, t113]
+tasks: [t129, baseline, t003, t041, t051, t075, t080, t097, t102, t104, t113]
 ---
 # 需求规范：浏览器沙箱与数据隔离 (browser_isolation)
 
@@ -79,6 +79,11 @@ tasks: [baseline, t003, t041, t051, t075, t080, t097, t102, t104, t113]
 - **按绑定精确只读挂载**：Supervisor 仅在 Profile 运行快照同时满足 `allow_extensions=True` 与非空 `extension_ids` 时，经 `extension_mount` 把受绑定资产目录只读挂载到 Browser 容器 `/run/cbrowser/extensions/{asset_id}`（逐资产子路径 `:ro`）；`allow_extensions=False` 或自由模式空列表不挂载任何扩展目录，不挂载整个 `/data/extensions` 根目录，**Stream 容器严禁接收任何扩展挂载**。
 - **跨 Profile 存储与状态隔离**：每个 Profile 的扩展本地存储（`chrome.storage.local`、Service Worker 状态与 Vault 缓存）落在该 Profile 自有的 `/data/profiles/{id}/profile/Default/Local Extension Settings` 等隔离 `user_data_dir` 内；两 Profile 之间扩展加载状态与存储严格隔离。容器停机前对运行中 Browser 执行优雅停机（`stop(timeout=8)`）再移除容器，确保 `Preferences` 与自由模式加载路径跨重启可靠落盘。
 - **受限出站扩展同步**：扩展（含官方 Bitwarden MV3 扩展）运行在所属 Profile 同一套 CloakBrowser 代理 + Policy Agent 双栈 `OUTPUT -j DROP` 防泄露策略内，所有扩展/Vault/WebAuthn RP 网络通信严格经由配置的 Profile 代理转发，禁止直连旁路；开启扩展或导入敏感凭据扩展时的指纹面与本地凭据/Vault 缓存隔离由界面与文档显式警示。
+
+### 2.6 单核沙箱表级 `nftables` 隔离与生效时区注入（t129）
+
+- **仅管理自有 `inet cbrowser_egress` 表、保留 Docker 嵌入式 DNS NAT**：`render_nftables_atomic_ruleset` 严禁执行全局 `flush ruleset`，必须采用 `table inet cbrowser_egress` + `delete table inet cbrowser_egress` + `table inet cbrowser_egress { ... }` 原子幂等替换自有出站表，完整保留容器网络命名空间内 Docker 原生 `table ip nat`（`127.0.0.11:53` `DOCKER_OUTPUT` / `DOCKER_POSTROUTING` DNAT/SNAT 规则）。直连模式显式放行 `oifname "lo" ip daddr 127.0.0.11 meta l4proto { udp, tcp } accept` 与公网出站；代理模式维持 `policy drop` 仅放行受管代理端点并阻断一切本地/外部明文 DNS 旁路。
+- **确定性生效时区解析与双通道注入**：当 `timezone` 为 `null`（自动模式）时，控制面与沙箱启动器统一按「显式手动值 (`manual`) -> 代理国家/地区映射 (`proxy`) -> 宿主机系统 IANA 时区 (`host`)」解析出非空 `effective_timezone` 与 `timezone_source`，并在启动沙箱浏览器时强制同时注入 `--timezone=<effective_timezone>` 与子进程环境变量 `TZ=<effective_timezone>`，消除自动模式下裸落容器 `Etc/UTC` 导致的时区指纹失真。
 
 ## 3. 验收标准
 

@@ -13,8 +13,9 @@ import type { ProfileCreateRequest, ProxyResponse } from "../../shared/api/types
 import {
   defaultIncludeCjkForLocale,
   localeForTimezone,
-  timezoneForLocale,
+  resolveClientEffectiveTimezone,
   timezoneForProxy,
+  type EffectiveTimezoneSource,
 } from "./profile_locale";
 import { TimezoneCombobox } from "./TimezoneCombobox";
 
@@ -22,6 +23,8 @@ export interface ProfileNetworkSectionProps {
   values: ProfileCreateRequest;
   setValues: Dispatch<SetStateAction<ProfileCreateRequest>>;
   proxies: ProxyResponse[];
+  effectiveTimezone?: string | null;
+  timezoneSource?: EffectiveTimezoneSource | null;
 }
 
 function buildProxySelectOption(
@@ -86,6 +89,8 @@ export function ProfileNetworkSection({
   values,
   setValues,
   proxies,
+  effectiveTimezone = null,
+  timezoneSource = null,
 }: ProfileNetworkSectionProps) {
   const { t } = useI18n();
   const timezoneManualRef = useRef(false);
@@ -97,6 +102,15 @@ export function ProfileNetworkSection({
 
   const selectedProxy = proxies.find((item) => item.id === values.proxy_id);
   const proxyInferredTz = timezoneForProxy(selectedProxy);
+  const {
+    effectiveTimezone: resolvedEffectiveTz,
+    timezoneSource: resolvedTzSource,
+  } = resolveClientEffectiveTimezone({
+    timezone: values.timezone,
+    proxy: selectedProxy,
+    serverEffectiveTimezone: effectiveTimezone,
+    serverTimezoneSource: timezoneSource,
+  });
   const isFollowingProxyTimezone =
     Boolean(values.proxy_id) &&
     !manualOverrides.timezone &&
@@ -290,6 +304,19 @@ export function ProfileNetworkSection({
               });
             }}
           />
+          {!values.timezone ? (
+            <span
+              data-testid="profile-form-effective-timezone"
+              className="font-ui text-label-sm text-on-surface-muted"
+            >
+              {t(
+                resolvedTzSource === "proxy"
+                  ? "formEffectiveTimezoneProxy"
+                  : "formEffectiveTimezoneHost",
+                { timezone: resolvedEffectiveTz },
+              )}
+            </span>
+          ) : null}
         </div>
 
         <div className="flex flex-1 flex-col gap-xs">
@@ -303,21 +330,11 @@ export function ProfileNetworkSection({
                 const nextLocale = value === "zh-CN" ? "zh-CN" : "en-US";
                 localeManualRef.current = true;
                 setManualOverrides((prev) => ({ ...prev, locale: true }));
-                setValues((prev) => {
-                  const keepExistingTimezone =
-                    timezoneManualRef.current ||
-                    proxyInferredTz != null ||
-                    Boolean(prev.timezone);
-                  const nextTimezone = keepExistingTimezone
-                    ? prev.timezone
-                    : timezoneForLocale(nextLocale, prev.timezone);
-                  return {
-                    ...prev,
-                    locale: nextLocale,
-                    timezone: nextTimezone,
-                    include_cjk_fonts: defaultIncludeCjkForLocale(nextLocale),
-                  };
-                });
+                setValues((prev) => ({
+                  ...prev,
+                  locale: nextLocale,
+                  include_cjk_fonts: defaultIncludeCjkForLocale(nextLocale),
+                }));
               }}
               options={localeOptions}
               ariaLabel={t("formLocale")}

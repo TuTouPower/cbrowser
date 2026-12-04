@@ -135,9 +135,15 @@ def coalesce_damage_regions(
 
 
 def render_nftables_atomic_ruleset(rules: EgressRuleSet) -> str:
-    """Render an atomic dual-stack `nft -f` ruleset applied to target netns before browser exec."""
+    """Render an atomic dual-stack `nft -f` ruleset scoped to `table inet cbrowser_egress`.
+
+    Idempotently creates-then-deletes only `table inet cbrowser_egress` before defining it
+    in the same `nft -f` transaction, leaving Docker's `table ip nat` embedded DNS
+    (`127.0.0.11:53` DNAT/SNAT) completely intact (p202/t129).
+    """
     lines = [
-        "flush ruleset",
+        "table inet cbrowser_egress",
+        "delete table inet cbrowser_egress",
         "table inet cbrowser_egress {",
         "    chain output {",
         "        type filter hook output priority 0; policy drop;",
@@ -145,6 +151,8 @@ def render_nftables_atomic_ruleset(rules: EgressRuleSet) -> str:
         '        oifname "lo" ip6 daddr ::1 accept',
         "        ct state established,related accept",
     ]
+    if rules.allow_loopback_dns:
+        lines.append('        oifname "lo" ip daddr 127.0.0.11 meta l4proto { udp, tcp } accept')
     if not rules.proxy_enforced:
         lines.extend(
             [
@@ -154,8 +162,6 @@ def render_nftables_atomic_ruleset(rules: EgressRuleSet) -> str:
             ]
         )
     else:
-        if rules.allow_loopback_dns:
-            lines.append("        ip daddr 127.0.0.11 udp dport 53 accept")
         v4_eps = [f"{ip} . {port}" for ip, port in rules.allowed_endpoints if ":" not in ip]
         v6_eps = [f"{ip} . {port}" for ip, port in rules.allowed_endpoints if ":" in ip]
         if v4_eps:
@@ -305,8 +311,9 @@ def build_cloakbrowser_launch_argv(
         "--remote-debugging-address=127.0.0.1",
         "--remote-debugging-port=0",
     ]
-    if prof.timezone:
-        argv.append(f"--timezone={prof.timezone}")
+    effective_tz = (prof.timezone or getattr(spec, "effective_timezone", "") or "").strip()
+    if effective_tz:
+        argv.append(f"--timezone={effective_tz}")
     if prof.color_scheme == "dark":
         argv.append("--force-dark-mode")
     if prof.mute_audio:

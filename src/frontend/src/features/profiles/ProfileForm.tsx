@@ -443,6 +443,8 @@ export function ProfileForm({
         values={values}
         setValues={setValues}
         proxies={proxies}
+        effectiveTimezone={initial?.effective_timezone ?? null}
+        timezoneSource={initial?.timezone_source ?? null}
       />
 
       <Section title={t("formSectionFingerprint")} columns={2}>

@@ -1750,6 +1750,17 @@ export interface components {
             /** Updated At */
             updated_at: string;
             runtime: components["schemas"]["ProfileRuntimeProjection"] | null;
+            /**
+             * Effective Timezone
+             * @description Resolved runtime IANA timezone injected via --timezone and TZ (t129).
+             */
+            effective_timezone?: string;
+            /**
+             * Timezone Source
+             * @description Origin of effective_timezone: manual, proxy, or host (t129).
+             * @enum {string}
+             */
+            timezone_source?: "manual" | "proxy" | "host";
         };
         /**
          * ProfileControlStateData
@@ -2064,6 +2075,17 @@ export interface components {
             created_at: string;
             /** Updated At */
             updated_at: string;
+            /**
+             * Effective Timezone
+             * @description Resolved runtime IANA timezone injected via --timezone and TZ (t129).
+             */
+            effective_timezone?: string;
+            /**
+             * Timezone Source
+             * @description Origin of effective_timezone: manual, proxy, or host (t129).
+             * @enum {string}
+             */
+            timezone_source?: "manual" | "proxy" | "host";
         };
         /**
          * ProfileRuntimeProjection
