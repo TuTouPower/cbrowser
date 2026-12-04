@@ -1,30 +1,27 @@
-# 项目交接记录（最新）
+# 项目交接记录（Handoff）
 
-本文件只维护当前有效上下文，历史由 Git 保存。
+- 更新时间：2026-12-05T03:10:00+08:00
+- 当前分支：`main`
+- 交出时 `head_commit`：`ad30ec66b6707bef3c33a8df4aa3016b43d5fb7e`（`ad30ec6`）
 
-## 2026-12-04T21:55:00+08:00 单核架构收口、双镜像验收与生产部署切换完成
+## 本轮已完成工作摘要
 
-- 当前焦点：cbrowser 单核双镜像架构（`cbrowser-core` + `cbrowser-zygote`）全套收口、门禁对齐、隔离真机 CloakBrowser 146 四项验收及本机生产容器平滑切换全部完成；`p192`、`p193`、`p194`、`p195` 已全部闭环，当前 `todo` 待办清零，10 条 `parked` 条目（`p031 / p038 / p039 / p040 / p041 / p043 / p045 / p053 / p143 / p175`）保持原位。
-- branch：`main`。
-- head_commit：`890ac2aaacf99f2b5982a042403f0664e8e24234`（本交接文档记录该已完成全量门禁、双镜像真机验收与生产部署的主干提交，随后以独立 `docs(handoff)` 提交推送至 `origin/main`）。
-- 已完成：
-    - `p192` 真浏览器 UI E2E 闭环（`346b945`、`0ca89fe`）：修复 `SingleCoreApiClient` `globalThis.fetch` 绑定与 `DiagnosticsOverlay` 连接后再展开时 `framesDecoded=0` 的水合缺陷（`src/frontend/src/features/browser-session/diagnostics_source.ts`、`session_pane.tsx` 及单测回归），补齐并跑通真实 Chromium UI 登录 / Canvas 输入 / 诊断 / 音频静音 / 文件下载页 E2E（`tests/e2e/test_p192_real_browser_ui_e2e.py`），并闭环 `p192`。
-    - 旧多守护进程测试清理与单核门禁对齐（`884f227`）：移除 `1508ba8` 单核切换后失效的 334 份旧测试（`tests/unit/` 留 72 份、`tests/integration/` 留 1 份并补足下载自动同步与 Profile 解析契约测试、`tests/e2e/` 留 4 份），消除 `DEFAULT_HTTPS_PORT` 硬编码与裸 `pytest.skip`，为 `test_clean_slate_container_e2e.py` 补齐 `serial` 与 `e2e_images` 标记；同步对齐 `scripts/run_gates.sh`、`scripts/generate_requirements.sh`、`scripts/check_gate_count.py` 与门禁契约测试至单核架构。
-    - 双镜像真机验收根因修复（`1c18bd8`）：
-        - `asgi_app.py` / `control_server.py` 改为按需懒加载 `DEFAULT_HTTPS_PORT`，并从 `config/docker/single_core/Dockerfile.zygote` 移除多余的 `network_config.py` 拷贝，修复 Zygote 最小镜像启动时 `ModuleNotFoundError: cbrowser.shared`。
-        - `guest_daemon.py` 将 `ime_preedit` 与 `text_commit` 优先经 CDP `Input.imeSetComposition` / `Input.insertText` 注入（修正 Chromium 146 Ozone/X11 XKB 将 `XChangeKeyboardMapping` 临时 keycode 映射为 `\x00` 导致中文 IME 与粘贴乱码的问题），并增强 `_dispatch_cdp_input` 响应 `id` 匹配；`NativeSurfaceCanvas.tsx` 增加隐藏可聚焦 IME `<textarea>`、`Process` 键过滤与 `handlePointerDown` `preventDefault()` 以保证真实浏览器 OS 中文输入法激活。
-        - `linux_sandbox_driver.py` 移除 `--window-position` / `--window-size`（仅保留 `--start-maximized` + `Preferences` `window_placement`），消除 Chromium 146 将 `window.open(..., 'popup,width=420,height=320')` 强行撑满为 `1438x898` 且主窗口少 1px（`1439x899`）的问题。
-        - `guest_daemon.py`（`890ac2a`）启动 Chromium 前清理旧容器残留的 `SingletonLock` / `SingletonCookie` / `SingletonSocket` 断链、将目录属主修正改为 `os.lchown`（避免断链触发 `FileNotFoundError` 中断权限修正）并延长浏览器优雅退出等待至 `8s`，修复跨容器重启复用 `/data/profile` 时 Chromium 立即退出 `<defunct>` 的问题。
-    - 全量门禁与容器 E2E 验证：
-        - `bash scripts/run_gates.sh` 9/9 套件全绿退出 `0`：`protocol_drift_check`、`requirements_check`（`api`/`browser`/`gate` 3/3）、`contract`（393 passed / 1 skipped，394 cases >= 389）、`unit`（610 passed = 609 并行 + 1 串行 >= 600）、`integration`（3 passed >= 3）、`design_lint`（0 error / 0 warning，126 source + 7 public clean）、`design_check`（up to date）、`frontend_test`（100 files / 814 passed >= 800）、`frontend_build`（`verify:selkies --check-freshness` 通过）。
-        - 官方 `tests/e2e`（`CBROWSER_RUN_E2E=1 CBROWSER_E2E_REQUIRED=1`，传入不可变 `sha256` 镜像 ID）：11/11 passed（7.89 s）。
-        - 隔离双镜像真机 CloakBrowser 146 四项端到端验收全过：① `1440x900` 全屏无黑边（`Xvfb=1440x900`、`outer=1440x900`、`canvas=1440x900`、右下角像素 `[15, 118, 110, 255]`）且 `p175` 弹窗保持 `420x354`；② 点击、滚轮（`scrollTop=400`）、`Ctrl+A`/`Backspace`、ASCII 与中文 IME（`ok中文测试`）；③ `PulseAudio cbrowser_sink` → `CBAU` 实时音频流（诊断 `音频正常`，`已解码帧数=34`，`丢包数=0`）与双标签页独立静音；④ 真实 Chromium 下载 `live_container_receipt.pdf` 落盘 `/exchange/downloads` 并自动同步至 `/profiles/{id}/files` UI，全程零 `pageerror`。
-- 部署上下文：
-    - 本机生产栈已完成平滑切换，全部运行于最新已验证镜像（官方 `tests/e2e` 11/11 passed）：`cbrowser-core` 运行 `cbrowser-core:clean-slate`（`sha256:61e44a8c8a43566537060a040885da7661a4cc8c804853264337e3265f3f4695`），保留原 4 组 `CBROWSER_ALLOWED_ORIGIN` 与 `CBROWSER_ARTIFACTS_VOLUME=cbrowser-cs-artifacts`，挂载既有 `cbrowser-cs-*` 命名卷与 `cbrowser-data` 只读引擎缓存；`/api/v1/health` 返回 `status=ok, active_sandboxes=2, managed_bridges=1`。
-    - 受保护 Profile `#94`（`cbrowser-cs-0094-294209`）与 `#95`（`cbrowser-cs-0095-350c10`）均经 API 优雅停启并切换至 `cbrowser-zygote:clean-slate`（`sha256:6eac80f77d8683ea5a4c3b840a529771c472bb723212227a9014a9908ca20aba`），CloakBrowser 146 进程、CDP `9222`、PulseAudio `cbrowser_sink` 与 `/exchange/downloads` 均已就绪；旧镜像仍保留回退保护标签 `cbrowser-core:pre-p192-backup`（`4c11d53ed087`）与 `cbrowser-zygote:pre-p192-backup`（`88922e548644`）。
-- 未完成：无阻塞项。
-- 陷阱：
-    - `cbrowser-zygote:clean-slate` 仅包含 `src/backend/cbrowser/next_core` 与 `__init__.py`（不含 `cbrowser.shared`），`next_core` 模块顶层不得新增对 `cbrowser.network_config` 或 `cbrowser.shared` 的急切导入。
-    - Chromium 146 传入 `--window-size` / `--window-position` 会强制覆盖 `window.open` 弹窗尺寸并使主窗口少 1px，切勿在 `build_cloakbrowser_launch_argv` 中重新引入该参数。
-    - `CBROWSER_E2E_REQUIRED=1` 模式校验 `CBROWSER_CORE_IMAGE` / `CBROWSER_ZYGOTE_IMAGE` 必须为不可变 `sha256:...` 镜像 ID（可用 `docker image inspect <tag> --format '{{.Id}}'` 获取）。
-- 下一步：后续新需求继续按 `docs/blueprint/` 与单核门禁规范推进；重建生产 `cbrowser-core` 时注意透传完整的 `CBROWSER_ALLOWED_ORIGIN`（包含 `localhost`、局域网 IP 与 `.local` 域名）。
+全部积压待办（`p196`–`p201`）与正式任务（`t120`–`t126`）均已按 `.repo_template`、`AGENTS.md` 与 `DESIGN.md` 工作流完成 TDD 验证、独立评审闭环并合入 `main`：
+
+1. **`t122`（`0c6650f`）**：统一容器代理回环地址改写（`127.0.0.1` / `localhost` -> 宿主机网关），修复容器内代理测速与 CLI 启动对称性。
+2. **`t120`（`9da0f0b`）**：实现管理员会话 30 天持久化存储（`0o600` 单向哈希原子写）、到期清理与全入口统一会话校验。
+3. **`t123`（`907e9ac`）**：修复托管扩展多尺寸图标解析、`_locales` 国际化元数据提取与受鉴权安全图标端点。
+4. **`t124`（`c120064`，承接 `p197` + `p199`）**：重构环境新建/编辑弹窗排版、语言与中文字体自动联动、代理时区跟随开关、扩展提示轻量化，并新增运行中环境「保存修改 + 保存并重启」一步闭环。
+5. **`t121`（`2fc9226`）**：统一单窗与分屏工作台外壳（共享顶栏、响应式详情侧栏与专注模式，`2->1` 自动归一化且画布零重挂载），提供双区环境切换器、多窗停止确认、临时放大与实屏分隔线/拖拽停靠直接操控。
+6. **`t125`（`9a76592`，承接 `p201`）**：彻底移除遗留 Selkies 前端资源（含 1,994 个 `jsdb` JSON / 约 10 MB）、`vite.selkies.config.ts`、vendor/wheel 脚本与未使用 `selkies` 依赖，收敛为纯离线原生前端构建与校验链。
+7. **`t126`（承接 `p200`）**：单核默认切换明文 HTTP 部署（保留 `--tls-dir` 可选 TLS 与反代 HTTPS），按请求真实协议动态设置认证 Cookie 安全属性，并将前端一键复制严格绑定安全上下文与剪贴板写入能力（局域网明文 HTTP 自动静默隐藏且零警告横幅）。
+
+## 当前工作区与门禁状态
+
+- `docs/pending/` 待办队列为 `0` 条 `todo`，`docs/tasks/` 全部任务均处于终态（`done` / `dropped`）。
+- 协议漂移检查、OpenAPI 类型检查、`uv.lock` 与 requirements 同步检查、`DESIGN.md` 门禁（`design:lint` / `design:check`）、前端类型检查、前后端单元/集成测试及离线生产构建（`verify:dist`）全部通过。
+
+## 下一步建议
+
+1. 如需更新本地单核运行容器镜像，可在宿主终端重新构建 `cbrowser-core:clean-slate` 并按 `compose.clean_slate.yaml` 启动明文 HTTP 服务（默认入口为本机回环 `56661` 端口），在真实浏览器中体验新统一分屏工作台与免证书拦截访问。
+2. 如在非沙箱宿主终端执行包含本地监听套接字与真实 Docker 容器的完整门禁，可运行 `scripts/run_gates.sh`（或附带 `CBROWSER_RUN_E2E=1`）生成完整门禁证据包。
