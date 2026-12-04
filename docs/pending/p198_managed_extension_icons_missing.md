@@ -1,7 +1,10 @@
 ---
 pid: "p198"
 slug: "managed_extension_icons_missing"
-status: "todo"
+status: "closed"
+resolution: "transferred"
+reason: "已转移为正式任务 t123（修复托管扩展图标、i18n 元数据提取、旧目录回填与安全图标端点）"
+fix_ref: "t123"
 ---
 # p198 受管扩展图标在 next_core 中恒返回空且 /icon 端点硬编码 404
 
@@ -24,4 +27,4 @@ status: "todo"
         1. 单元测试（`tests/unit/test_next_core_subsystems.py` 与 `tests/unit/test_cutover_clean_slate.py`）：覆盖 `ManagedExtensionCatalog.import_package` 导入含 `icons` / `action.default_icon` / `_locales/*/messages.json`（`__MSG_extName__` / `__MSG_extDesc__`）的 `.zip` 与 `.crx3` 时正确提取 `icon_relpath`、本地化 `name`/`description`、`package_format`；覆盖无图标扩展返回 `icon_relpath=None`；覆盖旧格式 `extensions_catalog.json`（缺失新字段）加载时从已封存 `vault/extension/<asset_id>/` 回填 `icon_relpath` / `description`；覆盖 `migrate_sealed_legacy_to_next_core` 保留旧库或封存目录的图标与描述元数据；覆盖仅含 `next_core` 的最小导入路径（Zygote 不引入顶层 `cbrowser.extensions` 依赖）。
         2. ASGI 集成测试（`tests/integration/test_next_core_asgi_lifecycle.py`）：上传含图标与 i18n 的扩展及无图标扩展，断言 `POST /api/v1/extensions`、`GET /api/v1/extensions`、`GET /api/v1/extensions/{asset_id}` 准确返回 `has_icon`、`icon_url`、`description`、`package_format`、`name`；断言已登录 `GET /api/v1/extensions/{asset_id}/icon` 返回 `200`、精确图片字节与 `Content-Type`（PNG/SVG 等）、`X-Content-Type-Options: nosniff`、`Content-Security-Policy: default-src 'none'; sandbox`、`Cache-Control`；断言未登录请求 `/icon` 返回 `401`、无图标或不存在扩展返回 `404`、恶意路径遍历或符号链接图标被拒绝；断言已迁移的旧 `extensions_catalog.json` 记录重启后同样可正常返回 `has_icon=true` 并拉取 `/icon` `200`。
 - 线索：`.scratch/repro_extension_icons.py`（复现输出：CRX3 上传返回 `name="__MSG_extName__", description=null, package_format="zip", has_icon=false, icon_url=null`；模拟生产已迁移 Bitwarden 在 `GET /api/v1/extensions` 返回 `has_icon=false, icon_url=null, description=null`；`GET /api/v1/extensions/{id}/icon` 鉴权与未鉴权均返回 `404 {"error": "not_found", "message": "扩展图标不可用"}`；`GET /api/v1/extensions/{id}` 返回 `404 未找到路由`；同目录调用 `cbrowser.extensions.manifest.extract_directory_metadata` 成功解析出 `icon_relpath='images/icon128.png'` 且文件存在）。
-- 处理：未开
+- 处理：t123；resolution=transferred；reason=已转移为正式任务 t123（修复托管扩展图标、i18n 元数据提取、旧目录回填与安全图标端点）
