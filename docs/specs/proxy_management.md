@@ -1,7 +1,7 @@
 ---
 slug: proxy_management
 status: active
-tasks: [t118, baseline, t076, t077, t079, t082, t094, t095, t096, t105]
+tasks: [t122, t118, baseline, t076, t077, t079, t082, t094, t095, t096, t105]
 ---
 # 代理库界面
 
@@ -85,3 +85,9 @@ tasks: [t118, baseline, t076, t077, t079, t082, t094, t095, t096, t105]
 - 自动探测（创建/更新代理触发）、手工探测与作业成员共享同一全局并发信号量；自动探测另有显式排队上界，超界写入 `failed/probe_queue_overflow`，不静默丢任务。
 - pending 观测在完成、失败、超时、进程重启或排队拒绝后收敛为 ok/failed/unknown；历史只追加，旧端点/旧凭据晚到结果按 endpoint fingerprint 隔离，不覆盖新观测。
 - 启动恢复把中断的 pending 追加为 `failed/probe_interrupted`，随后由持久 job 恢复或保持可重测。
+
+## 单核容器回环代理统一改写与网关映射对称性（t122）
+
+- 单核架构（`next_core`）由 `proxy_url_parser.resolve_proxy_target_host` / `ParsedProxyEndpoint.for_runtime(container_mode=...)` 作为唯一回环改写入口，统一识别大小写无关的 `localhost`（含 `localhost.`）、IPv4 `127.0.0.0/8`、IPv6 `::1` 及 IPv4-mapped loopback（`::ffff:127.x.x.x`）。
+- 当运行于容器模式（`container_mode=True`）时，控制面代理测速（`SingleCoreControlHub._probe_proxy`）、沙箱出口防火墙规则编译（`ZygoteSandboxCoordinator._compile_egress_rules`）与沙箱启动代理 URL（`ZygoteSandboxCoordinator.start_profile`）三处路径统一将回环主机改写为 `host.docker.internal`，同时持久化配置与读模型中的原始 `host`、`proxy_url` 及 `endpoint_fingerprint` 保持原样不变；非容器模式与非回环地址一律保持原始主机透传。
+- `DockerSandboxBackend` 的 Docker CLI（`build_docker_run_args`）与 Docker Engine UDS API（`_build_engine_container_payload`）对称注入 `host.docker.internal:host-gateway` 主机映射。

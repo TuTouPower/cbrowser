@@ -13,6 +13,7 @@ Addresses:
 from __future__ import annotations
 
 import asyncio
+import os
 import uuid
 from collections.abc import Awaitable, Callable
 from dataclasses import dataclass
@@ -20,6 +21,7 @@ from pathlib import Path
 from typing import Any, Protocol
 
 from .identity_guard import HardwareProfile
+from .proxy_url_parser import ParsedProxyEndpoint, resolve_proxy_target_host
 from .state_store import AuthoritativeStateStore, ProfileRecord
 from .storage_cow import CowSnapshotStore, SealedAssetVault
 from .surface_stream import InputEventFrame
@@ -99,6 +101,7 @@ class ZygoteSandboxCoordinator:
         quiescence_poll_sec: float = 0.01,
         max_graceful_stop_sec: float = 15.0,
         backend: SandboxBackend | None = None,
+        container_mode: bool | None = None,
     ) -> None:
         self.store = store
         self.snapshots = snapshots
@@ -107,6 +110,16 @@ class ZygoteSandboxCoordinator:
         self._quiescence_poll_sec = quiescence_poll_sec
         self._max_graceful_stop_sec = max_graceful_stop_sec
         self.backend = backend
+        if container_mode is not None:
+            self.container_mode = bool(container_mode)
+        else:
+            env_mode = os.environ.get("CBROWSER_CONTAINER_MODE")
+            if env_mode is not None:
+                self.container_mode = env_mode.strip().lower() in {"1", "true", "yes"}
+            else:
+                self.container_mode = backend is not None and bool(
+                    getattr(backend, "is_container_backend", True)
+                )
 
         self.zygote_ready = True
         self.zygote_generation = f"zyg_{uuid.uuid4().hex[:8]}"
@@ -224,7 +237,7 @@ class ZygoteSandboxCoordinator:
                 revision=revision,
             )
         proxy = self.store.proxies[prof.proxy_id]
-        host_for_sandbox = "host.docker.internal" if proxy.host in {"127.0.0.1", "localhost", "::1"} else proxy.host
+        host_for_sandbox = resolve_proxy_target_host(proxy.host, container_mode=self.container_mode)
         resolved_ips = self._dns_resolver(host_for_sandbox)
         if not resolved_ips:
             raise RuntimeError("proxy_dns_failed")
@@ -278,17 +291,18 @@ class ZygoteSandboxCoordinator:
         if self.backend is not None:
             proxy_url: str | None = None
             if prof.proxy_id and prof.proxy_id in self.store.proxies:
-                from .proxy_url_parser import ParsedProxyEndpoint
-
                 prx = self.store.proxies[prof.proxy_id]
-                host_for_sandbox = "host.docker.internal" if prx.host in {"127.0.0.1", "localhost", "::1"} else prx.host
-                proxy_url = ParsedProxyEndpoint(
-                    prx.scheme,
-                    host_for_sandbox,
-                    prx.port,
-                    prx.username,
-                    prx.password_secret,
-                ).full_proxy_url()
+                proxy_url = (
+                    ParsedProxyEndpoint(
+                        prx.scheme,
+                        prx.host,
+                        prx.port,
+                        prx.username,
+                        prx.password_secret,
+                    )
+                    .for_runtime(container_mode=self.container_mode)
+                    .full_proxy_url()
+                )
             try:
                 handle = await self.backend.spawn(prof, spec, proxy_url=proxy_url)
                 self.active_handles[profile_id] = handle

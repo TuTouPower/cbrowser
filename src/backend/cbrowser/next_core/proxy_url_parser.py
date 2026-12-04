@@ -22,11 +22,38 @@ from pathlib import Path
 from .identity_guard import ProxyDiagnostic, classify_proxy_failure
 
 ALLOWED_SCHEMES = frozenset({"http", "https", "socks5"})
+HOST_GATEWAY_HOSTNAME = "host.docker.internal"
 ECHO_ENDPOINTS: tuple[str, ...] = (
     "https://api.ipify.org",
     "https://checkip.amazonaws.com",
     "https://ifconfig.me/ip",
 )
+
+
+def is_loopback_proxy_host(host: str) -> bool:
+    """Return True for localhost (case-insensitive) and standard IPv4/IPv6 loopback addresses."""
+    cleaned = host.strip()
+    if cleaned.startswith("[") and cleaned.endswith("]"):
+        cleaned = cleaned[1:-1]
+    lowered = cleaned.lower()
+    if lowered in {"localhost", "localhost."}:
+        return True
+    try:
+        addr = ipaddress.ip_address(lowered)
+    except ValueError:
+        return False
+    if addr.is_loopback:
+        return True
+    if isinstance(addr, ipaddress.IPv6Address) and addr.ipv4_mapped is not None:
+        return addr.ipv4_mapped.is_loopback
+    return False
+
+
+def resolve_proxy_target_host(host: str, *, container_mode: bool) -> str:
+    """Rewrite loopback proxy hosts to the Docker host gateway when running in container mode."""
+    if container_mode and is_loopback_proxy_host(host):
+        return HOST_GATEWAY_HOSTNAME
+    return host
 
 
 @dataclass(frozen=True)
@@ -40,6 +67,18 @@ class ParsedProxyEndpoint:
     @property
     def host_bracketed(self) -> str:
         return f"[{self.host}]" if ":" in self.host else self.host
+
+    def for_runtime(self, *, container_mode: bool) -> ParsedProxyEndpoint:
+        target_host = resolve_proxy_target_host(self.host, container_mode=container_mode)
+        if target_host == self.host:
+            return self
+        return ParsedProxyEndpoint(
+            scheme=self.scheme,
+            host=target_host,
+            port=self.port,
+            username=self.username,
+            password=self.password,
+        )
 
     def redacted_url(self) -> str:
         if self.username:

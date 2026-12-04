@@ -370,3 +370,244 @@ class CleanSlateContainerE2ETest(unittest.TestCase):
                     subprocess.run(["docker", "network", "rm", bridge], capture_output=True, check=False)
 
         asyncio.run(_run())
+
+    def test_single_core_container_loopback_proxy_probe_reaches_host_gateway(self) -> None:
+        import socketserver
+        import threading
+        from urllib.parse import urlunsplit
+        from api_auth import create_auth_context
+        from cbrowser.next_core import HOST_GATEWAY_HOSTNAME
+
+        core_image = os.environ.get("CBROWSER_CORE_IMAGE")
+        if not core_image:
+            self.skipTest("CBROWSER_CORE_IMAGE not set")
+
+        loopback_ip = "127.0.0.1"
+        port = _free_tcp_port()
+        origin = urlunsplit(("https", f"{loopback_ip}:{port}", "", "", ""))
+        cname = f"cbrowser-e2e-loopprobe-{os.getpid()}"
+        stub_hits: list[str] = []
+
+        with tempfile.TemporaryDirectory() as tmp:
+            tpath = Path(tmp)
+            data_dir = tpath / "data"
+            for sub in ("state", "storage", "vault", "artifacts"):
+                (data_dir / sub).mkdir(parents=True)
+                os.chmod(data_dir / sub, 0o777)
+
+            e2e_mount = tpath / "e2e_mount"
+            e2e_mount.mkdir()
+            echo_crt = e2e_mount / "echo.crt"
+            echo_key = e2e_mount / "echo.key"
+            subprocess.run(
+                [
+                    "openssl",
+                    "req",
+                    "-x509",
+                    "-newkey",
+                    "rsa:2048",
+                    "-sha256",
+                    "-days",
+                    "2",
+                    "-nodes",
+                    "-keyout",
+                    str(echo_key),
+                    "-out",
+                    str(echo_crt),
+                    "-subj",
+                    "/CN=api.ipify.org",
+                    "-addext",
+                    "subjectAltName=DNS:api.ipify.org",
+                ],
+                check=True,
+                capture_output=True,
+            )
+            os.chmod(echo_crt, 0o644)
+
+            srv_ssl = ssl.SSLContext(ssl.PROTOCOL_TLS_SERVER)
+            srv_ssl.load_cert_chain(certfile=str(echo_crt), keyfile=str(echo_key))
+
+            class _ConnectEchoHandler(socketserver.BaseRequestHandler):
+                def handle(self) -> None:
+                    raw = b""
+                    while b"\r\n\r\n" not in raw:
+                        chunk = self.request.recv(4096)
+                        if not chunk:
+                            return
+                        raw += chunk
+                    first_line = raw.split(b"\r\n", 1)[0].decode("latin1", errors="replace")
+                    stub_hits.append(first_line)
+                    if first_line.upper().startswith("CONNECT "):
+                        self.request.sendall(b"HTTP/1.1 200 Connection Established\r\n\r\n")
+                        with srv_ssl.wrap_socket(self.request, server_side=True) as tls_conn:
+                            req_b = b""
+                            while b"\r\n\r\n" not in req_b:
+                                part = tls_conn.recv(4096)
+                                if not part:
+                                    break
+                                req_b += part
+                            body = b"93.184.216.34"
+                            tls_conn.sendall(
+                                b"HTTP/1.1 200 OK\r\n"
+                                b"Content-Type: text/plain\r\n"
+                                + f"Content-Length: {len(body)}\r\nConnection: close\r\n\r\n".encode("ascii")
+                                + body
+                            )
+
+            class _ThreadedTcpServer(socketserver.ThreadingMixIn, socketserver.TCPServer):
+                daemon_threads = True
+                allow_reuse_address = True
+
+            proxy_srv = _ThreadedTcpServer(("0.0.0.0", 0), _ConnectEchoHandler)
+            stub_port = int(proxy_srv.server_address[1])
+            srv_thread = threading.Thread(target=proxy_srv.serve_forever, daemon=True)
+            srv_thread.start()
+
+            auth_ctx = create_auth_context(tpath, origin=origin)
+            os.chmod(auth_ctx.admin_password_file, 0o644)
+
+            has_data_vol = (
+                subprocess.run(
+                    ["docker", "volume", "inspect", "cbrowser-data"],
+                    capture_output=True,
+                    check=False,
+                ).returncode
+                == 0
+            )
+            extra_vol_args: list[str] = []
+            py_env_path = "/app/src/backend"
+            if has_data_vol:
+                extra_vol_args.extend(
+                    [
+                        "--mount",
+                        "type=volume,source=cbrowser-data,target=/data/engine-cache,readonly,volume-subpath=engine-cache",
+                        "-e",
+                        "CBROWSER_GEOIP_DB=/data/engine-cache/geoip/GeoLite2-City.mmdb",
+                    ]
+                )
+            else:
+                fake_mmdb = e2e_mount / "GeoLite2-City.mmdb"
+                fake_mmdb.write_bytes(b"MMDB_E2E_STUB")
+                os.chmod(fake_mmdb, 0o644)
+                shim_pkg = e2e_mount / "pyshim" / "geoip2"
+                shim_pkg.mkdir(parents=True)
+                (shim_pkg / "__init__.py").write_text("", encoding="utf-8")
+                (shim_pkg / "database.py").write_text(
+                    "class _Obj:\n"
+                    "    def __init__(self, **kw):\n"
+                    "        self.__dict__.update(kw)\n"
+                    "class Reader:\n"
+                    "    def __init__(self, _p): pass\n"
+                    "    def __enter__(self): return self\n"
+                    "    def __exit__(self, *a): return False\n"
+                    "    def city(self, _ip):\n"
+                    "        return _Obj(country=_Obj(iso_code='US', name='United States'), city=_Obj(name='Los Angeles'))\n",
+                    encoding="utf-8",
+                )
+                for p in (e2e_mount / "pyshim").rglob("*"):
+                    os.chmod(p, 0o755 if p.is_dir() else 0o644)
+                os.chmod(e2e_mount / "pyshim", 0o755)
+                py_env_path = "/mnt/e2e/pyshim:/app/src/backend"
+                extra_vol_args.extend(["-e", "CBROWSER_GEOIP_DB=/mnt/e2e/GeoLite2-City.mmdb"])
+
+            os.chmod(e2e_mount, 0o755)
+            try:
+                subprocess.run(
+                    [
+                        "docker",
+                        "run",
+                        "-d",
+                        "--rm",
+                        "--name",
+                        cname,
+                        "--read-only",
+                        "--tmpfs",
+                        "/tmp:rw,size=128m",
+                        f"--add-host={HOST_GATEWAY_HOSTNAME}:host-gateway",
+                        "-p",
+                        f"{loopback_ip}:{port}:8443",
+                        "-e",
+                        f"CBROWSER_ALLOWED_ORIGIN={origin}",
+                        "-e",
+                        "SSL_CERT_FILE=/mnt/e2e/echo.crt",
+                        "-e",
+                        f"PYTHONPATH={py_env_path}",
+                        *extra_vol_args,
+                        "-v",
+                        f"{e2e_mount}:/mnt/e2e:ro",
+                        "-v",
+                        f"{data_dir}/state:/data/state:rw",
+                        "-v",
+                        f"{data_dir}/storage:/data/storage:rw",
+                        "-v",
+                        f"{data_dir}/vault:/data/vault:rw",
+                        "-v",
+                        f"{data_dir}/artifacts:/data/artifacts:rw",
+                        "-v",
+                        f"{auth_ctx.admin_password_file}:/run/secrets/admin_password:ro",
+                        core_image,
+                    ],
+                    check=True,
+                    capture_output=True,
+                    text=True,
+                )
+
+                ssl_ctx = ssl.create_default_context()
+                ssl_ctx.check_hostname = False
+                ssl_ctx.verify_mode = ssl.CERT_NONE
+
+                deadline = time.monotonic() + 15.0
+                ready = False
+                while time.monotonic() < deadline:
+                    try:
+                        with urllib.request.urlopen(f"{origin}/api/v1/health", context=ssl_ctx, timeout=2.0) as resp:
+                            if resp.status == 200:
+                                ready = True
+                                break
+                    except OSError:
+                        time.sleep(0.25)
+                self.assertTrue(ready, "core container did not become healthy")
+
+                import httpx
+
+                with httpx.Client(base_url=origin, verify=False, trust_env=False, timeout=10.0) as client:
+                    headers = auth_ctx.login_sync(origin, client)
+                    create_resp = client.post(
+                        "/api/v1/proxies",
+                        headers=headers,
+                        json={"proxy_url": f"{loopback_ip}:{stub_port}"},
+                    )
+                    self.assertEqual(create_resp.status_code, 201)
+                    created_prx = create_resp.json()
+                    prx_id = created_prx["id"]
+                    self.assertEqual(created_prx["host"], loopback_ip)
+
+                    job_resp = client.post(
+                        "/api/v1/proxies/probe-jobs",
+                        headers=headers,
+                        json={"proxy_ids": [prx_id]},
+                    )
+                    self.assertEqual(job_resp.status_code, 202)
+                    job_id = job_resp.json()["job_id"]
+
+                    probe_deadline = time.monotonic() + 15.0
+                    job_state = "running"
+                    while time.monotonic() < probe_deadline:
+                        jr = client.get(f"/api/v1/proxies/probe-jobs/{job_id}", headers=headers)
+                        self.assertEqual(jr.status_code, 200)
+                        if jr.json()["state"] == "done":
+                            job_state = "done"
+                            break
+                        time.sleep(0.2)
+                    self.assertEqual(job_state, "done")
+
+                    prx_after = client.get(f"/api/v1/proxies/{prx_id}", headers=headers).json()
+                    self.assertGreaterEqual(len(stub_hits), 1)
+                    self.assertEqual(prx_after["host"], loopback_ip)
+                    self.assertEqual(prx_after["observation_status"], "ok")
+                    self.assertEqual(prx_after["egress_ip"], "93.184.216.34")
+                    self.assertIsNone(prx_after["observation_error_code"])
+            finally:
+                subprocess.run(["docker", "rm", "-f", cname], capture_output=True, check=False)
+                proxy_srv.shutdown()
+                proxy_srv.server_close()

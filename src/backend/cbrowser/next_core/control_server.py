@@ -502,6 +502,7 @@ class SingleCoreControlHub:
         transport_fetch: TransportFetcher | None = None,
         geo_resolve: GeoResolver | None = None,
         automation: AutomationController | None = None,
+        container_mode: bool | None = None,
     ) -> None:
         if len(admin_password) < 8:
             raise ValueError("admin_password must be at least 8 characters")
@@ -509,6 +510,9 @@ class SingleCoreControlHub:
         self.snapshots = snapshots
         self.vault = vault
         self.coordinator = coordinator
+        self.container_mode = (
+            bool(coordinator.container_mode) if container_mode is None else bool(container_mode)
+        )
         resolved_origin = allowed_origin if allowed_origin is not None else _default_allowed_origin()
         self.allowed_origin = resolved_origin
         self.allowed_origins: frozenset[str] = frozenset(
@@ -653,7 +657,7 @@ class SingleCoreControlHub:
             port=proxy.port,
             username=proxy.username,
             password=proxy.password_secret,
-        )
+        ).for_runtime(container_mode=self.container_mode)
         outcome = await execute_proxy_probe(
             endpoint,
             transport_fetch=self._transport_fetch,

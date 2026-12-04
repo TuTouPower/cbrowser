@@ -29,10 +29,10 @@
 
 <!-- /规范 -->
 
-- [ ] AC-001：在容器后端模式下对主机为 `127.0.0.1`、`localhost`（含大小写变体如 `LOCALHOST`）、`::1` 或其他标准 loopback 地址的代理发起探测时，实际出站探测目标地址自动路由至 `host.docker.internal` 及原端口；同时代理列表读模型与观测记录中保存的原始 `host`、`endpoint_fingerprint` 保持未改写。
-- [ ] AC-002：在非容器模式下的回环代理，以及任意模式下的非回环代理（域名、公网 IP、非回环私网 IP），探测与沙箱启动均保持原始主机不变，且探测出口回显仍严格拒绝私网/回环 IP（零直连回退）。
-- [ ] AC-003：沙箱启动代理参数、出口防火墙规则编译与控制面代理测速三处路径对回环代理主机的解析结果完全一致，且 Docker CLI 与 Docker Engine API 两种沙箱启动方式均向容器注入 `host.docker.internal:host-gateway` 主机映射。
-- [ ] AC-004：在真实 `cbrowser-core` 容器中针对配置为 `127.0.0.1:<port>` 的可达宿主机代理执行探测任务（`POST /api/v1/proxies/probe-jobs`）时，探测请求抵达宿主机对应端口并返回成功观测（不再因命中容器内部回环而误报 `proxy_unreachable`）。
+- [x] AC-001：在容器后端模式下对主机为 `127.0.0.1`、`localhost`（含大小写变体如 `LOCALHOST`）、`::1` 或其他标准 loopback 地址的代理发起探测时，实际出站探测目标地址自动路由至 `host.docker.internal` 及原端口；同时代理列表读模型与观测记录中保存的原始 `host`、`endpoint_fingerprint` 保持未改写。
+- [x] AC-002：在非容器模式下的回环代理，以及任意模式下的非回环代理（域名、公网 IP、非回环私网 IP），探测与沙箱启动均保持原始主机不变，且探测出口回显仍严格拒绝私网/回环 IP（零直连回退）。
+- [x] AC-003：沙箱启动代理参数、出口防火墙规则编译与控制面代理测速三处路径对回环代理主机的解析结果完全一致，且 Docker CLI 与 Docker Engine API 两种沙箱启动方式均向容器注入 `host.docker.internal:host-gateway` 主机映射。
+- [x] AC-004：在真实 `cbrowser-core` 容器中针对配置为 `127.0.0.1:<port>` 的可达宿主机代理执行探测任务（`POST /api/v1/proxies/probe-jobs`）时，探测请求抵达宿主机对应端口并返回成功观测（不再因命中容器内部回环而误报 `proxy_unreachable`）。
 
 ### 可测试性声明
 

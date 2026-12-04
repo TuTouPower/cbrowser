@@ -8,7 +8,8 @@ ENV DEBIAN_FRONTEND=noninteractive \
     PYTHONUNBUFFERED=1 \
     MALLOC_ARENA_MAX=2 \
     PYTHONPATH=/app/src/backend \
-    CBROWSER_STATIC_DIR=/app/static
+    CBROWSER_STATIC_DIR=/app/static \
+    CBROWSER_CONTAINER_MODE=1
 
 RUN sed -i "s|^URIs: http://deb.debian.org/|URIs: http://$APT_MIRROR/|" /etc/apt/sources.list.d/debian.sources \
     && apt-get -o Acquire::Retries=3 update \
