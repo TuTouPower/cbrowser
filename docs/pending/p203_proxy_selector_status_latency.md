@@ -1,7 +1,10 @@
 ---
 pid: "p203"
 slug: "proxy_selector_status_latency"
-status: "todo"
+status: "closed"
+resolution: "transferred"
+reason: "已核实范围并转交该 task"
+fix_ref: "t128"
 ---
 # p203 编辑环境代理选择框展示代理可用状态与延迟
 
@@ -16,4 +19,4 @@ status: "todo"
 - 验收边界：未探测/无观测不得显示为“可用”；直连项不显示状态；长名称 + 状态 + 失败原因不得撑破下拉或遮挡；键盘导航与屏幕阅读器需能同时读出名称与状态；状态文本不得参与搜索匹配；200+ 代理规模下过滤与滚动仍满足 t077 几何要求。
 - 影响范围：仅前端展示与 `Select`/`SearchableSelect` 的可选渲染扩展，无 API/数据库变更。涉及 `src/frontend/src/features/profiles/ProfileNetworkSection.tsx`、`src/frontend/src/shared/ui/Select.tsx`、`src/frontend/src/shared/ui/SearchableSelect.tsx`、`src/frontend/src/i18n.tsx`、`src/frontend/src/shared/presentation.ts`；测试补 `ProfileForm` / `ProfileNetworkSection` 的下拉项状态、失败原因、直连无状态与搜索不受状态文本影响。
 - 线索：`ProfileNetworkSection.tsx` 的 `proxyOptions` 仅由 `proxies.map((item) => ({ value: item.id, label: item.name }))` 构建；`SearchableSelect.tsx:59-61` 按 `option.label` 过滤；`ProxyListPage.tsx:89-118` 已有完整状态渲染可复用。截图显示下拉仅列名称。
-- 处理：未开
+- 处理：t128；resolution=transferred；reason=已核实范围并转交该 task

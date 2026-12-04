@@ -1,7 +1,10 @@
 ---
 pid: "p204"
 slug: "list_scroll_clipping_pagination_and_filter_sort"
-status: "todo"
+status: "closed"
+resolution: "transferred"
+reason: "已核实范围并转交该 task"
+fix_ref: "t130"
 ---
 # p204 管理列表下滑视口上移腰斩、分页栏消失与遮挡缺页容量，以及状态筛选与排序缺失
 
@@ -26,4 +29,4 @@ status: "todo"
     2. 现有前后端契约与集合查询测试未覆盖自定义 `page_size` 持久化与切换、单页场景下分页容量控件持续可见、代理列表状态筛选与多维排序，以及环境列表 `recent` / 状态排序的真实时间序语义。
     3. 应补测：前端单元/组件测试验证吸底常驻分页栏（含总条数、`20/50/100/200` 每页条数选择、页码跳转、`keepPreviousData` 切页零闪烁、勾选批量栏共存不遮挡）、所有 `.sr-only` 父容器具备定位包含块且 `globals.css` / `AppLayout` 锁定文档根滚动；前后端联合测试覆盖代理状态筛选与排序、环境状态/最近活跃排序及 OpenAPI 契约同步。
 - 线索：`.scratch/repro_bug/repro_bugs.py`（已复现 `/api/v1/proxies/collection?status=ok` 完全忽略状态过滤返回未检测项、`page_size=200` 被截断为 `100`、以及 `/api/v1/profiles/collection?sort=recent` 将从未启动仅编辑备注的环境排在已启动环境之前）与 `.scratch/repro_bug/repro_frontend_dom.py`。
-- 处理：未开
+- 处理：t130；resolution=transferred；reason=已核实范围并转交该 task

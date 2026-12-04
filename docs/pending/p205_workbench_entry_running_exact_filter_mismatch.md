@@ -1,7 +1,10 @@
 ---
 pid: "p205"
 slug: "workbench_entry_running_exact_filter_mismatch"
-status: "todo"
+status: "closed"
+resolution: "transferred"
+reason: "已核实范围并转交该 task"
+fix_ref: "t127"
 ---
 # p205 单核后端漏实现 status=running_exact 过滤导致工作台入口页误报当前没有运行中的环境
 
@@ -16,4 +19,4 @@ status: "todo"
     2. 后端单元/集成测试仅覆盖了 `status="running"` 与 `status="stopped"`，未针对 OpenAPI 契约声明的全部枚举值（特别是 `running_exact` 在同时存在 `running`、`starting`、`stopped`、`error` 环境时的精确过滤行为）建立后端契约测试。
     3. 应补测：在后端单元/契约测试中构造 `running`、`starting`、`stopped`、`error` 四态环境，断言 `GET /api/v1/profiles/collection?status=running_exact` 仅返回 `observed_state == "running"` 的环境（排除 `starting`），同时验证 `status=running` 包含 `running` + `starting`；并在前端入口页测试补齐窗口选择联动断言。
 - 线索：`.scratch/repro_bug/repro_bugs.py`（实测创建并启动 `US-ads`、`188` 两个运行中环境后，请求 `status=running` 返回 `total=2`，请求 `status=running_exact` 返回 `total=0`）。
-- 处理：未开
+- 处理：t127；resolution=transferred；reason=已核实范围并转交该 task

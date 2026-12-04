@@ -1,7 +1,10 @@
 ---
 pid: "p206"
 slug: "session_obsolete_clipboard_permission_overlay"
-status: "todo"
+status: "closed"
+resolution: "transferred"
+reason: "已核实范围并转交该 task"
+fix_ref: "t127"
 ---
 # p206 会话画面左下角常驻遗留剪贴板权限提示浮层遮挡内容
 
@@ -19,4 +22,4 @@ status: "todo"
     1. 现有 `ClipboardPermissionHint` / `session_pane` 相关单元测试专门断言了 `permissions.query` 返回 `"prompt"` 时显示 `sess-clipboard-hint`，将已废弃的旧 Selkies 交互当成预期行为固化了下来，未能反映原生 `NativeSurfaceCanvas` 不再读取宿主剪贴板权限的架构事实。
     2. 应补测：在 `session_pane` / `SessionPage` 组件测试中断言 `stage === "connected"`（单窗及分屏激活窗格，无论 `navigator.permissions` 返回 `"prompt"` 或 `"denied"`）均不再渲染任何剪贴板权限常驻浮层，画面区域零额外常驻提示遮挡；同时保留 `NativeSurfaceCanvas` 自身的 `onPaste`（`paste_only` / `isolated`）行为测试。
 - 线索：`.scratch/repro_bug/repro_frontend_dom.py`（核实 `NativeSurfaceCanvas.tsx` 全文件 `0` 处调用 `navigator.clipboard.readText`，而 `ClipboardPermissionHint.tsx:29` 在 `state === "prompt"` 时恒渲染 `absolute bottom-md left-md` 浮层）。
-- 处理：未开
+- 处理：t127；resolution=transferred；reason=已核实范围并转交该 task
