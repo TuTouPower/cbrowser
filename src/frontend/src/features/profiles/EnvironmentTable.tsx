@@ -1,6 +1,9 @@
 import {
   AlertCircle,
   AppWindow,
+  ArrowDown,
+  ArrowUp,
+  ArrowUpDown,
   Copy,
   ExternalLink,
   Laptop,
@@ -32,6 +35,7 @@ import {
   Tooltip,
   type GroupHue,
 } from "../../shared/ui";
+import type { EnvironmentSort } from "./useEnvironmentFilters";
 
 export interface DeletionRowStatus {
   stage: string;
@@ -94,6 +98,24 @@ export function formatPlatformLabel(
   return platform === "macos"
     ? t("formPlatformMacos")
     : t("formPlatformWindows");
+}
+
+export function formatEffectiveTimezoneLabel(
+  profile: Pick<
+    ProfileResponse,
+    "timezone" | "effective_timezone" | "timezone_source"
+  >,
+  t: (key: TranslationKey) => string,
+): string {
+  const explicitTz = (profile.timezone ?? "").trim();
+  if (explicitTz !== "") {
+    return explicitTz;
+  }
+  const effective = (profile.effective_timezone ?? "").trim();
+  if (effective !== "") {
+    return `${effective} (${t("envTimezoneAutoShort")})`;
+  }
+  return "";
 }
 
 export function EnvironmentRowActions({
@@ -221,6 +243,8 @@ export function EnvironmentTable({
   onApplyConfig,
   applyPendingId,
   deletionStatusById,
+  sort,
+  onSortChange,
 }: {
   rows: EnvironmentRow[];
   selected: Set<string>;
@@ -230,10 +254,32 @@ export function EnvironmentTable({
   onApplyConfig: (id: string) => void;
   applyPendingId?: string | null;
   deletionStatusById?: Map<string, DeletionRowStatus>;
+  sort?: EnvironmentSort;
+  onSortChange?: (next: EnvironmentSort) => void;
 }) {
   const { t } = useI18n();
   const allSelected =
     rows.length > 0 && rows.every((row) => selected.has(row.profile.id));
+
+  const nameSortState =
+    sort === "name"
+      ? "ascending"
+      : sort === "name_desc"
+        ? "descending"
+        : "none";
+  const statusSortState = sort === "status" ? "ascending" : "none";
+
+  const cycleNameSort = () => {
+    if (!onSortChange) return;
+    if (sort === "name") onSortChange("name_desc");
+    else if (sort === "name_desc") onSortChange("manual");
+    else onSortChange("name");
+  };
+
+  const cycleStatusSort = () => {
+    if (!onSortChange) return;
+    onSortChange(sort === "status" ? "manual" : "status");
+  };
 
   return (
     <div
@@ -252,11 +298,64 @@ export function EnvironmentTable({
                 />
               </span>
             </TableHead>
-            <TableHead>{t("envColName")}</TableHead>
+            <TableHead aria-sort={nameSortState}>
+              {onSortChange ? (
+                <button
+                  type="button"
+                  data-testid="env-sort-col-name"
+                  onClick={cycleNameSort}
+                  className="inline-flex cursor-pointer items-center gap-xs font-mono text-mono-caps uppercase text-on-surface-muted transition-colors hover:text-on-surface focus-visible:outline-2 focus-visible:outline-focus"
+                >
+                  <span>{t("envColName")}</span>
+                  {sort === "name" ? (
+                    <ArrowUp
+                      aria-hidden="true"
+                      className="size-(--component-icon-sm-size) text-accent"
+                    />
+                  ) : sort === "name_desc" ? (
+                    <ArrowDown
+                      aria-hidden="true"
+                      className="size-(--component-icon-sm-size) text-accent"
+                    />
+                  ) : (
+                    <ArrowUpDown
+                      aria-hidden="true"
+                      className="size-(--component-icon-sm-size)"
+                    />
+                  )}
+                </button>
+              ) : (
+                t("envColName")
+              )}
+            </TableHead>
             <TableHead>{t("envColGroup")}</TableHead>
             <TableHead>{t("envColNetwork")}</TableHead>
             <TableHead>{t("envColFingerprint")}</TableHead>
-            <TableHead>{t("envColStatus")}</TableHead>
+            <TableHead aria-sort={statusSortState}>
+              {onSortChange ? (
+                <button
+                  type="button"
+                  data-testid="env-sort-col-status"
+                  onClick={cycleStatusSort}
+                  className="inline-flex cursor-pointer items-center gap-xs font-mono text-mono-caps uppercase text-on-surface-muted transition-colors hover:text-on-surface focus-visible:outline-2 focus-visible:outline-focus"
+                >
+                  <span>{t("envColStatus")}</span>
+                  {sort === "status" ? (
+                    <ArrowUp
+                      aria-hidden="true"
+                      className="size-(--component-icon-sm-size) text-accent"
+                    />
+                  ) : (
+                    <ArrowUpDown
+                      aria-hidden="true"
+                      className="size-(--component-icon-sm-size)"
+                    />
+                  )}
+                </button>
+              ) : (
+                t("envColStatus")
+              )}
+            </TableHead>
             <TableHead>{t("envColActions")}</TableHead>
           </TableRow>
         </TableHeader>
@@ -271,7 +370,7 @@ export function EnvironmentTable({
               row.profile.fingerprint_platform,
               t,
             );
-            const tzLabel = row.profile.timezone || "";
+            const tzLabel = formatEffectiveTimezoneLabel(row.profile, t);
             return (
               <TableRow
                 key={id}

@@ -350,7 +350,7 @@
           "profiles"
         ],
         "summary": "List Profiles Collection",
-        "description": "t076 AC-001: bounded server-side profile page (search/filter/sort\nrun against the full set; page_size is clamped to 1..100).\n\nt098: every row carries its runtime projection, resolved for the\npage's ids only. The coordinator error is a field on that runtime\nrow, read with the intent-bound, convergence-aware predicate and\nbounded by the page.",
+        "description": "t076 AC-001: bounded server-side profile page (search/filter/sort\nrun against the full set; page_size is clamped to 1..200).\n\nt098: every row carries its runtime projection, resolved for the\npage's ids only. The coordinator error is a field on that runtime\nrow, read with the intent-bound, convergence-aware predicate and\nbounded by the page.",
         "operationId": "list_profiles_collection_api_v1_profiles_collection_get",
         "parameters": [
           {
@@ -442,7 +442,7 @@
             "required": false,
             "schema": {
               "type": "string",
-              "pattern": "^(default|manual|name|recent|created)$",
+              "pattern": "^(default|manual|status|name|name_desc|recent|created)$",
               "default": "default",
               "title": "Sort"
             }
@@ -464,7 +464,7 @@
             "required": false,
             "schema": {
               "type": "integer",
-              "maximum": 1000,
+              "maximum": 200,
               "minimum": 1,
               "default": 50,
               "title": "Page Size"
@@ -2957,7 +2957,7 @@
             "required": false,
             "schema": {
               "type": "integer",
-              "maximum": 1000,
+              "maximum": 200,
               "minimum": 1,
               "default": 50,
               "title": "Page Size"
@@ -3822,12 +3822,29 @@
             }
           },
           {
+            "name": "status",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string",
+                  "pattern": "^(all|ok|failed|pending|unknown)$"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Status"
+            }
+          },
+          {
             "name": "sort",
             "in": "query",
             "required": false,
             "schema": {
               "type": "string",
-              "pattern": "^(default|name)$",
+              "pattern": "^(default|latency|name|name_desc|used_by|status)$",
               "default": "default",
               "title": "Sort"
             }
@@ -3849,7 +3866,7 @@
             "required": false,
             "schema": {
               "type": "integer",
-              "maximum": 1000,
+              "maximum": 200,
               "minimum": 1,
               "default": 50,
               "title": "Page Size"
@@ -9003,6 +9020,21 @@
                 "type": "null"
               }
             ]
+          },
+          "effective_timezone": {
+            "type": "string",
+            "title": "Effective Timezone",
+            "description": "Resolved runtime IANA timezone injected via --timezone and TZ (t129)."
+          },
+          "timezone_source": {
+            "type": "string",
+            "enum": [
+              "manual",
+              "proxy",
+              "host"
+            ],
+            "title": "Timezone Source",
+            "description": "Origin of effective_timezone: manual, proxy, or host (t129)."
           }
         },
         "type": "object",
@@ -9667,6 +9699,21 @@
           "updated_at": {
             "type": "string",
             "title": "Updated At"
+          },
+          "effective_timezone": {
+            "type": "string",
+            "title": "Effective Timezone",
+            "description": "Resolved runtime IANA timezone injected via --timezone and TZ (t129)."
+          },
+          "timezone_source": {
+            "type": "string",
+            "enum": [
+              "manual",
+              "proxy",
+              "host"
+            ],
+            "title": "Timezone Source",
+            "description": "Origin of effective_timezone: manual, proxy, or host (t129)."
           }
         },
         "type": "object",
@@ -10769,6 +10816,24 @@
               }
             ],
             "title": "Scheme"
+          },
+          "status": {
+            "anyOf": [
+              {
+                "type": "string",
+                "enum": [
+                  "all",
+                  "ok",
+                  "failed",
+                  "pending",
+                  "unknown"
+                ]
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Status"
           }
         },
         "additionalProperties": false,

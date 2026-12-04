@@ -270,7 +270,14 @@ export class ApiClient {
       proxy_id?: string;
       status?: string;
       platform?: string;
-      sort?: "default" | "manual" | "name" | "recent" | "created";
+      sort?:
+        | "default"
+        | "manual"
+        | "status"
+        | "name"
+        | "name_desc"
+        | "recent"
+        | "created";
       page?: number;
       page_size?: number;
     } = {}): Promise<ProfileCollectionPage> => {
@@ -612,7 +619,8 @@ export class ApiClient {
       country_code?: string;
       city?: string;
       scheme?: string;
-      sort?: "default" | "name";
+      status?: "all" | "ok" | "failed" | "pending" | "unknown";
+      sort?: "default" | "latency" | "name" | "name_desc" | "used_by" | "status";
       page?: number;
       page_size?: number;
     } = {}): Promise<ProxyCollectionPage> => {

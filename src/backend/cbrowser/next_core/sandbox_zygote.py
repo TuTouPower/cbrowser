@@ -75,6 +75,8 @@ class SandboxRuntimeSpec:
     readonly_font_mount: Path
     readonly_extension_mounts: tuple[Path, ...]
     user_data_dir: Path
+    effective_timezone: str = "UTC"
+    timezone_source: str = "host"
 
 
 @dataclass
@@ -271,6 +273,7 @@ class ZygoteSandboxCoordinator:
             else ()
         )
         egress = self._compile_egress_rules(prof, revision=1)
+        eff_tz, tz_src = self.store.resolve_profile_effective_timezone(profile_id)
         user_dir = self.snapshots.profile_dir(profile_id)
         user_dir.mkdir(parents=True, exist_ok=True)
 
@@ -285,6 +288,8 @@ class ZygoteSandboxCoordinator:
             readonly_font_mount=font_mount,
             readonly_extension_mounts=ext_mounts,
             user_data_dir=user_dir,
+            effective_timezone=eff_tz,
+            timezone_source=tz_src,
         )
         self.active_sandboxes[profile_id] = spec
         self.activities.setdefault(profile_id, ActiveActivitySignals())
@@ -389,6 +394,8 @@ class ZygoteSandboxCoordinator:
             readonly_font_mount=spec.readonly_font_mount,
             readonly_extension_mounts=spec.readonly_extension_mounts,
             user_data_dir=spec.user_data_dir,
+            effective_timezone=spec.effective_timezone,
+            timezone_source=spec.timezone_source,
         )
         if self.backend is not None and profile_id in self.active_handles:
             try:

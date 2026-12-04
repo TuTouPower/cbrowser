@@ -6,14 +6,16 @@ import {
   Select,
   type SelectOption,
 } from "../../shared/ui";
-import { useI18n } from "../../i18n";
+import { useI18n, type TranslationKey } from "../../i18n";
+import { proxyProbeErrorLabelKey } from "../../shared/presentation";
 import { DEFAULT_PROFILE_CREATE_VALUES } from "../../shared/api/types";
 import type { ProfileCreateRequest, ProxyResponse } from "../../shared/api/types";
 import {
   defaultIncludeCjkForLocale,
   localeForTimezone,
-  timezoneForLocale,
+  resolveClientEffectiveTimezone,
   timezoneForProxy,
+  type EffectiveTimezoneSource,
 } from "./profile_locale";
 import { TimezoneCombobox } from "./TimezoneCombobox";
 
@@ -21,12 +23,74 @@ export interface ProfileNetworkSectionProps {
   values: ProfileCreateRequest;
   setValues: Dispatch<SetStateAction<ProfileCreateRequest>>;
   proxies: ProxyResponse[];
+  effectiveTimezone?: string | null;
+  timezoneSource?: EffectiveTimezoneSource | null;
+}
+
+function buildProxySelectOption(
+  proxy: ProxyResponse,
+  t: (key: TranslationKey) => string,
+): SelectOption {
+  if (proxy.observation_status === "ok") {
+    const okLabel =
+      proxy.latency_ms != null ? `${proxy.latency_ms}ms` : t("proxyAvailable");
+    return {
+      value: proxy.id,
+      label: proxy.name,
+      suffixTitle: okLabel,
+      suffix: (
+        <span className="font-mono text-label-sm text-success">{okLabel}</span>
+      ),
+    };
+  }
+  if (proxy.observation_status === "failed") {
+    const errLabel = t(proxyProbeErrorLabelKey(proxy.observation_error_code));
+    return {
+      value: proxy.id,
+      label: proxy.name,
+      suffixTitle: errLabel,
+      suffix: (
+        <span
+          className="font-ui text-label-sm text-danger"
+          title={proxy.observation_error_code ?? undefined}
+        >
+          {errLabel}
+        </span>
+      ),
+    };
+  }
+  if (proxy.observation_status === "pending") {
+    const pendingLabel = t("proxyStatusPending");
+    return {
+      value: proxy.id,
+      label: proxy.name,
+      suffixTitle: pendingLabel,
+      suffix: (
+        <span className="font-ui text-label-sm text-on-surface-muted">
+          {pendingLabel}
+        </span>
+      ),
+    };
+  }
+  const unknownLabel = t("proxyStatusUnknown");
+  return {
+    value: proxy.id,
+    label: proxy.name,
+    suffixTitle: unknownLabel,
+    suffix: (
+      <span className="font-ui text-label-sm text-on-surface-muted">
+        {unknownLabel}
+      </span>
+    ),
+  };
 }
 
 export function ProfileNetworkSection({
   values,
   setValues,
   proxies,
+  effectiveTimezone = null,
+  timezoneSource = null,
 }: ProfileNetworkSectionProps) {
   const { t } = useI18n();
   const timezoneManualRef = useRef(false);
@@ -38,6 +102,15 @@ export function ProfileNetworkSection({
 
   const selectedProxy = proxies.find((item) => item.id === values.proxy_id);
   const proxyInferredTz = timezoneForProxy(selectedProxy);
+  const {
+    effectiveTimezone: resolvedEffectiveTz,
+    timezoneSource: resolvedTzSource,
+  } = resolveClientEffectiveTimezone({
+    timezone: values.timezone,
+    proxy: selectedProxy,
+    serverEffectiveTimezone: effectiveTimezone,
+    serverTimezoneSource: timezoneSource,
+  });
   const isFollowingProxyTimezone =
     Boolean(values.proxy_id) &&
     !manualOverrides.timezone &&
@@ -47,7 +120,7 @@ export function ProfileNetworkSection({
 
   const proxyOptions: SelectOption[] = [
     { value: "__direct__", label: t("formDirect") },
-    ...proxies.map((item) => ({ value: item.id, label: item.name })),
+    ...proxies.map((item) => buildProxySelectOption(item, t)),
   ];
   const localeOptions: SelectOption[] = [
     { value: "zh-CN", label: t("formLocaleChinese") },
@@ -231,6 +304,19 @@ export function ProfileNetworkSection({
               });
             }}
           />
+          {!values.timezone ? (
+            <span
+              data-testid="profile-form-effective-timezone"
+              className="font-ui text-label-sm text-on-surface-muted"
+            >
+              {t(
+                resolvedTzSource === "proxy"
+                  ? "formEffectiveTimezoneProxy"
+                  : "formEffectiveTimezoneHost",
+                { timezone: resolvedEffectiveTz },
+              )}
+            </span>
+          ) : null}
         </div>
 
         <div className="flex flex-1 flex-col gap-xs">
@@ -244,21 +330,11 @@ export function ProfileNetworkSection({
                 const nextLocale = value === "zh-CN" ? "zh-CN" : "en-US";
                 localeManualRef.current = true;
                 setManualOverrides((prev) => ({ ...prev, locale: true }));
-                setValues((prev) => {
-                  const keepExistingTimezone =
-                    timezoneManualRef.current ||
-                    proxyInferredTz != null ||
-                    Boolean(prev.timezone);
-                  const nextTimezone = keepExistingTimezone
-                    ? prev.timezone
-                    : timezoneForLocale(nextLocale, prev.timezone);
-                  return {
-                    ...prev,
-                    locale: nextLocale,
-                    timezone: nextTimezone,
-                    include_cjk_fonts: defaultIncludeCjkForLocale(nextLocale),
-                  };
-                });
+                setValues((prev) => ({
+                  ...prev,
+                  locale: nextLocale,
+                  include_cjk_fonts: defaultIncludeCjkForLocale(nextLocale),
+                }));
               }}
               options={localeOptions}
               ariaLabel={t("formLocale")}

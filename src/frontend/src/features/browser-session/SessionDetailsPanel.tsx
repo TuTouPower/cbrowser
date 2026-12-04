@@ -12,7 +12,10 @@ import { Banner, ConfigPendingNotice, MonoValue } from "../../shared/ui";
 import { proxyProbeErrorLabelKey } from "../../shared/presentation";
 import { ProfileFilesTab } from "../artifacts/ProfileFilesTab";
 import { formatFontSetDisplayName } from "../settings/SettingsPage";
-import { formatPlatformLabel } from "../profiles/EnvironmentTable";
+import {
+  formatEffectiveTimezoneLabel,
+  formatPlatformLabel,
+} from "../profiles/EnvironmentTable";
 import { SESS_COPY_VALUE, SESS_DETAILS_PANEL, sessId } from "./session_keys";
 import { transportStateLabelKey } from "./transport_state";
 
@@ -303,6 +306,12 @@ export function SessionDetailsPanel(props: SessionDetailsPanelProps): JSX.Elemen
               t("formPlatform"),
               platformLabel,
               "profile.fingerprint_platform",
+            ),
+            renderRow(
+              t("formTimezone"),
+              formatEffectiveTimezoneLabel(profile, t) ||
+                display(profile.timezone),
+              "profile.timezone",
             ),
             renderRow(t("formFontSet"), fontSetLabel, "font_set_id"),
             renderRow(t("fontSetIntegrity"), integrity, "font_set_integrity"),

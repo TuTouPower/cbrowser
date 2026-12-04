@@ -118,7 +118,7 @@ function Row({
   children: ReactNode;
 }) {
   return (
-    <div className="flex flex-1 flex-col gap-xs">
+    <div className="relative flex flex-1 flex-col gap-xs">
       <div className="flex items-center gap-xs">
         <FieldLabel>{label}</FieldLabel>
         {hint}
@@ -443,6 +443,8 @@ export function ProfileForm({
         values={values}
         setValues={setValues}
         proxies={proxies}
+        effectiveTimezone={initial?.effective_timezone ?? null}
+        timezoneSource={initial?.timezone_source ?? null}
       />
 
       <Section title={t("formSectionFingerprint")} columns={2}>

@@ -29,7 +29,7 @@ export function BatchActionBar({
   return (
     <div
       data-testid="env-batch-bar"
-      className="fixed bottom-lg left-1/2 z-30 flex -translate-x-1/2 flex-wrap items-center gap-sm rounded-xl border border-outline bg-surface-raised px-md py-sm shadow-lg"
+      className="flex flex-wrap items-center gap-sm rounded-xl border border-outline bg-surface-raised px-md py-sm shadow-lg"
     >
       <span className="font-ui text-label-md text-on-surface">
         {t("envSelected", { count })}

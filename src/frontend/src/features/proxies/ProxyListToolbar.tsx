@@ -8,10 +8,18 @@ import {
   Select,
   type SelectOption,
 } from "../../shared/ui";
-import type { ProxySchemeFilter } from "./useProxyFilters";
+import type {
+  ProxySchemeFilter,
+  ProxySort,
+  ProxyStatusFilter,
+} from "./useProxyFilters";
 import type { ProxyLayout } from "./useProxyLayout";
 
-export type { ProxySchemeFilter } from "./useProxyFilters";
+export type {
+  ProxySchemeFilter,
+  ProxySort,
+  ProxyStatusFilter,
+} from "./useProxyFilters";
 export type { ProxyLayout } from "./useProxyLayout";
 
 export interface ProxyListToolbarProps {
@@ -25,6 +33,10 @@ export interface ProxyListToolbarProps {
   city: string;
   onCityChange: (value: string) => void;
   cities: Array<{ value: string; label: string }>;
+  status?: ProxyStatusFilter;
+  onStatusChange?: (value: ProxyStatusFilter) => void;
+  sort?: ProxySort;
+  onSortChange?: (value: ProxySort) => void;
   layout?: ProxyLayout;
   onLayoutChange?: (layout: ProxyLayout) => void;
   onProbeAll?: () => void;
@@ -43,6 +55,10 @@ export function ProxyListToolbar({
   city,
   onCityChange,
   cities,
+  status = "all",
+  onStatusChange,
+  sort = "default",
+  onSortChange,
   layout = "list",
   onLayoutChange,
   onProbeAll,
@@ -68,6 +84,23 @@ export function ProxyListToolbar({
     ...cities,
   ];
 
+  const statusOptions: SelectOption[] = [
+    { value: "all", label: t("proxyFilterStatusAll") },
+    { value: "ok", label: t("proxyFilterStatusOk") },
+    { value: "failed", label: t("proxyFilterStatusFailed") },
+    { value: "pending", label: t("proxyFilterStatusPending") },
+    { value: "unknown", label: t("proxyFilterStatusUnknown") },
+  ];
+
+  const sortOptions: SelectOption[] = [
+    { value: "default", label: t("proxySortDefault") },
+    { value: "latency", label: t("proxySortLatency") },
+    { value: "name", label: t("proxySortName") },
+    { value: "name_desc", label: t("proxySortNameDesc") },
+    { value: "used_by", label: t("proxySortUsedBy") },
+    { value: "status", label: t("proxySortStatus") },
+  ];
+
   return (
     <div className="flex flex-wrap items-center justify-between gap-sm">
       <div className="flex flex-wrap items-center gap-sm">
@@ -89,6 +122,18 @@ export function ProxyListToolbar({
             options={schemeOptions}
           />
         </div>
+        {onStatusChange && (
+          <div data-testid="proxy-status-filter">
+            <Select
+              ariaLabel={t("proxyFilterStatus")}
+              value={status}
+              onValueChange={(value) =>
+                onStatusChange(value as ProxyStatusFilter)
+              }
+              options={statusOptions}
+            />
+          </div>
+        )}
         <div data-testid="proxy-country-filter">
           <SearchableSelect
             ariaLabel={t("proxyFilterCountry")}
@@ -109,6 +154,16 @@ export function ProxyListToolbar({
             noResultsLabel={t("noMatchingCities")}
           />
         </div>
+        {onSortChange && (
+          <div data-testid="proxy-sort-select">
+            <Select
+              ariaLabel={t("proxySortLabel")}
+              value={sort}
+              onValueChange={(value) => onSortChange(value as ProxySort)}
+              options={sortOptions}
+            />
+          </div>
+        )}
       </div>
 
       <div className="ml-auto flex items-center gap-sm">

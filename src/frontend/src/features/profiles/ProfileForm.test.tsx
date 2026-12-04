@@ -546,12 +546,17 @@ describe("ProfileForm", () => {
 
   });
 
-  it("aligns timezone to Asia/Shanghai when locale is switched on an unassigned form", async () => {
+  // p202/t129 AC-003 contract change: replaces `aligns timezone to Asia/Shanghai when locale is switched on an unassigned form`.
+  // Switching browser locale (`zh-CN` / `en-US`) now updates `include_cjk_fonts` without mutating
+  // an automatic (`timezone: null`) field into a manual fixed string, while surfacing the
+  // resolved effective timezone preview (`profile-form-effective-timezone`).
+  it("preserves auto timezone (null) and previews effective timezone when locale is switched on an unassigned form (t129 AC-003)", async () => {
     const onSubmit = vi.fn(
       async (_values: ProfileCreateRequest | ProfileUpdateRequest) => undefined,
     );
     renderForm({ mode: "create", stub: makeStub(), onSubmit });
 
+    expect(screen.getByTestId("profile-form-effective-timezone")).toBeInTheDocument();
     const localeBox = within(
       screen.getByTestId("profile-form-locale"),
     ).getByRole("combobox");
@@ -559,8 +564,19 @@ describe("ProfileForm", () => {
     fireEvent.click(
       await screen.findByRole("option", { name: en.formLocaleChinese }),
     );
-    expect(screen.getByTestId("profile-form-timezone")).toHaveValue(
-      "Asia/Shanghai",
+    expect(screen.getByTestId("profile-form-timezone")).toHaveValue("");
+
+    fireEvent.change(screen.getByTestId("profile-form-name"), {
+      target: { value: "AutoTzAfterLocale" },
+    });
+    fireEvent.click(screen.getByTestId("profile-form-submit"));
+    await waitFor(() => expect(onSubmit).toHaveBeenCalledTimes(1));
+    expect(onSubmit).toHaveBeenCalledWith(
+      expect.objectContaining({
+        timezone: null,
+        locale: "zh-CN",
+        include_cjk_fonts: true,
+      }),
     );
   });
 

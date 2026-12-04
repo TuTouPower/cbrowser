@@ -850,6 +850,9 @@ class GuestSandboxDaemon:
         cdp_port = int(spec.get("cdp_port") or 9222)
         argv = [a for a in argv if not a.startswith("--remote-debugging-port=")]
         argv.append(f"--remote-debugging-port={cdp_port}")
+        effective_tz = str(spec.get("timezone") or "").strip()
+        if effective_tz and not any(a.startswith("--timezone=") for a in argv):
+            argv.append(f"--timezone={effective_tz}")
         if "--no-sandbox" not in argv:
             argv.append("--no-sandbox")
         self._cdp_port = cdp_port
@@ -862,6 +865,8 @@ class GuestSandboxDaemon:
             "XDG_CACHE_HOME": "/tmp/.cache",
             "XDG_DATA_HOME": "/tmp/.local/share",
         }
+        if effective_tz:
+            env["TZ"] = effective_tz
         if self.pulse_sock_path is not None:
             env["PULSE_SERVER"] = f"unix:{self.pulse_sock_path}"
             env["PULSE_SINK"] = "cbrowser_sink"

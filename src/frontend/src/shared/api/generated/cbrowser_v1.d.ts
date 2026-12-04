@@ -66,7 +66,7 @@ export interface paths {
         /**
          * List Profiles Collection
          * @description t076 AC-001: bounded server-side profile page (search/filter/sort
-         *     run against the full set; page_size is clamped to 1..100).
+         *     run against the full set; page_size is clamped to 1..200).
          *
          *     t098: every row carries its runtime projection, resolved for the
          *     page's ids only. The coordinator error is a field on that runtime
@@ -1750,6 +1750,17 @@ export interface components {
             /** Updated At */
             updated_at: string;
             runtime: components["schemas"]["ProfileRuntimeProjection"] | null;
+            /**
+             * Effective Timezone
+             * @description Resolved runtime IANA timezone injected via --timezone and TZ (t129).
+             */
+            effective_timezone?: string;
+            /**
+             * Timezone Source
+             * @description Origin of effective_timezone: manual, proxy, or host (t129).
+             * @enum {string}
+             */
+            timezone_source?: "manual" | "proxy" | "host";
         };
         /**
          * ProfileControlStateData
@@ -2064,6 +2075,17 @@ export interface components {
             created_at: string;
             /** Updated At */
             updated_at: string;
+            /**
+             * Effective Timezone
+             * @description Resolved runtime IANA timezone injected via --timezone and TZ (t129).
+             */
+            effective_timezone?: string;
+            /**
+             * Timezone Source
+             * @description Origin of effective_timezone: manual, proxy, or host (t129).
+             * @enum {string}
+             */
+            timezone_source?: "manual" | "proxy" | "host";
         };
         /**
          * ProfileRuntimeProjection
@@ -2398,6 +2420,8 @@ export interface components {
             city?: string | null;
             /** Scheme */
             scheme?: ("http" | "https" | "socks5") | null;
+            /** Status */
+            status?: ("all" | "ok" | "failed" | "pending" | "unknown") | null;
         };
         /** ProxyProbeJobMember */
         ProxyProbeJobMember: {
@@ -5064,6 +5088,7 @@ export interface operations {
                 country_code?: string | null;
                 city?: string | null;
                 scheme?: string | null;
+                status?: string | null;
                 sort?: string;
                 page?: number;
                 page_size?: number;

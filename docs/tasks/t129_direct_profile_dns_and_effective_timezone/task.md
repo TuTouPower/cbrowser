@@ -35,10 +35,10 @@
 
 <!-- /规范 -->
 
-- [ ] AC-001：`render_nftables_atomic_ruleset` 生成的脚本不再包含全局 `flush ruleset`，而是仅幂等清空并重建 `table inet cbrowser_egress`（首次应用与重复刷新均合法且保留宿主/容器已有的 `table ip nat` Docker DNS 规则）；代理模式仍维持 `policy drop` 仅放行目标代理端点并阻断本地/外部 DNS 旁路。
-- [ ] AC-002：当环境 `timezone` 为 `null`（自动模式）时，后端与沙箱启动器按「代理地区 IANA 时区 -> 本机系统 IANA 时区」确定性解析出非空 `effective_timezone` 与 `timezone_source`（`"proxy"` / `"host"`），并在启动沙箱时始终向浏览器传入 `--timezone=<effective_timezone>` 与 `TZ=<effective_timezone>`；显式配置 `timezone` 时 `timezone_source` 为 `"manual"` 并原样使用该值。
-- [ ] AC-003：新建/编辑环境表单切换界面或浏览器语言时不再静默把自动时区（`timezone=null`）改写为手动固定时区；表单在自动模式下展示预计生效时区与来源，环境列表对自动模式环境同样展示 `effective_timezone` 而非空白。
-- [ ] AC-004：OpenAPI 契约与前端生成类型同步（`npm run check:api` 通过），前后端单元/集成测试、`design:lint`、`design:check`、`test:types` 与生产构建全部通过。
+- [x] AC-001：`render_nftables_atomic_ruleset` 生成的脚本不再包含全局 `flush ruleset`，而是仅幂等清空并重建 `table inet cbrowser_egress`（首次应用与重复刷新均合法且保留宿主/容器已有的 `table ip nat` Docker DNS 规则）；代理模式仍维持 `policy drop` 仅放行目标代理端点并阻断本地/外部 DNS 旁路。
+- [x] AC-002：当环境 `timezone` 为 `null`（自动模式）时，后端与沙箱启动器按「代理地区 IANA 时区 -> 本机系统 IANA 时区」确定性解析出非空 `effective_timezone` 与 `timezone_source`（`"proxy"` / `"host"`），并在启动沙箱时始终向浏览器传入 `--timezone=<effective_timezone>` 与 `TZ=<effective_timezone>`；显式配置 `timezone` 时 `timezone_source` 为 `"manual"` 并原样使用该值。
+- [x] AC-003：新建/编辑环境表单切换界面或浏览器语言时不再静默把自动时区（`timezone=null`）改写为手动固定时区；表单在自动模式下展示预计生效时区与来源，环境列表对自动模式环境同样展示 `effective_timezone` 而非空白。
+- [x] AC-004：OpenAPI 契约与前端生成类型同步（`npm run check:api` 通过），前后端单元/集成测试、`design:lint`、`design:check`、`test:types` 与生产构建全部通过。
 
 ### 可测试性声明
 

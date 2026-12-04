@@ -1,5 +1,8 @@
 import {
   AlertCircle,
+  ArrowDown,
+  ArrowUp,
+  ArrowUpDown,
   Pencil,
   Trash2,
   Zap,
@@ -20,6 +23,7 @@ import {
   Tooltip,
 } from "../../shared/ui";
 import { proxyProbeErrorLabelKey } from "../../shared/presentation";
+import type { ProxySort } from "./useProxyFilters";
 
 export interface ProxyTableProps {
   proxies: ProxyResponse[];
@@ -34,6 +38,8 @@ export interface ProxyTableProps {
    * resolves the detail (single -> navigate, many -> popover) in the
    * page, so the table never derives used-by from current config. */
   onUsedByClick: (proxy: ProxyResponse) => void;
+  sort?: ProxySort;
+  onSortChange?: (next: ProxySort) => void;
 }
 
 function usedByLabel(
@@ -53,8 +59,39 @@ export function ProxyTable({
   pendingProbeIds,
   probeJobRunning,
   onUsedByClick,
+  sort,
+  onSortChange,
 }: ProxyTableProps) {
   const { t } = useI18n();
+
+  const nameSortState =
+    sort === "name"
+      ? "ascending"
+      : sort === "name_desc"
+        ? "descending"
+        : "none";
+  const statusSortState =
+    sort === "latency" || sort === "status" ? "ascending" : "none";
+  const usedBySortState = sort === "used_by" ? "descending" : "none";
+
+  const cycleNameSort = () => {
+    if (!onSortChange) return;
+    if (sort === "name") onSortChange("name_desc");
+    else if (sort === "name_desc") onSortChange("default");
+    else onSortChange("name");
+  };
+
+  const cycleStatusSort = () => {
+    if (!onSortChange) return;
+    if (sort === "latency") onSortChange("status");
+    else if (sort === "status") onSortChange("default");
+    else onSortChange("latency");
+  };
+
+  const cycleUsedBySort = () => {
+    if (!onSortChange) return;
+    onSortChange(sort === "used_by" ? "default" : "used_by");
+  };
 
   return (
     <div
@@ -64,13 +101,90 @@ export function ProxyTable({
       <Table>
         <TableHeader>
           <TableRow>
-            <TableHead>{t("proxyColName")}</TableHead>
+            <TableHead aria-sort={nameSortState}>
+              {onSortChange ? (
+                <button
+                  type="button"
+                  data-testid="proxy-sort-col-name"
+                  onClick={cycleNameSort}
+                  className="inline-flex cursor-pointer items-center gap-xs font-mono text-mono-caps uppercase text-on-surface-muted transition-colors hover:text-on-surface focus-visible:outline-2 focus-visible:outline-focus"
+                >
+                  <span>{t("proxyColName")}</span>
+                  {sort === "name" ? (
+                    <ArrowUp
+                      aria-hidden="true"
+                      className="size-(--component-icon-sm-size) text-accent"
+                    />
+                  ) : sort === "name_desc" ? (
+                    <ArrowDown
+                      aria-hidden="true"
+                      className="size-(--component-icon-sm-size) text-accent"
+                    />
+                  ) : (
+                    <ArrowUpDown
+                      aria-hidden="true"
+                      className="size-(--component-icon-sm-size)"
+                    />
+                  )}
+                </button>
+              ) : (
+                t("proxyColName")
+              )}
+            </TableHead>
             <TableHead>{t("proxyColScheme")}</TableHead>
             <TableHead>{t("proxyColAddress")}</TableHead>
             <TableHead>{t("proxyColCountry")}</TableHead>
             <TableHead>{t("proxyColCity")}</TableHead>
-            <TableHead>{t("proxyColStatus")}</TableHead>
-            <TableHead>{t("proxyColUsedBy")}</TableHead>
+            <TableHead aria-sort={statusSortState}>
+              {onSortChange ? (
+                <button
+                  type="button"
+                  data-testid="proxy-sort-col-status"
+                  onClick={cycleStatusSort}
+                  className="inline-flex cursor-pointer items-center gap-xs font-mono text-mono-caps uppercase text-on-surface-muted transition-colors hover:text-on-surface focus-visible:outline-2 focus-visible:outline-focus"
+                >
+                  <span>{t("proxyColStatus")}</span>
+                  {sort === "latency" || sort === "status" ? (
+                    <ArrowUp
+                      aria-hidden="true"
+                      className="size-(--component-icon-sm-size) text-accent"
+                    />
+                  ) : (
+                    <ArrowUpDown
+                      aria-hidden="true"
+                      className="size-(--component-icon-sm-size)"
+                    />
+                  )}
+                </button>
+              ) : (
+                t("proxyColStatus")
+              )}
+            </TableHead>
+            <TableHead aria-sort={usedBySortState}>
+              {onSortChange ? (
+                <button
+                  type="button"
+                  data-testid="proxy-sort-col-used-by"
+                  onClick={cycleUsedBySort}
+                  className="inline-flex cursor-pointer items-center gap-xs font-mono text-mono-caps uppercase text-on-surface-muted transition-colors hover:text-on-surface focus-visible:outline-2 focus-visible:outline-focus"
+                >
+                  <span>{t("proxyColUsedBy")}</span>
+                  {sort === "used_by" ? (
+                    <ArrowDown
+                      aria-hidden="true"
+                      className="size-(--component-icon-sm-size) text-accent"
+                    />
+                  ) : (
+                    <ArrowUpDown
+                      aria-hidden="true"
+                      className="size-(--component-icon-sm-size)"
+                    />
+                  )}
+                </button>
+              ) : (
+                t("proxyColUsedBy")
+              )}
+            </TableHead>
             <TableHead>{t("proxyColActions")}</TableHead>
           </TableRow>
         </TableHeader>
@@ -204,7 +318,7 @@ export function ProxyTable({
                     </IconButton>
                     {blocked ? (
                       <Tooltip content={t("proxyDeleteBlocked")}>
-                        <span className="inline-flex items-center gap-xs">
+                        <span className="relative inline-flex items-center gap-xs">
                           <IconButton
                             variant="danger"
                             data-testid={`proxy-delete-${id}`}

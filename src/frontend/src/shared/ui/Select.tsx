@@ -1,4 +1,4 @@
-import { useRef } from "react";
+import { useRef, type ReactNode } from "react";
 import * as SelectPrimitive from "@radix-ui/react-select";
 import { Check, ChevronDown } from "lucide-react";
 import { cn } from "./cn";
@@ -6,6 +6,8 @@ import { cn } from "./cn";
 export interface SelectOption {
   value: string;
   label: string;
+  suffix?: ReactNode;
+  suffixTitle?: string;
 }
 
 export interface SelectProps {
@@ -124,7 +126,12 @@ export function SelectTrigger({
   // Full name of the selected value, exposed via the trigger's title
   // so a long value that is visually truncated can still be read in
   // full (t077 AC-007).
-  const selectedLabel = options.find((option) => option.value === value)?.label;
+  const selectedOption = options.find((option) => option.value === value);
+  const selectedLabel = selectedOption
+    ? selectedOption.suffixTitle
+      ? `${selectedOption.label} · ${selectedOption.suffixTitle}`
+      : selectedOption.label
+    : undefined;
   return (
     <SelectPrimitive.Trigger
       aria-label={ariaLabel}
@@ -142,9 +149,12 @@ export function SelectTrigger({
           className/style away without applying them — an asChild
           child would swallow the label and a className would be
           silently dropped. The wrapper span is what truncates. */}
-      <span className="flex-1 truncate">
+      <span className="min-w-none flex-1 truncate text-left">
         <SelectPrimitive.Value placeholder={placeholder} />
       </span>
+      {selectedOption?.suffix ? (
+        <span className="shrink-0">{selectedOption.suffix}</span>
+      ) : null}
       <SelectPrimitive.Icon className="shrink-0">
         <ChevronDown aria-hidden="true" className="size-(--component-icon-md-size)" />
       </SelectPrimitive.Icon>
@@ -195,12 +205,17 @@ export function SelectItem({
           onOptionSelect?.(option.value);
         }
       }}
-      className="relative flex h-(--component-menu-item-height) cursor-default select-none items-center rounded-sm pl-xl pr-sm font-ui text-body-md outline-none data-[highlighted]:bg-surface-hover"
+      className="relative flex h-(--component-menu-item-height) cursor-default select-none items-center justify-between gap-sm rounded-sm pl-xl pr-sm font-ui text-body-md outline-none data-[highlighted]:bg-surface-hover"
     >
       <SelectPrimitive.ItemIndicator className="absolute left-sm">
         <Check aria-hidden="true" className="size-(--component-icon-sm-size)" />
       </SelectPrimitive.ItemIndicator>
-      <SelectPrimitive.ItemText>{option.label}</SelectPrimitive.ItemText>
+      <span className="min-w-none flex-1 truncate">
+        <SelectPrimitive.ItemText>{option.label}</SelectPrimitive.ItemText>
+      </span>
+      {option.suffix ? (
+        <span className="shrink-0">{option.suffix}</span>
+      ) : null}
     </SelectPrimitive.Item>
   );
 }

@@ -36,11 +36,11 @@
 
 <!-- /规范 -->
 
-- [ ] AC-001：`globals.css` 锁定 `html, body, #root` 高度与 `overflow: hidden`，`AppLayout` 外壳与 `<main>` 及全仓 `.sr-only` 直接父元素均具备定位包含块，`ProxyListPage` 与 `EnvironmentListPage` 具备统一页面内边距且仅由 `<main>` 承担纵向滚动，不会因行内 `.sr-only` 节点撑高根文档造成视口上移或半屏截断。
-- [ ] AC-002：当 `total > 0`（含单页 `total <= page_size` 及多页场景）时，环境列表与代理列表底部均常驻展示统一分页栏，支持切换每页 `20 / 50 / 100 / 200` 条（持久化记忆并重算页数重置到第 1 页）、页码直达点击与上/下一页；翻页或筛选异步加载期间保留上一页数据与分页栏零闪烁，且勾选环境弹出 `BatchActionBar` 时不遮挡分页栏。
-- [ ] AC-003：代理管理页工具栏与后端 `/api/v1/proxies/collection` 完整支持按状态（`all` / `ok` / `failed` / `pending` / `unknown`）筛选及按默认（最新添加）、延迟从低到高、名称、引用数、状态排序（含表头快捷排序），筛选或排序变更自动重置页码至第 1 页。
-- [ ] AC-004：环境管理页工具栏与后端 `/api/v1/profiles/collection` 支持按运行状态（运行中优先）、最近活跃（仅比较真实启停时间，未运行环境排后，不受配置编辑 `updated_at` 干扰）、名称、最新创建、默认顺序排序（含表头名称/状态快捷排序），状态筛选与排序组合准确生效。
-- [ ] AC-005：OpenAPI 契约与前端生成类型同步（`npm run check:api` 通过），相关前后端单元/集成测试、`design:lint`、`design:check`、`test:types` 与生产构建全部通过。
+- [x] AC-001：`globals.css` 锁定 `html, body, #root` 高度与 `overflow: hidden`，`AppLayout` 外壳与 `<main>` 及全仓 `.sr-only` 直接父元素均具备定位包含块，`ProxyListPage` 与 `EnvironmentListPage` 具备统一页面内边距且仅由 `<main>` 承担纵向滚动，不会因行内 `.sr-only` 节点撑高根文档造成视口上移或半屏截断。
+- [x] AC-002：当 `total > 0`（含单页 `total <= page_size` 及多页场景）时，环境列表与代理列表底部均常驻展示统一分页栏，支持切换每页 `20 / 50 / 100 / 200` 条（持久化记忆并重算页数重置到第 1 页）、页码直达点击与上/下一页；翻页或筛选异步加载期间保留上一页数据与分页栏零闪烁，且勾选环境弹出 `BatchActionBar` 时不遮挡分页栏。
+- [x] AC-003：代理管理页工具栏与后端 `/api/v1/proxies/collection` 完整支持按状态（`all` / `ok` / `failed` / `pending` / `unknown`）筛选及按默认（最新添加）、延迟从低到高、名称、引用数、状态排序（含表头快捷排序），筛选或排序变更自动重置页码至第 1 页。
+- [x] AC-004：环境管理页工具栏与后端 `/api/v1/profiles/collection` 支持按运行状态（运行中优先）、最近活跃（仅比较真实启停时间，未运行环境排后，不受配置编辑 `updated_at` 干扰）、名称、最新创建、默认顺序排序（含表头名称/状态快捷排序），状态筛选与排序组合准确生效。
+- [x] AC-005：OpenAPI 契约与前端生成类型同步（`npm run check:api` 通过），相关前后端单元/集成测试、`design:lint`、`design:check`、`test:types` 与生产构建全部通过。
 
 ### 可测试性声明
 

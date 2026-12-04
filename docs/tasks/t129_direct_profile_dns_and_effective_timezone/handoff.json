@@ -1,0 +1,15 @@
+{
+  "tid": "t129",
+  "attempt": 1,
+  "execution_id": "724b751d8d5a4e9fa8a71480ccdfa0d5",
+  "status": "done",
+  "branch": "t129_direct_profile_dns_and_effective_timezone",
+  "base_sha": "a8a7f95da5524ff7d9334fceee732f39cbd75bf0",
+  "spec_source_sha": "4853770d27622a7753f1f51b744b6af11482e76f",
+  "tests": "`unittest`（`test_t129_direct_dns_and_effective_timezone.py`、`test_next_core_subsystems.py`、`test_t127_running_exact_collection.py` 共 9 项全绿），`vitest`（`t129_effective_timezone.test.tsx`、`profile_locale.test.ts`、`ProfileForm.test.tsx`、`ProfileForm.t058.test.tsx`、`EnvironmentListPage.test.tsx`、`SessionDetailsPanel.test.tsx`、`i18n.test.tsx` 共 99 项全绿），`check:api`、`test:types`、`design:lint`（0 error / 0 warning）、`design:check` 与 `npm run build`（含 `verify:dist`）全绿",
+  "blackbox": "容器 E2E `test_clean_slate_container_e2e.py` 已补充 `seed_docker_nat.nft` 经多次幂等加载保留 `DOCKER_OUTPUT` 与代理模式 `policy drop` 阻断断言",
+  "review": "`review_code.md` PASS（Round 1）与 `review_test.md` PASS（Round 1）",
+  "review_scope": "bbd1eba07f2ab58e",
+  "pending": [],
+  "findings": []
+}

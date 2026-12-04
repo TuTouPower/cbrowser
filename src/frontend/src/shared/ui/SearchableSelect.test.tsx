@@ -182,4 +182,39 @@ describe("SearchableSelect (t077 AC-003/AC-005)", () => {
     expect(onOptionSelect).toHaveBeenCalledWith("proxy-5");
     expect(onValueChange).not.toHaveBeenCalled();
   });
+
+  it("renders option suffix in menu and selected trigger without matching suffix text during search (t128)", async () => {
+    const optionsWithSuffix: SelectOption[] = [
+      { value: "direct", label: "Direct" },
+      {
+        value: "p1",
+        label: "Tokyo-01",
+        suffix: <span>38ms</span>,
+        suffixTitle: "38ms",
+      },
+      {
+        value: "p2",
+        label: "London-02",
+        suffix: <span>Unreachable</span>,
+        suffixTitle: "Unreachable",
+      },
+    ];
+    renderSelect({
+      options: optionsWithSuffix,
+      value: "p1",
+    });
+
+    const trigger = screen.getByRole("combobox");
+    expect(trigger).toHaveTextContent("Tokyo-01");
+    expect(trigger).toHaveTextContent("38ms");
+    expect(trigger).toHaveAttribute("title", "Tokyo-01 · 38ms");
+
+    const search = await openAndSearch("Unreachable");
+    expect(screen.queryByRole("option")).not.toBeInTheDocument();
+    expect(screen.getByText("No matching proxy")).toBeInTheDocument();
+
+    fireEvent.change(search, { target: { value: "London" } });
+    const londonOpt = screen.getByRole("option", { name: "London-02" });
+    expect(londonOpt).toHaveTextContent("Unreachable");
+  });
 });

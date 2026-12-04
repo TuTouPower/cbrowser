@@ -172,3 +172,8 @@
 
 - 单核架构（`next_core`）采用同源 WebSocket（`CBSF/CBAU`）传输远程画面与音频，默认以明文 HTTP 部署（默认允许本机回环 `http://127.0.0.1:56661` 与 `http://localhost:56661`，亦支持显式配置局域网 HTTP 或反代 HTTPS 允许源），保留 `--tls-dir` 可选内置 TLS。
 - 登录与登出下发的认证会话及防跨站 Cookie 按当前请求实际协议（`X-Forwarded-Proto`、请求 `Origin` / `Referer` 或 ASGI `scheme`）动态设置安全传输标记；前端一键复制严格绑定 `window.isSecureContext` 与 `navigator.clipboard.writeText` 能力，在局域网明文 HTTP 下自动静默关闭复制交互且不弹出任何警告干扰。
+
+## 单核沙箱表级 `nftables` 出站隔离与 Docker 嵌入式 DNS 保留（t129）
+
+- 单核沙箱 `render_nftables_atomic_ruleset` 严禁执行全局 `flush ruleset`，统一采用 `table inet cbrowser_egress` + `delete table inet cbrowser_egress` + `table inet cbrowser_egress { ... }` 原子幂等替换自有表，确保容器网络命名空间内 Docker 原生 `table ip nat`（`127.0.0.11:53` 嵌入式 DNS DNAT/SNAT）不被破坏。
+- 直连环境（`proxy_enforced=False`）显式允许回环 `127.0.0.11` UDP/TCP DNS 转发与公网直连；代理环境（`proxy_enforced=True`）维持双栈 `policy drop`，仅放行目标代理端点并阻断一切本地回环/公网明文 DNS 与非代理直连流量。

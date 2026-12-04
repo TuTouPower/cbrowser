@@ -70,10 +70,13 @@ export function EnvironmentListToolbar({
   ];
   const sortOptions: SelectOption[] = [
     { value: "manual", label: t("envSortManual") },
-    { value: "name", label: t("envSortName") },
+    { value: "status", label: t("envSortStatus") },
     { value: "recent", label: t("envSortRecent") },
+    { value: "name", label: t("envSortName") },
+    { value: "name_desc", label: t("envSortNameDesc") },
     { value: "created", label: t("envSortCreated") },
   ];
+  const normalizedSort = filters.sort === "default" ? "manual" : filters.sort;
 
   return (
     <div className="flex flex-wrap items-center justify-between gap-sm">
@@ -86,14 +89,16 @@ export function EnvironmentListToolbar({
           onChange={(event) => setFilter("q", event.target.value)}
           containerClassName="w-(--component-search-field-width)"
         />
-        <Select
-          ariaLabel={t("envFilterAll")}
-          value={filters.status}
-          onValueChange={(value) =>
-            setFilter("status", value as EnvironmentStatusFilter)
-          }
-          options={statusOptions}
-        />
+        <div data-testid="env-status-filter">
+          <Select
+            ariaLabel={t("envFilterAll")}
+            value={filters.status}
+            onValueChange={(value) =>
+              setFilter("status", value as EnvironmentStatusFilter)
+            }
+            options={statusOptions}
+          />
+        </div>
         <SearchableSelect
           ariaLabel={t("envFilterAllGroups")}
           value={filters.group}
@@ -123,14 +128,16 @@ export function EnvironmentListToolbar({
           searchPlaceholder={t("proxySearch")}
           noResultsLabel={t("noMatchingProxies")}
         />
-        <Select
-          ariaLabel={t("envSortManual")}
-          value={filters.sort}
-          onValueChange={(value) =>
-            setFilter("sort", value as EnvironmentSort)
-          }
-          options={sortOptions}
-        />
+        <div data-testid="env-sort-select">
+          <Select
+            ariaLabel={t("sortByLabel")}
+            value={normalizedSort}
+            onValueChange={(value) =>
+              setFilter("sort", value as EnvironmentSort)
+            }
+            options={sortOptions}
+          />
+        </div>
         {isFiltered(filters) && (
           <Button
             data-testid="env-clear-filters"

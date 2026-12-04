@@ -2,12 +2,22 @@ import { useCallback, useMemo } from "react";
 import { useSearchParams } from "react-router";
 
 export type ProxySchemeFilter = "all" | "http" | "https" | "socks5";
+export type ProxyStatusFilter = "all" | "ok" | "failed" | "pending" | "unknown";
+export type ProxySort =
+  | "default"
+  | "latency"
+  | "name"
+  | "name_desc"
+  | "used_by"
+  | "status";
 
 export interface ProxyFilters {
   q: string;
   scheme: ProxySchemeFilter;
   country: string;
   city: string;
+  status: ProxyStatusFilter;
+  sort: ProxySort;
 }
 
 export type SetProxyFilter = <K extends keyof ProxyFilters>(
@@ -20,15 +30,40 @@ const DEFAULTS: ProxyFilters = {
   scheme: "all",
   country: "all",
   city: "all",
+  status: "all",
+  sort: "default",
 };
 
 const SCHEME_VALUES: ProxySchemeFilter[] = ["all", "http", "https", "socks5"];
+const STATUS_VALUES: ProxyStatusFilter[] = [
+  "all",
+  "ok",
+  "failed",
+  "pending",
+  "unknown",
+];
+const SORT_VALUES: ProxySort[] = [
+  "default",
+  "latency",
+  "name",
+  "name_desc",
+  "used_by",
+  "status",
+];
 
 function isScheme(value: string | null): value is ProxySchemeFilter {
   return value !== null && SCHEME_VALUES.includes(value as ProxySchemeFilter);
 }
 
-// URL SearchParams keep q / scheme / country / city across reloads (t074 AC-003).
+function isStatus(value: string | null): value is ProxyStatusFilter {
+  return value !== null && STATUS_VALUES.includes(value as ProxyStatusFilter);
+}
+
+function isSort(value: string | null): value is ProxySort {
+  return value !== null && SORT_VALUES.includes(value as ProxySort);
+}
+
+// URL SearchParams keep q / scheme / country / city / status / sort across reloads.
 // Linked filters (country change also resets city) must be committed in a
 // single setSearchParams call: two calls in one tick both read the same
 // stale location.search and the last one silently drops the first update.
@@ -42,11 +77,15 @@ export function useProxyFilters(): {
 
   const filters = useMemo<ProxyFilters>(() => {
     const scheme = searchParams.get("scheme");
+    const status = searchParams.get("status");
+    const sort = searchParams.get("sort");
     return {
       q: searchParams.get("q") ?? "",
       scheme: isScheme(scheme) ? scheme : "all",
       country: searchParams.get("country") ?? "all",
       city: searchParams.get("city") ?? "all",
+      status: isStatus(status) ? status : "all",
+      sort: isSort(sort) ? sort : "default",
     };
   }, [searchParams]);
 

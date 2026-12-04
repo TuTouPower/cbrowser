@@ -29,6 +29,7 @@ services:
       CBROWSER_ARTIFACTS_VOLUME: ${CBROWSER_PREFIX:-cbrowser-core}-artifacts
       CBROWSER_ENGINE_CACHE_VOLUME: ${CBROWSER_ENGINE_CACHE_VOLUME:-cbrowser-data}
       CBROWSER_RUNTIME_SOCK_ROOT: /run/cbrowser
+      CBROWSER_HOST_TIMEZONE: "${CBROWSER_HOST_TIMEZONE:-}"
     ports:
       - "127.0.0.1:${CBROWSER_HTTPS_PORT:-56661}:8080"
     volumes:

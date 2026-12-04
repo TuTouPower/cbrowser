@@ -1,5 +1,6 @@
 import { useEffect } from "react";
 import {
+  keepPreviousData,
   useMutation,
   useQuery,
   useQueryClient,
@@ -103,7 +104,14 @@ export interface ProfilesCollectionParams {
   proxy_id?: string;
   status?: string;
   platform?: string;
-  sort?: "default" | "manual" | "name" | "recent" | "created";
+  sort?:
+    | "default"
+    | "manual"
+    | "status"
+    | "name"
+    | "name_desc"
+    | "recent"
+    | "created";
   page?: number;
   page_size?: number;
 }
@@ -139,6 +147,7 @@ export function useProfilesCollectionQuery(
   const queryClient = useQueryClient();
   return useQuery({
     queryKey: profileKeys.collection(params),
+    placeholderData: keepPreviousData,
     queryFn: async () => {
       const page = await client.profiles.listCollection(params);
       const cached = queryClient.getQueryData<ProfileCollectionPage>(
@@ -1405,7 +1414,8 @@ export interface ProxiesCollectionParams {
   country_code?: string;
   city?: string;
   scheme?: string;
-  sort?: "default" | "name";
+  status?: "all" | "ok" | "failed" | "pending" | "unknown";
+  sort?: "default" | "latency" | "name" | "name_desc" | "used_by" | "status";
   page?: number;
   page_size?: number;
 }
@@ -1417,6 +1427,7 @@ export function useProxiesCollectionQuery(
 ): UseQueryResult<ProxyCollectionPage, Error> {
   return useQuery({
     queryKey: proxyKeys.collection(params),
+    placeholderData: keepPreviousData,
     queryFn: () => client.proxies.listCollection(params),
   });
 }

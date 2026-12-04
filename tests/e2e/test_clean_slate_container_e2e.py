@@ -152,24 +152,45 @@ class CleanSlateContainerE2ETest(unittest.TestCase):
         if not zygote_image:
             self.skipTest("CBROWSER_ZYGOTE_IMAGE not set")
 
+        direct_rules = EgressRuleSet(
+            proxy_enforced=False,
+            allowed_endpoints=(),
+            allow_loopback_dns=True,
+            default_policy="ACCEPT",
+        )
         rules = EgressRuleSet(
             proxy_enforced=True,
             allowed_endpoints=(("198.51.100.10", 1080),),
             allow_loopback_dns=False,
             default_policy="DROP",
         )
+        direct_script = render_nftables_atomic_ruleset(direct_rules)
         nft_script = render_nftables_atomic_ruleset(rules)
         with tempfile.TemporaryDirectory() as tmp:
             tpath = Path(tmp)
+            (tpath / "direct.nft").write_text(direct_script, encoding="utf-8")
             (tpath / "egress.nft").write_text(nft_script, encoding="utf-8")
+            (tpath / "seed_docker_nat.nft").write_text(
+                "table ip nat {\n  chain DOCKER_OUTPUT {\n  }\n}\n",
+                encoding="utf-8",
+            )
             probe_py = (
                 "import json, socket, subprocess; "
+                "subprocess.run(['nft', '-f', '/mnt/spec/seed_docker_nat.nft'], check=True); "
+                "subprocess.run(['nft', '-f', '/mnt/spec/direct.nft'], check=True); "
+                "subprocess.run(['nft', '-f', '/mnt/spec/direct.nft'], check=True); "
+                "direct_lst = subprocess.run(['nft', 'list', 'ruleset'], capture_output=True, text=True, check=True).stdout; "
                 "subprocess.run(['nft', '-f', '/mnt/spec/egress.nft'], check=True); "
                 "lst = subprocess.run(['nft', 'list', 'ruleset'], capture_output=True, text=True, check=True).stdout; "
                 "blocked = False; "
                 "s = socket.socket(); s.settimeout(1.0); "
                 "\ntry:\n s.connect(('1.1.1.1', 443))\nexcept OSError:\n blocked = True\nfinally:\n s.close()\n"
-                "print(json.dumps({'policy_drop': 'policy drop;' in lst, 'endpoint_present': '198.51.100.10 . 1080' in lst, 'direct_blocked': blocked}))"
+                "print(json.dumps({"
+                "'docker_nat_preserved': 'chain DOCKER_OUTPUT' in direct_lst and 'chain DOCKER_OUTPUT' in lst, "
+                "'direct_dns_rule': '127.0.0.11' in direct_lst, "
+                "'policy_drop': 'policy drop;' in lst, "
+                "'endpoint_present': '198.51.100.10 . 1080' in lst, "
+                "'direct_blocked': blocked}))"
             )
             proc = subprocess.run(
                 [
@@ -194,6 +215,8 @@ class CleanSlateContainerE2ETest(unittest.TestCase):
                 timeout=20,
             )
             res = json.loads(proc.stdout.strip().splitlines()[-1])
+            self.assertTrue(res["docker_nat_preserved"])
+            self.assertTrue(res["direct_dns_rule"])
             self.assertTrue(res["policy_drop"])
             self.assertTrue(res["endpoint_present"])
             self.assertTrue(res["direct_blocked"])
