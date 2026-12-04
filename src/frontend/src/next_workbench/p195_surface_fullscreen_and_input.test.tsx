@@ -105,7 +105,7 @@ describe("p195 NativeSurfaceCanvas fullscreen scaling, letterbox coords, and X11
       { action: "input", kind: "key_up", code: "KeyA", key: "a" },
     ]);
 
-    // CJK IME compositionEnd still dispatches text_commit & Process key is ignored
+    // CJK IME compositionEnd still dispatches text_commit & Process/229 keys are ignored
     sock.sent = [];
     const imeInput = surfaceRoot.querySelector("textarea")!;
     expect(imeInput).not.toBeNull();
@@ -114,11 +114,30 @@ describe("p195 NativeSurfaceCanvas fullscreen scaling, letterbox coords, and X11
     sock.sent = [];
     fireEvent.keyDown(imeInput, { code: "KeyZ", key: "Process" });
     fireEvent.keyUp(imeInput, { code: "KeyZ", key: "Process" });
+    // macOS Chrome IME first key fires key='d' with keyCode=229 before compositionStart
+    fireEvent.keyDown(imeInput, { code: "KeyD", key: "d", keyCode: 229, which: 229 });
+    fireEvent.keyUp(imeInput, { code: "KeyD", key: "d", keyCode: 229, which: 229 });
     expect(sock.sent).toEqual([]);
-    fireEvent.compositionEnd(imeInput, { data: "你好" });
+    // If a key was held when compositionStart fires, it MUST be released immediately (never stuck repeating)
+    fireEvent.keyDown(imeInput, { code: "KeyD", key: "d" });
+    fireEvent.compositionStart(imeInput);
+    fireEvent.compositionEnd(imeInput, { data: "抖音" });
     expect(sock.sent).toEqual([
-      { action: "input", kind: "text_commit", text: "你好" },
+      { action: "input", kind: "key_down", code: "KeyD", key: "d" },
+      { action: "input", kind: "key_up", code: "KeyD" },
+      { action: "input", kind: "text_commit", text: "抖音" },
     ]);
     expect(imeInput.value).toBe("");
+    // macOS Meta release releases any held letter key (Cmd+A/Cmd+V swallow letter keyup)
+    sock.sent = [];
+    fireEvent.keyDown(imeInput, { code: "MetaLeft", key: "Meta", metaKey: true });
+    fireEvent.keyDown(imeInput, { code: "KeyA", key: "a", metaKey: true });
+    fireEvent.keyUp(imeInput, { code: "MetaLeft", key: "Meta" });
+    expect(sock.sent).toEqual([
+      { action: "input", kind: "key_down", code: "MetaLeft", key: "Meta" },
+      { action: "input", kind: "key_down", code: "KeyA", key: "a" },
+      { action: "input", kind: "key_up", code: "MetaLeft", key: "Meta" },
+      { action: "input", kind: "key_up", code: "KeyA" },
+    ]);
   });
 });

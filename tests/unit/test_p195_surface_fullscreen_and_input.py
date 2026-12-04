@@ -374,7 +374,11 @@ class P195SurfaceFullscreenAndInputTest(unittest.TestCase):
                 cdp_calls.append((method, params))
                 return True
 
+            async def _page_focused() -> bool:
+                return True
+
             daemon._dispatch_cdp_input = _fake_cdp  # type: ignore[method-assign]
+            daemon._cdp_page_has_focus = _page_focused  # type: ignore[method-assign]
 
             srv_sock, cli_sock = socket.socketpair(socket.AF_UNIX, socket.SOCK_STREAM)
             srv_reader, srv_writer = await asyncio.open_unix_connection(sock=srv_sock)
@@ -440,3 +444,63 @@ class P195SurfaceFullscreenAndInputTest(unittest.TestCase):
         self.assertFalse((udir / "SingletonCookie").is_symlink())
         self.assertFalse((udir / "SingletonSocket").is_symlink())
         self.assertTrue((udir / "Local State").is_file())
+
+    def test_text_commit_routes_to_x11_clipboard_paste_when_omnibox_focused(self) -> None:
+        import socket
+
+        class _PasteRecordingInjector(_RecordingInputInjector):
+            def __init__(self) -> None:
+                super().__init__()
+                self.pasted: list[str] = []
+
+            def paste_utf8_text(self, text: str) -> bool:
+                self.pasted.append(text)
+                return True
+
+        async def _run() -> None:
+            daemon = GuestSandboxDaemon(width=64, height=64, control_sock=None)
+            daemon.reader = _StubFramebufferReader(64, 64)  # type: ignore[assignment]
+            injector = _PasteRecordingInjector()
+            daemon.input_injector = injector  # type: ignore[attr-defined]
+            daemon._cdp_port = 9222
+
+            async def _omnibox_focused() -> bool:
+                return False
+
+            daemon._cdp_page_has_focus = _omnibox_focused  # type: ignore[method-assign]
+
+            srv_sock, cli_sock = socket.socketpair(socket.AF_UNIX, socket.SOCK_STREAM)
+            srv_reader, srv_writer = await asyncio.open_unix_connection(sock=srv_sock)
+            cli_reader, cli_writer = await asyncio.open_unix_connection(sock=cli_sock)
+            srv_task = asyncio.create_task(daemon._handle_client(srv_reader, srv_writer))
+
+            from cbrowser.next_core.guest_daemon import KIND_JSON, read_uds_frame, write_uds_frame
+
+            try:
+                self.assertIsNotNone(await read_uds_frame(cli_reader))
+                await write_uds_frame(
+                    cli_writer,
+                    KIND_JSON,
+                    json.dumps({"req_id": 1, "action": "input", "kind": "ime_preedit", "text": "douyin"}).encode(),
+                )
+                r1 = await read_uds_frame(cli_reader)
+                assert r1 is not None
+                self.assertEqual(json.loads(r1[1].decode())["driver"], "ime_preedit_noop")
+
+                await write_uds_frame(
+                    cli_writer,
+                    KIND_JSON,
+                    json.dumps({"req_id": 2, "action": "input", "kind": "text_commit", "text": "抖音"}).encode(),
+                )
+                r2 = await read_uds_frame(cli_reader)
+                assert r2 is not None
+                b2 = json.loads(r2[1].decode())
+                self.assertEqual(b2["driver"], "x11_clipboard_paste")
+                self.assertTrue(b2["dispatched"])
+                self.assertEqual(injector.pasted, ["抖音"])
+            finally:
+                daemon._stop_event.set()
+                cli_writer.close()
+                srv_task.cancel()
+
+        asyncio.run(_run())

@@ -286,6 +286,8 @@ export function NativeSurfaceCanvas({
   statusCbRef.current = onConnectionStateChange;
   const heldKeysRef = useRef<Set<string>>(new Set());
   const heldButtonsRef = useRef<Set<string>>(new Set());
+  const isComposingRef = useRef<boolean>(false);
+  const hadPreeditRef = useRef<boolean>(false);
   const [liveDims, setLiveDims] = useState<{ width: number; height: number } | null>(null);
 
   useEffect(() => {
@@ -411,16 +413,22 @@ export function NativeSurfaceCanvas({
     emitWire({ action: "audio_control", enabled: !audioMuted });
   }, [audioMuted]);
 
-  const releaseHeldInputs = (): void => {
-    const hadHeld = heldKeysRef.current.size > 0 || heldButtonsRef.current.size > 0;
+  const releaseHeldKeysOnly = (): void => {
     for (const code of Array.from(heldKeysRef.current).sort()) {
       emitWire({ action: "input", kind: "key_up", code });
     }
     heldKeysRef.current.clear();
+  };
+
+  const releaseHeldInputs = (): void => {
+    const hadHeld = heldKeysRef.current.size > 0 || heldButtonsRef.current.size > 0;
+    releaseHeldKeysOnly();
     for (const btn of Array.from(heldButtonsRef.current).sort()) {
       emitWire({ action: "input", kind: "pointer_up", code: btn });
     }
     heldButtonsRef.current.clear();
+    isComposingRef.current = false;
+    hadPreeditRef.current = false;
     if (hadHeld) {
       emitWire({ action: "blur" });
     }
@@ -460,42 +468,71 @@ export function NativeSurfaceCanvas({
     );
   };
 
+  const isImeKeyEvent = (ev: KeyboardEvent<HTMLDivElement>): boolean =>
+    isComposingRef.current ||
+    ev.nativeEvent.isComposing ||
+    ev.key === "Process" ||
+    ev.keyCode === 229 ||
+    ev.which === 229;
+
   const handleKeyDown = (ev: KeyboardEvent<HTMLDivElement>): void => {
     playerRef.current?.resumeOnGesture();
-    if (!focused || ev.nativeEvent.isComposing || ev.key === "Process") {
+    if (!focused || isImeKeyEvent(ev)) {
       return;
     }
     const isClipboardCombo = (ev.metaKey || ev.ctrlKey) && (ev.code === "KeyV" || ev.code === "KeyC");
     if (!isClipboardCombo && PREVENT_HOST_DEFAULT_CODES.has(ev.code)) {
       ev.preventDefault();
     }
+    if (ev.repeat && heldKeysRef.current.has(ev.code)) {
+      return;
+    }
     heldKeysRef.current.add(ev.code);
     emitWire({ action: "input", kind: "key_down", code: ev.code, key: ev.key });
   };
 
   const handleKeyUp = (ev: KeyboardEvent<HTMLDivElement>): void => {
-    if (!focused || ev.nativeEvent.isComposing || ev.key === "Process") {
-      return;
+    const wasHeld = heldKeysRef.current.delete(ev.code);
+    if (wasHeld) {
+      emitWire({ action: "input", kind: "key_up", code: ev.code, key: ev.key });
     }
-    heldKeysRef.current.delete(ev.code);
-    emitWire({ action: "input", kind: "key_up", code: ev.code, key: ev.key });
+    // macOS swallows keyup for letter keys pressed with Meta (Cmd); release any remaining held keys.
+    if (ev.code === "MetaLeft" || ev.code === "MetaRight") {
+      releaseHeldKeysOnly();
+    }
+  };
+
+  const handleCompositionStart = (): void => {
+    isComposingRef.current = true;
+    // Immediately release any key held before IME engaged so X11 cannot auto-repeat it.
+    releaseHeldKeysOnly();
   };
 
   const handleCompositionUpdate = (ev: CompositionEvent<HTMLDivElement>): void => {
+    isComposingRef.current = true;
     if (!focused || !ev.data) {
       return;
     }
+    hadPreeditRef.current = true;
     emitWire({ action: "input", kind: "ime_preedit", text: ev.data });
   };
 
   const handleCompositionEnd = (ev: CompositionEvent<HTMLDivElement>): void => {
+    isComposingRef.current = false;
     if (imeInputRef.current) {
       imeInputRef.current.value = "";
     }
-    if (!focused || !ev.data) {
+    if (!focused) {
+      hadPreeditRef.current = false;
       return;
     }
-    emitWire({ action: "input", kind: "text_commit", text: ev.data });
+    if (ev.data) {
+      hadPreeditRef.current = false;
+      emitWire({ action: "input", kind: "text_commit", text: ev.data });
+    } else if (hadPreeditRef.current) {
+      hadPreeditRef.current = false;
+      emitWire({ action: "input", kind: "ime_preedit", text: "" });
+    }
   };
 
   const handlePaste = (ev: ClipboardEvent<HTMLDivElement>): void => {
@@ -574,6 +611,7 @@ export function NativeSurfaceCanvas({
       }}
       onKeyDown={handleKeyDown}
       onKeyUp={handleKeyUp}
+      onCompositionStart={handleCompositionStart}
       onCompositionUpdate={handleCompositionUpdate}
       onCompositionEnd={handleCompositionEnd}
       onPaste={handlePaste}

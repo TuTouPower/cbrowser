@@ -26,6 +26,7 @@ import signal
 import struct
 import subprocess
 import sys
+import threading
 import time
 import urllib.request
 import zlib
@@ -280,6 +281,44 @@ class X11FramebufferReader:
             self._dpy = None
 
 
+class _XSelectionRequestEvent(ctypes.Structure):
+    _fields_ = [
+        ("type", ctypes.c_int),
+        ("serial", ctypes.c_ulong),
+        ("send_event", ctypes.c_int),
+        ("display", ctypes.c_void_p),
+        ("owner", ctypes.c_ulong),
+        ("requestor", ctypes.c_ulong),
+        ("selection", ctypes.c_ulong),
+        ("target", ctypes.c_ulong),
+        ("property", ctypes.c_ulong),
+        ("time", ctypes.c_ulong),
+    ]
+
+
+class _XSelectionEvent(ctypes.Structure):
+    _fields_ = [
+        ("type", ctypes.c_int),
+        ("serial", ctypes.c_ulong),
+        ("send_event", ctypes.c_int),
+        ("display", ctypes.c_void_p),
+        ("requestor", ctypes.c_ulong),
+        ("selection", ctypes.c_ulong),
+        ("target", ctypes.c_ulong),
+        ("property", ctypes.c_ulong),
+        ("time", ctypes.c_ulong),
+    ]
+
+
+class _XEvent(ctypes.Union):
+    _fields_ = [
+        ("type", ctypes.c_int),
+        ("xselectionrequest", _XSelectionRequestEvent),
+        ("xselection", _XSelectionEvent),
+        ("pad", ctypes.c_long * 24),
+    ]
+
+
 class X11InputInjector:
     """Real desktop-level X11 XTest pointer, wheel, keyboard & Unicode KeySym injector (`libXtst`)."""
 
@@ -298,6 +337,49 @@ class X11InputInjector:
         self._x11.XOpenDisplay.restype = ctypes.c_void_p
         self._x11.XCloseDisplay.argtypes = [ctypes.c_void_p]
         self._x11.XCloseDisplay.restype = ctypes.c_int
+        self._x11.XDefaultRootWindow.argtypes = [ctypes.c_void_p]
+        self._x11.XDefaultRootWindow.restype = ctypes.c_ulong
+        self._x11.XCreateSimpleWindow.argtypes = [
+            ctypes.c_void_p,
+            ctypes.c_ulong,
+            ctypes.c_int,
+            ctypes.c_int,
+            ctypes.c_uint,
+            ctypes.c_uint,
+            ctypes.c_uint,
+            ctypes.c_ulong,
+            ctypes.c_ulong,
+        ]
+        self._x11.XCreateSimpleWindow.restype = ctypes.c_ulong
+        self._x11.XDestroyWindow.argtypes = [ctypes.c_void_p, ctypes.c_ulong]
+        self._x11.XDestroyWindow.restype = ctypes.c_int
+        self._x11.XInternAtom.argtypes = [ctypes.c_void_p, ctypes.c_char_p, ctypes.c_int]
+        self._x11.XInternAtom.restype = ctypes.c_ulong
+        self._x11.XSetSelectionOwner.argtypes = [ctypes.c_void_p, ctypes.c_ulong, ctypes.c_ulong, ctypes.c_ulong]
+        self._x11.XSetSelectionOwner.restype = ctypes.c_int
+        self._x11.XChangeProperty.argtypes = [
+            ctypes.c_void_p,
+            ctypes.c_ulong,
+            ctypes.c_ulong,
+            ctypes.c_ulong,
+            ctypes.c_int,
+            ctypes.c_int,
+            ctypes.c_void_p,
+            ctypes.c_int,
+        ]
+        self._x11.XChangeProperty.restype = ctypes.c_int
+        self._x11.XSendEvent.argtypes = [
+            ctypes.c_void_p,
+            ctypes.c_ulong,
+            ctypes.c_int,
+            ctypes.c_long,
+            ctypes.POINTER(_XEvent),
+        ]
+        self._x11.XSendEvent.restype = ctypes.c_int
+        self._x11.XPending.argtypes = [ctypes.c_void_p]
+        self._x11.XPending.restype = ctypes.c_int
+        self._x11.XNextEvent.argtypes = [ctypes.c_void_p, ctypes.POINTER(_XEvent)]
+        self._x11.XNextEvent.restype = ctypes.c_int
         self._x11.XFlush.argtypes = [ctypes.c_void_p]
         self._x11.XFlush.restype = ctypes.c_int
         self._x11.XSync.argtypes = [ctypes.c_void_p, ctypes.c_int]
@@ -420,6 +502,80 @@ class X11InputInjector:
                     self._tap_unicode_keysym(uks)
             return True
         return False
+
+    def paste_utf8_text(self, text: str) -> bool:
+        """Deliver arbitrary UTF-8 (CJK/emoji) into any focused X11 widget (Omnibox, dialogs, etc.).
+
+        Temporarily owns the X11 CLIPBOARD selection to answer Chromium's UTF8_STRING
+        request triggered by an XTest Ctrl+V keystroke, with zero external CLI tools.
+        """
+        if not self._dpy or not text:
+            return False
+        sel_dpy = self._x11.XOpenDisplay(self.display_name.encode("ascii"))
+        if not sel_dpy:
+            return False
+        root = self._x11.XDefaultRootWindow(sel_dpy)
+        win = self._x11.XCreateSimpleWindow(sel_dpy, root, 0, 0, 1, 1, 0, 0, 0)
+        atom_clipboard = self._x11.XInternAtom(sel_dpy, b"CLIPBOARD", 0)
+        atom_targets = self._x11.XInternAtom(sel_dpy, b"TARGETS", 0)
+        atom_utf8 = self._x11.XInternAtom(sel_dpy, b"UTF8_STRING", 0)
+        atom_text = self._x11.XInternAtom(sel_dpy, b"TEXT", 0)
+        atom_string = self._x11.XInternAtom(sel_dpy, b"STRING", 0)
+        atom_atom = self._x11.XInternAtom(sel_dpy, b"ATOM", 0)
+        self._x11.XSetSelectionOwner(sel_dpy, atom_clipboard, win, 0)
+        self._x11.XFlush(sel_dpy)
+
+        data = text.encode("utf-8")
+        served = threading.Event()
+        stop = threading.Event()
+
+        def _serve_clipboard() -> None:
+            ev = _XEvent()
+            while not stop.is_set():
+                while self._x11.XPending(sel_dpy) > 0:
+                    self._x11.XNextEvent(sel_dpy, ctypes.byref(ev))
+                    if ev.type == 30:  # SelectionRequest
+                        req = ev.xselectionrequest
+                        resp = _XEvent()
+                        resp.xselection.type = 31  # SelectionNotify
+                        resp.xselection.display = req.display
+                        resp.xselection.requestor = req.requestor
+                        resp.xselection.selection = req.selection
+                        resp.xselection.target = req.target
+                        resp.xselection.time = req.time
+                        prop = req.property if req.property else req.target
+                        if req.target == atom_targets:
+                            arr = (ctypes.c_ulong * 4)(atom_targets, atom_utf8, atom_text, atom_string)
+                            self._x11.XChangeProperty(sel_dpy, req.requestor, prop, atom_atom, 32, 0, arr, 4)
+                            resp.xselection.property = prop
+                        elif req.target in (atom_utf8, atom_text, atom_string):
+                            buf = ctypes.create_string_buffer(data, len(data))
+                            self._x11.XChangeProperty(sel_dpy, req.requestor, prop, req.target, 8, 0, buf, len(data))
+                            resp.xselection.property = prop
+                            served.set()
+                        else:
+                            resp.xselection.property = 0
+                        self._x11.XSendEvent(sel_dpy, req.requestor, 0, 0, ctypes.byref(resp))
+                        self._x11.XFlush(sel_dpy)
+                    elif ev.type == 29:  # SelectionClear
+                        return
+                time.sleep(0.005)
+
+        thread = threading.Thread(target=_serve_clipboard, daemon=True)
+        thread.start()
+        try:
+            self.dispatch("key_down", code="ControlLeft", key="Control")
+            self.dispatch("key_down", code="KeyV", key="v")
+            self.dispatch("key_up", code="KeyV", key="v")
+            self.dispatch("key_up", code="ControlLeft", key="Control")
+            served.wait(timeout=0.5)
+            time.sleep(0.04)
+            return served.is_set()
+        finally:
+            stop.set()
+            thread.join(timeout=0.3)
+            self._x11.XDestroyWindow(sel_dpy, win)
+            self._x11.XCloseDisplay(sel_dpy)
 
     def close(self) -> None:
         if self._dpy:
@@ -741,13 +897,13 @@ class GuestSandboxDaemon:
             **drop_kwargs,
         )
 
-    async def _dispatch_cdp_input(self, method: str, params: dict[str, Any]) -> bool:
+    async def _cdp_call(self, method: str, params: dict[str, Any]) -> dict[str, Any] | None:
         if self._cdp_port is None:
-            return False
+            return None
         try:
             import websockets
         except ImportError:
-            return False
+            return None
 
         try:
             raw = await asyncio.to_thread(
@@ -759,7 +915,7 @@ class GuestSandboxDaemon:
                 None,
             )
             if page is None:
-                return False
+                return None
             target_ws_url = str(page["webSocketDebuggerUrl"])
             if self._cdp_ws is None or self._cdp_ws_url != target_ws_url:
                 if self._cdp_ws is not None:
@@ -781,11 +937,24 @@ class GuestSandboxDaemon:
                 raw_resp = await asyncio.wait_for(self._cdp_ws.recv(), timeout=remaining)
                 resp = json.loads(raw_resp) if isinstance(raw_resp, (str, bytes)) else {}
                 if resp.get("id") == req_id:
-                    return "error" not in resp
+                    return resp
         except Exception:  # noqa: BLE001
             self._cdp_ws = None
             self._cdp_ws_url = None
+            return None
+
+    async def _dispatch_cdp_input(self, method: str, params: dict[str, Any]) -> bool:
+        resp = await self._cdp_call(method, params)
+        return resp is not None and "error" not in resp
+
+    async def _cdp_page_has_focus(self) -> bool:
+        resp = await self._cdp_call(
+            "Runtime.evaluate",
+            {"expression": "document.hasFocus()", "returnByValue": True},
+        )
+        if not resp or "error" in resp:
             return False
+        return bool(resp.get("result", {}).get("result", {}).get("value") is True)
 
     def capture_once_cbsf(self) -> bytes | None:
         if self.reader is None:
@@ -904,47 +1073,72 @@ class GuestSandboxDaemon:
 
                     dispatched = False
                     driver_used = "x11_xtest"
-                    if ev_kind in {"ime_preedit", "text_commit"} and self._cdp_port is not None:
-                        # Chromium 146 Ozone/X11 uses XKB and maps core XChangeKeyboardMapping
-                        # scratch keycodes to '\x00'; route IME/text commits via CDP first.
-                        driver_used = "cdp_ime"
-                        cdp_cmd = translate_structured_input_to_cdp(
-                            ev_kind,
-                            code=ev_code,
-                            key=ev_key,
-                            text=ev_text,
-                            x=ev_x,
-                            y=ev_y,
-                            delta_x=ev_dx,
-                            delta_y=ev_dy,
-                        )
-                        dispatched = await self._dispatch_cdp_input(cdp_cmd.method, cdp_cmd.params)
-                    if not dispatched and self.input_injector is not None and ev_kind != "ime_preedit":
-                        driver_used = "x11_xtest"
-                        dispatched = await asyncio.to_thread(
-                            self.input_injector.dispatch,
-                            ev_kind,
-                            code=ev_code,
-                            key=ev_key,
-                            text=ev_text,
-                            x=ev_x,
-                            y=ev_y,
-                            delta_x=ev_dx,
-                            delta_y=ev_dy,
-                        )
-                    if not dispatched and ev_kind not in {"ime_preedit", "text_commit"}:
-                        driver_used = "cdp_fallback"
-                        cdp_cmd = translate_structured_input_to_cdp(
-                            ev_kind,
-                            code=ev_code,
-                            key=ev_key,
-                            text=ev_text,
-                            x=ev_x,
-                            y=ev_y,
-                            delta_x=ev_dx,
-                            delta_y=ev_dy,
-                        )
-                        dispatched = await self._dispatch_cdp_input(cdp_cmd.method, cdp_cmd.params)
+                    if ev_kind in {"ime_preedit", "text_commit"}:
+                        page_focused = False
+                        if self._cdp_port is not None:
+                            page_focused = await self._cdp_page_has_focus()
+                        if page_focused:
+                            # Web page DOM is focused: inject native Blink IME/text via CDP.
+                            driver_used = "cdp_ime"
+                            cdp_cmd = translate_structured_input_to_cdp(
+                                ev_kind,
+                                code=ev_code,
+                                key=ev_key,
+                                text=ev_text,
+                                x=ev_x,
+                                y=ev_y,
+                                delta_x=ev_dx,
+                                delta_y=ev_dy,
+                            )
+                            dispatched = await self._dispatch_cdp_input(cdp_cmd.method, cdp_cmd.params)
+                        elif ev_kind == "ime_preedit":
+                            # Chrome Omnibox / native UI is focused: host OS IME already renders preedit.
+                            driver_used = "ime_preedit_noop"
+                            dispatched = True
+                        elif self.input_injector is not None and hasattr(self.input_injector, "paste_utf8_text"):
+                            # Chrome Omnibox / Find bar / native X11 UI: deliver UTF-8 via X11 CLIPBOARD + Ctrl+V.
+                            driver_used = "x11_clipboard_paste"
+                            dispatched = await asyncio.to_thread(self.input_injector.paste_utf8_text, ev_text)
+                        elif self.input_injector is not None:
+                            driver_used = "x11_xtest"
+                            dispatched = await asyncio.to_thread(
+                                self.input_injector.dispatch,
+                                ev_kind,
+                                code=ev_code,
+                                key=ev_key,
+                                text=ev_text,
+                                x=ev_x,
+                                y=ev_y,
+                                delta_x=ev_dx,
+                                delta_y=ev_dy,
+                            )
+                    else:
+                        if self.input_injector is not None:
+                            driver_used = "x11_xtest"
+                            dispatched = await asyncio.to_thread(
+                                self.input_injector.dispatch,
+                                ev_kind,
+                                code=ev_code,
+                                key=ev_key,
+                                text=ev_text,
+                                x=ev_x,
+                                y=ev_y,
+                                delta_x=ev_dx,
+                                delta_y=ev_dy,
+                            )
+                        if not dispatched:
+                            driver_used = "cdp_fallback"
+                            cdp_cmd = translate_structured_input_to_cdp(
+                                ev_kind,
+                                code=ev_code,
+                                key=ev_key,
+                                text=ev_text,
+                                x=ev_x,
+                                y=ev_y,
+                                delta_x=ev_dx,
+                                delta_y=ev_dy,
+                            )
+                            dispatched = await self._dispatch_cdp_input(cdp_cmd.method, cdp_cmd.params)
                     await self._send_client_frame(
                         writer,
                         KIND_JSON,
