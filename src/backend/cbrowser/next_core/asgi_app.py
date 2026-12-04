@@ -55,6 +55,29 @@ def _extract_header(headers: list[tuple[bytes, bytes]], name: str) -> str | None
     return None
 
 
+def _is_tls_request(
+    scope: dict[str, object],
+    headers: list[tuple[bytes, bytes]],
+    req_origin: str | None,
+    allowed_origins: frozenset[str],
+) -> bool:
+    forwarded = _extract_header(headers, "x-forwarded-proto")
+    if forwarded:
+        first_hop = forwarded.split(",", 1)[0].strip().lower()
+        if first_hop in ("https", "http"):
+            return first_hop == "https"
+    if req_origin:
+        low = req_origin.strip().lower()
+        if low.startswith("https:"):
+            return True
+        if low.startswith("http:"):
+            return False
+    scheme_val = str(scope.get("scheme") or "").lower()
+    if scheme_val == "https":
+        return True
+    return bool(allowed_origins) and all(o.lower().startswith("https:") for o in allowed_origins)
+
+
 def _resolve_admin_secret(explicit: str | None) -> str:
     if explicit is not None:
         return explicit
@@ -125,7 +148,7 @@ def create_asgi_app(
     else:
         from ..network_config import DEFAULT_HTTPS_PORT
 
-        origin = f"https://127.0.0.1:{DEFAULT_HTTPS_PORT}"
+        origin = f"http://127.0.0.1:{DEFAULT_HTTPS_PORT},http://localhost:{DEFAULT_HTTPS_PORT}"
     allowed_origins = frozenset(o.strip() for o in origin.split(",") if o.strip())
     env_geoip = os.environ.get("CBROWSER_GEOIP_DB")
     resolved_geoip = geoip_db_path or (Path(env_geoip) if env_geoip else None)
@@ -876,7 +899,7 @@ def create_asgi_app(
             )
 
         extra_headers: list[tuple[bytes, bytes]] = []
-        secure_attr = "; Secure" if origin.startswith("https://") else ""
+        secure_attr = "; Secure" if _is_tls_request(scope, headers, req_origin, allowed_origins) else ""
         if path == "/api/v1/auth/login" and status == 200:
             s_tok = payload["session_token"]
             c_tok = payload["csrf_token"]

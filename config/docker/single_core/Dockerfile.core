@@ -26,6 +26,6 @@ COPY src/backend/cbrowser /app/src/backend/cbrowser
 COPY src/frontend/dist /app/static
 
 USER 1000:1000
-EXPOSE 8443
+EXPOSE 8080
 
-ENTRYPOINT ["python3", "-m", "cbrowser.next_core.cli", "serve", "--host", "0.0.0.0", "--port", "8443", "--data-root", "/data", "--admin-password-file", "/run/secrets/admin_password", "--tls-dir", "/data/state/tls", "--static-dir", "/app/static"]
+ENTRYPOINT ["python3", "-m", "cbrowser.next_core.cli", "serve", "--host", "0.0.0.0", "--port", "8080", "--data-root", "/data", "--admin-password-file", "/run/secrets/admin_password", "--static-dir", "/app/static"]

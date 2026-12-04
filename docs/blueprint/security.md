@@ -167,3 +167,8 @@
 - **扩展档案与 ID 校验边界**：`cbrowser/extensions/manifest.py` 拒绝路径穿越（绝对路径、`..`、`\`、`:`）、档案内部符号链接、超大解压体积与超限文件数，校验 `manifest.json` 合法性并解析唯一可信签发公钥（CRX3 按 `SignedHeaderData.crx_id` 选定证明并回写 `manifest.json["key"]`）；无确定扩展 ID 的无 `key` `.zip` 直接 422 拒绝。
 - **挂载、停机与隔离边界**：Supervisor 仅在 `allow_extensions=True` 且绑定非空资产时以 subpath `:ro` 挂载 `/run/cbrowser/extensions/{asset_id}`，Stream 容器与关闭/自由态 Profile 零挂载，Browser 启动前校验清单摘要；扩展存储保留在所属 Profile 隔离 `user_data_dir`，两 Profile 之间扩展状态、存储与本地 Vault 缓存完全隔离。
 - **扩展出站与 Bitwarden Passkey 代理防泄露**：容器内包括 Bitwarden MV3 扩展同步（Vaultwarden）与 HTTPS WebAuthn Passkey 在内的全部出站流量仍受 CloakBrowser `proxy=` + Policy Agent 双栈 `OUTPUT -j DROP` 约束，除受管代理端点外直连宿主或公网均被内核阻断，零直连旁路；开启扩展时的浏览器指纹暴露风险与密码管理器本地缓存隔离由表单显式警示。
+
+## 单核 HTTP 默认部署与动态会话传输 / 剪贴板边界（t126）
+
+- 单核架构（`next_core`）采用同源 WebSocket（`CBSF/CBAU`）传输远程画面与音频，默认以明文 HTTP 部署（默认允许本机回环 `http://127.0.0.1:56661` 与 `http://localhost:56661`，亦支持显式配置局域网 HTTP 或反代 HTTPS 允许源），保留 `--tls-dir` 可选内置 TLS。
+- 登录与登出下发的认证会话及防跨站 Cookie 按当前请求实际协议（`X-Forwarded-Proto`、请求 `Origin` / `Referer` 或 ASGI `scheme`）动态设置安全传输标记；前端一键复制严格绑定 `window.isSecureContext` 与 `navigator.clipboard.writeText` 能力，在局域网明文 HTTP 下自动静默关闭复制交互且不弹出任何警告干扰。

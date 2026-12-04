@@ -1,7 +1,7 @@
 ---
 slug: access_control
 status: active
-tasks: [t120, baseline]
+tasks: [t126, t120, baseline]
 ---
 # 需求规范：访问控制与自动化凭证
 
@@ -79,3 +79,9 @@ tasks: [t120, baseline]
 - 默认会话有效期为 30 天（`2592000` 秒），支持通过启动参数 `--session-ttl-seconds` 或环境变量 `CBROWSER_SESSION_TTL_SECONDS` 显式覆盖（非整数或 `<= 0` 启动期立即失败拒绝）；登录成功同步为会话与防跨站 Cookie 下发一致的 `Max-Age`，保持 `Path=/`、`SameSite=Strict`、会话专属 `HttpOnly` 及 HTTPS 入口下的 `Secure`。
 - 登出立即从持久化存储永久移除对应会话并返回 `Max-Age=0` 清除双 Cookie，重启后不会复活，且不影响其他独立已登录会话；登录、校验与启动加载路径自动清理到期会话记录。
 - 全链路鉴权（HTTP 读写、`/api/v1/events` SSE、Preview/Artifacts/Extensions 及 `/stream/` WebSocket）统一收口至 `SingleCoreControlHub.verify_session` 单一入口，消除裸内存会话字典访问；会话存储与 `state_checkpoint.json` / `state_wal.jsonl` 及业务恢复点（Restore Point）严格物理隔离。
+
+## 单核默认 HTTP 部署、动态安全会话标记与前端剪贴板能力开关（t126）
+
+- 单核控制枢纽（`next_core`）及容器编排（`Dockerfile.core`、`compose.clean_slate.yaml`、`cli.py serve`）默认采用明文 HTTP 监听，默认允许来源为本机回环 HTTP（`http://127.0.0.1:56661` 与 `http://localhost:56661`），未显式传入 `--tls-dir` 时不生成或要求自签名证书；传入 `--tls-dir` 或经外层反向代理接入时完整支持 HTTPS。
+- 登录与登出接口下发会话及防跨站 Cookie 时，按当前请求真实来源协议动态决定是否附带安全传输标记（优先读取反代 `X-Forwarded-Proto`，其次读取请求 `Origin` / `Referer` 协议，最后回退 ASGI `scope["scheme"]`）：HTTPS 请求附带 `Secure`，本机或局域网明文 HTTP 请求不附带，即使多源配置同时含 HTTPS 与 HTTP 亦互不干扰。
+- 前端所有「一键复制」入口（`SessionDetailsPanel` 参数值点击复制、`ProfileAutomationTab` 端点复制等）统一以浏览器安全上下文且系统剪贴板写入接口可用（`isSecureContext && navigator.clipboard.writeText`）为唯一开关：本机回环 HTTP 与 HTTPS 下完整开启；局域网明文 HTTP 等非安全上下文下直接静默关闭复制交互、隐藏复制按钮与可点击态提示，且不展示任何剪贴板权限或非安全上下文警告条。

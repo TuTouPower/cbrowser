@@ -71,4 +71,23 @@ describe("ClipboardPermissionHint", () => {
     expect(spies.read).not.toHaveBeenCalled();
     expect(spies.write).not.toHaveBeenCalled();
   });
+
+  it("stays completely silent in non-secure LAN HTTP context even if permissions report denied (t126 AC-004)", async () => {
+    Object.defineProperty(window, "isSecureContext", {
+      configurable: true,
+      value: false,
+    });
+    stubPermissions("denied");
+    render(
+      <I18nProvider>
+        <ClipboardPermissionHint />
+      </I18nProvider>,
+    );
+    await new Promise((r) => setTimeout(r, 20));
+    expect(screen.queryByTestId("sess-clipboard-hint")).toBeNull();
+    Object.defineProperty(window, "isSecureContext", {
+      configurable: true,
+      value: true,
+    });
+  });
 });

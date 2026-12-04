@@ -305,4 +305,7 @@ API 通过 `ExtensionCatalogService`（`services/extension_catalog.py`）与中�
 ## 单核管理员会话独立持久化与统一鉴权收口（t120）
 
 - **独立原子持久化与零明文落盘**：单核控制面由 `next_core/session_store.py`（`AdminSessionStore`）在 `<data_root>/auth/admin_sessions.json` 以 `0o600` 权限原子维护管理员登录态，仅保存单向 SHA-256 摘要、配对防跨站令牌与时间戳，物理隔离于业务状态图（`state/`）与恢复点快照（`storage/snapshots/`），回滚恢复点不中断现役会话、亦不复活已撤销或过期会话。
+
 - **默认 30 天 TTL 与全入口单点校验**：默认有效期 `2592000` 秒（支持 `--session-ttl-seconds` / `CBROWSER_SESSION_TTL_SECONDS` 覆盖，非法值启动即拒绝），登录 Cookie 同步携带 `Max-Age`；HTTP 读写、SSE `/api/v1/events`、二进制资源路由与 `/stream/` WebSocket 全部经 `SingleCoreControlHub.verify_session` 单点校验并自动回收过期会话。
+
+- **单核默认 HTTP 监听（t126）**：`cbrowser-core` 默认在容器内 `8080` 端口提供明文 HTTP 服务（宿主默认映射 `127.0.0.1:56661`），支持可选 `--tls-dir` 或外层反向代理 HTTPS。

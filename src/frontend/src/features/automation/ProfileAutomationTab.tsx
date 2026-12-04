@@ -3,6 +3,7 @@ import { Check, Copy, Cpu } from 'lucide-react';
 import { useI18n } from '../../i18n';
 import { environmentStatusDescriptor } from '../../shared/presentation';
 import { useApiClient } from '../../shared/api/client_context';
+import { canWriteClipboard } from '../../shared/clipboard';
 import {
   Banner,
   Button,
@@ -33,8 +34,10 @@ export function ProfileAutomationTab({ profileId }: { profileId: string }) {
     ? absoluteWebSocketUrl(automation.data.cdp_ws_path)
     : '';
 
+  const copySupported = canWriteClipboard();
+
   const copyEndpoint = async () => {
-    if (!endpoint) return;
+    if (!endpoint || !canWriteClipboard()) return;
     try {
       await navigator.clipboard.writeText(endpoint);
       setCopied(true);
@@ -88,20 +91,22 @@ export function ProfileAutomationTab({ profileId }: { profileId: string }) {
               >
                 {endpoint}
               </code>
-              <Button
-                data-testid="automation-copy"
-                variant="secondary"
-                size="sm"
-                aria-label={t('copyEndpoint')}
-                onClick={() => void copyEndpoint()}
-              >
-                {copied ? (
-                  <Check aria-hidden="true" className="size-(--component-icon-sm-size)" />
-                ) : (
-                  <Copy aria-hidden="true" className="size-(--component-icon-sm-size)" />
-                )}
-                {copied ? t('copied') : t('copy')}
-              </Button>
+              {copySupported ? (
+                <Button
+                  data-testid="automation-copy"
+                  variant="secondary"
+                  size="sm"
+                  aria-label={t('copyEndpoint')}
+                  onClick={() => void copyEndpoint()}
+                >
+                  {copied ? (
+                    <Check aria-hidden="true" className="size-(--component-icon-sm-size)" />
+                  ) : (
+                    <Copy aria-hidden="true" className="size-(--component-icon-sm-size)" />
+                  )}
+                  {copied ? t('copied') : t('copy')}
+                </Button>
+              ) : null}
             </div>
             <p className="mt-sm font-ui text-body-sm text-on-surface-muted">
               {t('automationTokenHeader', {

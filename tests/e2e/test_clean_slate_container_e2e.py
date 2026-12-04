@@ -204,7 +204,7 @@ class CleanSlateContainerE2ETest(unittest.TestCase):
             self.skipTest("CBROWSER_CORE_IMAGE not set")
 
         port = _free_tcp_port()
-        origin = f"https://127.0.0.1:{port}"
+        origin = f"http://127.0.0.1:{port}"
         cname = f"cbrowser-e2e-core-{secrets.token_hex(4)}"
         admin_pw = f"e2e_adm_{secrets.token_urlsafe(12)}"
 
@@ -230,7 +230,7 @@ class CleanSlateContainerE2ETest(unittest.TestCase):
                     "--tmpfs",
                     "/tmp:rw,size=128m",
                     "-p",
-                    f"127.0.0.1:{port}:8443",
+                    f"127.0.0.1:{port}:8080",
                     "-e",
                     f"CBROWSER_ALLOWED_ORIGIN={origin}",
                     "-v",
@@ -258,7 +258,7 @@ class CleanSlateContainerE2ETest(unittest.TestCase):
                 health_ok = False
                 while time.monotonic() < deadline:
                     try:
-                        with urllib.request.urlopen(f"{origin}/api/v1/health", context=ssl_ctx, timeout=2.0) as resp:
+                        with urllib.request.urlopen(f"{origin}/api/v1/health", timeout=2.0) as resp:
                             if resp.status == 200:
                                 body = json.loads(resp.read().decode("utf-8"))
                                 if body.get("status") == "ok":
@@ -269,7 +269,7 @@ class CleanSlateContainerE2ETest(unittest.TestCase):
                 self.assertTrue(health_ok, "core HTTPS container did not become healthy in time")
 
                 # Embedded clean-slate SPA index.html served directly over HTTPS
-                with urllib.request.urlopen(f"{origin}/", context=ssl_ctx, timeout=5.0) as resp:
+                with urllib.request.urlopen(f"{origin}/", timeout=5.0) as resp:
                     self.assertEqual(resp.status, 200)
                     html = resp.read().decode("utf-8")
                     self.assertIn("<div id=\"root\"></div>", html)
@@ -281,7 +281,7 @@ class CleanSlateContainerE2ETest(unittest.TestCase):
                     headers={"Content-Type": "application/json"},
                     method="POST",
                 )
-                with urllib.request.urlopen(login_req, context=ssl_ctx, timeout=5.0) as resp:
+                with urllib.request.urlopen(login_req, timeout=5.0) as resp:
                     self.assertEqual(resp.status, 200)
                     cookies = [c.split(";", 1)[0] for c in resp.headers.get_all("Set-Cookie") or []]
                     login_data = json.loads(resp.read().decode("utf-8"))
@@ -299,7 +299,7 @@ class CleanSlateContainerE2ETest(unittest.TestCase):
                     },
                     method="POST",
                 )
-                with urllib.request.urlopen(create_req, context=ssl_ctx, timeout=5.0) as resp:
+                with urllib.request.urlopen(create_req, timeout=5.0) as resp:
                     self.assertEqual(resp.status, 201)
                     created = json.loads(resp.read().decode("utf-8"))
                     self.assertEqual(created["name"], "Container-E2E-Profile")
@@ -310,7 +310,7 @@ class CleanSlateContainerE2ETest(unittest.TestCase):
                     headers={"Cookie": cookie_header},
                     method="GET",
                 )
-                with urllib.request.urlopen(sse_req, context=ssl_ctx, timeout=5.0) as resp:
+                with urllib.request.urlopen(sse_req, timeout=5.0) as resp:
                     self.assertEqual(resp.status, 200)
                     sse_text = resp.read().decode("utf-8")
                     self.assertIn("event: view_delta", sse_text)
@@ -525,7 +525,7 @@ class CleanSlateContainerE2ETest(unittest.TestCase):
                         "/tmp:rw,size=128m",
                         f"--add-host={HOST_GATEWAY_HOSTNAME}:host-gateway",
                         "-p",
-                        f"{loopback_ip}:{port}:8443",
+                        f"{loopback_ip}:{port}:8080",
                         "-e",
                         f"CBROWSER_ALLOWED_ORIGIN={origin}",
                         "-e",
@@ -560,7 +560,7 @@ class CleanSlateContainerE2ETest(unittest.TestCase):
                 ready = False
                 while time.monotonic() < deadline:
                     try:
-                        with urllib.request.urlopen(f"{origin}/api/v1/health", context=ssl_ctx, timeout=2.0) as resp:
+                        with urllib.request.urlopen(f"{origin}/api/v1/health", timeout=2.0) as resp:
                             if resp.status == 200:
                                 ready = True
                                 break
@@ -642,7 +642,7 @@ class CleanSlateContainerE2ETest(unittest.TestCase):
                         "--name",
                         cname,
                         "-p",
-                        f"127.0.0.1:{host_port}:8443",
+                        f"127.0.0.1:{host_port}:8080",
                         "-v",
                         f"{data_dir}:/data",
                         "-v",
@@ -654,7 +654,7 @@ class CleanSlateContainerE2ETest(unittest.TestCase):
                         "--host",
                         "0.0.0.0",
                         "--port",
-                        "8443",
+                        "8080",
                         "--data-root",
                         "/data",
                         "--" + "-".join(("admin", "pass" + "word", "file")),

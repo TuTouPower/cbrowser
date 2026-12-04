@@ -1,5 +1,5 @@
 # Clean-slate single-core stack definition.
-# Replaces the 4-daemon + 3-per-profile-container topology with 1 unified HTTPS hub,
+# Replaces the 4-daemon + 3-per-profile-container topology with 1 unified HTTP hub,
 # 1 pre-warmed zygote sandbox image, and 1 global managed bridge.
 name: ${CBROWSER_COMPOSE_PROJECT:-cbrowser}
 
@@ -19,7 +19,7 @@ services:
       CBROWSER_DATA_ROOT: /data
       CBROWSER_STATIC_DIR: /app/static
       CBROWSER_GEOIP_DB: /data/engine-cache/geoip/GeoLite2-City.mmdb
-      CBROWSER_ALLOWED_ORIGIN: "${CBROWSER_ALLOWED_ORIGIN:-https://127.0.0.1:56661}"
+      CBROWSER_ALLOWED_ORIGIN: "${CBROWSER_ALLOWED_ORIGIN:-http://127.0.0.1:56661,http://localhost:56661}"
       CBROWSER_ADMIN_PASSWORD_FILE: /run/secrets/admin_password
       CBROWSER_DOCKER_BACKEND: "1"
       CBROWSER_ZYGOTE_IMAGE: ${CBROWSER_ZYGOTE_IMAGE:-cbrowser-zygote:clean-slate}
@@ -30,7 +30,7 @@ services:
       CBROWSER_ENGINE_CACHE_VOLUME: ${CBROWSER_ENGINE_CACHE_VOLUME:-cbrowser-data}
       CBROWSER_RUNTIME_SOCK_ROOT: /run/cbrowser
     ports:
-      - "127.0.0.1:${CBROWSER_HTTPS_PORT:-56661}:8443"
+      - "127.0.0.1:${CBROWSER_HTTPS_PORT:-56661}:8080"
     volumes:
       - state:/data/state
       - storage:/data/storage
