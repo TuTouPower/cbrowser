@@ -89,10 +89,14 @@ def create_asgi_app(
     transport_fetch: TransportFetcher | None = None,
     geo_resolve: GeoResolver | None = None,
     supervisor_tick_sec: float = 5.0,
+    container_mode: bool | None = None,
+    hub_phrase: str | None = None,
 ) -> Any:
     """Construct the unified single-core ASGI 3.0 application."""
     root = data_root or Path(os.environ.get("CBROWSER_DATA_ROOT", "/data"))
-    secret = _resolve_admin_secret(admin_credential)
+    resolved_phrase = _resolve_admin_secret(
+        admin_credential if admin_credential is not None else hub_phrase
+    )
     if allowed_origin:
         origin = allowed_origin
     elif os.environ.get("CBROWSER_ALLOWED_ORIGIN"):
@@ -114,7 +118,13 @@ def create_asgi_app(
     store = AuthoritativeStateStore(root / "state")
     snapshots = CowSnapshotStore(root / "storage")
     vault = SealedAssetVault(root / "vault")
-    coordinator = ZygoteSandboxCoordinator(store, snapshots, vault, backend=sandbox_backend)
+    coordinator = ZygoteSandboxCoordinator(
+        store,
+        snapshots,
+        vault,
+        backend=sandbox_backend,
+        container_mode=container_mode,
+    )
     artifacts = ProfileArtifactCatalog(root / "artifacts")
     extensions = ManagedExtensionCatalog(root / "vault" / "extensions", vault)
     automation = AutomationController(coordinator, store=store, allowed_origins=allowed_origins)
@@ -125,7 +135,7 @@ def create_asgi_app(
         snapshots=snapshots,
         vault=vault,
         coordinator=coordinator,
-        admin_password=secret,
+        admin_password=resolved_phrase,
         allowed_origin=origin,
         geoip_db_path=resolved_geoip,
         transport_fetch=transport_fetch,

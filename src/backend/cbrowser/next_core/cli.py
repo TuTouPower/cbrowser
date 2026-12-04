@@ -132,6 +132,15 @@ def main(argv: list[str] | None = None) -> int:
             geoip_db_path=args.geoip_db,
             static_dir=args.static_dir,
             sandbox_backend=backend,
+            container_mode=(
+                True
+                if (
+                    backend is not None
+                    or os.environ.get("CBROWSER_CONTAINER_MODE", "").strip().lower() in {"1", "true", "yes"}
+                    or Path("/.dockerenv").exists()
+                )
+                else None
+            ),
         )
         run_kwargs: dict[str, object] = {"host": args.host, "port": args.port}
         if not args.insecure_http:

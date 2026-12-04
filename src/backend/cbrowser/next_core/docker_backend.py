@@ -27,6 +27,7 @@ from .linux_sandbox_driver import (
     render_nftables_atomic_ruleset,
     render_profile_fontconfig_xml,
 )
+from .proxy_url_parser import HOST_GATEWAY_HOSTNAME
 from .sandbox_zygote import GLOBAL_MANAGED_BRIDGE, EgressRuleSet, SandboxRuntimeSpec
 from .state_store import ProfileRecord
 from .surface_stream import InputEventFrame
@@ -50,6 +51,8 @@ class DockerSandboxHandle:
 
 class DockerSandboxBackend:
     """Real single-sandbox Docker execution backend implementing `SandboxBackend`."""
+
+    is_container_backend: bool = True
 
     def __init__(
         self,
@@ -168,6 +171,7 @@ class DockerSandboxBackend:
             container_name,
             "--network",
             self.bridge_name,
+            f"--add-host={HOST_GATEWAY_HOSTNAME}:host-gateway",
             "--read-only",
             "--tmpfs",
             "/tmp:rw,size=256m",

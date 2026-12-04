@@ -84,12 +84,15 @@ from .migration_pipeline import (
     verify_offline_legacy_seal,
 )
 from .proxy_url_parser import (
+    HOST_GATEWAY_HOSTNAME,
     ParsedProxyEndpoint,
     ProbeOutcome,
     execute_proxy_probe,
     httpx_proxy_transport_fetch,
+    is_loopback_proxy_host,
     make_geoip2_resolver,
     parse_proxy_url,
+    resolve_proxy_target_host,
     validate_public_egress_ip,
 )
 from .sandbox_zygote import (
@@ -150,6 +153,7 @@ __all__ = [
     "EgressRuleSet",
     "GroupRecord",
     "GuestSandboxDaemon",
+    "HOST_GATEWAY_HOSTNAME",
     "HardwareProfile",
     "IdentityConsistencyReport",
     "InputEventFrame",
@@ -212,12 +216,14 @@ __all__ = [
     "httpx_proxy_transport_fetch",
     "import_legacy_sqlite_db",
     "is_loopback_host_header",
+    "is_loopback_proxy_host",
     "make_geoip2_resolver",
     "migrate_sealed_legacy_to_next_core",
     "parse_proxy_url",
     "read_proc_write_bytes",
     "render_nftables_atomic_ruleset",
     "render_profile_fontconfig_xml",
+    "resolve_proxy_target_host",
     "sanitize_filename",
     "sync_chromium_theme_preferences",
     "translate_structured_input_to_cdp",
