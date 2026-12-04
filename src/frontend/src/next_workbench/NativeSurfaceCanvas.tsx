@@ -1,12 +1,14 @@
 /**
- * Native zero-iframe HTML5 Canvas viewport for CBSF dirty-rect surface streams.
+ * Native zero-iframe HTML5 Canvas viewport for CBSF dirty-rect surface streams
+ * and low-latency Web Audio playback for `CBAU` remote browser audio frames.
  *
- * - Connects directly to same-origin binary CBSF WebSocket when `wsUrl` is given
+ * - Connects directly to same-origin binary CBSF/CBAU WebSocket when `wsUrl` is given
  * - Syncs authoritative remote resolution from `surface_info` handshake & props (p195)
  * - Scales full-stage (`h-full w-full object-contain`) and maps local pointer & wheel
  *   coordinates across exact letterboxed image bounds (#05, p195)
  * - Dispatches single desktop-level X11 key events without duplicate ASCII `text_commit`
  *   while preserving structured CJK/IME composition & explicit paste (#12, p195)
+ * - Streams per-tab `audio_control` gating & plays `CBAU` PCM chunks via Web Audio (p193)
  * - Auto-releases all held modifier keys & pointer buttons on blur / visibility hidden (#11)
  * - Enforces 3-tier clipboard privacy gate (#04)
  */
@@ -21,7 +23,12 @@ import {
   type MouseEvent,
   type WheelEvent,
 } from "react";
-import { decodeSurfacePacketBinary } from "./surface_canvas_decoder";
+import {
+  decodeAudioPacketBinary,
+  decodeSurfacePacketBinary,
+  isAudioPacketBinary,
+  pcmS16leToFloat32,
+} from "./surface_canvas_decoder";
 
 export type ClipboardTier = "isolated" | "paste_only" | "seamless";
 
@@ -29,6 +36,9 @@ export interface SurfaceConnectionStatus {
   readonly connected: boolean;
   readonly hasFrames: boolean;
   readonly framesDecoded: number;
+  readonly audioPacketsReceived?: number;
+  readonly audioBytesReceived?: number;
+  readonly totalAudioEnergy?: number;
   readonly errorMessage?: string | null;
 }
 
@@ -38,6 +48,7 @@ export interface NativeSurfaceCanvasProps {
   readonly remoteHeight: number;
   readonly focused: boolean;
   readonly clipboardMode: ClipboardTier;
+  readonly audioMuted?: boolean;
   readonly wsUrl?: string;
   readonly testId?: string;
   readonly dataStage?: string;
@@ -47,15 +58,138 @@ export interface NativeSurfaceCanvasProps {
   readonly sendWireMessage?: (profileId: string, payload: Record<string, unknown>) => void;
 }
 
+class SurfaceWebAudioPlayer {
+  private ctx: AudioContext | null = null;
+  private gainNode: GainNode | null = null;
+  private muted: boolean;
+  private nextStartTime = 0;
+
+  constructor(initialMuted: boolean) {
+    this.muted = initialMuted;
+  }
+
+  private ensureContext(): AudioContext | null {
+    if (this.ctx) {
+      return this.ctx;
+    }
+    const Ctor =
+      (globalThis as unknown as { AudioContext?: typeof AudioContext }).AudioContext ??
+      (globalThis as unknown as { webkitAudioContext?: typeof AudioContext }).webkitAudioContext;
+    if (!Ctor) {
+      return null;
+    }
+    try {
+      const ctx = new Ctor();
+      const gain = ctx.createGain();
+      gain.gain.value = this.muted ? 0 : 1;
+      gain.connect(ctx.destination);
+      this.ctx = ctx;
+      this.gainNode = gain;
+      return ctx;
+    } catch {
+      return null;
+    }
+  }
+
+  setMuted(muted: boolean): void {
+    this.muted = muted;
+    if (this.gainNode) {
+      this.gainNode.gain.value = muted ? 0 : 1;
+    }
+    if (muted) {
+      this.nextStartTime = 0;
+    }
+  }
+
+  resumeOnGesture(): void {
+    if (this.muted) {
+      return;
+    }
+    const ctx = this.ensureContext();
+    if (ctx && ctx.state === "suspended" && typeof ctx.resume === "function") {
+      void ctx.resume().catch(() => {});
+    }
+  }
+
+  playPcmChunk(samples: Float32Array, sampleRate: number, channels: number): void {
+    if (this.muted || samples.length === 0) {
+      return;
+    }
+    const ctx = this.ensureContext();
+    if (!ctx || !this.gainNode) {
+      return;
+    }
+    const chCount = Math.max(1, channels);
+    const frameCount = Math.floor(samples.length / chCount);
+    if (frameCount <= 0) {
+      return;
+    }
+    const audioBuf = ctx.createBuffer(chCount, frameCount, sampleRate);
+    if (chCount === 1) {
+      audioBuf.getChannelData(0).set(samples.subarray(0, frameCount));
+    } else {
+      for (let ch = 0; ch < chCount; ch += 1) {
+        const dst = audioBuf.getChannelData(ch);
+        for (let i = 0; i < frameCount; i += 1) {
+          dst[i] = samples[i * chCount + ch] ?? 0;
+        }
+      }
+    }
+    const src = ctx.createBufferSource();
+    src.buffer = audioBuf;
+    src.connect(this.gainNode);
+    const now = ctx.currentTime;
+    if (this.nextStartTime < now || this.nextStartTime > now + 0.25) {
+      this.nextStartTime = now + 0.03;
+    }
+    src.start(this.nextStartTime);
+    this.nextStartTime += audioBuf.duration;
+  }
+
+  close(): void {
+    this.nextStartTime = 0;
+    const ctx = this.ctx;
+    this.ctx = null;
+    this.gainNode = null;
+    if (ctx && typeof ctx.close === "function") {
+      void ctx.close().catch(() => {});
+    }
+  }
+}
+
 async function inflateZlibBytes(compressed: Uint8Array): Promise<Uint8Array> {
   if (typeof DecompressionStream === "undefined") {
     return compressed;
   }
+  const ds = new DecompressionStream("deflate");
+  const writer = ds.writable.getWriter();
   const copy = new Uint8Array(compressed.byteLength);
   copy.set(compressed);
-  const decompressed = new Blob([copy]).stream().pipeThrough(new DecompressionStream("deflate"));
-  const buf = await new Response(decompressed).arrayBuffer();
-  return new Uint8Array(buf);
+  void writer
+    .write(copy)
+    .then(() => writer.close())
+    .catch(() => {});
+  const reader = ds.readable.getReader();
+  const chunks: Uint8Array[] = [];
+  let total = 0;
+  while (true) {
+    const { done, value } = await reader.read();
+    if (done) {
+      break;
+    }
+    if (value) {
+      const chunk = value instanceof Uint8Array ? value : new Uint8Array(value);
+      chunks.push(chunk);
+      total += chunk.byteLength;
+    }
+  }
+  const out = new Uint8Array(total);
+  let offset = 0;
+  for (const c of chunks) {
+    out.set(c, offset);
+    offset += c.byteLength;
+  }
+  return out;
 }
 
 export async function paintSurfaceFrameToCanvas(
@@ -124,6 +258,7 @@ export function NativeSurfaceCanvas({
   remoteHeight,
   focused,
   clipboardMode,
+  audioMuted = false,
   wsUrl,
   testId,
   dataStage,
@@ -135,7 +270,17 @@ export function NativeSurfaceCanvas({
   const canvasRef = useRef<HTMLCanvasElement | null>(null);
   const wsRef = useRef<WebSocket | null>(null);
   const framesRef = useRef<number>(0);
+  const audioPacketsRef = useRef<number>(0);
+  const audioBytesRef = useRef<number>(0);
+  const audioEnergyRef = useRef<number>(0);
+  const audioMutedRef = useRef<boolean>(audioMuted);
+  audioMutedRef.current = audioMuted;
+  const playerRef = useRef<SurfaceWebAudioPlayer | null>(null);
+  if (playerRef.current === null) {
+    playerRef.current = new SurfaceWebAudioPlayer(audioMuted);
+  }
   const paintChainRef = useRef<Promise<void>>(Promise.resolve());
+  const audioChainRef = useRef<Promise<void>>(Promise.resolve());
   const statusCbRef = useRef(onConnectionStateChange);
   statusCbRef.current = onConnectionStateChange;
   const heldKeysRef = useRef<Set<string>>(new Set());
@@ -145,6 +290,12 @@ export function NativeSurfaceCanvas({
   useEffect(() => {
     setLiveDims(null);
   }, [profileId, remoteWidth, remoteHeight]);
+
+  useEffect(() => {
+    return () => {
+      playerRef.current?.close();
+    };
+  }, []);
 
   const effectiveWidth = liveDims?.width ?? remoteWidth;
   const effectiveHeight = liveDims?.height ?? remoteHeight;
@@ -157,21 +308,35 @@ export function NativeSurfaceCanvas({
     }
   };
 
+  const buildStatus = (connected: boolean, errorMessage: string | null = null): SurfaceConnectionStatus => ({
+    connected,
+    hasFrames: framesRef.current > 0,
+    framesDecoded: framesRef.current,
+    audioPacketsReceived: audioPacketsRef.current,
+    audioBytesReceived: audioBytesRef.current,
+    totalAudioEnergy: audioEnergyRef.current,
+    errorMessage,
+  });
+
   useEffect(() => {
     framesRef.current = 0;
+    audioPacketsRef.current = 0;
+    audioBytesRef.current = 0;
+    audioEnergyRef.current = 0;
     if (!wsUrl || typeof WebSocket === "undefined") {
-      statusCbRef.current?.({ connected: false, hasFrames: false, framesDecoded: 0, errorMessage: null });
+      statusCbRef.current?.(buildStatus(false));
       return;
     }
     const sock = new WebSocket(wsUrl);
     sock.binaryType = "arraybuffer";
     wsRef.current = sock;
     sock.onopen = () => {
-      statusCbRef.current?.({ connected: true, hasFrames: framesRef.current > 0, framesDecoded: framesRef.current, errorMessage: null });
+      statusCbRef.current?.(buildStatus(true));
       if (focused) {
         sock.send(JSON.stringify({ action: "focus" }));
       }
       sock.send(JSON.stringify({ action: "clipboard_mode", mode: clipboardMode }));
+      sock.send(JSON.stringify({ action: "audio_control", enabled: !audioMutedRef.current }));
     };
     sock.onmessage = (event) => {
       if (typeof event.data === "string") {
@@ -191,38 +356,44 @@ export function NativeSurfaceCanvas({
         }
         return;
       }
-      if (event.data instanceof ArrayBuffer && canvasRef.current) {
+      if (event.data instanceof ArrayBuffer) {
         const buf = event.data;
-        const canvas = canvasRef.current;
-        paintChainRef.current = paintChainRef.current
-          .then(async () => {
-            await paintSurfaceFrameToCanvas(canvas, buf);
-            framesRef.current += 1;
-            statusCbRef.current?.({
-              connected: true,
-              hasFrames: true,
-              framesDecoded: framesRef.current,
-              errorMessage: null,
-            });
-          })
-          .catch(() => {});
+        if (isAudioPacketBinary(buf)) {
+          audioChainRef.current = audioChainRef.current
+            .then(async () => {
+              const pkt = decodeAudioPacketBinary(buf);
+              audioPacketsRef.current += 1;
+              audioBytesRef.current += buf.byteLength;
+              if (pkt.isAudible) {
+                audioEnergyRef.current += 0.04;
+              }
+              statusCbRef.current?.(buildStatus(true));
+              if (!audioMutedRef.current && pkt.isAudible) {
+                const rawPcm = await inflateZlibBytes(pkt.compressedPayload);
+                const samples = pcmS16leToFloat32(rawPcm);
+                playerRef.current?.playPcmChunk(samples, pkt.sampleRate, pkt.channels);
+              }
+            })
+            .catch(() => {});
+          return;
+        }
+        if (canvasRef.current) {
+          const canvas = canvasRef.current;
+          paintChainRef.current = paintChainRef.current
+            .then(async () => {
+              await paintSurfaceFrameToCanvas(canvas, buf);
+              framesRef.current += 1;
+              statusCbRef.current?.(buildStatus(true));
+            })
+            .catch(() => {});
+        }
       }
     };
     sock.onerror = () => {
-      statusCbRef.current?.({
-        connected: false,
-        hasFrames: framesRef.current > 0,
-        framesDecoded: framesRef.current,
-        errorMessage: "Surface WebSocket error",
-      });
+      statusCbRef.current?.(buildStatus(false, "Surface WebSocket error"));
     };
     sock.onclose = () => {
-      statusCbRef.current?.({
-        connected: false,
-        hasFrames: framesRef.current > 0,
-        framesDecoded: framesRef.current,
-        errorMessage: null,
-      });
+      statusCbRef.current?.(buildStatus(false));
     };
     return () => {
       wsRef.current = null;
@@ -233,6 +404,11 @@ export function NativeSurfaceCanvas({
   useEffect(() => {
     emitWire({ action: "clipboard_mode", mode: clipboardMode });
   }, [clipboardMode]);
+
+  useEffect(() => {
+    playerRef.current?.setMuted(audioMuted);
+    emitWire({ action: "audio_control", enabled: !audioMuted });
+  }, [audioMuted]);
 
   const releaseHeldInputs = (): void => {
     const hadHeld = heldKeysRef.current.size > 0 || heldButtonsRef.current.size > 0;
@@ -284,6 +460,7 @@ export function NativeSurfaceCanvas({
   };
 
   const handleKeyDown = (ev: KeyboardEvent<HTMLDivElement>): void => {
+    playerRef.current?.resumeOnGesture();
     if (!focused || ev.nativeEvent.isComposing) {
       return;
     }
@@ -330,6 +507,7 @@ export function NativeSurfaceCanvas({
   };
 
   const handlePointerDown = (ev: MouseEvent<HTMLCanvasElement>): void => {
+    playerRef.current?.resumeOnGesture();
     ev.currentTarget.parentElement?.focus({ preventScroll: true });
     onFocusRequest(profileId);
     const pt = toRemoteCoords(ev);

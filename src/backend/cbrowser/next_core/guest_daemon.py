@@ -21,6 +21,7 @@ import ctypes.util
 import json
 import logging
 import os
+import shutil
 import signal
 import struct
 import subprocess
@@ -31,7 +32,7 @@ import zlib
 from pathlib import Path
 from typing import Any
 
-from .control_server import encode_surface_packet
+from .control_server import encode_audio_packet, encode_surface_packet
 from .linux_sandbox_driver import (
     dom_button_to_x11_button,
     dom_code_to_x11_keysym,
@@ -47,9 +48,10 @@ from .surface_stream import DirtyRect, SurfaceSessionController
 
 logger = logging.getLogger("cbrowser.next_core.guest_daemon")
 
-_FRAME_LEN_STRUCT = struct.Struct("!BI")  # kind (1=JSON, 2=CBSF binary), length
+_FRAME_LEN_STRUCT = struct.Struct("!BI")  # kind (1=JSON, 2=CBSF, 3=CBAU), length
 KIND_JSON = 1
 KIND_CBSF = 2
+KIND_CBAU = 3
 
 
 def encode_rgba_to_png(rgba: bytes, width: int, height: int) -> bytes:
@@ -423,8 +425,57 @@ async def read_uds_frame(reader: asyncio.StreamReader) -> tuple[int, bytes] | No
     return kind, payload
 
 
+class PulseAudioMonitorReader:
+    """Low-latency 24kHz mono s16le PCM reader from PulseAudio `cbrowser_sink.monitor` via `parec`."""
+
+    def __init__(
+        self,
+        pulse_sock: Path,
+        *,
+        sink_name: str = "cbrowser_sink",
+        sample_rate: int = 24000,
+        channels: int = 1,
+        chunk_ms: int = 40,
+    ) -> None:
+        self.sample_rate = sample_rate
+        self.channels = channels
+        self.chunk_bytes = (sample_rate * chunk_ms // 1000) * channels * 2
+        env = {**os.environ, "PULSE_SERVER": f"unix:{pulse_sock}"}
+        self._proc = subprocess.Popen(
+            [
+                "parec",
+                f"--server=unix:{pulse_sock}",
+                f"--device={sink_name}.monitor",
+                "--format=s16le",
+                f"--rate={sample_rate}",
+                f"--channels={channels}",
+                f"--latency-msec={chunk_ms}",
+                "--raw",
+            ],
+            env=env,
+            stdout=subprocess.PIPE,
+            stderr=subprocess.DEVNULL,
+        )
+
+    def read_pcm_chunk(self) -> bytes | None:
+        if self._proc.stdout is None or self._proc.poll() is not None:
+            return None
+        data = self._proc.stdout.read(self.chunk_bytes)
+        if not data:
+            return None
+        return data
+
+    def close(self) -> None:
+        if self._proc.poll() is None:
+            self._proc.terminate()
+            try:
+                self._proc.wait(timeout=2)
+            except subprocess.TimeoutExpired:
+                self._proc.kill()
+
+
 class GuestSandboxDaemon:
-    """In-container daemon bridging Xvfb/X11, nftables, XTest/CDP input, and UDS CBSF streaming."""
+    """In-container daemon bridging Xvfb/X11, PulseAudio, nftables, XTest/CDP input, and UDS CBSF/CBAU streaming."""
 
     def __init__(
         self,
@@ -446,8 +497,11 @@ class GuestSandboxDaemon:
         self.launch_spec_path = launch_spec_path
         self.xvfb_proc: subprocess.Popen[bytes] | None = None
         self.openbox_proc: subprocess.Popen[bytes] | None = None
+        self.pulse_proc: subprocess.Popen[bytes] | None = None
         self.browser_proc: subprocess.Popen[bytes] | None = None
         self.reader: X11FramebufferReader | None = None
+        self.audio_reader: PulseAudioMonitorReader | Any | None = None
+        self.pulse_sock_path: Path | None = None
         self.input_injector: X11InputInjector | Any | None = None
         self.tracker = TileDiffTracker(width, height, tile_size=128)
         self.surface = SurfaceSessionController(remote_width=width, remote_height=height)
@@ -456,6 +510,7 @@ class GuestSandboxDaemon:
         self._client_locks: dict[asyncio.StreamWriter, asyncio.Lock] = {}
         self._last_rgba: bytes | None = None
         self._last_write_bytes: int = 0
+        self._audio_seq: int = 0
         self._stop_event = asyncio.Event()
         self._cdp_ws: Any = None
         self._cdp_ws_url: str | None = None
@@ -521,13 +576,80 @@ class GuestSandboxDaemon:
         self._launch_browser_if_configured()
         self.ready_file.write_text(f"ready:{self.display}:{self.width}x{self.height}\n", encoding="utf-8")
 
+    def start_audio_stack(self, *, mute_audio: bool = False) -> None:
+        if shutil.which("pulseaudio") is None:
+            return
+        pulse_dir = Path("/tmp/cbrowser-pulse")
+        pulse_dir.mkdir(parents=True, exist_ok=True)
+        os.chmod(pulse_dir, 0o777)
+        pulse_sock = pulse_dir / "pulse.sock"
+        pa_script = (
+            f"load-module module-native-protocol-unix auth-anonymous=1 socket={pulse_sock}\n"
+            "load-module module-null-sink sink_name=cbrowser_sink sink_properties=device.description=CBrowserSink rate=48000 format=s16le channels=2\n"
+            "set-default-sink cbrowser_sink\n"
+            "load-module module-always-sink\n"
+        )
+        pa_file = pulse_dir / "default.pa"
+        pa_file.write_text(pa_script, encoding="utf-8")
+        drop_kwargs: dict[str, Any] = {}
+        if os.geteuid() == 0:
+            try:
+                os.chown(pulse_dir, 1000, 1000)
+                os.chown(pa_file, 1000, 1000)
+                drop_kwargs = {"user": 1000, "group": 1000}
+            except OSError:
+                drop_kwargs = {}
+        env = {
+            **os.environ,
+            "HOME": "/tmp/cbrowser-home",
+            "XDG_RUNTIME_DIR": str(pulse_dir),
+        }
+        Path("/tmp/cbrowser-home").mkdir(parents=True, exist_ok=True)
+        if os.geteuid() == 0:
+            try:
+                os.chown("/tmp/cbrowser-home", 1000, 1000)
+            except OSError:
+                pass
+        try:
+            self.pulse_proc = subprocess.Popen(
+                [
+                    "pulseaudio",
+                    "-n",
+                    "-F",
+                    str(pa_file),
+                    "--daemonize=no",
+                    "--exit-idle-time=-1",
+                    "--log-target=null",
+                ],
+                env=env,
+                stdout=subprocess.DEVNULL,
+                stderr=subprocess.DEVNULL,
+                **drop_kwargs,
+            )
+            deadline = time.monotonic() + 2.5
+            while time.monotonic() < deadline and not pulse_sock.exists():
+                time.sleep(0.02)
+            if pulse_sock.exists():
+                try:
+                    os.chmod(pulse_sock, 0o666)
+                except OSError:
+                    pass
+                self.pulse_sock_path = pulse_sock
+                if not mute_audio and self.audio_reader is None and shutil.which("parec") is not None:
+                    self.audio_reader = PulseAudioMonitorReader(pulse_sock)
+        except OSError:
+            self.pulse_proc = None
+
     def _launch_browser_if_configured(self) -> None:
         if self.launch_spec_path is None or not self.launch_spec_path.is_file():
+            self.start_audio_stack(mute_audio=False)
             return
         spec = json.loads(self.launch_spec_path.read_text(encoding="utf-8"))
         nft_file = spec.get("nft_file")
         if nft_file and Path(str(nft_file)).is_file() and spec.get("apply_nftables", False):
             apply_nftables_ruleset(Path(str(nft_file)).read_text(encoding="utf-8"))
+
+        self.start_audio_stack(mute_audio=bool(spec.get("mute_audio", False)))
 
         user_data_dir = Path(str(spec.get("user_data_dir") or "/data/profile"))
         color_scheme = str(spec.get("color_scheme") or "light")
@@ -564,6 +686,9 @@ class GuestSandboxDaemon:
             "XDG_CACHE_HOME": "/tmp/.cache",
             "XDG_DATA_HOME": "/tmp/.local/share",
         }
+        if self.pulse_sock_path is not None:
+            env["PULSE_SERVER"] = f"unix:{self.pulse_sock_path}"
+            env["PULSE_SINK"] = "cbrowser_sink"
         if spec.get("fontconfig_file"):
             env["FONTCONFIG_FILE"] = str(spec["fontconfig_file"])
 
@@ -655,8 +780,44 @@ class GuestSandboxDaemon:
                         self._client_locks.pop(w, None)
             await asyncio.sleep(1.0 / 25.0)
 
+    async def _audio_capture_loop(self) -> None:
+        silent_streak = 0
+        while not self._stop_event.is_set():
+            if not self._clients or self.audio_reader is None:
+                await asyncio.sleep(0.04)
+                continue
+            t0 = time.monotonic()
+            pcm = await asyncio.to_thread(self.audio_reader.read_pcm_chunk)
+            if not pcm:
+                await asyncio.sleep(0.04)
+                continue
+            self._audio_seq += 1
+            wire_cbau, is_audible = encode_audio_packet(
+                seq=self._audio_seq,
+                pcm_s16le=pcm,
+                sample_rate=24000,
+                channels=1,
+            )
+            if is_audible:
+                silent_streak = 0
+            else:
+                silent_streak += 1
+            # Send all audible frames immediately and 1 DTX heartbeat per second during silence
+            if is_audible or silent_streak == 1 or silent_streak % 25 == 0:
+                dead: list[asyncio.StreamWriter] = []
+                for w in list(self._clients):
+                    try:
+                        await self._send_client_frame(w, KIND_CBAU, wire_cbau)
+                    except OSError:
+                        dead.append(w)
+                for w in dead:
+                    self._clients.discard(w)
+                    self._client_locks.pop(w, None)
+            elapsed = time.monotonic() - t0
+            if elapsed < 0.01:
+                await asyncio.sleep(0.02)
+
     async def _handle_client(self, reader: asyncio.StreamReader, writer: asyncio.StreamWriter) -> None:
-        self._clients.add(writer)
         self._client_locks[writer] = asyncio.Lock()
         self.tracker.reset()
         try:
@@ -665,6 +826,7 @@ class GuestSandboxDaemon:
                 KIND_JSON,
                 json.dumps({"hello": "guest_ready", "width": self.width, "height": self.height}).encode("utf-8"),
             )
+            self._clients.add(writer)
             while not self._stop_event.is_set():
                 frame = await read_uds_frame(reader)
                 if frame is None:
@@ -775,18 +937,22 @@ class GuestSandboxDaemon:
             tcp_server = await asyncio.start_server(self._handle_client, host=host, port=port)
             servers.append(tcp_server)
         cap_task = asyncio.create_task(self._capture_loop())
+        aud_task = asyncio.create_task(self._audio_capture_loop())
         try:
             await self._stop_event.wait()
         finally:
             cap_task.cancel()
+            aud_task.cancel()
             for srv in servers:
                 srv.close()
                 await srv.wait_closed()
+            if self.audio_reader is not None and hasattr(self.audio_reader, "close"):
+                self.audio_reader.close()
             if self.input_injector is not None and hasattr(self.input_injector, "close"):
                 self.input_injector.close()
             if self.reader is not None:
                 self.reader.close()
-            for proc in (self.browser_proc, self.openbox_proc, self.xvfb_proc):
+            for proc in (self.browser_proc, self.pulse_proc, self.openbox_proc, self.xvfb_proc):
                 if proc is not None and proc.poll() is None:
                     proc.terminate()
                     try:

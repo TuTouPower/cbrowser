@@ -21,7 +21,13 @@ from urllib.parse import parse_qs
 
 from .artifacts_and_extensions import ManagedExtensionCatalog, ProfileArtifactCatalog
 from .cdp_automation import AutomationController
-from .control_server import SingleCoreControlHub, encode_surface_packet, format_error_response, format_sse_frame
+from .control_server import (
+    SingleCoreControlHub,
+    encode_audio_packet,
+    encode_surface_packet,
+    format_error_response,
+    format_sse_frame,
+)
 from .proxy_url_parser import GeoResolver, TransportFetcher
 from .sandbox_zygote import SandboxBackend, ZygoteSandboxCoordinator
 from .state_store import AuthoritativeStateStore
@@ -152,6 +158,7 @@ def create_asgi_app(
             try:
                 for pid in list(coordinator.active_sandboxes):
                     _sync_profile_downloads(pid)
+                    coordinator.sync_backend_audio_activity(pid)
                 mono = time.monotonic()
                 coordinator.observe_host_clocks(monotonic_now=mono, wall_now=time.time())
                 await coordinator.evaluate_idle_sleep(mono)
@@ -333,6 +340,9 @@ def create_asgi_app(
             surf.attach_viewer(viewer_id)
             coordinator.activities[profile_id].viewer_count = len(surf.active_viewers)
             frame_q = coordinator.subscribe_surface_frames(profile_id)
+            audio_q = coordinator.subscribe_audio_frames(profile_id)
+            audio_enabled = True
+            audio_seq_local = 0
             await send({"type": "websocket.accept"})
             await send(
                 {
@@ -359,7 +369,15 @@ def create_asgi_app(
                     packet_bytes = await frame_q.get()
                     await send({"type": "websocket.send", "bytes": packet_bytes})
 
+            async def _pump_audio() -> None:
+                while True:
+                    audio_bytes = await audio_q.get()
+                    prof_rec = store.profiles.get(profile_id)
+                    if audio_enabled and (prof_rec is None or not prof_rec.mute_audio):
+                        await send({"type": "websocket.send", "bytes": audio_bytes})
+
             pump_task = asyncio.create_task(_pump_frames())
+            audio_task = asyncio.create_task(_pump_audio())
             try:
                 while True:
                     ws_msg = await receive()
@@ -378,6 +396,8 @@ def create_asgi_app(
                                 await coordinator.forward_input(profile_id, ev)
                         elif action == "clipboard_mode":
                             surf.clipboard_mode = ClipboardMode(str(cmd["mode"]))
+                        elif action == "audio_control":
+                            audio_enabled = bool(cmd.get("enabled", True))
                         elif action == "input":
                             ev = InputEventFrame(
                                 viewer_id=viewer_id,
@@ -417,11 +437,25 @@ def create_asgi_app(
                             )
                             if pkt is not None:
                                 await send({"type": "websocket.send", "bytes": encode_surface_packet(pkt)})
+                        elif action == "push_audio":
+                            audio_seq_local += 1
+                            raw_pcm = base64.b64decode(str(cmd.get("pcm_b64", "")))
+                            wire_cbau, _ = encode_audio_packet(
+                                seq=int(cmd.get("seq", audio_seq_local)),
+                                pcm_s16le=raw_pcm,
+                                sample_rate=int(cmd.get("sample_rate", 24000)),
+                                channels=int(cmd.get("channels", 1)),
+                            )
+                            coordinator.publish_audio_frame(profile_id, wire_cbau)
             finally:
                 pump_task.cancel()
+                audio_task.cancel()
                 with suppress(asyncio.CancelledError):
                     await pump_task
+                with suppress(asyncio.CancelledError):
+                    await audio_task
                 coordinator.unsubscribe_surface_frames(profile_id, frame_q)
+                coordinator.unsubscribe_audio_frames(profile_id, audio_q)
                 released = surf.detach_viewer(viewer_id)
                 for ev in released:
                     with suppress(Exception):

@@ -114,6 +114,7 @@ class ZygoteSandboxCoordinator:
         self.active_handles: dict[str, Any] = {}
         self.activities: dict[str, ActiveActivitySignals] = {}
         self._frame_subscribers: dict[str, set[asyncio.Queue[bytes]]] = {}
+        self._audio_subscribers: dict[str, set[asyncio.Queue[bytes]]] = {}
 
         self._last_monotonic: float | None = None
         self._last_wall: float | None = None
@@ -145,6 +146,43 @@ class ZygoteSandboxCoordinator:
                 q.put_nowait(packet_bytes)
             except asyncio.QueueFull:
                 pass
+
+    def subscribe_audio_frames(self, profile_id: str) -> asyncio.Queue[bytes]:
+        if self.backend is not None and hasattr(self.backend, "subscribe_audio_frames"):
+            return self.backend.subscribe_audio_frames(profile_id)
+        q: asyncio.Queue[bytes] = asyncio.Queue(maxsize=64)
+        self._audio_subscribers.setdefault(profile_id, set()).add(q)
+        return q
+
+    def unsubscribe_audio_frames(self, profile_id: str, queue: asyncio.Queue[bytes]) -> None:
+        if self.backend is not None and hasattr(self.backend, "unsubscribe_audio_frames"):
+            self.backend.unsubscribe_audio_frames(profile_id, queue)
+            return
+        subs = self._audio_subscribers.get(profile_id)
+        if subs is not None:
+            subs.discard(queue)
+
+    def publish_audio_frame(self, profile_id: str, packet_bytes: bytes) -> None:
+        if len(packet_bytes) >= 16 and packet_bytes[:4] == b"CBAU" and (packet_bytes[11] & 1):
+            self.activities.setdefault(profile_id, ActiveActivitySignals()).unmuted_audio_playing = True
+        if self.backend is not None and hasattr(self.backend, "_publish_audio_frame"):
+            self.backend._publish_audio_frame(profile_id, packet_bytes)
+            return
+        for q in list(self._audio_subscribers.get(profile_id, ())):
+            if q.full():
+                try:
+                    q.get_nowait()
+                except asyncio.QueueEmpty:
+                    pass
+            try:
+                q.put_nowait(packet_bytes)
+            except asyncio.QueueFull:
+                pass
+
+    def sync_backend_audio_activity(self, profile_id: str) -> None:
+        if self.backend is not None and hasattr(self.backend, "is_audio_recently_audible"):
+            audible = bool(self.backend.is_audio_recently_audible(profile_id))
+            self.activities.setdefault(profile_id, ActiveActivitySignals()).unmuted_audio_playing = audible
 
     async def forward_input(self, profile_id: str, event: InputEventFrame) -> None:
         if self.backend is not None and profile_id in self.active_handles:

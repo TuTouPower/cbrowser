@@ -7,6 +7,7 @@ binary dirty-rect packet framing into one zero-RPC in-memory hub.
 
 from __future__ import annotations
 
+import array
 import asyncio
 import hashlib
 import hmac
@@ -15,8 +16,10 @@ import os
 import resource
 import secrets
 import struct
+import sys
 import uuid
-from dataclasses import asdict
+import zlib
+from dataclasses import asdict, dataclass
 from pathlib import Path
 from typing import Any
 
@@ -38,14 +41,78 @@ from .storage_cow import CowSnapshotStore, InsufficientDiskHeadroomError, Sealed
 from .surface_stream import StreamMode, SurfaceFramePacket
 
 SURFACE_MAGIC = b"CBSF"
+AUDIO_MAGIC = b"CBAU"
 _HEADER_STRUCT = struct.Struct("!4sIBhhH")
 _TILE_STRUCT = struct.Struct("!HHHHI")
+_AUDIO_HEADER_STRUCT = struct.Struct("!4sIHBBI")
 _MODE_TO_BYTE = {
     StreamMode.STATIC_ZERO_FRAME: 0,
     StreamMode.LOSSLESS_DIRTY_TILES: 1,
     StreamMode.REGIONAL_MOTION: 2,
 }
 _BYTE_TO_MODE = {v: k for k, v in _MODE_TO_BYTE.items()}
+
+
+@dataclass(frozen=True)
+class AudioFramePacket:
+    seq: int
+    sample_rate: int
+    channels: int
+    is_audible: bool
+    pcm_s16le: bytes
+    compressed_bytes: int
+
+
+def encode_audio_packet(
+    *,
+    seq: int,
+    pcm_s16le: bytes,
+    sample_rate: int = 24000,
+    channels: int = 1,
+    audible_peak_threshold: int = 96,
+) -> tuple[bytes, bool]:
+    """Pack a 16-bit little-endian PCM chunk into a binary `CBAU` packet with audible energy flag."""
+    even_len = len(pcm_s16le) & ~1
+    is_audible = False
+    if even_len >= 2:
+        samples = array.array("h")
+        samples.frombytes(pcm_s16le[:even_len])
+        if sys.byteorder != "little":
+            samples.byteswap()
+        peak = max((abs(s) for s in samples), default=0)
+        is_audible = peak >= audible_peak_threshold
+    compressed = zlib.compress(pcm_s16le, level=1)
+    flags = 1 if is_audible else 0
+    header = _AUDIO_HEADER_STRUCT.pack(
+        AUDIO_MAGIC,
+        seq & 0xFFFFFFFF,
+        sample_rate,
+        channels,
+        flags,
+        len(compressed),
+    )
+    return header + compressed, is_audible
+
+
+def decode_audio_packet(buf: bytes) -> AudioFramePacket:
+    """Unpack a binary `CBAU` buffer back into an `AudioFramePacket`."""
+    if len(buf) < _AUDIO_HEADER_STRUCT.size:
+        raise ValueError("truncated audio packet header")
+    magic, seq, sample_rate, channels, flags, length = _AUDIO_HEADER_STRUCT.unpack_from(buf, 0)
+    if magic != AUDIO_MAGIC:
+        raise ValueError(f"invalid audio packet magic: {magic!r}")
+    end = _AUDIO_HEADER_STRUCT.size + length
+    if end > len(buf):
+        raise ValueError("truncated audio packet payload")
+    pcm = zlib.decompress(buf[_AUDIO_HEADER_STRUCT.size : end])
+    return AudioFramePacket(
+        seq=seq,
+        sample_rate=sample_rate,
+        channels=channels,
+        is_audible=bool(flags & 1),
+        pcm_s16le=pcm,
+        compressed_bytes=length,
+    )
 
 
 def encode_surface_packet(pkt: SurfaceFramePacket) -> bytes:

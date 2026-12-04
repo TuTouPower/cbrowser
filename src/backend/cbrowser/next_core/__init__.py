@@ -29,9 +29,13 @@ from .cdp_automation import (
     is_loopback_host_header,
 )
 from .control_server import (
+    AUDIO_MAGIC,
     SURFACE_MAGIC,
+    AudioFramePacket,
     SingleCoreControlHub,
+    decode_audio_packet,
     decode_surface_packet,
+    encode_audio_packet,
     encode_surface_packet,
     format_error_response,
     format_sse_frame,
@@ -128,9 +132,11 @@ from .surface_stream import (
 )
 
 __all__ = [
+    "AUDIO_MAGIC",
     "SURFACE_MAGIC",
     "ActiveActivitySignals",
     "ArtifactMetadata",
+    "AudioFramePacket",
     "AuthoritativeStateStore",
     "AutomationController",
     "AutomationCredentialRecord",
@@ -192,9 +198,11 @@ __all__ = [
     "compute_pane_transform",
     "create_asgi_app",
     "create_offline_legacy_seal",
+    "decode_audio_packet",
     "decode_surface_packet",
     "derive_chromium_extension_id",
     "derive_hardware_profile",
+    "encode_audio_packet",
     "encode_rgba_to_png",
     "encode_surface_packet",
     "execute_proxy_probe",

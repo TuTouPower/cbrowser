@@ -77,6 +77,59 @@ export function decodeSurfacePacketBinary(buffer: ArrayBuffer | Uint8Array): Dec
   return { frameSeq, mode, scrollDx, scrollDy, tiles };
 }
 
+export interface DecodedAudioPacket {
+  readonly seq: number;
+  readonly sampleRate: number;
+  readonly channels: number;
+  readonly isAudible: boolean;
+  readonly compressedPayload: Uint8Array;
+}
+
+export function isAudioPacketBinary(buffer: ArrayBuffer | Uint8Array): boolean {
+  const bytes = buffer instanceof Uint8Array ? buffer : new Uint8Array(buffer);
+  return (
+    bytes.byteLength >= 16 &&
+    bytes[0] === 0x43 &&
+    bytes[1] === 0x42 &&
+    bytes[2] === 0x41 &&
+    bytes[3] === 0x55
+  );
+}
+
+export function decodeAudioPacketBinary(buffer: ArrayBuffer | Uint8Array): DecodedAudioPacket {
+  const bytes = buffer instanceof Uint8Array ? buffer : new Uint8Array(buffer);
+  if (!isAudioPacketBinary(bytes)) {
+    throw new Error("invalid_audio_packet_magic");
+  }
+  const view = new DataView(bytes.buffer, bytes.byteOffset, bytes.byteLength);
+  const seq = view.getUint32(4, false);
+  const sampleRate = view.getUint16(8, false);
+  const channels = view.getUint8(10);
+  const flags = view.getUint8(11);
+  const length = view.getUint32(12, false);
+  if (16 + length > bytes.byteLength) {
+    throw new Error("truncated_audio_packet_payload");
+  }
+  return {
+    seq,
+    sampleRate,
+    channels,
+    isAudible: (flags & 1) === 1,
+    compressedPayload: bytes.subarray(16, 16 + length),
+  };
+}
+
+export function pcmS16leToFloat32(pcmBytes: Uint8Array): Float32Array {
+  const sampleCount = Math.floor(pcmBytes.byteLength / 2);
+  const out = new Float32Array(sampleCount);
+  const view = new DataView(pcmBytes.buffer, pcmBytes.byteOffset, pcmBytes.byteLength);
+  for (let i = 0; i < sampleCount; i += 1) {
+    const intSample = view.getInt16(i * 2, true);
+    out[i] = intSample < 0 ? intSample / 32768 : intSample / 32767;
+  }
+  return out;
+}
+
 export type UiLocale = "zh" | "en";
 
 export interface CloneChoiceCard {

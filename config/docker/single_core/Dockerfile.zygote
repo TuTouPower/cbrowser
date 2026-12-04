@@ -16,6 +16,7 @@ RUN sed -i "s|^URIs: http://deb.debian.org/|URIs: http://$APT_MIRROR/|" /etc/apt
         xvfb \
         openbox \
         pulseaudio \
+        pulseaudio-utils \
         nftables \
         fontconfig \
         iproute2 \

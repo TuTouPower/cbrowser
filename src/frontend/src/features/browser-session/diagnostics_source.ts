@@ -181,6 +181,10 @@ export class SessionDiagnosticsSource {
     this.muted = muted;
   }
 
+  ingestSurfaceTelemetry(stats: SelkiesStats): void {
+    this.apply(stats);
+  }
+
   dispose(): void {
     this.active = false;
     this.loopToken += 1;

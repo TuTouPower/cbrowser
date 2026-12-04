@@ -196,6 +196,25 @@ export function SessionPane({
   useEffect(() => {
     session.diagnosticsSource?.setDiagnosticsEnabled(diagnosticsEnabled);
   }, [diagnosticsEnabled, session.diagnosticsSource]);
+  useEffect(() => {
+    if (!surfaceStatus.connected) {
+      return;
+    }
+    session.diagnosticsSource?.ingestSurfaceTelemetry?.({
+      connected: true,
+      connectionState: "connected",
+      iceConnectionState: "connected",
+      signalingState: "stable",
+      video: {
+        framesDecoded: surfaceStatus.framesDecoded,
+      },
+      audio: {
+        bytesReceived: surfaceStatus.audioBytesReceived ?? 0,
+        packetsReceived: surfaceStatus.audioPacketsReceived ?? 0,
+        totalAudioEnergy: surfaceStatus.totalAudioEnergy ?? 0,
+      },
+    });
+  }, [surfaceStatus, session.diagnosticsSource]);
   const diagnosticsView: SessionDiagnosticsData = {
     ...session.diagnostics,
     stage,
@@ -283,6 +302,7 @@ export function SessionPane({
               remoteHeight={profile.screen_height || 1080}
               focused={!split || active}
               clipboardMode={profile.clipboard_sync ? "paste_only" : "isolated"}
+              audioMuted={session.audioMuted}
               wsUrl={surfaceWsUrl}
               testId={SESS_IFRAME}
               dataStage={stage}

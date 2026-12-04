@@ -15,12 +15,13 @@ import base64
 import json
 import os
 import socket
+import time
 from contextlib import suppress
 from dataclasses import dataclass, field
 from pathlib import Path
 from typing import Any
 
-from .guest_daemon import KIND_CBSF, KIND_JSON, read_uds_frame, write_uds_frame
+from .guest_daemon import KIND_CBAU, KIND_CBSF, KIND_JSON, read_uds_frame, write_uds_frame
 from .linux_sandbox_driver import (
     build_cloakbrowser_launch_argv,
     render_nftables_atomic_ruleset,
@@ -81,6 +82,8 @@ class DockerSandboxBackend:
         self.engine_cache_volume = engine_cache_volume
         self.chrome_binary_in_container = chrome_binary_in_container
         self._frame_subscribers: dict[str, set[asyncio.Queue[bytes]]] = {}
+        self._audio_subscribers: dict[str, set[asyncio.Queue[bytes]]] = {}
+        self._last_audible_monotonic: dict[str, float] = {}
         self._bridge_ready = False
 
     @property
@@ -367,6 +370,36 @@ class DockerSandboxBackend:
             except asyncio.QueueFull:
                 pass
 
+    def subscribe_audio_frames(self, profile_id: str) -> asyncio.Queue[bytes]:
+        q: asyncio.Queue[bytes] = asyncio.Queue(maxsize=64)
+        self._audio_subscribers.setdefault(profile_id, set()).add(q)
+        return q
+
+    def unsubscribe_audio_frames(self, profile_id: str, queue: asyncio.Queue[bytes]) -> None:
+        subs = self._audio_subscribers.get(profile_id)
+        if subs is not None:
+            subs.discard(queue)
+
+    def _publish_audio_frame(self, profile_id: str, packet_bytes: bytes) -> None:
+        if len(packet_bytes) >= 16 and packet_bytes[:4] == b"CBAU" and (packet_bytes[11] & 1):
+            self._last_audible_monotonic[profile_id] = time.monotonic()
+        for q in list(self._audio_subscribers.get(profile_id, ())):
+            if q.full():
+                try:
+                    q.get_nowait()
+                except asyncio.QueueEmpty:
+                    pass
+            try:
+                q.put_nowait(packet_bytes)
+            except asyncio.QueueFull:
+                pass
+
+    def is_audio_recently_audible(self, profile_id: str, *, window_sec: float = 3.0) -> bool:
+        last_ts = self._last_audible_monotonic.get(profile_id)
+        if last_ts is None:
+            return False
+        return (time.monotonic() - last_ts) <= window_sec
+
     async def _pump_uds(self, handle: DockerSandboxHandle) -> None:
         assert handle.reader is not None
         try:
@@ -377,6 +410,8 @@ class DockerSandboxBackend:
                 kind, payload = frame
                 if kind == KIND_CBSF:
                     self._publish_frame(handle.profile_id, payload)
+                elif kind == KIND_CBAU:
+                    self._publish_audio_frame(handle.profile_id, payload)
                 elif kind == KIND_JSON:
                     msg = json.loads(payload.decode("utf-8"))
                     req_id = msg.get("req_id")
@@ -442,6 +477,7 @@ class DockerSandboxBackend:
             "nft_file": "/mnt/spec/egress.nft",
             "apply_nftables": self.apply_nftables,
             "color_scheme": prof.color_scheme,
+            "mute_audio": prof.mute_audio,
             "cdp_port": 9222,
             "chrome_argv": chrome_argv if self.engine_cache_volume else [],
         }

@@ -278,6 +278,7 @@ export function WorkbenchSessionPage({
                     remoteHeight={env.remoteHeight}
                     focused={focusedId === pid}
                     clipboardMode={clipboardMode}
+                    audioMuted={Boolean(mutedByProfile[pid])}
                     wsUrl={buildWsUrl?.(pid)}
                     onFocusRequest={setFocusedId}
                     sendWireMessage={sendWireMessage}
