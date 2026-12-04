@@ -17,6 +17,8 @@ from scripts.vendor_selkies_web import (  # noqa: E402
 REPO_ROOT = Path(__file__).resolve().parents[2]
 VENDORED_DIR = REPO_ROOT / "src" / "frontend" / "public" / "selkies"
 
+pytestmark = pytest.mark.e2e_images()
+
 
 def test_pinned_version_matches_lock() -> None:
     """The vendor pin must equal the version locked in pyproject/uv.lock.

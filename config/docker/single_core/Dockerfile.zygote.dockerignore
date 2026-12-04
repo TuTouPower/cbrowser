@@ -1,5 +1,6 @@
 *
 !src/backend/cbrowser/next_core
+!src/backend/cbrowser/network_config.py
 !src/backend/cbrowser/__init__.py
 
 **/__pycache__

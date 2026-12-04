@@ -10,6 +10,8 @@ from typing import Callable, Mapping
 import pytest
 
 REQUIRED_E2E_ENV = {
+    "CBROWSER_CORE_IMAGE": "Single-core hub image sha256 (config/docker/single_core/Dockerfile.core)",
+    "CBROWSER_ZYGOTE_IMAGE": "Single-core Zygote sandbox image sha256 (config/docker/single_core/Dockerfile.zygote)",
     "CBROWSER_RUNTIME_TEST_IMAGE": "Browser Runtime image sha256",
     "CBROWSER_STREAM_TEST_IMAGE": "Stream Runtime image sha256",
     "CBROWSER_GATEWAY_IMAGE": "Gateway image sha256",

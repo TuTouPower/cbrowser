@@ -146,45 +146,5 @@ def test_required_mode_session_fails_on_identity_problems(
     assert exits[0][1] == 2
     assert "CBROWSER_GATEWAY_IMAGE" in exits[0][0]
     assert "not present locally" in exits[0][0]
-
-
-def test_frontend_harness_never_loads_images_from_scratch(
-    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
-) -> None:
-    """A .scratch/images_env.txt must not resurrect missing env vars."""
-    fixtures_path = str(FIXTURES)
-    if fixtures_path not in sys.path:
-        sys.path.insert(0, fixtures_path)
-    import frontend_probe.harness as harness_module
-
-    assert not hasattr(harness_module, "load_images_env")
-
-    engine_cache = tmp_path / "engine_cache"
-    geoip_cache = tmp_path / "geoip_cache"
-    engine_cache.mkdir()
-    geoip_cache.mkdir()
-    scratch = tmp_path / ".scratch"
-    scratch.mkdir()
-    lines = []
-    for name in e2e_env.REQUIRED_E2E_ENV:
-        if e2e_env.is_image_env_var(name):
-            lines.append(f"{name}={VALID_ID}")
-    lines.append(f"CBROWSER_RUNTIME_ENGINE_CACHE={engine_cache}")
-    lines.append(f"CBROWSER_RUNTIME_GEOIP_CACHE={geoip_cache}")
-    (scratch / "images_env.txt").write_text(
-        "\n".join(lines) + "\n", encoding="utf-8"
-    )
-    monkeypatch.setattr(harness_module, "REPO_ROOT", tmp_path)
-    for name in e2e_env.REQUIRED_E2E_ENV:
-        monkeypatch.delenv(name, raising=False)
-    monkeypatch.delenv("CBROWSER_E2E_REQUIRED", raising=False)
-    # Client construction is not under test here; the SDK probes the
-    # daemon eagerly, so stand it in to reach the env gate itself.
-    import docker
-
-    monkeypatch.setattr(docker, "from_env", lambda *a, **k: object())
-
-    # With the historical side-file loader this construction proceeded;
-    # fail-closed behaviour must skip on the first missing image variable.
-    with pytest.raises(pytest.skip.Exception):
-        harness_module.FrontendTopologyHarness(tmp_path / "work")
+# Removed test_frontend_harness_never_loads_images_from_scratch: legacy
+# FrontendTopologyHarness depended on deleted cbrowser.supervisor (retired in 1508ba8).

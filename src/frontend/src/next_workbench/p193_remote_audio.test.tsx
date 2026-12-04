@@ -145,7 +145,7 @@ describe("p193 remote CBAU audio decoder & NativeSurfaceCanvas WebAudio playback
         focused={true}
         clipboardMode="paste_only"
         audioMuted={false}
-        wsUrl="wss://127.0.0.1:56661/stream/prof_aud/surface"
+        wsUrl="wss://127.0.0.1:18443/stream/prof_aud/surface"
         onFocusRequest={() => {}}
         onConnectionStateChange={(st) => statuses.push(st)}
       />,
@@ -182,7 +182,7 @@ describe("p193 remote CBAU audio decoder & NativeSurfaceCanvas WebAudio playback
         focused={true}
         clipboardMode="paste_only"
         audioMuted={true}
-        wsUrl="wss://127.0.0.1:56661/stream/prof_aud/surface"
+        wsUrl="wss://127.0.0.1:18443/stream/prof_aud/surface"
         onFocusRequest={() => {}}
         onConnectionStateChange={(st) => statuses.push(st)}
       />,

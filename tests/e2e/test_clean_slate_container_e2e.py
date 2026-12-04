@@ -31,6 +31,13 @@ import unittest
 import urllib.request
 from pathlib import Path
 
+import pytest
+
+pytestmark = [
+    pytest.mark.serial,
+    pytest.mark.e2e_images("CBROWSER_CORE_IMAGE", "CBROWSER_ZYGOTE_IMAGE"),
+]
+
 from cbrowser.next_core import (
     AuthoritativeStateStore,
     CowSnapshotStore,

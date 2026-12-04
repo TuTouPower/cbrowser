@@ -18,13 +18,10 @@ def test_suite_below_baseline_fails(suite):
 
 def _assert_protocol_before_suites(log):
     lines = log.splitlines()
-    export_supervisor = next(
+    export_state = next(
         i
         for i, line in enumerate(lines)
-        if "scripts/export_supervisor_protocol.py" in line
-    )
-    export_stream = next(
-        i for i, line in enumerate(lines) if "scripts/export_stream_protocol.py" in line
+        if "scripts/export_state_protocol.py" in line
     )
     check_api = next(i for i, line in enumerate(lines) if "npm run check:api" in line)
     requirements = next(
@@ -34,14 +31,7 @@ def _assert_protocol_before_suites(log):
     integration = next(
         i for i, line in enumerate(lines) if "pytest tests/integration" in line
     )
-    assert (
-        export_supervisor
-        < export_stream
-        < check_api
-        < requirements
-        < unit
-        < integration
-    )
+    assert export_state < check_api < requirements < unit < integration
     assert not any("npm run design:tokens" in line for line in lines)
     assert not any("--collect-only" in line and "tests/unit" in line for line in lines)
 
@@ -59,9 +49,7 @@ def test_runtime_order_and_order_mutation_are_observable(tmp_path):
     prior = [
         line
         for line in lines
-        if "export_supervisor_protocol.py" in line
-        or "export_stream_protocol.py" in line
-        or "npm run check:api" in line
+        if "export_state_protocol.py" in line or "npm run check:api" in line
     ]
     later = [line for line in lines if line not in prior]
     with pytest.raises(AssertionError):

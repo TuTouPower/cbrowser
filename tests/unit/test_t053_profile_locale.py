@@ -159,25 +159,5 @@ def test_empty_timezone_means_unset_everywhere() -> None:
     assert ProfileConfig(name="Empty", timezone="").timezone is None
     # The link rule already agreed; keep it pinned alongside validation.
     assert locale_for_timezone("") is None
-
-
-@pytest.mark.asyncio
-async def test_stored_empty_timezone_row_loads_as_unset(db_context) -> None:
-    """t053_code_f002: a legacy row that stored "" still loads (as unset)."""
-    from cbrowser.adapters.database.models import ProfileModel
-    from cbrowser.adapters.database.repository import ProfileRepository
-
-    _engine, session_maker = db_context
-    repo = ProfileRepository(session_maker)
-    profile = await repo.create_profile(
-        ProfileConfig(name="LegacyEmpty", timezone=None)
-    )
-    async with session_maker() as session:
-        row = await session.get(ProfileModel, profile.id)
-        assert row is not None
-        row.timezone = ""
-        await session.commit()
-    reloaded = await repo.get_profile(profile.id)
-    assert reloaded is not None
-    assert reloaded.config.timezone is None
-    assert reloaded.config.locale is None
+# Removed test_stored_empty_timezone_row_loads_as_unset: legacy SQLAlchemy
+# cbrowser.adapters.database ORM was retired in single-core cutover (1508ba8).

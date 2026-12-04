@@ -16,13 +16,11 @@ from pathlib import Path
 
 REPO_ROOT = Path(__file__).resolve().parents[2]
 
+# Aligned to surviving requirements targets after single-core cutover (1508ba8
+# retired gateway_runtime, supervisor_runtime, stream_runtime, network_policy_runtime).
 GROUPS = {
     "api": "config/docker/api_runtime/requirements.txt",
-    "gateway": "config/docker/gateway_runtime/requirements.txt",
-    "supervisor": "config/docker/supervisor_runtime/requirements.txt",
     "browser": "config/docker/browser_runtime/requirements.txt",
-    "stream": "config/docker/stream_runtime/requirements.txt",
-    "network_policy": "config/docker/network_policy_runtime/requirements.txt",
     "gate": "scripts/gate-requirements.txt",
 }
 

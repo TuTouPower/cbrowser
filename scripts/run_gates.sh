@@ -129,16 +129,12 @@ run_suite() {
   echo "=== suite: $name: exit $code"
 }
 
-# t044 AC-011: in E2E-required mode every runtime image's installed
-# package set must match the exported uv.lock requirements.
+# Single-core image package check: verify surviving requirements-based images
+# when their env vars are configured.
 verify_image_packages_all() {
   local pairs=(
     "CBROWSER_RUNTIME_TEST_IMAGE:config/docker/browser_runtime/requirements.txt"
-    "CBROWSER_STREAM_TEST_IMAGE:config/docker/stream_runtime/requirements.txt"
-    "CBROWSER_GATEWAY_IMAGE:config/docker/gateway_runtime/requirements.txt"
-    "CBROWSER_SUPERVISOR_TEST_IMAGE:config/docker/supervisor_runtime/requirements.txt"
     "CBROWSER_API_TEST_IMAGE:config/docker/api_runtime/requirements.txt"
-    "CBROWSER_NETWORK_POLICY_IMAGE:config/docker/network_policy_runtime/requirements.txt"
   )
   local rc=0 pair var req id
   for pair in "${pairs[@]}"; do
@@ -155,11 +151,10 @@ verify_image_packages_all() {
   return "$rc"
 }
 
+# Single-core protocol drift check: verify active state protocol schema and
+# generated OpenAPI TypeScript types stay in sync.
 protocol_drift_check() {
-  env PYTHONPATH=src/backend "$PY" scripts/export_supervisor_protocol.py --check \
-    && env PYTHONPATH=src/backend "$PY" scripts/export_stream_protocol.py --check \
-    && env PYTHONPATH=src/backend "$PY" scripts/export_policy_agent_protocol.py --check \
-    && env PYTHONPATH=src/backend "$PY" scripts/export_state_protocol.py --check \
+  env PYTHONPATH=src/backend "$PY" scripts/export_state_protocol.py --check \
     && npm run check:api --prefix src/frontend
 }
 

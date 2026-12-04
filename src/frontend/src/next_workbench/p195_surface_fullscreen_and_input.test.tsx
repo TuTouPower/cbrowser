@@ -54,7 +54,7 @@ describe("p195 NativeSurfaceCanvas fullscreen scaling, letterbox coords, and X11
         remoteHeight={1080}
         focused={true}
         clipboardMode="paste_only"
-        wsUrl="wss://127.0.0.1:56661/stream/prf_94/surface"
+        wsUrl="wss://127.0.0.1:18443/stream/prf_94/surface"
         onFocusRequest={() => undefined}
         sendWireMessage={wireSpy}
       />,

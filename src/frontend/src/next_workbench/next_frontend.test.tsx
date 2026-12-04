@@ -14,8 +14,8 @@ import { StreamedViewStore } from "./streamed_workbench";
 
 describe("clean-slate frontend API security, SSE stream, and UI guards", () => {
   it("blocks cross-origin, protocol-relative, and backslash URLs before sending credentials", () => {
-    const origin = "https://127.0.0.1:56661";
-    expect(resolveSameOriginUrl("/api/v1/profiles", origin)).toBe("https://127.0.0.1:56661/api/v1/profiles");
+    const origin = "https://127.0.0.1:18443";
+    expect(resolveSameOriginUrl("/api/v1/profiles", origin)).toBe("https://127.0.0.1:18443/api/v1/profiles");
     expect(() => resolveSameOriginUrl("https://evil.example/api/v1/profiles", origin)).toThrow();
     expect(() => resolveSameOriginUrl("//evil.example/api", origin)).toThrow();
     expect(() => resolveSameOriginUrl("/\\evil.example/api", origin)).toThrow();
@@ -51,7 +51,7 @@ describe("clean-slate frontend API security, SSE stream, and UI guards", () => {
       return new Response(JSON.stringify({ authenticated: true, csrf_token: "csrf_123" }), { status: 200 });
     });
     const client = new SingleCoreApiClient({
-      origin: "https://127.0.0.1:56661",
+      origin: "https://127.0.0.1:18443",
       fetchImpl: stubFetch as unknown as typeof fetch,
     });
     const auth = await client.login("secret-admin-pass");
@@ -68,7 +68,7 @@ describe("clean-slate frontend API security, SSE stream, and UI guards", () => {
     });
     globalThis.fetch = strictBrowserFetch as unknown as typeof fetch;
     try {
-      const client = new SingleCoreApiClient({ origin: "https://127.0.0.1:56661" });
+      const client = new SingleCoreApiClient({ origin: "https://127.0.0.1:18443" });
       const res = await client.login("secret-admin-pass");
       expect(res.csrf_token).toBe("csrf_bound");
       expect(strictBrowserFetch).toHaveBeenCalledTimes(1);
@@ -204,7 +204,7 @@ describe("clean-slate frontend API security, SSE stream, and UI guards", () => {
     });
 
     const client = new SingleCoreApiClient({
-      origin: "https://127.0.0.1:56661",
+      origin: "https://127.0.0.1:18443",
       fetchImpl: stubFetch as unknown as typeof fetch,
     });
 

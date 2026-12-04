@@ -21,6 +21,8 @@ from scripts.vendor_selkies_web import vendor_selkies_web  # noqa: E402
 
 REPO_ROOT = Path(__file__).resolve().parents[2]
 
+pytestmark = pytest.mark.e2e_images()
+
 ADAPTER_TS = (
     REPO_ROOT
     / "src"

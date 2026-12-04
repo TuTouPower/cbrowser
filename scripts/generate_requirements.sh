@@ -27,11 +27,7 @@ export UV_PYTHON
 
 REQ_GROUPS=(
     "api:config/docker/api_runtime/requirements.txt"
-    "gateway:config/docker/gateway_runtime/requirements.txt"
-    "supervisor:config/docker/supervisor_runtime/requirements.txt"
     "browser:config/docker/browser_runtime/requirements.txt"
-    "stream:config/docker/stream_runtime/requirements.txt"
-    "network_policy:config/docker/network_policy_runtime/requirements.txt"
     "gate:scripts/gate-requirements.txt"
 )
 

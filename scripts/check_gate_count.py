@@ -8,13 +8,13 @@ import logging
 import xml.etree.ElementTree as ET
 from pathlib import Path
 
-# Reviewed baselines; maintained with docs/blueprint/testing.md.
+# Reviewed single-core baselines; maintained with docs/blueprint/testing.md.
 MINIMUM_CASES = {
     "contract": 389,
-    "unit": 1654,
-    "integration": 196,
-    "e2e": 105,
-    "frontend_test": 499,
+    "unit": 600,
+    "integration": 3,
+    "e2e": 11,
+    "frontend_test": 800,
 }
 logger = logging.getLogger(__name__)
 

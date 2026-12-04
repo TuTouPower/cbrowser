@@ -19,6 +19,7 @@ from pathlib import Path
 from typing import Any
 from urllib.parse import parse_qs
 
+from ..network_config import DEFAULT_HTTPS_PORT
 from .artifacts_and_extensions import ManagedExtensionCatalog, ProfileArtifactCatalog
 from .cdp_automation import AutomationController
 from .control_server import (
@@ -93,7 +94,7 @@ def create_asgi_app(
     """Construct the unified single-core ASGI 3.0 application."""
     root = data_root or Path(os.environ.get("CBROWSER_DATA_ROOT", "/data"))
     secret = _resolve_admin_secret(admin_credential)
-    origin = allowed_origin or os.environ.get("CBROWSER_ALLOWED_ORIGIN", "https://127.0.0.1:56661")
+    origin = allowed_origin or os.environ.get("CBROWSER_ALLOWED_ORIGIN", f"https://127.0.0.1:{DEFAULT_HTTPS_PORT}")
     allowed_origins = frozenset(o.strip() for o in origin.split(",") if o.strip())
     env_geoip = os.environ.get("CBROWSER_GEOIP_DB")
     resolved_geoip = geoip_db_path or (Path(env_geoip) if env_geoip else None)

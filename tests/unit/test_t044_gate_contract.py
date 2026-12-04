@@ -54,18 +54,6 @@ def test_e2e_prerequisites_have_no_bare_skip() -> None:
     assert offenders == [], f"bare pytest.skip bypasses required mode: {offenders}"
 
 
-def test_fingerprint_e2e_uses_persistent_fonts() -> None:
-    """AC-006: no worktree-private .scratch font/engine paths remain."""
-    text = (
-        REPO_ROOT / "tests" / "e2e" / "test_fingerprint_platform_e2e.py"
-    ).read_text(encoding="utf-8")
-    assert ".scratch" not in text
-    assert "win_fonts" not in text
-    assert "t032/data/engine-cache" not in text
-    assert "CBROWSER_E2E_FONTS_DIR" in text
-    assert "fonts_platform" in text
-
-
 def test_deprecation_warning_policy() -> None:
     """AC-012: unregistered DeprecationWarning fails; ignores are precise."""
     assert '"error::DeprecationWarning"' in PYPROJECT

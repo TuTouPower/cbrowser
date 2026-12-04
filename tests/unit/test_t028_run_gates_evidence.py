@@ -32,11 +32,7 @@ if [ "$1" = "export" ]; then
   done
   case "$grp" in
     api) cat config/docker/api_runtime/requirements.txt ;;
-    gateway) cat config/docker/gateway_runtime/requirements.txt ;;
-    supervisor) cat config/docker/supervisor_runtime/requirements.txt ;;
     browser) cat config/docker/browser_runtime/requirements.txt ;;
-    stream) cat config/docker/stream_runtime/requirements.txt ;;
-    network_policy) cat config/docker/network_policy_runtime/requirements.txt ;;
     gate) cat scripts/gate-requirements.txt ;;
   esac
   exit 0
@@ -82,7 +78,7 @@ if [ -n "${GATE_STUB_BLOCK_NPM:-}" ] && [[ "$*" == *"$GATE_STUB_BLOCK_NPM"* ]]; 
   wait
 fi
 for a in "$@"; do
-  case "$a" in --outputFile=*) printf '{"numTotalTests":500}' > "${a#--outputFile=}" ;; esac
+  case "$a" in --outputFile=*) printf '{"numTotalTests":814}' > "${a#--outputFile=}" ;; esac
 done
 if [ -n "${GATE_STUB_NPM_FAIL:-}" ] && [[ "$*" == *"$GATE_STUB_NPM_FAIL"* ]]; then
   exit 4

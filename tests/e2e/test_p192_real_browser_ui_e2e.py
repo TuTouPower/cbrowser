@@ -47,6 +47,8 @@ from cbrowser.next_core import (
 REPO_ROOT = Path(__file__).resolve().parents[2]
 FRONTEND_DIST = REPO_ROOT / "src" / "frontend" / "dist"
 
+pytestmark = pytest.mark.e2e_images()
+
 
 def _free_tcp_port() -> int:
     with socket.socket(socket.AF_INET, socket.SOCK_STREAM) as sock:
@@ -165,7 +167,7 @@ async def _launch_real_browser() -> tuple[Any, Browser, BrowserContext]:
             launch_errors.append(str(exc))
     if browser is None:
         await pw.stop()
-        pytest.skip(f"Playwright browser binary unavailable: {launch_errors}")
+        raise RuntimeError(f"Playwright browser binary unavailable: {launch_errors}")
     context = await browser.new_context(
         viewport={"width": 1440, "height": 900},
         locale="zh-CN",

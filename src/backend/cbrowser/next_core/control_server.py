@@ -23,6 +23,7 @@ from dataclasses import asdict, dataclass
 from pathlib import Path
 from typing import Any
 
+from ..network_config import DEFAULT_HTTPS_PORT
 from .cdp_automation import AutomationController
 from .identity_guard import CloneMode, align_identity_to_egress, classify_proxy_failure
 from .intent_engine import IntentAction, IntentEngine, IntentJob
@@ -491,7 +492,7 @@ class SingleCoreControlHub:
         vault: SealedAssetVault,
         coordinator: ZygoteSandboxCoordinator,
         admin_password: str,
-        allowed_origin: str = "https://127.0.0.1:56661",
+        allowed_origin: str = f"https://127.0.0.1:{DEFAULT_HTTPS_PORT}",
         geoip_db_path: Path | None = None,
         transport_fetch: TransportFetcher | None = None,
         geo_resolve: GeoResolver | None = None,
