@@ -1,7 +1,7 @@
 ---
 slug: profile_management
 status: active
-tasks: [t119, baseline, t075, t076, t077, t078, t079, t090, t094, t095, t098, t099, t101, t103, t104, t106, t107, t108, t111]
+tasks: [t124, t119, baseline, t075, t076, t077, t078, t079, t090, t094, t095, t098, t099, t101, t103, t104, t106, t107, t108, t111]
 ---
 # 需求规范：Profile 管理与外部标签页
 
@@ -111,7 +111,7 @@ tasks: [t119, baseline, t075, t076, t077, t078, t079, t090, t094, t095, t098, t0
 - 时区 → 语言：中文地区时区（`Asia/Shanghai`、`Asia/Chongqing`、`Asia/Urumqi`、`Asia/Harbin`、`Asia/Hong_Kong`、`Asia/Macau`、`Asia/Taipei`）→ `zh-CN`，其余 → `en-US`；时区为空时语言保持当前值。
 - 代理 / 语言 / 平台参数自动联动：
     - 选择代理时，前端根据代理位置（国家码 / 地区标签 / 名称）自动匹配对应 IANA 时区，并联动切换对应语言（`zh-CN` / `en-US`）。
-    - 切换语言（`locale`）时，仅在无代理推断且当前未设 `timezone` 时才按语言对齐默认时区；当已选代理存在推断时区或当前已有非空 `timezone` 时，切换 `locale` 不得改写 `timezone`（t090 修订，详见下文 t090 小节）。CJK 字体开关在用户未手动设置前随语言派生（中文开、英文关），用户手动切换后不再被语言联动改写（t075）。
+    - 切换语言（`locale`）时，仅在无代理推断且当前未设 `timezone` 时才按语言对齐默认时区；当已选代理存在推断时区或当前已有非空 `timezone` 时，切换 `locale` 不得改写 `timezone`（t090 修订，详见下文 t090 小节）。t124 起移除前端独立「包含中文字体」开关，新建与编辑模式均将 `include_cjk_fonts` 与有效 `locale` 自动联动（`zh-CN` 为 `true`、`en-US` 为 `false`，后端 API 字段保持兼容）；同时移除前端无运行时消费的 `formGeoip` 复选框，改为在已选代理时提供明确的「跟随代理时区」联动开关与手动 IANA 时区覆写。
     - 切换平台（`fingerprint_platform`）时，自动切换默认分辨率（Windows 默认 `1920×1080`，macOS 默认 `1440×900`）；字体集绑定由后端按新平台重绑，表单不参与（t075）。
 - 环境表单不再提供字体包与 GPU 选择（t075）：字体集在设置页平台字体区块只读展示人类可读名称（如「Windows 标准字体包」「Office 中文字体包」「macOS 苹方字体包」），不向用户展示冗长的 SHA256 哈希字符串；会话详情只读展示实际绑定。
 
@@ -162,3 +162,8 @@ tasks: [t119, baseline, t075, t076, t077, t078, t079, t090, t094, t095, t098, t0
 - 编辑或异步拉取代理列表后，只要 `timezone` 或有效 `locale` 与 `timezoneForProxy` / `localeForTimezone` 推断默认值存在任一不一致，`ProfileForm` 对齐摘要必须渲染偏离提示（`formAlignProxyOverriddenSummary`，绝不显示「已按代理默认对齐」）并显示「恢复默认对齐」按钮；仅当二者与代理默认值一致时展示 `formAlignProxySummary` 且隐藏重置提示。
 - 对齐摘要中的 `fontRule` 始终按表单当前 `values.include_cjk_fonts` 渲染（含中文字体/不含中文字体），不以 `locale` 替代实际开关状态。
 - `timezoneForProxy` 对 ASCII 英文地域关键字与缩写执行非字母边界匹配，防止 `"Tokyo Relay"` 命中 `"la"` 或 `"Germany"` 命中 `"ny"` 误判；当已选代理存在推断时区或当前已有非空 `timezone` 时，切换 `locale` 不得改写 `timezone`（仅未选代理且时区为空的新建默认沿用 `Asia/Shanghai` 联动），保持语言枚举仍为 `zh-CN` / `en-US`。
+
+## 编辑弹窗双动作闭环与扩展提示轻量化（t124）
+
+- `ProfileForm` 勾选「允许安装扩展」展开受管扩展选择器时，不再渲染大面积黄色警告横幅（`Banner`），隐私与本地凭据缓存隔离说明整合至「允许安装扩展」字段的 `FieldHelp` 悬浮提示与选择器顶部的单行次级说明文字中；四大区块按 3 列（基本、网络与代理）与 2 列（指纹、高级布尔项）对称对齐。
+- `ProfileEditDialog` 根据目标环境运行状态（`observed_state` 为 `running` 或 `starting`）与是否存在需重启生效变更（`hasRuntimeConfigChange` 为真或环境已处于 `config_pending`）动态切换底部操作栏：未运行或仅改元数据/即时字段（`name`、`group_id`、`notes`、`capture_preview`、`disable_idle_sleep`）时仅渲染单一主按钮「保存修改」；运行中且存在运行配置变更或 `config_pending` 时，右侧并排展示次按钮「保存修改」（仅执行增量 `PATCH`）与唯一主按钮「保存并重启」（先执行增量 `PATCH`，仅保存成功后调用 `useApplyConfigRestart` 完成重启并关窗，请求期间双按钮禁用；若保存失败则保留弹窗显示错误且绝不触发重启）。

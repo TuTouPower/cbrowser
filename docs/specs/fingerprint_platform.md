@@ -1,7 +1,7 @@
 ---
 slug: fingerprint_platform
 status: active
-tasks: [baseline, t075, t080, t081, t087, t099, t100]
+tasks: [t124, baseline, t075, t080, t081, t087, t099, t100]
 ---
 # 需求规范：指纹平台与平台字体集 (fingerprint_platform)
 
@@ -57,7 +57,7 @@ tasks: [baseline, t075, t080, t081, t087, t099, t100]
 ### 2.7 语言分流与字体集链路收紧（t053）
 
 - 语言是运行配置字段 `locale`，封闭枚举 `zh-CN` / `en-US`（新建默认 `en-US`），非法值在写入边界 422 拒绝；时区 `timezone` 为合法 IANA 时区名或 null（null 表示自动、随出口 IP），非法时区 422 拒绝。时区 → 语言：中文地区时区集合（`Asia/Shanghai` / `Asia/Chongqing` / `Asia/Urumqi` / `Asia/Harbin` / `Asia/Hong_Kong` / `Asia/Macau` / `Asia/Taipei`）→ `zh-CN`，其余 → `en-US`；时区为空时语言保持当前值。语言变更生成新 `ProfileConfigVersion`，重启后生效。
-- fontconfig 白名单按 `include_cjk_fonts` 开关排除覆盖中文的字体（t075 取代 t053 的按 `locale` 分流）：开关关时，对中文语言标签（`zh` / `zh-cn` / `zh-tw` / `zh-hk` / `zh-mo` / `zh-sg`）各追加一条 `<selectfont><rejectfont>`，排除 fontconfig `lang` 覆盖含任一中文标签的字体；开关开时不裁剪。裁剪只看字体的 `lang` 覆盖声明；日文、韩文等非中文 CJK 字体除非其 `lang` 覆盖声明含中文，否则不被裁剪。开关的创建默认按语言派生（见 2.1），用户可独立修改，修改语言不再自动改写开关。
+- fontconfig 白名单按 `include_cjk_fonts` 开关排除覆盖中文的字体（t075 取代 t053 的按 `locale` 分流）：开关关时，对中文语言标签（`zh` / `zh-cn` / `zh-tw` / `zh-hk` / `zh-mo` / `zh-sg`）各追加一条 `<selectfont><rejectfont>`，排除 fontconfig `lang` 覆盖含任一中文标签的字体；开关开时不裁剪。裁剪只看字体的 `lang` 覆盖声明；日文、韩文等非中文 CJK 字体除非其 `lang` 覆盖声明含中文，否则不被裁剪。后端 API 保留显式 `include_cjk_fonts` 布尔字段契约（见 2.1）；t124 起前端环境表单（新建与编辑模式）不再暴露独立手动复选框，而是随 `locale`（`zh-CN` 为 `true`、`en-US` 为 `false`）及代理对齐自动同步提交值，并移除无实际消费的前端 `geoip` 控件。
 - 绑定字体集时 fontconfig 生成失败即启动失败并报告 `font_set_unavailable`，浏览器不以系统字体运行（A18）。字体集文件被删除或篡改后，以原始字体重新导入可原子恢复完整性；字体集缺失或损坏时，REST 与 SSE 立即报告缺失，无需重启 API（A19）。`GET /api/v1/font-sets` 返回 `items` 与各平台 `default_font_set_id`；`used_by_count` 按 `(fingerprint_platform, font_set_id)` 统计；manifest 平台与目录不一致的条目标为完整性失败（A20）。会话详情区分「字体集完整性」与「探测字体未覆盖」两种文案（A30）。
 - 已知取舍：真实 Windows / macOS 不论系统语言均预装原生中文字体（d033 / ADR 024），裁剪后英文 Profile 可能呈现“缺少系统原生字体”特征；用户 2026-11-10 已知悉仍确认裁剪（ADR 030，部分替代 ADR 024 的“字体集整体可见”部分）。英文 Profile 访问中文页面时中文字符回退为方框，属用户确认取舍。
 

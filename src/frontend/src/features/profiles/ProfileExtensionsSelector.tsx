@@ -83,9 +83,12 @@ export function ProfileExtensionsSelector({
       data-testid="profile-form-extensions-selector"
       className="flex flex-col gap-md"
     >
-      <Banner tone="warning" testId="profile-form-extensions-warning">
-        {t("formExtensionsPrivacyNotice")}
-      </Banner>
+      <p
+        data-testid="profile-form-extensions-privacy-note"
+        className="font-ui text-label-sm text-on-surface-muted"
+      >
+        {t("formExtensionsPrivacyCompact")}
+      </p>
 
       <div className="flex flex-wrap items-center justify-between gap-sm">
         <span className="font-ui text-label-sm text-on-surface">

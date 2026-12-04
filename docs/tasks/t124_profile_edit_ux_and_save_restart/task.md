@@ -41,11 +41,11 @@
 
 <!-- /规范 -->
 
-- [ ] AC-001：`ProfileForm` 不再渲染独立的「包含中文字体」复选框；无论在新建还是编辑模式下，语言选择 `zh-CN`（或选择中文区代理自动对齐为 `zh-CN`）时提交载荷自动携带 `include_cjk_fonts: true`，切换为 `en-US`（或恢复跟随非中文区代理）时自动同步为 `include_cjk_fonts: false`。
-- [ ] AC-002：`ProfileForm` 不再渲染无效的 `geoip` 复选框；网络区块提供清晰的代理时区跟随与手动 IANA 时区覆写交互（支持中英双语文案、代理切换自动对齐、手动覆写偏离提示与一键恢复跟随代理），提交的 `timezone` 字段与后端时区决策逻辑完全一致。
-- [ ] AC-003：勾选「允许安装扩展」展开扩展选择器时不再渲染整块黄色警告 `Banner`；扩展隐私与缓存提示可通过「允许安装扩展」旁的帮助图标 Tooltip 查看，选择器保留简洁的自由安装提示与有序多选/上传能力；全表单样式通过 `npm run design:lint` 与 `npm run design:check`（零违规）。
-- [ ] AC-004：`ProfileEditDialog` 在目标环境未运行或仅修改非重启字段（如 `name`、`group_id`、`notes`、`disable_idle_sleep` 且 `config_pending` 为假）时仅渲染单个主按钮「保存 / Save」；当目标环境处于运行中且修改了需重启生效字段（如 `proxy_id`、`timezone`、`locale`、`fingerprint_seed`、`fingerprint_platform`、`color_scheme`、`allow_extensions`、`extension_ids`、`mute_audio`、`clipboard_sync`、`restore_session`、`set_google_default`）或已处于 `config_pending` 时，底部右侧渲染次按钮「保存修改 / Save」与唯一主按钮「保存并重启 / Save & Restart」。
-- [ ] AC-005：在 `ProfileEditDialog` 点击「保存修改」仅保存配置（不触发重启）；点击「保存并重启」严格按「先 `PATCH` 保存配置 -> 成功后调用 `applyConfigRestart` 重启」顺序执行，请求期间双按钮禁用防连点；若保存失败则保留弹窗并显示错误横幅，绝不触发重启。
+- [x] AC-001：`ProfileForm` 不再渲染独立的「包含中文字体」复选框；无论在新建还是编辑模式下，语言选择 `zh-CN`（或选择中文区代理自动对齐为 `zh-CN`）时提交载荷自动携带 `include_cjk_fonts: true`，切换为 `en-US`（或恢复跟随非中文区代理）时自动同步为 `include_cjk_fonts: false`。
+- [x] AC-002：`ProfileForm` 不再渲染无效的 `geoip` 复选框；网络区块提供清晰的代理时区跟随与手动 IANA 时区覆写交互（支持中英双语文案、代理切换自动对齐、手动覆写偏离提示与一键恢复跟随代理），提交的 `timezone` 字段与后端时区决策逻辑完全一致。
+- [x] AC-003：勾选「允许安装扩展」展开扩展选择器时不再渲染整块黄色警告 `Banner`；扩展隐私与缓存提示可通过「允许安装扩展」旁的帮助图标 Tooltip 查看，选择器保留简洁的自由安装提示与有序多选/上传能力；全表单样式通过 `npm run design:lint` 与 `npm run design:check`（零违规）。
+- [x] AC-004：`ProfileEditDialog` 在目标环境未运行或仅修改非重启字段（如 `name`、`group_id`、`notes`、`disable_idle_sleep` 且 `config_pending` 为假）时仅渲染单个主按钮「保存 / Save」；当目标环境处于运行中且修改了需重启生效字段（如 `proxy_id`、`timezone`、`locale`、`fingerprint_seed`、`fingerprint_platform`、`color_scheme`、`allow_extensions`、`extension_ids`、`mute_audio`、`clipboard_sync`、`restore_session`、`set_google_default`）或已处于 `config_pending` 时，底部右侧渲染次按钮「保存修改 / Save」与唯一主按钮「保存并重启 / Save & Restart」。
+- [x] AC-005：在 `ProfileEditDialog` 点击「保存修改」仅保存配置（不触发重启）；点击「保存并重启」严格按「先 `PATCH` 保存配置 -> 成功后调用 `applyConfigRestart` 重启」顺序执行，请求期间双按钮禁用防连点；若保存失败则保留弹窗并显示错误横幅，绝不触发重启。
 
 ### 可测试性声明
 
