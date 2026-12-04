@@ -59,6 +59,7 @@ class InputEventFrame:
     viewer_id: str
     kind: InputKind
     code: str = ""
+    key: str = ""
     text: str = ""
     x: int = 0
     y: int = 0

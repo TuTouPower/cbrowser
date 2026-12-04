@@ -121,14 +121,17 @@ def create_asgi_app(
     )
 
     def _get_surface(profile_id: str) -> SurfaceSessionController:
+        prof = store.profiles[profile_id]
         if profile_id not in surfaces:
-            prof = store.profiles[profile_id]
-            hw = prof.hardware_profile
             surfaces[profile_id] = SurfaceSessionController(
-                remote_width=hw.screen_width,
-                remote_height=hw.screen_height,
+                remote_width=prof.screen_width,
+                remote_height=prof.screen_height,
                 clipboard_mode=ClipboardMode(prof.clipboard_mode),
             )
+        else:
+            surf = surfaces[profile_id]
+            surf.remote_width = prof.screen_width
+            surf.remote_height = prof.screen_height
         return surfaces[profile_id]
 
     async def _supervisor_loop(stop_event: asyncio.Event) -> None:
@@ -316,6 +319,18 @@ def create_asgi_app(
             coordinator.activities[profile_id].viewer_count = len(surf.active_viewers)
             frame_q = coordinator.subscribe_surface_frames(profile_id)
             await send({"type": "websocket.accept"})
+            await send(
+                {
+                    "type": "websocket.send",
+                    "text": json.dumps(
+                        {
+                            "type": "surface_info",
+                            "width": surf.remote_width,
+                            "height": surf.remote_height,
+                        }
+                    ),
+                }
+            )
             if (
                 coordinator.backend is not None
                 and hasattr(coordinator.backend, "request_keyframe")
@@ -353,6 +368,7 @@ def create_asgi_app(
                                 viewer_id=viewer_id,
                                 kind=InputKind(str(cmd["kind"])),
                                 code=str(cmd.get("code", "")),
+                                key=str(cmd.get("key", "")),
                                 text=str(cmd.get("text", "")),
                                 x=int(cmd.get("x", 0)),
                                 y=int(cmd.get("y", 0)),

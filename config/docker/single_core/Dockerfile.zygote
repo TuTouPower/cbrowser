@@ -36,6 +36,7 @@ RUN sed -i "s|^URIs: http://deb.debian.org/|URIs: http://$APT_MIRROR/|" /etc/apt
         libgbm1 \
         libxdamage1 \
         libxext6 \
+        libxtst6 \
         libx11-6 \
         tini \
     && rm -rf /var/lib/apt/lists/* \

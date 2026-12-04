@@ -2,9 +2,11 @@
  * Native zero-iframe HTML5 Canvas viewport for CBSF dirty-rect surface streams.
  *
  * - Connects directly to same-origin binary CBSF WebSocket when `wsUrl` is given
- * - Renders pixel-sharp static text with 0 idle frame traffic via `paintSurfaceFrameToCanvas`
- * - Maps local pointer & wheel coordinates cleanly to locked remote resolution (#05)
- * - Injects structured CJK/Emoji composition & text_commit directly (#12)
+ * - Syncs authoritative remote resolution from `surface_info` handshake & props (p195)
+ * - Scales full-stage (`h-full w-full object-contain`) and maps local pointer & wheel
+ *   coordinates across exact letterboxed image bounds (#05, p195)
+ * - Dispatches single desktop-level X11 key events without duplicate ASCII `text_commit`
+ *   while preserving structured CJK/IME composition & explicit paste (#12, p195)
  * - Auto-releases all held modifier keys & pointer buttons on blur / visibility hidden (#11)
  * - Enforces 3-tier clipboard privacy gate (#04)
  */
@@ -12,6 +14,7 @@
 import {
   useEffect,
   useRef,
+  useState,
   type ClipboardEvent,
   type CompositionEvent,
   type KeyboardEvent,
@@ -85,16 +88,35 @@ export function mapClientPointToRemote(
   remoteWidth: number,
   remoteHeight: number,
 ): { x: number; y: number } {
-  if (rect.width <= 0 || rect.height <= 0) {
+  if (rect.width <= 0 || rect.height <= 0 || remoteWidth <= 0 || remoteHeight <= 0) {
     return { x: 0, y: 0 };
   }
-  const relX = Math.max(0, Math.min(1, (clientX - rect.left) / rect.width));
-  const relY = Math.max(0, Math.min(1, (clientY - rect.top) / rect.height));
+  const scale = Math.min(rect.width / remoteWidth, rect.height / remoteHeight);
+  const drawnWidth = remoteWidth * scale;
+  const drawnHeight = remoteHeight * scale;
+  const offsetX = rect.left + (rect.width - drawnWidth) / 2;
+  const offsetY = rect.top + (rect.height - drawnHeight) / 2;
+  const relX = Math.max(0, Math.min(1, (clientX - offsetX) / drawnWidth));
+  const relY = Math.max(0, Math.min(1, (clientY - offsetY) / drawnHeight));
   return {
     x: Math.round(relX * remoteWidth),
     y: Math.round(relY * remoteHeight),
   };
 }
+
+const PREVENT_HOST_DEFAULT_CODES = new Set([
+  "Tab",
+  "Backspace",
+  "Space",
+  "ArrowUp",
+  "ArrowDown",
+  "ArrowLeft",
+  "ArrowRight",
+  "PageUp",
+  "PageDown",
+  "Home",
+  "End",
+]);
 
 export function NativeSurfaceCanvas({
   profileId,
@@ -118,6 +140,14 @@ export function NativeSurfaceCanvas({
   statusCbRef.current = onConnectionStateChange;
   const heldKeysRef = useRef<Set<string>>(new Set());
   const heldButtonsRef = useRef<Set<string>>(new Set());
+  const [liveDims, setLiveDims] = useState<{ width: number; height: number } | null>(null);
+
+  useEffect(() => {
+    setLiveDims(null);
+  }, [profileId, remoteWidth, remoteHeight]);
+
+  const effectiveWidth = liveDims?.width ?? remoteWidth;
+  const effectiveHeight = liveDims?.height ?? remoteHeight;
 
   const emitWire = (payload: Record<string, unknown>): void => {
     sendWireMessage?.(profileId, payload);
@@ -144,6 +174,23 @@ export function NativeSurfaceCanvas({
       sock.send(JSON.stringify({ action: "clipboard_mode", mode: clipboardMode }));
     };
     sock.onmessage = (event) => {
+      if (typeof event.data === "string") {
+        try {
+          const msg = JSON.parse(event.data) as Record<string, unknown>;
+          if (
+            msg.type === "surface_info" &&
+            typeof msg.width === "number" &&
+            typeof msg.height === "number" &&
+            msg.width > 0 &&
+            msg.height > 0
+          ) {
+            setLiveDims({ width: msg.width, height: msg.height });
+          }
+        } catch {
+          // Ignore malformed text frame
+        }
+        return;
+      }
       if (event.data instanceof ArrayBuffer && canvasRef.current) {
         const buf = event.data;
         const canvas = canvasRef.current;
@@ -231,28 +278,29 @@ export function NativeSurfaceCanvas({
       ev.clientX,
       ev.clientY,
       canvas.getBoundingClientRect(),
-      remoteWidth,
-      remoteHeight,
+      effectiveWidth,
+      effectiveHeight,
     );
   };
 
   const handleKeyDown = (ev: KeyboardEvent<HTMLDivElement>): void => {
-    if (!focused) {
+    if (!focused || ev.nativeEvent.isComposing) {
       return;
     }
-    heldKeysRef.current.add(ev.code);
-    emitWire({ action: "input", kind: "key_down", code: ev.code });
-    if (ev.key.length === 1 && !ev.ctrlKey && !ev.metaKey && !ev.altKey && !ev.nativeEvent.isComposing) {
-      emitWire({ action: "input", kind: "text_commit", text: ev.key });
+    const isClipboardCombo = (ev.metaKey || ev.ctrlKey) && (ev.code === "KeyV" || ev.code === "KeyC");
+    if (!isClipboardCombo && PREVENT_HOST_DEFAULT_CODES.has(ev.code)) {
+      ev.preventDefault();
     }
+    heldKeysRef.current.add(ev.code);
+    emitWire({ action: "input", kind: "key_down", code: ev.code, key: ev.key });
   };
 
   const handleKeyUp = (ev: KeyboardEvent<HTMLDivElement>): void => {
-    if (!focused) {
+    if (!focused || ev.nativeEvent.isComposing) {
       return;
     }
     heldKeysRef.current.delete(ev.code);
-    emitWire({ action: "input", kind: "key_up", code: ev.code });
+    emitWire({ action: "input", kind: "key_up", code: ev.code, key: ev.key });
   };
 
   const handleCompositionUpdate = (ev: CompositionEvent<HTMLDivElement>): void => {
@@ -282,6 +330,7 @@ export function NativeSurfaceCanvas({
   };
 
   const handlePointerDown = (ev: MouseEvent<HTMLCanvasElement>): void => {
+    ev.currentTarget.parentElement?.focus({ preventScroll: true });
     onFocusRequest(profileId);
     const pt = toRemoteCoords(ev);
     const btn = String(ev.button);
@@ -290,11 +339,11 @@ export function NativeSurfaceCanvas({
   };
 
   const handlePointerUp = (ev: MouseEvent<HTMLCanvasElement>): void => {
-    if (!focused) {
-      return;
-    }
     const pt = toRemoteCoords(ev);
     const btn = String(ev.button);
+    if (!focused && !heldButtonsRef.current.has(btn)) {
+      return;
+    }
     heldButtonsRef.current.delete(btn);
     emitWire({ action: "input", kind: "pointer_up", code: btn, x: pt.x, y: pt.y });
   };
@@ -341,14 +390,14 @@ export function NativeSurfaceCanvas({
     >
       <canvas
         ref={canvasRef}
-        width={remoteWidth}
-        height={remoteHeight}
+        width={effectiveWidth}
+        height={effectiveHeight}
         onContextMenu={(ev) => ev.preventDefault()}
         onMouseDown={handlePointerDown}
         onMouseUp={handlePointerUp}
         onMouseMove={handlePointerMove}
         onWheel={handleWheel}
-        className="max-h-full max-w-full object-contain"
+        className="h-full w-full max-h-full max-w-full object-contain"
       />
     </div>
   );

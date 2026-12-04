@@ -16,7 +16,7 @@ import json
 import os
 import socket
 from contextlib import suppress
-from dataclasses import dataclass
+from dataclasses import dataclass, field
 from pathlib import Path
 from typing import Any
 
@@ -41,7 +41,10 @@ class DockerSandboxHandle:
     reader: asyncio.StreamReader | None = None
     writer: asyncio.StreamWriter | None = None
     pump_task: asyncio.Task[None] | None = None
-    reply_queue: asyncio.Queue[dict[str, Any]] | None = None
+    reply_queue: asyncio.Queue[dict[str, Any]] = field(default_factory=asyncio.Queue)
+    write_lock: asyncio.Lock = field(default_factory=asyncio.Lock)
+    next_req_id: int = 0
+    pending_replies: dict[int, asyncio.Future[dict[str, Any]]] = field(default_factory=dict)
 
 
 class DockerSandboxBackend:
@@ -322,16 +325,29 @@ class DockerSandboxBackend:
                 pass
 
     async def _pump_uds(self, handle: DockerSandboxHandle) -> None:
-        assert handle.reader is not None and handle.reply_queue is not None
-        while True:
-            frame = await read_uds_frame(handle.reader)
-            if frame is None:
-                break
-            kind, payload = frame
-            if kind == KIND_CBSF:
-                self._publish_frame(handle.profile_id, payload)
-            elif kind == KIND_JSON:
-                await handle.reply_queue.put(json.loads(payload.decode("utf-8")))
+        assert handle.reader is not None
+        try:
+            while True:
+                frame = await read_uds_frame(handle.reader)
+                if frame is None:
+                    break
+                kind, payload = frame
+                if kind == KIND_CBSF:
+                    self._publish_frame(handle.profile_id, payload)
+                elif kind == KIND_JSON:
+                    msg = json.loads(payload.decode("utf-8"))
+                    req_id = msg.get("req_id")
+                    if isinstance(req_id, int) and req_id in handle.pending_replies:
+                        fut = handle.pending_replies.pop(req_id)
+                        if not fut.done():
+                            fut.set_result(msg)
+                    else:
+                        await handle.reply_queue.put(msg)
+        finally:
+            for fut in list(handle.pending_replies.values()):
+                if not fut.done():
+                    fut.set_exception(ConnectionError("UDS control channel closed"))
+            handle.pending_replies.clear()
 
     async def spawn(
         self,
@@ -422,7 +438,6 @@ class DockerSandboxBackend:
             container_id=cid,
             sock_path=sock_path,
             spec_dir=spec_dir,
-            reply_queue=asyncio.Queue(),
         )
         connected = False
         for _ in range(120):
@@ -470,10 +485,20 @@ class DockerSandboxBackend:
             await self._run_docker("rm", "-f", container_name, check=False)
 
     async def _send_cmd(self, handle: DockerSandboxHandle, cmd: dict[str, Any]) -> dict[str, Any] | None:
-        if handle.writer is None or handle.reply_queue is None:
+        if handle.writer is None:
             return None
-        await write_uds_frame(handle.writer, KIND_JSON, json.dumps(cmd).encode("utf-8"))
-        return await asyncio.wait_for(handle.reply_queue.get(), timeout=5.0)
+        loop = asyncio.get_running_loop()
+        handle.next_req_id += 1
+        req_id = handle.next_req_id
+        fut: asyncio.Future[dict[str, Any]] = loop.create_future()
+        handle.pending_replies[req_id] = fut
+        wire_payload = json.dumps({**cmd, "req_id": req_id}).encode("utf-8")
+        try:
+            async with handle.write_lock:
+                await write_uds_frame(handle.writer, KIND_JSON, wire_payload)
+            return await asyncio.wait_for(fut, timeout=5.0)
+        finally:
+            handle.pending_replies.pop(req_id, None)
 
     async def refresh_egress(self, profile_id: str, handle: DockerSandboxHandle, rules: EgressRuleSet) -> None:
         await self._send_cmd(
@@ -494,6 +519,7 @@ class DockerSandboxBackend:
                 "action": "input",
                 "kind": event.kind.value,
                 "code": event.code,
+                "key": event.key,
                 "text": event.text,
                 "x": event.x,
                 "y": event.y,

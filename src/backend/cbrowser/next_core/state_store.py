@@ -153,7 +153,12 @@ class ProfileRecord:
 
     @property
     def hardware_profile(self) -> HardwareProfile:
-        return derive_hardware_profile(self.fingerprint_seed, self.fingerprint_platform)
+        return derive_hardware_profile(
+            self.fingerprint_seed,
+            self.fingerprint_platform,
+            screen_width=self.screen_width,
+            screen_height=self.screen_height,
+        )
 
 
 @dataclass(frozen=True)
@@ -784,6 +789,8 @@ class AuthoritativeStateStore:
                     "group_color": grp.color if grp else None,
                     "proxy_name": prx.name if prx else None,
                     "fingerprint_platform": p.fingerprint_platform,
+                    "screen_width": p.screen_width,
+                    "screen_height": p.screen_height,
                     "config_pending": p.config_pending,
                     "observed_state": p.runtime.observed_state,
                     "sleep_defer_reason": p.runtime.sleep_defer_reason,

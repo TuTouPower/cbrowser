@@ -33,10 +33,14 @@ from typing import Any
 
 from .control_server import encode_surface_packet
 from .linux_sandbox_driver import (
+    dom_button_to_x11_button,
+    dom_code_to_x11_keysym,
     render_nftables_atomic_ruleset,
+    render_openbox_rc_xml,
     render_profile_fontconfig_xml,
     sync_chromium_theme_preferences,
     translate_structured_input_to_cdp,
+    unicode_char_to_x11_keysym,
 )
 from .sandbox_zygote import EgressRuleSet
 from .surface_stream import DirtyRect, SurfaceSessionController
@@ -250,6 +254,153 @@ class X11FramebufferReader:
             self._dpy = None
 
 
+class X11InputInjector:
+    """Real desktop-level X11 XTest pointer, wheel, keyboard & Unicode KeySym injector (`libXtst`)."""
+
+    _SCRATCH_KEYCODE = 247
+
+    def __init__(self, display_name: str, width: int, height: int) -> None:
+        self.display_name = display_name
+        self.width = width
+        self.height = height
+        x11_path = ctypes.util.find_library("X11") or "libX11.so.6"
+        xtst_path = ctypes.util.find_library("Xtst") or "libXtst.so.6"
+        self._x11 = ctypes.CDLL(x11_path)
+        self._xtst = ctypes.CDLL(xtst_path)
+
+        self._x11.XOpenDisplay.argtypes = [ctypes.c_char_p]
+        self._x11.XOpenDisplay.restype = ctypes.c_void_p
+        self._x11.XCloseDisplay.argtypes = [ctypes.c_void_p]
+        self._x11.XCloseDisplay.restype = ctypes.c_int
+        self._x11.XFlush.argtypes = [ctypes.c_void_p]
+        self._x11.XFlush.restype = ctypes.c_int
+        self._x11.XSync.argtypes = [ctypes.c_void_p, ctypes.c_int]
+        self._x11.XSync.restype = ctypes.c_int
+        self._x11.XKeysymToKeycode.argtypes = [ctypes.c_void_p, ctypes.c_ulong]
+        self._x11.XKeysymToKeycode.restype = ctypes.c_ubyte
+        self._x11.XChangeKeyboardMapping.argtypes = [
+            ctypes.c_void_p,
+            ctypes.c_int,
+            ctypes.c_int,
+            ctypes.POINTER(ctypes.c_ulong),
+            ctypes.c_int,
+        ]
+        self._x11.XChangeKeyboardMapping.restype = ctypes.c_int
+
+        self._xtst.XTestFakeMotionEvent.argtypes = [
+            ctypes.c_void_p,
+            ctypes.c_int,
+            ctypes.c_int,
+            ctypes.c_int,
+            ctypes.c_ulong,
+        ]
+        self._xtst.XTestFakeMotionEvent.restype = ctypes.c_int
+        self._xtst.XTestFakeButtonEvent.argtypes = [
+            ctypes.c_void_p,
+            ctypes.c_uint,
+            ctypes.c_int,
+            ctypes.c_ulong,
+        ]
+        self._xtst.XTestFakeButtonEvent.restype = ctypes.c_int
+        self._xtst.XTestFakeKeyEvent.argtypes = [
+            ctypes.c_void_p,
+            ctypes.c_uint,
+            ctypes.c_int,
+            ctypes.c_ulong,
+        ]
+        self._xtst.XTestFakeKeyEvent.restype = ctypes.c_int
+
+        self._dpy = self._x11.XOpenDisplay(display_name.encode("ascii"))
+        if not self._dpy:
+            raise RuntimeError(f"cannot open X11 display for XTest: {display_name!r}")
+
+    def _clamp(self, x: int, y: int) -> tuple[int, int]:
+        return (
+            max(0, min(self.width - 1, int(x))),
+            max(0, min(self.height - 1, int(y))),
+        )
+
+    def _tap_unicode_keysym(self, keysym: int) -> None:
+        ks_arr = (ctypes.c_ulong * 1)(keysym)
+        self._x11.XChangeKeyboardMapping(self._dpy, self._SCRATCH_KEYCODE, 1, ks_arr, 1)
+        self._x11.XSync(self._dpy, 0)
+        self._xtst.XTestFakeKeyEvent(self._dpy, self._SCRATCH_KEYCODE, 1, 0)
+        self._xtst.XTestFakeKeyEvent(self._dpy, self._SCRATCH_KEYCODE, 0, 0)
+        self._x11.XSync(self._dpy, 0)
+
+    def dispatch(
+        self,
+        kind: str,
+        *,
+        code: str = "",
+        key: str = "",
+        text: str = "",
+        x: int = 0,
+        y: int = 0,
+        delta_x: float = 0.0,
+        delta_y: float = 0.0,
+    ) -> bool:
+        if not self._dpy:
+            return False
+        cx, cy = self._clamp(x, y)
+        if kind == "pointer_move":
+            self._xtst.XTestFakeMotionEvent(self._dpy, -1, cx, cy, 0)
+            self._x11.XFlush(self._dpy)
+            return True
+        if kind in {"pointer_down", "pointer_up"}:
+            btn = dom_button_to_x11_button(code)
+            self._xtst.XTestFakeMotionEvent(self._dpy, -1, cx, cy, 0)
+            self._xtst.XTestFakeButtonEvent(self._dpy, btn, 1 if kind == "pointer_down" else 0, 0)
+            self._x11.XFlush(self._dpy)
+            return True
+        if kind == "wheel":
+            self._xtst.XTestFakeMotionEvent(self._dpy, -1, cx, cy, 0)
+            if abs(delta_y) > 0.01:
+                vbtn = 5 if delta_y > 0 else 4
+                steps = max(1, min(8, round(abs(delta_y) / 60.0) or 1))
+                for _ in range(steps):
+                    self._xtst.XTestFakeButtonEvent(self._dpy, vbtn, 1, 0)
+                    self._xtst.XTestFakeButtonEvent(self._dpy, vbtn, 0, 0)
+            if abs(delta_x) > 0.01:
+                hbtn = 7 if delta_x > 0 else 6
+                steps = max(1, min(8, round(abs(delta_x) / 60.0) or 1))
+                for _ in range(steps):
+                    self._xtst.XTestFakeButtonEvent(self._dpy, hbtn, 1, 0)
+                    self._xtst.XTestFakeButtonEvent(self._dpy, hbtn, 0, 0)
+            self._x11.XFlush(self._dpy)
+            return True
+        if kind in {"key_down", "key_up"}:
+            ks = dom_code_to_x11_keysym(code, "") or dom_code_to_x11_keysym(code, key)
+            if ks is None:
+                return False
+            kc = int(self._x11.XKeysymToKeycode(self._dpy, ks))
+            if kc == 0 and kind == "key_down" and len(key) == 1:
+                uks = unicode_char_to_x11_keysym(key)
+                if uks is not None and ord(key) <= 0xFFFF:
+                    self._tap_unicode_keysym(uks)
+                    return True
+                return False
+            if kc == 0:
+                return False
+            self._xtst.XTestFakeKeyEvent(self._dpy, kc, 1 if kind == "key_down" else 0, 0)
+            self._x11.XFlush(self._dpy)
+            return True
+        if kind == "text_commit":
+            if any(ord(ch) > 0xFFFF for ch in text):
+                return False
+            for ch in text:
+                uks = unicode_char_to_x11_keysym(ch)
+                if uks is not None:
+                    self._tap_unicode_keysym(uks)
+            return True
+        return False
+
+    def close(self) -> None:
+        if self._dpy:
+            self._x11.XCloseDisplay(self._dpy)
+            self._dpy = None
+
+
 async def write_uds_frame(writer: asyncio.StreamWriter, kind: int, payload: bytes) -> None:
     writer.write(_FRAME_LEN_STRUCT.pack(kind, len(payload)) + payload)
     await writer.drain()
@@ -268,7 +419,7 @@ async def read_uds_frame(reader: asyncio.StreamReader) -> tuple[int, bytes] | No
 
 
 class GuestSandboxDaemon:
-    """In-container daemon bridging Xvfb/X11, nftables, CDP input, and UDS CBSF streaming."""
+    """In-container daemon bridging Xvfb/X11, nftables, XTest/CDP input, and UDS CBSF streaming."""
 
     def __init__(
         self,
@@ -292,16 +443,24 @@ class GuestSandboxDaemon:
         self.openbox_proc: subprocess.Popen[bytes] | None = None
         self.browser_proc: subprocess.Popen[bytes] | None = None
         self.reader: X11FramebufferReader | None = None
+        self.input_injector: X11InputInjector | Any | None = None
         self.tracker = TileDiffTracker(width, height, tile_size=128)
         self.surface = SurfaceSessionController(remote_width=width, remote_height=height)
         self.surface.attach_viewer("host_hub")
         self._clients: set[asyncio.StreamWriter] = set()
+        self._client_locks: dict[asyncio.StreamWriter, asyncio.Lock] = {}
         self._last_rgba: bytes | None = None
         self._last_write_bytes: int = 0
         self._stop_event = asyncio.Event()
         self._cdp_ws: Any = None
+        self._cdp_ws_url: str | None = None
         self._cdp_seq: int = 1
         self._cdp_port: int | None = None
+
+    async def _send_client_frame(self, writer: asyncio.StreamWriter, kind: int, payload: bytes) -> None:
+        lock = self._client_locks.setdefault(writer, asyncio.Lock())
+        async with lock:
+            await write_uds_frame(writer, kind, payload)
 
     def start_display_stack(self) -> None:
         disp_num = self.display.lstrip(":")
@@ -314,11 +473,19 @@ class GuestSandboxDaemon:
                     "-screen",
                     "0",
                     f"{self.width}x{self.height}x24",
+                    "-dpi",
+                    "96",
                     "-ac",
+                    "-nolisten",
+                    "tcp",
                     "+extension",
                     "MIT-SHM",
                     "+extension",
                     "DAMAGE",
+                    "+extension",
+                    "XTEST",
+                    "+extension",
+                    "XFIXES",
                 ],
                 stdout=subprocess.DEVNULL,
                 stderr=subprocess.DEVNULL,
@@ -329,8 +496,12 @@ class GuestSandboxDaemon:
                 time.sleep(0.02)
         env = {**os.environ, "DISPLAY": self.display}
         try:
+            ob_dir = Path("/tmp/cbrowser-openbox")
+            ob_dir.mkdir(parents=True, exist_ok=True)
+            ob_rc = ob_dir / "rc.xml"
+            ob_rc.write_text(render_openbox_rc_xml(), encoding="utf-8")
             self.openbox_proc = subprocess.Popen(
-                ["openbox"],
+                ["openbox", "--config-file", str(ob_rc)],
                 env=env,
                 stdout=subprocess.DEVNULL,
                 stderr=subprocess.DEVNULL,
@@ -338,6 +509,10 @@ class GuestSandboxDaemon:
         except FileNotFoundError:
             self.openbox_proc = None
         self.reader = X11FramebufferReader(self.display, self.width, self.height)
+        try:
+            self.input_injector = X11InputInjector(self.display, self.width, self.height)
+        except Exception:  # noqa: BLE001
+            self.input_injector = None
         self._launch_browser_if_configured()
         self.ready_file.write_text(f"ready:{self.display}:{self.width}x{self.height}\n", encoding="utf-8")
 
@@ -352,7 +527,12 @@ class GuestSandboxDaemon:
         user_data_dir = Path(str(spec.get("user_data_dir") or "/data/profile"))
         color_scheme = str(spec.get("color_scheme") or "light")
         try:
-            sync_chromium_theme_preferences(user_data_dir, color_scheme)
+            sync_chromium_theme_preferences(
+                user_data_dir,
+                color_scheme,
+                screen_width=self.width,
+                screen_height=self.height,
+            )
         except OSError:
             pass
 
@@ -364,7 +544,6 @@ class GuestSandboxDaemon:
         if not argv or not Path(argv[0]).is_file():
             return
 
-        # Ensure deterministic loopback CDP port for structured input injection
         cdp_port = int(spec.get("cdp_port") or 9222)
         argv = [a for a in argv if not a.startswith("--remote-debugging-port=")]
         argv.append(f"--remote-debugging-port={cdp_port}")
@@ -383,13 +562,14 @@ class GuestSandboxDaemon:
         if spec.get("fontconfig_file"):
             env["FONTCONFIG_FILE"] = str(spec["fontconfig_file"])
 
-        # Drop privileges to uid/gid 1000 (cbrowser) if daemon started as root for nftables setup
         drop_kwargs: dict[str, Any] = {}
         if os.geteuid() == 0:
             try:
-                os.chown(home_dir, 1000, 1000)
-                for p in home_dir.rglob("*"):
-                    os.chown(p, 1000, 1000)
+                for p in (home_dir, user_data_dir):
+                    if p.exists():
+                        os.chown(p, 1000, 1000)
+                        for sub in p.rglob("*"):
+                            os.chown(sub, 1000, 1000)
             except OSError:
                 pass
             drop_kwargs = {"user": 1000, "group": 1000}
@@ -410,28 +590,34 @@ class GuestSandboxDaemon:
         except ImportError:
             return False
 
-        if self._cdp_ws is None:
-            try:
-                raw = await asyncio.to_thread(
-                    lambda: urllib.request.urlopen(f"http://127.0.0.1:{self._cdp_port}/json", timeout=1.5).read()
-                )
-                targets = json.loads(raw.decode("utf-8"))
-                page = next(
-                    (t for t in targets if t.get("type") == "page" and t.get("webSocketDebuggerUrl")),
-                    None,
-                )
-                if page is None:
-                    return False
-                self._cdp_ws = await websockets.connect(str(page["webSocketDebuggerUrl"]))
-            except Exception:  # noqa: BLE001
-                return False
-
         try:
+            raw = await asyncio.to_thread(
+                lambda: urllib.request.urlopen(f"http://127.0.0.1:{self._cdp_port}/json", timeout=1.0).read()
+            )
+            targets = json.loads(raw.decode("utf-8"))
+            page = next(
+                (t for t in targets if t.get("type") == "page" and t.get("webSocketDebuggerUrl")),
+                None,
+            )
+            if page is None:
+                return False
+            target_ws_url = str(page["webSocketDebuggerUrl"])
+            if self._cdp_ws is None or self._cdp_ws_url != target_ws_url:
+                if self._cdp_ws is not None:
+                    try:
+                        await self._cdp_ws.close()
+                    except Exception:  # noqa: BLE001
+                        pass
+                self._cdp_ws = await websockets.connect(target_ws_url)
+                self._cdp_ws_url = target_ws_url
+
             self._cdp_seq += 1
             await self._cdp_ws.send(json.dumps({"id": self._cdp_seq, "method": method, "params": params}))
+            await asyncio.wait_for(self._cdp_ws.recv(), timeout=1.0)
             return True
         except Exception:  # noqa: BLE001
             self._cdp_ws = None
+            self._cdp_ws_url = None
             return False
 
     def capture_once_cbsf(self) -> bytes | None:
@@ -453,18 +639,24 @@ class GuestSandboxDaemon:
                     dead: list[asyncio.StreamWriter] = []
                     for w in list(self._clients):
                         try:
-                            await write_uds_frame(w, KIND_CBSF, pkt_bytes)
+                            await self._send_client_frame(w, KIND_CBSF, pkt_bytes)
                         except OSError:
                             dead.append(w)
                     for w in dead:
                         self._clients.discard(w)
-            await asyncio.sleep(1.0 / 20.0)
+                        self._client_locks.pop(w, None)
+            await asyncio.sleep(1.0 / 25.0)
 
     async def _handle_client(self, reader: asyncio.StreamReader, writer: asyncio.StreamWriter) -> None:
         self._clients.add(writer)
+        self._client_locks[writer] = asyncio.Lock()
         self.tracker.reset()
         try:
-            await write_uds_frame(writer, KIND_JSON, json.dumps({"hello": "guest_ready"}).encode("utf-8"))
+            await self._send_client_frame(
+                writer,
+                KIND_JSON,
+                json.dumps({"hello": "guest_ready", "width": self.width, "height": self.height}).encode("utf-8"),
+            )
             while not self._stop_event.is_set():
                 frame = await read_uds_frame(reader)
                 if frame is None:
@@ -473,7 +665,14 @@ class GuestSandboxDaemon:
                 if kind != KIND_JSON:
                     continue
                 cmd = json.loads(payload.decode("utf-8"))
+                req_id = cmd.get("req_id")
                 action = cmd.get("action")
+
+                def _reply(body: dict[str, Any]) -> bytes:
+                    if req_id is not None:
+                        body = {**body, "req_id": req_id}
+                    return json.dumps(body).encode("utf-8")
+
                 if action == "capture_preview":
                     if self._last_rgba is None and self.reader is not None:
                         self._last_rgba = await asyncio.to_thread(self.reader.capture_rgba)
@@ -482,28 +681,55 @@ class GuestSandboxDaemon:
                         if self._last_rgba is not None
                         else ""
                     )
-                    resp = json.dumps({"ok": True, "png_b64": png_b64}).encode("utf-8")
-                    await write_uds_frame(writer, KIND_JSON, resp)
+                    await self._send_client_frame(writer, KIND_JSON, _reply({"ok": True, "png_b64": png_b64}))
                 elif action == "write_bytes":
                     pid = self.browser_proc.pid if self.browser_proc and self.browser_proc.poll() is None else os.getpid()
                     current = read_proc_write_bytes(pid)
                     delta = max(0, current - self._last_write_bytes)
                     self._last_write_bytes = current
-                    resp = json.dumps({"ok": True, "pending_write_bytes": delta}).encode("utf-8")
-                    await write_uds_frame(writer, KIND_JSON, resp)
+                    await self._send_client_frame(writer, KIND_JSON, _reply({"ok": True, "pending_write_bytes": delta}))
                 elif action == "input":
-                    cdp_cmd = translate_structured_input_to_cdp(
-                        str(cmd["kind"]),
-                        code=str(cmd.get("code", "")),
-                        text=str(cmd.get("text", "")),
-                        x=int(cmd.get("x", 0)),
-                        y=int(cmd.get("y", 0)),
-                        delta_x=float(cmd.get("delta_x", 0.0)),
-                        delta_y=float(cmd.get("delta_y", 0.0)),
+                    ev_kind = str(cmd["kind"])
+                    ev_code = str(cmd.get("code", ""))
+                    ev_key = str(cmd.get("key", ""))
+                    ev_text = str(cmd.get("text", ""))
+                    ev_x = int(cmd.get("x", 0))
+                    ev_y = int(cmd.get("y", 0))
+                    ev_dx = float(cmd.get("delta_x", 0.0))
+                    ev_dy = float(cmd.get("delta_y", 0.0))
+
+                    dispatched = False
+                    driver_used = "x11_xtest"
+                    if self.input_injector is not None and ev_kind != "ime_preedit":
+                        dispatched = await asyncio.to_thread(
+                            self.input_injector.dispatch,
+                            ev_kind,
+                            code=ev_code,
+                            key=ev_key,
+                            text=ev_text,
+                            x=ev_x,
+                            y=ev_y,
+                            delta_x=ev_dx,
+                            delta_y=ev_dy,
+                        )
+                    if not dispatched:
+                        driver_used = "cdp_fallback"
+                        cdp_cmd = translate_structured_input_to_cdp(
+                            ev_kind,
+                            code=ev_code,
+                            key=ev_key,
+                            text=ev_text,
+                            x=ev_x,
+                            y=ev_y,
+                            delta_x=ev_dx,
+                            delta_y=ev_dy,
+                        )
+                        dispatched = await self._dispatch_cdp_input(cdp_cmd.method, cdp_cmd.params)
+                    await self._send_client_frame(
+                        writer,
+                        KIND_JSON,
+                        _reply({"ok": True, "driver": driver_used, "dispatched": dispatched}),
                     )
-                    dispatched = await self._dispatch_cdp_input(cdp_cmd.method, cdp_cmd.params)
-                    resp = json.dumps({"ok": True, "cdp_method": cdp_cmd.method, "dispatched": dispatched}).encode("utf-8")
-                    await write_uds_frame(writer, KIND_JSON, resp)
                 elif action == "refresh_egress":
                     rules = EgressRuleSet(
                         proxy_enforced=bool(cmd["proxy_enforced"]),
@@ -513,16 +739,17 @@ class GuestSandboxDaemon:
                     )
                     nft_script = render_nftables_atomic_ruleset(rules)
                     apply_nftables_ruleset(nft_script)
-                    await write_uds_frame(writer, KIND_JSON, json.dumps({"ok": True}).encode("utf-8"))
+                    await self._send_client_frame(writer, KIND_JSON, _reply({"ok": True}))
                 elif action == "request_keyframe":
                     self.tracker.reset()
-                    await write_uds_frame(writer, KIND_JSON, json.dumps({"ok": True}).encode("utf-8"))
+                    await self._send_client_frame(writer, KIND_JSON, _reply({"ok": True}))
                 elif action == "stop":
-                    await write_uds_frame(writer, KIND_JSON, json.dumps({"ok": True}).encode("utf-8"))
+                    await self._send_client_frame(writer, KIND_JSON, _reply({"ok": True}))
                     self._stop_event.set()
                     break
         finally:
             self._clients.discard(writer)
+            self._client_locks.pop(writer, None)
             writer.close()
 
     async def serve(self) -> None:
@@ -547,6 +774,8 @@ class GuestSandboxDaemon:
             for srv in servers:
                 srv.close()
                 await srv.wait_closed()
+            if self.input_injector is not None and hasattr(self.input_injector, "close"):
+                self.input_injector.close()
             if self.reader is not None:
                 self.reader.close()
             for proc in (self.browser_proc, self.openbox_proc, self.xvfb_proc):

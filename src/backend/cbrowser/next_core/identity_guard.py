@@ -123,11 +123,19 @@ def derive_seed_from_key(idempotency_key: str) -> int:
     return FINGERPRINT_SEED_MIN + (int.from_bytes(digest[:8], "big") % span)
 
 
-def derive_hardware_profile(seed: int, platform: str) -> HardwareProfile:
+def derive_hardware_profile(
+    seed: int,
+    platform: str,
+    *,
+    screen_width: int | None = None,
+    screen_height: int | None = None,
+) -> HardwareProfile:
     """Deterministically map (seed, platform) to a natural consumer hardware tier.
 
     Avoids dynamic per-session canvas/audio noise while eliminating cross-profile
-    hardware homogeneity on the same host machine (Loophole #03).
+    hardware homogeneity on the same host machine (Loophole #03). Honors explicit
+    profile screen dimensions when configured so Xvfb, Chromium, and the canvas
+    always share a single authoritative resolution (p195).
     """
     if platform not in ("windows", "macos"):
         raise ValueError(f"unsupported fingerprint_platform: {platform!r}")
@@ -135,13 +143,15 @@ def derive_hardware_profile(seed: int, platform: str) -> HardwareProfile:
         raise ValueError(f"fingerprint seed out of range: {seed}")
     digest = hashlib.sha256(f"hw-tier-v1:{platform}:{seed}".encode("utf-8")).digest()
     tiers = _MACOS_HARDWARE_TIERS if platform == "macos" else _WINDOWS_HARDWARE_TIERS
-    cores, mem_gb, width, height = tiers[int.from_bytes(digest[:4], "big") % len(tiers)]
+    cores, mem_gb, tier_width, tier_height = tiers[int.from_bytes(digest[:4], "big") % len(tiers)]
+    resolved_w = screen_width if (screen_width is not None and screen_width > 0) else tier_width
+    resolved_h = screen_height if (screen_height is not None and screen_height > 0) else tier_height
     return HardwareProfile(
         platform=platform,
         cpu_cores=cores,
         device_memory_gb=mem_gb,
-        screen_width=width,
-        screen_height=height,
+        screen_width=resolved_w,
+        screen_height=resolved_h,
         device_pixel_ratio=1,
     )
 

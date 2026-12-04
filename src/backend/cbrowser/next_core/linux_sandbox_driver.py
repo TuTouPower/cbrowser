@@ -1,12 +1,14 @@
-"""Linux sandbox spawner, creation-time kernel nftables seal, and XShm/CDP guest daemon.
+"""Linux sandbox spawner, creation-time kernel nftables seal, and X11 XTest / Unicode input helpers.
 
 Implements the physical runtime execution layer of the clean-slate design:
 1. Minimal-privilege sandbox spawner building exact dual-stack `nftables` atomic rulesets
    (no companion `policy-agent` container, single `cbrowser-isolated-br0` bridge)
 2. Pre-warmed zygote fork command builder with CloakBrowser anti-fingerprint flags,
+   full-desktop initial window placement (preserving popup window geometry per p175),
    per-profile fontconfig CJK `<rejectfont>` generation, and 4-state extension flags
-3. Guest shared-memory `XShm` damage region coalescer & structured CDP Unicode input
-   injector (`Input.insertText` / `Input.dispatchKeyEvent` — zero `xkbcomp` subprocesses)
+3. Desktop-level X11 XTest button/keysym/Unicode mapping so tabs, omnibox, extensions,
+   popups, and web viewports all receive real X11 pointer/keyboard events, alongside
+   accurate CDP fallback translation.
 """
 
 from __future__ import annotations
@@ -21,6 +23,82 @@ from .sandbox_zygote import EgressRuleSet, SandboxRuntimeSpec
 from .state_store import ProfileRecord
 
 CJK_REJECT_LANGS: tuple[str, ...] = ("zh", "zh-cn", "zh-tw", "zh-hk", "zh-mo", "zh-sg")
+
+# Standard X11 KeySyms (<X11/keysymdef.h>) for non-character DOM KeyboardEvent.code values
+_DOM_CODE_TO_KEYSYM: dict[str, int] = {
+    "Backspace": 0xFF08,
+    "Tab": 0xFF09,
+    "Enter": 0xFF0D,
+    "NumpadEnter": 0xFF8D,
+    "Escape": 0xFF1B,
+    "Space": 0x0020,
+    "PageUp": 0xFF55,
+    "PageDown": 0xFF56,
+    "End": 0xFF57,
+    "Home": 0xFF50,
+    "ArrowLeft": 0xFF51,
+    "ArrowUp": 0xFF52,
+    "ArrowRight": 0xFF53,
+    "ArrowDown": 0xFF54,
+    "Insert": 0xFF63,
+    "Delete": 0xFFFF,
+    "ShiftLeft": 0xFFE1,
+    "ShiftRight": 0xFFE2,
+    "ControlLeft": 0xFFE3,
+    "ControlRight": 0xFFE4,
+    "CapsLock": 0xFFE5,
+    "MetaLeft": 0xFFEB,
+    "MetaRight": 0xFFEC,
+    "AltLeft": 0xFFE9,
+    "AltRight": 0xFFEA,
+    "ContextMenu": 0xFF67,
+    "Minus": ord("-"),
+    "Equal": ord("="),
+    "BracketLeft": ord("["),
+    "BracketRight": ord("]"),
+    "Backslash": ord("\\"),
+    "Semicolon": ord(";"),
+    "Quote": ord("'"),
+    "Backquote": ord("`"),
+    "Comma": ord(","),
+    "Period": ord("."),
+    "Slash": ord("/"),
+}
+for _i in range(1, 13):
+    _DOM_CODE_TO_KEYSYM[f"F{_i}"] = 0xFFBE + (_i - 1)
+for _d in range(10):
+    _DOM_CODE_TO_KEYSYM[f"Digit{_d}"] = ord(str(_d))
+    _DOM_CODE_TO_KEYSYM[f"Numpad{_d}"] = 0xFFB0 + _d
+for _ch_ord in range(ord("A"), ord("Z") + 1):
+    _DOM_CODE_TO_KEYSYM[f"Key{chr(_ch_ord)}"] = ord(chr(_ch_ord).lower())
+
+_DOM_CODE_TO_VK: dict[str, int] = {
+    "Backspace": 8,
+    "Tab": 9,
+    "Enter": 13,
+    "NumpadEnter": 13,
+    "ShiftLeft": 16,
+    "ShiftRight": 16,
+    "ControlLeft": 17,
+    "ControlRight": 17,
+    "AltLeft": 18,
+    "AltRight": 18,
+    "CapsLock": 20,
+    "Escape": 27,
+    "Space": 32,
+    "PageUp": 33,
+    "PageDown": 34,
+    "End": 35,
+    "Home": 36,
+    "ArrowLeft": 37,
+    "ArrowUp": 38,
+    "ArrowRight": 39,
+    "ArrowDown": 40,
+    "Insert": 45,
+    "Delete": 46,
+    "MetaLeft": 91,
+    "MetaRight": 92,
+}
 
 
 @dataclass(frozen=True)
@@ -111,19 +189,93 @@ def render_profile_fontconfig_xml(font_mount_dir: Path, *, include_cjk_fonts: bo
     return f'<?xml version="1.0"?>\n<!DOCTYPE fontconfig SYSTEM "urn:fontconfig:fonts.dtd">\n{xml_body}\n'
 
 
-def sync_chromium_theme_preferences(user_data_dir: Path, color_scheme: str) -> None:
-    """Synchronize native Chromium outer shell theme (`light`=1, `dark`=2) in `Default/Preferences`."""
+def render_openbox_rc_xml() -> str:
+    """Render minimal Openbox config with zero margins while preserving popup geometry (p175/p195)."""
+    return (
+        '<?xml version="1.0" encoding="UTF-8"?>\n'
+        '<openbox_config xmlns="http://openbox.org/3.4/rc">\n'
+        "  <margins>\n"
+        "    <top>0</top>\n"
+        "    <bottom>0</bottom>\n"
+        "    <left>0</left>\n"
+        "    <right>0</right>\n"
+        "  </margins>\n"
+        "  <applications>\n"
+        '    <application type="normal">\n'
+        "      <decor>no</decor>\n"
+        "    </application>\n"
+        "  </applications>\n"
+        "</openbox_config>\n"
+    )
+
+
+def sync_chromium_theme_preferences(
+    user_data_dir: Path,
+    color_scheme: str,
+    *,
+    screen_width: int | None = None,
+    screen_height: int | None = None,
+    download_dir: str | None = "/exchange/downloads",
+) -> None:
+    """Synchronize native Chromium shell theme, initial maximized placement, and download dir."""
     default_dir = user_data_dir / "Default"
     default_dir.mkdir(parents=True, exist_ok=True)
     prefs_path = default_dir / "Preferences"
     prefs: dict[str, Any] = {}
     if prefs_path.is_file():
         try:
-            prefs = json.loads(prefs_path.read_text(encoding="utf-8"))
+            parsed = json.loads(prefs_path.read_text(encoding="utf-8"))
+            if isinstance(parsed, dict):
+                prefs = parsed
         except (OSError, json.JSONDecodeError):
             prefs = {}
-    prefs.setdefault("browser", {}).setdefault("theme", {})["color_scheme2"] = 2 if color_scheme == "dark" else 1
-    prefs.setdefault("extensions", {}).setdefault("theme", {})["system_theme"] = 0
+
+    browser_sec = prefs.setdefault("browser", {})
+    if not isinstance(browser_sec, dict):
+        browser_sec = {}
+        prefs["browser"] = browser_sec
+    theme_sec = browser_sec.setdefault("theme", {})
+    if not isinstance(theme_sec, dict):
+        theme_sec = {}
+        browser_sec["theme"] = theme_sec
+    theme_sec["color_scheme2"] = 2 if color_scheme == "dark" else 1
+
+    ext_sec = prefs.setdefault("extensions", {})
+    if not isinstance(ext_sec, dict):
+        ext_sec = {}
+        prefs["extensions"] = ext_sec
+    ext_theme = ext_sec.setdefault("theme", {})
+    if not isinstance(ext_theme, dict):
+        ext_theme = {}
+        ext_sec["theme"] = ext_theme
+    ext_theme["system_theme"] = 0
+
+    if screen_width and screen_height and screen_width > 0 and screen_height > 0:
+        browser_sec["window_placement"] = {
+            "bottom": screen_height,
+            "left": 0,
+            "maximized": True,
+            "right": screen_width,
+            "top": 0,
+            "work_area_bottom": screen_height,
+            "work_area_left": 0,
+            "work_area_right": screen_width,
+            "work_area_top": 0,
+        }
+
+    if download_dir:
+        dl_sec = prefs.setdefault("download", {})
+        if not isinstance(dl_sec, dict):
+            dl_sec = {}
+            prefs["download"] = dl_sec
+        dl_sec["default_directory"] = download_dir
+        dl_sec["prompt_for_download"] = False
+        sf_sec = prefs.setdefault("savefile", {})
+        if not isinstance(sf_sec, dict):
+            sf_sec = {}
+            prefs["savefile"] = sf_sec
+        sf_sec["default_directory"] = download_dir
+
     prefs_path.write_text(json.dumps(prefs, ensure_ascii=False, separators=(",", ":")), encoding="utf-8")
 
 
@@ -134,7 +286,7 @@ def build_cloakbrowser_launch_argv(
     chrome_binary: Path,
     proxy_url: str | None = None,
 ) -> list[str]:
-    """Construct exact CloakBrowser Chromium argv with 4-state extension & anti-leak flags."""
+    """Construct exact CloakBrowser Chromium argv with full-desktop main window & anti-leak flags."""
     hw = spec.hardware
     argv = [
         str(chrome_binary),
@@ -142,9 +294,12 @@ def build_cloakbrowser_launch_argv(
         f"--fingerprint={prof.fingerprint_seed}",
         f"--fingerprint-platform={prof.fingerprint_platform}",
         f"--fingerprint-hardware-concurrency={hw.cpu_cores}",
+        "--window-position=0,0",
         f"--window-size={hw.screen_width},{hw.screen_height}",
+        "--start-maximized",
         f"--lang={prof.locale}",
         "--disable-gtk-ime",
+        "--autoplay-policy=no-user-gesture-required",
         "--no-first-run",
         "--no-default-browser-check",
         "--remote-debugging-address=127.0.0.1",
@@ -176,6 +331,46 @@ def build_cloakbrowser_launch_argv(
     return argv
 
 
+def dom_button_to_x11_button(code: str) -> int:
+    """Map DOM MouseEvent.button ('0','1','2','3','4') to X11 button numbers (1,2,3,8,9)."""
+    mapping = {
+        "": 1,
+        "primary": 1,
+        "0": 1,
+        "left": 1,
+        "1": 2,
+        "middle": 2,
+        "2": 3,
+        "right": 3,
+        "3": 8,
+        "4": 9,
+    }
+    return mapping.get(code.strip().lower(), 1)
+
+
+def unicode_char_to_x11_keysym(ch: str) -> int | None:
+    """Convert a single Unicode character to its canonical X11 KeySym."""
+    if len(ch) != 1:
+        return None
+    cp = ord(ch)
+    if 0x20 <= cp <= 0x7E or 0xA0 <= cp <= 0xFF:
+        return cp
+    if 0x100 <= cp <= 0x10FFFF:
+        return 0x01000000 | cp
+    return None
+
+
+def dom_code_to_x11_keysym(code: str, key: str = "") -> int | None:
+    """Resolve DOM KeyboardEvent (code, key) into an X11 KeySym."""
+    if code in _DOM_CODE_TO_KEYSYM and (not key or len(key) > 1 or code == "Space"):
+        return _DOM_CODE_TO_KEYSYM[code]
+    if len(key) == 1:
+        ks = unicode_char_to_x11_keysym(key)
+        if ks is not None:
+            return ks
+    return _DOM_CODE_TO_KEYSYM.get(code)
+
+
 @dataclass(frozen=True)
 class CdpInputCommand:
     method: str
@@ -186,13 +381,15 @@ def translate_structured_input_to_cdp(
     kind: str,
     *,
     code: str = "",
+    key: str = "",
     text: str = "",
     x: int = 0,
     y: int = 0,
     delta_x: float = 0.0,
     delta_y: float = 0.0,
+    modifiers: int = 0,
 ) -> CdpInputCommand:
-    """Translate structured input events directly into zero-keymap CDP protocol messages."""
+    """Translate structured input events into accurate CDP protocol messages (fallback & CJK)."""
     if kind == "text_commit":
         return CdpInputCommand("Input.insertText", {"text": text})
     if kind == "ime_preedit":
@@ -201,19 +398,33 @@ def translate_structured_input_to_cdp(
             {"text": text, "selectionStart": len(text), "selectionEnd": len(text)},
         )
     if kind in {"key_down", "key_up"}:
-        return CdpInputCommand(
-            "Input.dispatchKeyEvent",
-            {"type": "rawKeyDown" if kind == "key_down" else "keyUp", "code": code},
-        )
+        vk = _DOM_CODE_TO_VK.get(code, 0)
+        if vk == 0 and code.startswith("Key") and len(code) == 4:
+            vk = ord(code[3].upper())
+        elif vk == 0 and code.startswith("Digit") and len(code) == 6:
+            vk = ord(code[5])
+        resolved_key = key or (code[3:].lower() if code.startswith("Key") and len(code) == 4 else code)
+        params: dict[str, Any] = {
+            "type": "rawKeyDown" if kind == "key_down" else "keyUp",
+            "code": code,
+            "key": resolved_key,
+            "windowsVirtualKeyCode": vk,
+            "nativeVirtualKeyCode": vk,
+        }
+        if modifiers:
+            params["modifiers"] = modifiers
+        return CdpInputCommand("Input.dispatchKeyEvent", params)
     if kind in {"pointer_down", "pointer_up", "pointer_move"}:
         evt_map = {"pointer_down": "mousePressed", "pointer_up": "mouseReleased", "pointer_move": "mouseMoved"}
+        btn_map = {"0": "left", "left": "left", "1": "middle", "middle": "middle", "2": "right", "right": "right"}
+        button = "none" if kind == "pointer_move" and not code else btn_map.get(code.strip().lower(), "left")
         return CdpInputCommand(
             "Input.dispatchMouseEvent",
             {
                 "type": evt_map[kind],
                 "x": x,
                 "y": y,
-                "button": "left",
+                "button": button,
                 "clickCount": 1 if kind != "pointer_move" else 0,
             },
         )

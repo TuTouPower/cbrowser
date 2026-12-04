@@ -196,8 +196,8 @@ export function CleanSlateApp({ apiClient, initialAuthenticated = false }: Clean
       profileId: pid,
       name: String(p.name ?? pid),
       observedState,
-      remoteWidth: 1920,
-      remoteHeight: 1080,
+      remoteWidth: Number(p.screen_width) > 0 ? Number(p.screen_width) : 1920,
+      remoteHeight: Number(p.screen_height) > 0 ? Number(p.screen_height) : 1080,
       proxyLabel: String(p.proxy_name ?? (locale === "zh" ? "直连" : "Direct")),
       platformLabel: String(p.fingerprint_platform ?? "windows"),
     };
