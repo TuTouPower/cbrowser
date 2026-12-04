@@ -40,7 +40,6 @@ RUN npm ci
 COPY src/frontend ./
 COPY scripts /app/scripts
 COPY DESIGN.md /app/
-COPY config/selkies/selkies_web_sha256.txt /app/config/selkies/
 RUN npm run build
 
 FROM caddy:2-alpine@sha256:70b3180738b46cd88e49b300d790ae448a0aca3f58edef0f000bb57d619a9ab3

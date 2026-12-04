@@ -56,17 +56,6 @@ prepare_env() {
   echo "gate env: reuse cached venv $GATE_VENV (no dependency download)"
 }
 
-# The unit gate and the E2E adapter suites require the pinned wheel bytes
-# at .scratch/selkies_wheels (gitignored, so clean clones lack it).  This
-# pre-step is offline per gate_verification.md:53 / testing.md:372: it never
-# initiates a public download; a missing/mismatched cache fails closed with
-# a clear message before any suite (same rule as vendor allow_download=False
-# and the E2E preflight).  Populate the cache out of band and re-run.
-ensure_selkies_wheel_cache() {
-  local cache="${CBROWSER_SELKIES_WHEEL_CACHE:-$REPO_ROOT/.scratch/selkies_wheels}"
-  "$PY" -m scripts.ensure_selkies_wheel_cache --cache-dir "$cache"
-}
-
 # run_gate_suite <target> <pythonpath> <junit> <basetemp> [extra pytest args]
 # Phase A runs everything not marked `serial` on WORKERS xdist workers;
 # phase B runs only `serial` items in a single process, so timing-sensitive
@@ -224,7 +213,7 @@ if [ -n "$EVIDENCE_DIR" ]; then
   rm -f "$EVIDENCE_DIR"/suites.d/*.tsv "$EVIDENCE_DIR"/junit/*.xml "$EVIDENCE_DIR"/logs/*.log "$EVIDENCE_DIR"/logs/*.raw.log
   rm -f "$EVIDENCE_DIR/suites.tsv" "$EVIDENCE_DIR/manifest.json"
   : > "$EVIDENCE_DIR/logs/environment.raw.log"
-  if ! { prepare_env && ensure_selkies_wheel_cache; } >>"$EVIDENCE_DIR/logs/environment.raw.log" 2>&1; then
+  if ! prepare_env >>"$EVIDENCE_DIR/logs/environment.raw.log" 2>&1; then
     if ! "$PY" scripts/redact_evidence.py <"$EVIDENCE_DIR/logs/environment.raw.log" >"$EVIDENCE_DIR/logs/environment.log" 2>/dev/null; then
       echo "environment log redaction failed; raw log withheld from evidence" > "$EVIDENCE_DIR/logs/environment.log"
     fi
@@ -242,7 +231,6 @@ if [ -n "$EVIDENCE_DIR" ]; then
   rm -f "$EVIDENCE_DIR/logs/environment.raw.log"
 else
   prepare_env
-  ensure_selkies_wheel_cache
 fi
 
 cleanup_containers

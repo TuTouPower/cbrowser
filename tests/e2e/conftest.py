@@ -67,10 +67,8 @@ def _loopback_tests_ignore_proxy_environment():
 
 
 _DIST_CONSUMER_MARKERS = (
-    "frontend_app_probe",
-    "frontend_probe",
-    "host_builder",
     "verify_frontend_build_freshness",
+    "src/frontend/dist",
 )
 
 

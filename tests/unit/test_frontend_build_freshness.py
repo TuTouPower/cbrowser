@@ -120,7 +120,7 @@ def _run_collection_hook(root: Path, item_name: str, *, consumes_dist: bool = Tr
     suite_file = root / "tests" / "e2e" / item_name
     suite_file.parent.mkdir(parents=True, exist_ok=True)
     suite_file.write_text(
-        "from frontend_app_probe import harness  # noqa\n"
+        "# consumes src/frontend/dist via verify_frontend_build_freshness\n"
         if consumes_dist
         else "# supervisor-only suite\n",
         encoding="utf-8",

@@ -11,7 +11,7 @@ against the exact d040 contract (legal frame -> 0, truncated frame with a
 repaired EOI -> nonzero), then expose its directory on PATH.  Nothing is
 installed system-wide and no public download is attempted; a missing or
 nonconforming binary fails closed with an actionable message before any suite
-runs -- the same rule as ``ensure_selkies_wheel_cache``.
+runs (offline fail-closed).
 
 The gate prints only the containing directory on stdout so the caller can
 prepend it to PATH; all diagnostics go to stderr.

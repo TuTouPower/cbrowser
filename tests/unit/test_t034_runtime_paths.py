@@ -1,4 +1,9 @@
-"""t034: runtime upgrade must not leave Python-minor-specific paths behind."""
+"""t034: runtime upgrade must keep SQLAlchemy asyncio extra wired.
+
+t125 contract change: retired `test_selkies_asset_extraction_resolves_path_dynamically`
+because `tests/fixtures/gateway_probe/selkies_assets.py` and `scripts/vendor_selkies_web.py`
+have been permanently deleted along with legacy Selkies web assets.
+"""
 
 from __future__ import annotations
 
@@ -6,17 +11,6 @@ import tomllib
 from pathlib import Path
 
 REPO_ROOT = Path(__file__).resolve().parents[2]
-
-
-def test_selkies_asset_extraction_resolves_path_dynamically() -> None:
-    for rel in (
-        "tests/fixtures/gateway_probe/selkies_assets.py",
-        "scripts/vendor_selkies_web.py",
-    ):
-        text = (REPO_ROOT / rel).read_text(encoding="utf-8")
-        assert "python3.12" not in text, f"{rel} still freezes the 3.12 path"
-        assert 'exec_run(' in text, f"{rel} must discover the path in-image"
-        assert '"find"' in text or "'find'" in text
 
 
 def test_api_group_installs_sqlalchemy_asyncio_extra() -> None:

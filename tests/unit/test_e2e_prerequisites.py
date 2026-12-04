@@ -24,7 +24,6 @@ _MANAGED_ENV = (
     *REQUIRED_E2E_ENV,
     "CBROWSER_E2E_REQUIRED",
     "CBROWSER_E2E_FONTS_DIR",
-    "CBROWSER_SELKIES_WHEEL_CACHE",
 )
 
 
@@ -64,8 +63,8 @@ def _no_daemon():
 def test_pure_function_lists_all_missing_items(tmp_path, monkeypatch):
     """AC-005: every missing prerequisite class is reported in one call.
 
-    Env vars, image identity, Docker daemon, engine/GeoIP caches, font sets and
-    the Selkies wheel are all enumerated; a fake ``image_exists`` and an
+    Env vars, image identity, Docker daemon, engine/GeoIP caches and font sets
+    are all enumerated (t125 retired Selkies wheel cache); a fake ``image_exists`` and an
     injected failing ``docker_ping`` keep this off the real daemon.
     """
     # Two image vars that are *set* but still fail identity (one bad tag, one
@@ -75,7 +74,6 @@ def test_pure_function_lists_all_missing_items(tmp_path, monkeypatch):
 
     items = [
         _standin(tmp_path / "test_fingerprint_platform_e2e.py"),
-        _standin(tmp_path / "test_frontend_adapter_build.py"),
         _standin(tmp_path / "test_supervisor_core_e2e.py"),
     ]
 
@@ -102,8 +100,6 @@ def test_pure_function_lists_all_missing_items(tmp_path, monkeypatch):
     assert "CBROWSER_RUNTIME_GEOIP_CACHE: not an existing directory" in text
     # 5. windows/macos font sets
     assert "CBROWSER_E2E_FONTS_DIR" in text
-    # 6. pinned local Selkies wheel
-    assert "Local Selkies wheel cache missing" in text
 
 
 def test_pure_function_no_problems_when_everything_present(tmp_path, monkeypatch):

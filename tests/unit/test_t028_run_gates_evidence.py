@@ -151,10 +151,14 @@ def _stub_log(tmp_path: Path) -> str:
 
 def test_evidence_mode_runs_all_suites_and_records_failure_with_protocol_first(tmp_path: Path) -> None:
     evidence = tmp_path / "evidence"
+    # t125 retired ensure_selkies_wheel_cache from run_gates.sh; embed a
+    # bearer-shaped token in CBROWSER_GATE_VENV so prepare_env's log line
+    # continues to prove environment.raw.log -> redact_evidence.py scrubbing.
     result = _run_gates(
         tmp_path,
         {
             "CBROWSER_GATE_EVIDENCE_DIR": str(evidence),
+            "CBROWSER_GATE_VENV": str(tmp_path / "venv Bearer abc.def-123"),
             "GATE_STUB_FAIL": "tests/integration",
         },
     )

@@ -9,12 +9,9 @@
   "scripts": {
     "dev": "vite",
     "check:node": "node scripts/check_node.mjs",
-    "vendor:selkies": "python3 ../../scripts/vendor_selkies_web.py",
-    "verify:selkies": "python3 ../../scripts/verify_frontend_dist.py --check-freshness",
-    "prebuild": "npm run vendor:selkies",
-    "build": "npm run check:node && tsc -b && vite build && vite build --config vite.selkies.config.ts",
+    "build": "npm run check:node && tsc -b && vite build",
     "build:clean-slate": "npm run check:node && tsc -p tsconfig.test.json --noEmit && vite build --config vite.clean_slate.config.ts",
-    "postbuild": "python3 ../../scripts/write_frontend_build_stamp.py && npm run verify:selkies",
+    "postbuild": "python3 ../../scripts/write_frontend_build_stamp.py && npm run verify:dist",
     "preview": "vite preview",
     "pretest": "npm run check:node",
     "test": "npm run test:types && vitest run",
@@ -24,7 +21,8 @@
     "test:types": "tsc -p tsconfig.test.json",
     "design:tokens": "node scripts/design_tokens.mjs --write",
     "design:lint": "node scripts/design_tokens.mjs --lint",
-    "design:check": "node scripts/design_tokens.mjs --check"
+    "design:check": "node scripts/design_tokens.mjs --check",
+    "verify:dist": "python3 ../../scripts/verify_frontend_dist.py --check-freshness"
   },
   "dependencies": {
     "@fontsource-variable/inter": "5.3.0",

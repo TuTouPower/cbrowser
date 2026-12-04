@@ -199,7 +199,7 @@ Supervisor 控制契约导出使用：
 
 ## 前端阶段验证
 
-t007 前端门禁：`npm run build` 的 `prebuild` 自动拉取并校验官方 Selkies 资源（清单 `config/selkies/selkies_web_sha256.txt`），构建同时产出 `dist/selkies/selkies_adapter.js`，`postbuild` 校验 dist 的 adapter、资源哈希与加载顺序。构建会改写已入库的 `src/frontend/tsconfig.tsbuildinfo`，提交前还原。
+前端构建门禁（`t125` 更新）：`npm run build` 纯离线产出原生前端单页包，`postbuild` 写入 `build-stamp.json` 并执行 `scripts/verify_frontend_dist.py --check-freshness` 校验入口 HTML、脚本资产、设计系统 CSS 语义类、构建新鲜度及零 `dist/selkies` 残留（历史 Selkies vendor 与 `selkies_adapter.js` 构建已退役）。
 
 ```bash
 # 统一入口：scripts/run_gates.sh；E2E 使用 CBROWSER_RUN_E2E=1 scripts/run_gates.sh
@@ -460,7 +460,7 @@ bash scripts/run_automation_probe.sh
 - `run_gate_suite` 两阶段对 pytest exit 5 对称：并行阶段用例全标 `serial` 时不再假失败，两阶段皆空判失败并列出缺项，junit 仍合并串行结果（`scripts/run_gates.sh`）。
 - 门禁启动与 `EXIT` / `INT` / `TERM` 中断经同一套 trap 调用 `scripts/gate_container_cleanup.py`：仅按 `com.cbrowser.gate-run` 标签与本地运行租约清理已结束运行资源；容器和网络使用同一归属规则，无标签、未知租约或活跃租约一律不删，不再按名称放行；删除使用 Docker 不可变资源 ID，避免 sparse 列表缺少名称造成漏清理（`tests/unit/test_t045_gate_container_cleanup.py`）。
 - 前端 E2E 同文件共享一套容器栈：`test_frontend_session_e2e.py` 改 module-scope `SharedContainerStack`，用例间以 `reset_profile_state`（stop + delete profile）只重置状态；`test_frontend_app_e2e` / `test_frontend_media_e2e` / `test_frontend_display_apply_e2e` / `test_frontend_app_auth_e2e` 核实本就是 module-scope 共享栈、天然满足，不重复改造。隔离语义由 `tests/unit/test_t045_e2e_shared_stack.py` 覆盖。
-- Selkies wheel：`CBROWSER_SELKIES_WHEEL_CACHE` 指向已锁定 SHA256 的本地缓存；`vendor_selkies_web(..., allow_download=False)` 与 E2E 用例不发起公网请求；必跑模式 collection 期校验缓存存在与哈希，缺失时失败封闭列出缺项（`tests/e2e/conftest.py`、`test_frontend_adapter_build.py`、`tests/unit/test_t045_selkies_wheel_cache.py`）。
+- Selkies 遗留构建链退役（`t125`）：`CBROWSER_SELKIES_WHEEL_CACHE`、`vendor_selkies_web.py`、`build_selkies_controlled.py` 及 `selkies` Python 依赖均已随单核原生 `CBSF/CBAU` 架构移除，由 `tests/unit/test_frontend_build_wiring.py` 守护缺席契约与原生 `dist/` 校验。
 - Selkies 受控构建（t063，ADR 034）：`tests/unit/test_t063_selkies_controlled_build.py` 断言身份清单与 vendor pin、uv.lock、Web 客户端清单三方一致，构建两次字节一致且哈希与清单相等，产物差异面恰为声明的补丁目标＋METADATA 版本行＋包内构建戳，篡改补丁、补丁上下文漂移与上游哈希不符均失败封闭；`tests/unit/test_t063_patched_keyboard_behavior.py` 直接对构建产物执行键盘三行为（named 过滤、text_room 回退、prebind 容量与 reload/settle）、`__main__` 工厂钩子三态与策略工厂接缝断言，并守护启动路径无运行时全局替换与 `getsource` 扫描。Stream 镜像在 builder 阶段以同一脚本重建并校验安装戳；镜像内真实 X 行为由 `tests/e2e/test_stream_x11_keymap_e2e.py` 断言受控版本号与绑定保持。
 - 负载下时序判定改就绪条件驱动：`tests/fixtures/wait.py` 的 `poll_until` / `wait_until_sync`（deadline + 最后观测），不靠固定 sleep 或上调超时。ac007 媒体帧以「stage 文案 + RTP 增长 + worker 已丢弃编码帧」复合就绪谓词判定；supervisor dual_profile 的 API / Supervisor health 以就绪条件收敛后再 POST。
 
