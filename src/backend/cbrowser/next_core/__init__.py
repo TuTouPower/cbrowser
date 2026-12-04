@@ -95,6 +95,13 @@ from .proxy_url_parser import (
     resolve_proxy_target_host,
     validate_public_egress_ip,
 )
+from .session_store import (
+    DEFAULT_SESSION_TTL_SECONDS,
+    SESSION_TTL_ENV_VAR,
+    AdminSessionRecord,
+    AdminSessionStore,
+    resolve_session_ttl_seconds,
+)
 from .sandbox_zygote import (
     ActiveActivitySignals,
     EgressRuleSet,
@@ -138,6 +145,10 @@ __all__ = [
     "AUDIO_MAGIC",
     "SURFACE_MAGIC",
     "ActiveActivitySignals",
+    "AdminSessionRecord",
+    "AdminSessionStore",
+    "DEFAULT_SESSION_TTL_SECONDS",
+    "SESSION_TTL_ENV_VAR",
     "ArtifactMetadata",
     "AudioFramePacket",
     "AuthoritativeStateStore",
@@ -224,6 +235,7 @@ __all__ = [
     "render_nftables_atomic_ruleset",
     "render_profile_fontconfig_xml",
     "resolve_proxy_target_host",
+    "resolve_session_ttl_seconds",
     "sanitize_filename",
     "sync_chromium_theme_preferences",
     "translate_structured_input_to_cdp",

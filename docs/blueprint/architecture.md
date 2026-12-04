@@ -301,3 +301,8 @@ API 通过 `ExtensionCatalogService`（`services/extension_catalog.py`）与中�
 - **单源控制面策略与环境变量退役**：控制面系统设置成为空闲自动休眠的唯一配置来源（`idle_sleep_enabled` 默认 `true`、`idle_sleep_minutes` 默认 `15`、合法整数范围 `1..1440`），持久化于 SQLite `settings` 表键 `runtime.idle_sleep_enabled` / `runtime.idle_sleep_minutes` 与单调修订 `runtime.idle_sleep_revision`；部署配置（`compose.yaml`、`.env.example`、`scripts/deploy.sh`、`shared/runtime_tuning.py`）中退役删除 `CBROWSER_IDLE_SLEEP` 与 `CBROWSER_IDLE_SLEEP_THRESHOLD`。
 - **内部状态协议扩展与围栏**：`StateSnapshot` 与 `StateChangeNotice` 携带可选 `idle_sleep: IdleSleepPolicy(enabled, minutes, revision)`，`SupervisorProfileState` 携带 `disable_idle_sleep: bool = False`。Supervisor 继续严禁直连 SQLite，通过 `SupervisorStateCache` 维护单一实例的 `idle_sleep_policy`（同 `api_epoch` 下按单调 `revision` 防迟到覆盖、跨 epoch 作废重建）。
 - **即时生效、计时重置与边界正交**：Profile 的 `disable_idle_sleep`（默认 `false`）归属 `INSTANT_FIELDS`，更新不生成 `ProfileConfigVersion` 与 `config_pending`，同步推进 `profile_runtimes.state_revision` 并触发 `publish_profile_change`。Supervisor 在全局关闭、单环境 `disable_idle_sleep=True` 或手动停机优先时跳过 `idle_sleep` 自动停机并清空 `_idle_since`（重新恢复受管后从零重新计时），`maybe_idle_sleep` 在写入期望停止前二次复核策略与代数；按需推流空闲拆除（`_stream_idle_since`）与后台渲染降频（`sync_consumer_browser_state`）保持独立运行，不受免休眠或全局关闭开关影响。
+
+## 单核管理员会话独立持久化与统一鉴权收口（t120）
+
+- **独立原子持久化与零明文落盘**：单核控制面由 `next_core/session_store.py`（`AdminSessionStore`）在 `<data_root>/auth/admin_sessions.json` 以 `0o600` 权限原子维护管理员登录态，仅保存单向 SHA-256 摘要、配对防跨站令牌与时间戳，物理隔离于业务状态图（`state/`）与恢复点快照（`storage/snapshots/`），回滚恢复点不中断现役会话、亦不复活已撤销或过期会话。
+- **默认 30 天 TTL 与全入口单点校验**：默认有效期 `2592000` 秒（支持 `--session-ttl-seconds` / `CBROWSER_SESSION_TTL_SECONDS` 覆盖，非法值启动即拒绝），登录 Cookie 同步携带 `Max-Age`；HTTP 读写、SSE `/api/v1/events`、二进制资源路由与 `/stream/` WebSocket 全部经 `SingleCoreControlHub.verify_session` 单点校验并自动回收过期会话。

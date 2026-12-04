@@ -59,6 +59,7 @@ def main(argv: list[str] | None = None) -> int:
     p_serve.add_argument("--data-root", type=Path, required=True)
     p_serve.add_argument("--admin-password-file", type=Path, required=True)
     p_serve.add_argument("--allowed-origin", default=None)
+    p_serve.add_argument("--session-ttl-seconds", default=None)
     p_serve.add_argument("--geoip-db", type=Path, default=None)
     p_serve.add_argument("--static-dir", type=Path, default=None)
     p_serve.add_argument("--tls-dir", type=Path, default=None)
@@ -132,6 +133,7 @@ def main(argv: list[str] | None = None) -> int:
             geoip_db_path=args.geoip_db,
             static_dir=args.static_dir,
             sandbox_backend=backend,
+            session_ttl_seconds=args.session_ttl_seconds,
             container_mode=(
                 True
                 if (

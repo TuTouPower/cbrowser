@@ -35,7 +35,9 @@ from .proxy_url_parser import (
     make_geoip2_resolver,
     parse_proxy_url,
 )
+from collections.abc import Callable
 from .sandbox_zygote import ZygoteSandboxCoordinator
+from .session_store import AdminSessionRecord, AdminSessionStore
 from .state_store import AuthoritativeStateStore, GroupRecord, ProfileRecord, ProxyObservation, ProxyRecord, ViewDeltaEvent
 from .storage_cow import CowSnapshotStore, InsufficientDiskHeadroomError, SealedAssetRecord, SealedAssetVault, utc_now_iso
 from .surface_stream import StreamMode, SurfaceFramePacket
@@ -503,6 +505,9 @@ class SingleCoreControlHub:
         geo_resolve: GeoResolver | None = None,
         automation: AutomationController | None = None,
         container_mode: bool | None = None,
+        session_store_path: Path | None = None,
+        session_ttl_seconds: int | str | None = None,
+        session_clock: Callable[[], float] | None = None,
     ) -> None:
         if len(admin_password) < 8:
             raise ValueError("admin_password must be at least 8 characters")
@@ -534,7 +539,17 @@ class SingleCoreControlHub:
             self._password_salt,
             100_000,
         )
-        self._sessions: dict[str, str] = {}
+        resolved_session_path = (
+            session_store_path
+            if session_store_path is not None
+            else (store.storage_dir.parent / "auth" / "admin_sessions.json")
+        )
+        self.session_store = AdminSessionStore(
+            resolved_session_path,
+            ttl_seconds=session_ttl_seconds,
+            clock=session_clock,
+        )
+        self.session_ttl_seconds = self.session_store.ttl_seconds
         self._deletions: dict[str, dict[str, Any]] = {}
         self._deletion_batches: dict[str, list[str]] = {}
         self.sse_ring: list[str] = []
@@ -686,14 +701,24 @@ class SingleCoreControlHub:
         )
         if not hmac.compare_digest(candidate, self._password_hash):
             return 401, format_error_response("invalid_credentials", "管理员密码错误", retryable=False)
-        session_token = secrets.token_urlsafe(32)
-        csrf_token = secrets.token_urlsafe(32)
-        self._sessions[session_token] = csrf_token
-        return 200, {"session_token": session_token, "csrf_token": csrf_token}
+        raw_handle, rec = self.session_store.create_session()
+        return 200, {"session_token": raw_handle, "csrf_token": rec.csrf_token}
+
+    def verify_session(self, session_token: str | None) -> AdminSessionRecord | None:
+        return self.session_store.verify_session(session_token)
+
+    def authorize_read(
+        self,
+        session_token: str | None,
+        *,
+        message: str = "请先登录",
+    ) -> tuple[int, dict[str, Any]] | None:
+        if self.verify_session(session_token) is None:
+            return 401, format_error_response("unauthorized", message, retryable=False)
+        return None
 
     def logout(self, session_token: str | None) -> tuple[int, dict[str, Any]]:
-        if session_token:
-            self._sessions.pop(session_token, None)
+        self.session_store.revoke_session(session_token)
         return 200, {"authenticated": False}
 
     def authorize_mutation(
@@ -703,12 +728,12 @@ class SingleCoreControlHub:
         csrf_token: str | None,
         origin: str | None,
     ) -> tuple[int, dict[str, Any]] | None:
-        if not session_token or session_token not in self._sessions:
+        rec = self.verify_session(session_token)
+        if rec is None:
             return 401, format_error_response("unauthorized", "登录会话无效或已过期", retryable=False)
         if not origin or origin not in self.allowed_origins:
             return 403, format_error_response("origin_forbidden", "跨源写请求已被拦截", retryable=False)
-        expected_csrf = self._sessions[session_token]
-        if not csrf_token or not hmac.compare_digest(csrf_token, expected_csrf):
+        if not csrf_token or not hmac.compare_digest(csrf_token, rec.csrf_token):
             return 403, format_error_response("csrf_invalid", "缺少或无效的防跨站令牌", retryable=False)
         return None
 
@@ -864,13 +889,15 @@ class SingleCoreControlHub:
             return self.login(str(body.get("password", "")))
 
         if path in {"/api/v1/auth/me", "/api/v1/auth/session"} and method == "GET":
-            if not session_token or session_token not in self._sessions:
+            rec = self.verify_session(session_token)
+            if rec is None:
                 return 401, format_error_response("unauthorized", "请先登录", retryable=False)
-            return 200, {"authenticated": True, "csrf_token": self._sessions[session_token]}
+            return 200, {"authenticated": True, "csrf_token": rec.csrf_token}
 
         if method == "GET":
-            if not session_token or session_token not in self._sessions:
-                return 401, format_error_response("unauthorized", "请先登录", retryable=False)
+            read_err = self.authorize_read(session_token)
+            if read_err is not None:
+                return read_err
         else:
             err = self.authorize_mutation(session_token=session_token, csrf_token=csrf_token, origin=origin)
             if err is not None:

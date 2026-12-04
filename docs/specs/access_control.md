@@ -1,7 +1,7 @@
 ---
 slug: access_control
 status: active
-tasks: [baseline]
+tasks: [t120, baseline]
 ---
 # 需求规范：访问控制与自动化凭证
 
@@ -72,3 +72,10 @@ tasks: [baseline]
 - 登录建会话遇到有限次瞬时数据库故障后恢复时登录成功；故障持续超过重试上限（3 次、有界退避）时返回上述可重试 503，不返回 500。重试整方法重跑、每次新会话；速率限制在数据库访问前判定，重试不重复计数。
 - 数据库错误日志包含 SQLite 错误码名（`sqlite_errorcode` / `sqlite_errorname`）、请求方法与路径，不包含 SQL 文本、绑定参数值、密码或会话 token（`str(exc.orig)` 含 SQL 与绑定参数，禁止记入日志；traceback 行同样会带 SQL，故不用 `logger.exception`）。
 - 登录页收到 `database_busy` / `database_unavailable` 时显示当前界面语言的本地化文案（`loginDatabaseUnavailable`），不显示后端英文原文；其它错误保持原有透传。
+
+## 单核持久化管理员会话与统一鉴权边界（t120）
+
+- 单核控制面（`next_core`）将管理员会话独立持久化至 `<data_root>/auth/admin_sessions.json`（仅属主可读写 `0o600`、临时文件 + `fsync` + `os.replace` 原子写），仅存储会话标识的 SHA-256 单向摘要、配对防跨站令牌、创建与到期时间戳，磁盘与 SSE 事件流均绝不出现明文会话令牌。
+- 默认会话有效期为 30 天（`2592000` 秒），支持通过启动参数 `--session-ttl-seconds` 或环境变量 `CBROWSER_SESSION_TTL_SECONDS` 显式覆盖（非整数或 `<= 0` 启动期立即失败拒绝）；登录成功同步为会话与防跨站 Cookie 下发一致的 `Max-Age`，保持 `Path=/`、`SameSite=Strict`、会话专属 `HttpOnly` 及 HTTPS 入口下的 `Secure`。
+- 登出立即从持久化存储永久移除对应会话并返回 `Max-Age=0` 清除双 Cookie，重启后不会复活，且不影响其他独立已登录会话；登录、校验与启动加载路径自动清理到期会话记录。
+- 全链路鉴权（HTTP 读写、`/api/v1/events` SSE、Preview/Artifacts/Extensions 及 `/stream/` WebSocket）统一收口至 `SingleCoreControlHub.verify_session` 单一入口，消除裸内存会话字典访问；会话存储与 `state_checkpoint.json` / `state_wal.jsonl` 及业务恢复点（Restore Point）严格物理隔离。
