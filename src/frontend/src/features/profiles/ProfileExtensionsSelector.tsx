@@ -1,5 +1,6 @@
 import { useRef, useState } from "react";
-import { ArrowDown, ArrowUp, Puzzle, Upload, X } from "lucide-react";
+import { ArrowDown, ArrowUp, Upload, X } from "lucide-react";
+import { ExtensionIcon } from "../extensions/ExtensionIcon";
 import { useI18n } from "../../i18n";
 import { useApiClient } from "../../shared/api/client_context";
 import type { ExtensionAssetResponse } from "../../shared/api/types";
@@ -157,18 +158,11 @@ export function ProfileExtensionsSelector({
                 className="flex items-center justify-between gap-sm rounded-md border border-outline bg-surface-subtle px-md py-sm"
               >
                 <div className="flex flex-1 items-center gap-sm overflow-hidden">
-                  {asset?.has_icon && asset.icon_url ? (
-                    <img
-                      src={asset.icon_url}
-                      alt=""
-                      className="size-(--component-icon-md-size) shrink-0 rounded-sm object-contain"
-                    />
-                  ) : (
-                    <Puzzle
-                      aria-hidden="true"
-                      className="size-(--component-icon-md-size) shrink-0 text-on-surface-muted"
-                    />
-                  )}
+                  <ExtensionIcon
+                    hasIcon={asset?.has_icon}
+                    iconUrl={asset?.icon_url}
+                    size="md"
+                  />
                   <div className="flex-1 overflow-hidden">
                     <div className="truncate font-ui text-body-sm text-on-surface">
                       {asset ? `${asset.name} v${asset.version}` : assetId}
@@ -245,18 +239,11 @@ export function ProfileExtensionsSelector({
                   className="flex items-center justify-between gap-sm rounded-md border border-outline-subtle bg-surface px-md py-sm"
                 >
                   <div className="flex flex-1 items-center gap-sm overflow-hidden">
-                    {asset.has_icon && asset.icon_url ? (
-                      <img
-                        src={asset.icon_url}
-                        alt=""
-                        className="size-(--component-icon-md-size) shrink-0 rounded-sm object-contain"
-                      />
-                    ) : (
-                      <Puzzle
-                        aria-hidden="true"
-                        className="size-(--component-icon-md-size) shrink-0 text-on-surface-muted"
-                      />
-                    )}
+                    <ExtensionIcon
+                      hasIcon={asset.has_icon}
+                      iconUrl={asset.icon_url}
+                      size="md"
+                    />
                     <div className="flex-1 overflow-hidden">
                       <div className="truncate font-ui text-body-sm text-on-surface">
                         {asset.name} v{asset.version}

@@ -282,10 +282,35 @@ class ManagedExtensionAsset:
     manifest_version: int
     content_sha256: str
     created_at: str
+    description: str | None = None
+    package_format: str = "zip"
+    identity_source: str = "manifest_key"
+    manifest_key_sha256: str | None = None
+    archive_sha256: str | None = None
+    icon_relpath: str | None = None
+    file_count: int = 0
+    total_bytes: int = 0
+
+
+def _lazy_ext_manifest() -> object:
+    """Import `cbrowser.extensions.manifest` lazily so `cbrowser-zygote` stays free of it."""
+    from ..extensions import manifest as ext_manifest
+
+    return ext_manifest
+
+
+def _decode_manifest_key_relaxed(raw_key: object) -> tuple[bytes, str]:
+    if not isinstance(raw_key, str) or not raw_key.strip():
+        raise ValueError("missing or empty manifest public key")
+    cleaned = "".join(raw_key.split())
+    der = base64.b64decode(cleaned, validate=True)
+    if len(der) < 32:
+        raise ValueError("manifest public key must be >= 32 bytes")
+    return der, derive_chromium_extension_id(der)
 
 
 class ManagedExtensionCatalog:
-    """Unpacks, validates, seals, and reference-guards `.zip` / `.crx` extensions."""
+    """Unpacks, validates, seals, backfills, and reference-guards `.zip` / `.crx` extensions."""
 
     def __init__(self, work_root: Path, vault: SealedAssetVault) -> None:
         self.work_root = work_root
@@ -295,61 +320,275 @@ class ManagedExtensionCatalog:
         self.extensions: dict[str, ManagedExtensionAsset] = {}
         self._load()
 
+    @staticmethod
+    def inspect_sealed_directory(sealed_dir: Path) -> dict[str, object]:
+        """Extract localized name/description, icon_relpath, key sha, and counts from a sealed dir."""
+        ext_manifest: Any = _lazy_ext_manifest()
+        if not sealed_dir.is_dir() or sealed_dir.is_symlink():
+            return {}
+        rel_paths: list[str] = []
+        total_bytes = 0
+        for fpath in sorted(sealed_dir.rglob("*")):
+            if fpath.is_symlink() or not fpath.is_file():
+                continue
+            rel_paths.append(fpath.relative_to(sealed_dir).as_posix())
+            total_bytes += fpath.stat().st_size
+        mf_path = sealed_dir / "manifest.json"
+        if not mf_path.is_file() or mf_path.is_symlink():
+            return {"file_count": len(rel_paths), "total_bytes": total_bytes}
+        try:
+            manifest = json.loads(mf_path.read_text(encoding="utf-8-sig"))
+        except (OSError, UnicodeDecodeError, json.JSONDecodeError):
+            return {"file_count": len(rel_paths), "total_bytes": total_bytes}
+        if not isinstance(manifest, dict):
+            return {"file_count": len(rel_paths), "total_bytes": total_bytes}
+
+        name, desc, icon_relpath = ext_manifest.extract_directory_metadata(
+            sealed_dir, manifest, rel_paths
+        )
+        key_sha: str | None = None
+        if isinstance(manifest.get("key"), str) and manifest["key"].strip():
+            try:
+                key_der, _ = _decode_manifest_key_relaxed(manifest["key"])
+                key_sha = hashlib.sha256(key_der).hexdigest()
+            except ValueError:
+                key_sha = None
+        return {
+            "name": name,
+            "description": desc,
+            "icon_relpath": icon_relpath,
+            "manifest_key_sha256": key_sha,
+            "file_count": len(rel_paths),
+            "total_bytes": total_bytes,
+        }
+
     def _load(self) -> None:
         if not self._index_path.is_file():
             return
         raw = json.loads(self._index_path.read_text(encoding="utf-8"))
+        allowed_fields = set(ManagedExtensionAsset.__dataclass_fields__)
+        upgraded = False
         for row in raw.get("items", []):
-            asset = ManagedExtensionAsset(**row)
+            if not isinstance(row, dict):
+                continue
+            needs_backfill = (
+                "icon_relpath" not in row
+                or "description" not in row
+                or "package_format" not in row
+                or not row.get("file_count")
+                or str(row.get("name") or "").startswith("__MSG_")
+            )
+            filtered = {k: v for k, v in row.items() if k in allowed_fields}
+            asset = ManagedExtensionAsset(**filtered)
+            if needs_backfill:
+                try:
+                    sdir = self.vault.resolve_mount_path("extension", asset.asset_id)
+                except KeyError:
+                    sdir = None
+                if sdir is not None:
+                    info = self.inspect_sealed_directory(sdir)
+                    if info:
+                        from dataclasses import replace
+
+                        asset = replace(
+                            asset,
+                            name=str(info.get("name") or asset.name),
+                            description=(
+                                asset.description
+                                if asset.description is not None
+                                else info.get("description")  # type: ignore[arg-type]
+                            ),
+                            icon_relpath=asset.icon_relpath or info.get("icon_relpath"),  # type: ignore[arg-type]
+                            manifest_key_sha256=(
+                                asset.manifest_key_sha256
+                                or info.get("manifest_key_sha256")  # type: ignore[arg-type]
+                                or asset.content_sha256
+                            ),
+                            archive_sha256=asset.archive_sha256 or asset.content_sha256,
+                            file_count=int(info.get("file_count") or asset.file_count),
+                            total_bytes=int(info.get("total_bytes") or asset.total_bytes),
+                        )
+                        upgraded = True
             self.extensions[asset.asset_id] = asset
+        if upgraded:
+            self._save()
 
     def _save(self) -> None:
         payload = {"items": [asdict(x) for x in sorted(self.extensions.values(), key=lambda e: e.name)]}
         atomic_write_bytes(self._index_path, json.dumps(payload, ensure_ascii=False, sort_keys=True).encode("utf-8"))
 
-    def import_package(self, package_bytes: bytes) -> ManagedExtensionAsset:
-        zip_bytes = extract_zip_bytes_from_package(package_bytes)
+    def import_package(
+        self,
+        package_bytes: bytes,
+        *,
+        filename: str | None = None,
+    ) -> ManagedExtensionAsset:
+        ext_manifest: Any = _lazy_ext_manifest()
+        if not package_bytes:
+            raise ValueError("empty extension package")
+        if len(package_bytes) > ext_manifest.MAX_EXTENSION_ARCHIVE_BYTES:
+            raise ValueError("extension package exceeds maximum archive size")
+
+        archive_sha256 = hashlib.sha256(package_bytes).hexdigest()
+        crx_pubkey: bytes | None = None
+        crx_id: str | None = None
+
+        if package_bytes.startswith(b"Cr24"):
+            zip_bytes = extract_zip_bytes_from_package(package_bytes)
+            crx_ver = struct.unpack_from("<I", package_bytes, 4)[0]
+            package_format = f"crx{crx_ver}"
+            try:
+                package_format, zip_bytes, crx_pubkey, crx_id = ext_manifest.extract_crx_archive(package_bytes)
+                identity_source = f"{package_format}_header"
+            except ext_manifest.ExtensionPackageError:
+                # Fallback only when a synthetic test CRX envelope embeds an explicit manifest key
+                identity_source = "manifest_key"
+        elif package_bytes.startswith(b"PK") or (filename and filename.lower().endswith(".zip")):
+            package_format = "zip"
+            identity_source = "manifest_key"
+            zip_bytes = extract_zip_bytes_from_package(package_bytes)
+        else:
+            raise ValueError("unsupported extension package format (expected .zip or .crx)")
+
+        files = dict(ext_manifest.unpack_safe_zip_entries(zip_bytes))
+        manifest = ext_manifest._load_manifest_dict(files)
+        default_locale = (
+            manifest.get("default_locale")
+            if isinstance(manifest.get("default_locale"), str)
+            else None
+        )
+        locales = ext_manifest.load_locale_messages(files)
+        name = ext_manifest.resolve_i18n_field(manifest.get("name"), locales, default_locale)
+        if not name:
+            raise ValueError("extension manifest must declare a non-empty name")
+        version = str(manifest["version"]).strip()
+        mv = int(manifest["manifest_version"])
+        description = ext_manifest.resolve_i18n_field(
+            manifest.get("description"), locales, default_locale
+        )
+
+        raw_mf_key = manifest.get("key")
+        if crx_pubkey is not None and crx_id is not None:
+            if raw_mf_key is not None:
+                key_der, mf_cid = _decode_manifest_key_relaxed(raw_mf_key)
+                if mf_cid != crx_id:
+                    raise ValueError("CRX header public key conflicts with manifest.json key")
+                chromium_id = crx_id
+            else:
+                updated_mf = dict(manifest)
+                updated_mf["key"] = base64.b64encode(crx_pubkey).decode("ascii")
+                files["manifest.json"] = (
+                    json.dumps(updated_mf, indent=2, ensure_ascii=False) + "\n"
+                ).encode("utf-8")
+                key_der = crx_pubkey
+                chromium_id = crx_id
+        elif package_bytes.startswith(b"Cr24"):
+            if raw_mf_key is None:
+                raise ValueError("CRX archive missing valid public key proof")
+            key_der, chromium_id = _decode_manifest_key_relaxed(raw_mf_key)
+        else:
+            if raw_mf_key is not None:
+                key_der, chromium_id = _decode_manifest_key_relaxed(raw_mf_key)
+                identity_source = "manifest_key"
+            else:
+                key_der = hashlib.sha256(zip_bytes).digest()
+                chromium_id = derive_chromium_extension_id(key_der)
+                identity_source = "archive_sha256"
+
+        manifest_key_sha256 = hashlib.sha256(key_der).hexdigest()
+        icon_relpath = ext_manifest.pick_icon_relpath(manifest, files)
+
         staging_dir = self.work_root / f".ext_stage_{uuid.uuid4().hex[:10]}"
         staging_dir.mkdir(parents=True, exist_ok=True)
         try:
-            with zipfile.ZipFile(io.BytesIO(zip_bytes)) as zf:
-                for member in zf.infolist():
-                    rel = Path(member.filename)
-                    if rel.is_absolute() or ".." in rel.parts:
-                        raise ValueError("unsafe zip slip path in extension archive")
-                zf.extractall(staging_dir)
-
-            manifest_file = staging_dir / "manifest.json"
-            if not manifest_file.is_file():
-                raise ValueError("extension archive missing root manifest.json")
-            manifest = json.loads(manifest_file.read_text(encoding="utf-8"))
-            name = str(manifest.get("name") or "").strip()
-            version = str(manifest.get("version") or "").strip()
-            mv = int(manifest.get("manifest_version") or 0)
-            if not name or not version or mv not in {2, 3}:
-                raise ValueError("invalid extension manifest metadata")
-
-            if "key" in manifest and isinstance(manifest["key"], str):
-                der = base64.b64decode(manifest["key"])
-                chromium_id = derive_chromium_extension_id(der)
-            else:
-                chromium_id = derive_chromium_extension_id(hashlib.sha256(zip_bytes).digest())
+            for rel, content in files.items():
+                dest = staging_dir / rel
+                dest.parent.mkdir(parents=True, exist_ok=True)
+                dest.write_bytes(content)
 
             sealed = self.vault.import_and_seal_directory(asset_kind="extension", source_dir=staging_dir)
             asset = ManagedExtensionAsset(
                 asset_id=sealed.asset_id,
                 chromium_extension_id=chromium_id,
-                name=name,
-                version=version,
+                name=name[:255],
+                version=version[:64],
                 manifest_version=mv,
                 content_sha256=sealed.content_sha256,
                 created_at=sealed.sealed_at,
+                description=description,
+                package_format=package_format,
+                identity_source=identity_source,
+                manifest_key_sha256=manifest_key_sha256,
+                archive_sha256=archive_sha256,
+                icon_relpath=icon_relpath,
+                file_count=sealed.file_count,
+                total_bytes=sealed.total_bytes,
             )
             self.extensions[asset.asset_id] = asset
             self._save()
             return asset
         finally:
             shutil.rmtree(staging_dir, ignore_errors=True)
+
+    def resolve_icon_file(self, asset_id: str) -> tuple[Path, str] | None:
+        """Validate icon path bounds, symlinks, allowed extension, and <=2 MiB budget."""
+        ext_manifest: Any = _lazy_ext_manifest()
+        asset = self.extensions.get(asset_id)
+        if asset is None or not asset.icon_relpath:
+            return None
+        raw_rel = asset.icon_relpath.strip()
+        if not raw_rel or chr(92) in raw_rel or raw_rel.startswith("/") or raw_rel.startswith("~"):
+            return None
+        parts = [p for p in raw_rel.split("/") if p]
+        if not parts or any(p in {".", ".."} or ":" in p for p in parts):
+            return None
+        suffix = Path(parts[-1]).suffix.lower()
+        mime_type = ext_manifest.ALLOWED_ICON_EXTENSIONS.get(suffix)
+        if not mime_type:
+            return None
+
+        try:
+            ext_root = self.vault.resolve_mount_path("extension", asset_id)
+        except KeyError:
+            return None
+        if ext_root.is_symlink() or not ext_root.is_dir():
+            return None
+
+        cur = ext_root
+        for part in parts:
+            cur = cur / part
+            if cur.is_symlink():
+                return None
+        try:
+            resolved_root = ext_root.resolve()
+            resolved_file = cur.resolve()
+        except OSError:
+            return None
+        if not resolved_file.is_relative_to(resolved_root) or not resolved_file.is_file():
+            return None
+        try:
+            st = resolved_file.stat()
+        except OSError:
+            return None
+        if st.st_size <= 0 or st.st_size > ext_manifest.MAX_ICON_BYTES:
+            return None
+        return resolved_file, mime_type
+
+    def read_icon(self, asset_id: str) -> tuple[bytes, str] | None:
+        ext_manifest: Any = _lazy_ext_manifest()
+        if asset_id not in self.extensions:
+            raise KeyError(f"unknown extension asset: {asset_id}")
+        resolved = self.resolve_icon_file(asset_id)
+        if resolved is None:
+            return None
+        icon_path, mime_type = resolved
+        try:
+            data = icon_path.read_bytes()
+        except OSError:
+            return None
+        if not data or len(data) > ext_manifest.MAX_ICON_BYTES:
+            return None
+        return data, mime_type
 
     def used_by_profiles(self, asset_id: str, store: AuthoritativeStateStore) -> list[str]:
         return [prof.profile_id for prof in store.profiles.values() if asset_id in prof.extension_ids]

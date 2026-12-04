@@ -1,5 +1,6 @@
 import { useRef, useState } from "react";
-import { Puzzle, Trash2, Upload } from "lucide-react";
+import { Trash2, Upload } from "lucide-react";
+import { ExtensionIcon } from "./ExtensionIcon";
 import { useI18n } from "../../i18n";
 import { useApiClient } from "../../shared/api/client_context";
 import type {
@@ -175,18 +176,11 @@ export function ExtensionLibrarySection() {
               >
                 <div className="flex flex-wrap items-start justify-between gap-sm">
                   <div className="flex flex-1 items-center gap-sm overflow-hidden">
-                    {asset.has_icon && asset.icon_url ? (
-                      <img
-                        src={asset.icon_url}
-                        alt=""
-                        className="size-(--component-icon-lg-size) shrink-0 rounded-sm object-contain"
-                      />
-                    ) : (
-                      <Puzzle
-                        aria-hidden="true"
-                        className="size-(--component-icon-lg-size) shrink-0 text-on-surface-muted"
-                      />
-                    )}
+                    <ExtensionIcon
+                      hasIcon={asset.has_icon}
+                      iconUrl={asset.icon_url}
+                      size="lg"
+                    />
                     <div className="flex-1 overflow-hidden">
                       <div className="flex flex-wrap items-center gap-xs">
                         <span className="truncate font-ui text-title-sm text-on-surface">

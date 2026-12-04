@@ -203,14 +203,42 @@ def migrate_sealed_legacy_to_next_core(
             )
             if target_extensions is not None:
                 row = ext_rows.get(ext_id, {})
+                sealed_dir = vault.resolve_mount_path("extension", ext_id)
+                inspected = ManagedExtensionCatalog.inspect_sealed_directory(sealed_dir)
+                raw_name = str(row.get("name") or "")
+                resolved_name = (
+                    str(inspected.get("name"))
+                    if (not raw_name or raw_name.startswith("__MSG_")) and inspected.get("name")
+                    else (raw_name or str(inspected.get("name") or ext_id))
+                )
                 target_extensions.extensions[ext_id] = ManagedExtensionAsset(
                     asset_id=ext_id,
                     chromium_extension_id=str(row.get("chromium_id") or ext_id[:32]),
-                    name=str(row.get("name") or ext_id),
+                    name=resolved_name,
                     version=str(row.get("version") or "1.0.0"),
                     manifest_version=int(row.get("manifest_version") or 3),
                     content_sha256=sealed_ext.content_sha256,
                     created_at=str(row.get("created_at") or sealed_ext.sealed_at),
+                    description=(
+                        str(row["description"])
+                        if row.get("description") is not None
+                        else inspected.get("description")  # type: ignore[arg-type]
+                    ),
+                    package_format=str(row.get("package_format") or "zip"),
+                    identity_source=str(row.get("identity_source") or "manifest_key"),
+                    manifest_key_sha256=str(
+                        row.get("manifest_key_sha256")
+                        or inspected.get("manifest_key_sha256")
+                        or sealed_ext.content_sha256
+                    ),
+                    archive_sha256=str(row.get("archive_sha256") or sealed_ext.content_sha256),
+                    icon_relpath=(
+                        str(row["icon_relpath"])
+                        if row.get("icon_relpath")
+                        else inspected.get("icon_relpath")  # type: ignore[arg-type]
+                    ),
+                    file_count=int(row.get("file_count") or inspected.get("file_count") or sealed_ext.file_count),
+                    total_bytes=int(row.get("total_bytes") or inspected.get("total_bytes") or sealed_ext.total_bytes),
                 )
         if target_extensions is not None:
             target_extensions._save()

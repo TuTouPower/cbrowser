@@ -64,6 +64,24 @@ def _resolve_admin_secret(explicit: str | None) -> str:
     return Path(secret_file).read_text(encoding="utf-8").strip()
 
 
+def _parse_multipart_upload(raw_body: bytes, content_type: str) -> tuple[bytes, str | None]:
+    """Extract the first uploaded file payload and filename from a multipart/form-data body."""
+    from email.parser import BytesParser
+    from email.policy import HTTP
+
+    mime_hdr = f"Content-Type: {content_type}\r\nMIME-Version: 1.0\r\n\r\n".encode("latin1", "replace")
+    msg = BytesParser(policy=HTTP).parsebytes(mime_hdr + raw_body)
+    if not msg.is_multipart():
+        raise ValueError("invalid multipart/form-data payload")
+    for part in msg.iter_parts():
+        if part.get_content_disposition() == "form-data":
+            fname = part.get_filename()
+            payload = part.get_payload(decode=True)
+            if payload is not None and (fname is not None or part.get_param("name", header="content-disposition") == "file"):
+                return bytes(payload), fname
+    raise ValueError("multipart/form-data missing file field")
+
+
 def _resolve_static_file(static_dir: Path, request_path: str) -> Path | None:
     root = static_dir.resolve()
     rel = request_path.lstrip("/") or "index.html"
@@ -207,6 +225,16 @@ def create_asgi_app(
     def _serialize_extension_v1(ext: Any) -> dict[str, Any]:
         sealed = vault._records.get(("extension", ext.asset_id))
         used = extensions.used_by_profiles(ext.asset_id, store)
+        has_icon = extensions.resolve_icon_file(ext.asset_id) is not None
+        problems: list[str] = []
+        try:
+            sdir = vault.resolve_mount_path("extension", ext.asset_id)
+            if sdir.is_symlink() or not sdir.is_dir() or not (sdir / "manifest.json").is_file():
+                problems.append("extension directory missing or invalid")
+        except KeyError:
+            problems.append("unsealed extension asset")
+        f_count = ext.file_count or (sealed.file_count if sealed else 0)
+        t_bytes = ext.total_bytes or (sealed.total_bytes if sealed else 0)
         return {
             "id": ext.asset_id,
             "asset_id": ext.asset_id,
@@ -215,17 +243,17 @@ def create_asgi_app(
             "name": ext.name,
             "version": ext.version,
             "manifest_version": ext.manifest_version,
-            "description": None,
-            "package_format": "zip",
-            "identity_source": "manifest_key",
-            "manifest_key_sha256": ext.content_sha256,
-            "archive_sha256": ext.content_sha256,
-            "has_icon": False,
-            "icon_url": None,
-            "file_count": sealed.file_count if sealed else 0,
-            "total_bytes": sealed.total_bytes if sealed else 0,
-            "integrity": {"ok": True, "problems": []},
-            "state": "verified",
+            "description": ext.description,
+            "package_format": ext.package_format or "zip",
+            "identity_source": ext.identity_source or "manifest_key",
+            "manifest_key_sha256": ext.manifest_key_sha256 or ext.content_sha256,
+            "archive_sha256": ext.archive_sha256 or ext.content_sha256,
+            "has_icon": has_icon,
+            "icon_url": f"/api/v1/extensions/{ext.asset_id}/icon" if has_icon else None,
+            "file_count": f_count,
+            "total_bytes": t_bytes,
+            "integrity": {"ok": len(problems) == 0, "problems": problems},
+            "state": "verified" if len(problems) == 0 else "corrupted",
             "used_by_count": len(used),
             "created_at": ext.created_at,
             "updated_at": ext.created_at,
@@ -661,6 +689,35 @@ def create_asgi_app(
             await send({"type": "http.response.body", "body": raw_bytes, "more_body": False})
             return
 
+        # --- Authenticated Managed Extension Icon Binary Endpoint ---
+        if len(parts) == 5 and parts[:3] == ["api", "v1", "extensions"] and parts[4] == "icon" and method == "GET":
+            if hub.verify_session(sess) is None:
+                await _send_json(send, 401, format_error_response("unauthorized", "请先登录"))
+                return
+            eid = parts[3]
+            if eid not in extensions.extensions:
+                await _send_json(send, 404, format_error_response("not_found", f"未找到扩展 {eid}"))
+                return
+            icon_res = extensions.read_icon(eid)
+            if icon_res is None:
+                await _send_json(send, 404, format_error_response("not_found", "扩展图标不可用"))
+                return
+            icon_bytes, icon_mime = icon_res
+            await send(
+                {
+                    "type": "http.response.start",
+                    "status": 200,
+                    "headers": [
+                        (b"content-type", icon_mime.encode("latin1")),
+                        (b"x-content-type-options", b"nosniff"),
+                        (b"content-security-policy", b"default-src 'none'; sandbox"),
+                        (b"cache-control", b"private, max-age=86400, immutable"),
+                    ],
+                }
+            )
+            await send({"type": "http.response.body", "body": icon_bytes, "more_body": False})
+            return
+
         # --- Read Request Body (allow raw binary uploads for extensions & artifacts) ---
         chunks: list[bytes] = []
         while True:
@@ -706,11 +763,28 @@ def create_asgi_app(
                 status, payload = auth_err
             else:
                 try:
-                    pkg = raw_body if is_raw_binary_upload else base64.b64decode(str(parsed_body.get("package_b64", "")))
-                    asset = extensions.import_package(pkg)
+                    raw_ct_full = _extract_header(headers, "content-type") or ""
+                    if req_content_type.startswith("multipart/form-data"):
+                        pkg, up_name = _parse_multipart_upload(raw_body, raw_ct_full)
+                    elif is_raw_binary_upload:
+                        pkg = raw_body
+                        up_name = query.get("filename")
+                    else:
+                        pkg = base64.b64decode(str(parsed_body.get("package_b64", "")))
+                        up_name = str(parsed_body["filename"]) if parsed_body.get("filename") else query.get("filename")
+                    asset = extensions.import_package(pkg, filename=up_name)
                     status, payload = 201, _serialize_extension_v1(asset)
                 except ValueError as exc:
                     status, payload = 422, format_error_response("validation_error", str(exc))
+        elif len(parts) == 4 and parts[:3] == ["api", "v1", "extensions"] and method == "GET":
+            if hub.verify_session(sess) is None:
+                status, payload = 401, format_error_response("unauthorized", "请先登录")
+            else:
+                eid = parts[3]
+                if eid not in extensions.extensions:
+                    status, payload = 404, format_error_response("not_found", f"未找到扩展 {eid}")
+                else:
+                    status, payload = 200, _serialize_extension_v1(extensions.extensions[eid])
         elif len(parts) == 5 and parts[:3] == ["api", "v1", "extensions"] and parts[4] == "used-by" and method == "GET":
             if hub.verify_session(sess) is None:
                 status, payload = 401, format_error_response("unauthorized", "请先登录")
@@ -734,8 +808,6 @@ def create_asgi_app(
                             if pid in store.profiles
                         ],
                     }
-        elif len(parts) == 5 and parts[:3] == ["api", "v1", "extensions"] and parts[4] == "icon" and method == "GET":
-            status, payload = 404, format_error_response("not_found", "扩展图标不可用")
         elif len(parts) == 4 and parts[:3] == ["api", "v1", "extensions"] and method == "DELETE":
             auth_err = hub.authorize_mutation(session_token=sess, csrf_token=csrf, origin=req_origin)
             if auth_err is not None:
