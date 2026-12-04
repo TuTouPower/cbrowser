@@ -1,12 +1,12 @@
 import { useState } from "react";
-import { Check, ChevronDown, SlidersHorizontal } from "lucide-react";
+import { Check, ChevronDown } from "lucide-react";
 import { useI18n } from "../../i18n";
-import { Button, Dialog } from "../../shared/ui";
-import { LayoutEditor } from "./layout_editor";
+import { Button, Popover } from "../../shared/ui";
 import {
   arrangements,
   buildLayout,
   commonPresets,
+  defaultLayout,
   geometry,
   rectStyle,
   type Axis,
@@ -60,8 +60,8 @@ function presetName(
 }
 
 function samePositions(a: Layout, b: Layout) {
-  const aa = geometry(a).panes,
-    bb = geometry(b).panes;
+  const aa = geometry(a).panes;
+  const bb = geometry(b).panes;
   return [...aa].every(([id, r]) => {
     const other = bb.get(id);
     return (
@@ -79,43 +79,46 @@ function samePositions(a: Layout, b: Layout) {
 export function LayoutPicker({
   layout,
   ids,
-  names,
   onApply,
 }: {
   layout: Layout;
   ids: string[];
-  names: Map<string, string>;
+  names?: Map<string, string>;
   onApply: (layout: Layout) => void;
 }) {
   const { t, locale } = useI18n();
   const [open, setOpen] = useState(false);
-  const [editing, setEditing] = useState(false);
   const [category, setCategory] = useState<Axis | "common">("common");
   const cards =
     category === "common"
       ? commonPresets(ids.length)
       : arrangements(ids.length).map((groups) => ({ axis: category, groups }));
+
   function apply(next: Layout) {
     onApply(next);
     setOpen(false);
   }
+
   return (
-    <Dialog
-      title={t(editing ? "wbEdit" : "wbLayout")}
-      closeLabel={t("wbClose")}
-      size="lg"
+    <Popover
+      ariaLabel={t("wbLayout")}
       open={open}
+      contentClassName="w-full max-w-dialog-md"
       onOpenChange={(next) => {
         if (next) {
-          setEditing(false);
           setCategory("common");
         }
         setOpen(next);
       }}
       trigger={
-        <Button size="sm" aria-label={t("wbLayout")} data-testid="wb-layout">
+        <Button
+          size="sm"
+          variant="ghost"
+          aria-label={t("wbLayout")}
+          data-testid="wb-layout"
+        >
           <LayoutGlyph layout={layout} small />
-          {t("wbLayout")}
+          <span className="hidden sm:inline">{t("wbLayout")}</span>
           <ChevronDown
             aria-hidden="true"
             className="size-(--component-icon-sm-size)"
@@ -123,76 +126,69 @@ export function LayoutPicker({
         </Button>
       }
     >
-      {editing ? (
-        <LayoutEditor
-          {...{ layout, ids, names }}
-          onApply={apply}
-          onCancel={() => setOpen(false)}
-        />
-      ) : (
-        <div className="flex flex-col gap-md">
-          {category !== "common" && (
-            <div className="flex gap-xs">
-              {(["y", "x"] as Axis[]).map((axis) => (
-                <Button
-                  size="sm"
-                  key={axis}
-                  aria-pressed={category === axis}
-                  onClick={() => setCategory(axis)}
-                >
-                  {t(axis === "y" ? "wbRows" : "wbColumns")}
-                </Button>
-              ))}
-            </div>
-          )}
-          <div className="grid grid-cols-2 gap-sm sm:grid-cols-4">
-            {cards.map((preset) => {
-              const candidate = buildLayout(ids, preset.axis, preset.groups);
-              const chosen = samePositions(candidate, layout);
-              const label = presetName(preset, t, locale);
-              return (
-                <button
-                  type="button"
-                  data-testid="wb-preset"
-                  key={preset.axis + preset.groups.join("-")}
-                  aria-pressed={chosen}
-                  aria-label={label}
-                  className={`flex flex-col gap-xs rounded-md border p-sm text-left text-label-sm hover:bg-surface-hover focus-visible:outline-2 focus-visible:outline-focus ${chosen ? "border-accent bg-accent-soft" : "border-outline bg-surface"}`}
-                  onClick={() => apply(candidate)}
-                >
-                  <LayoutGlyph layout={candidate} />
-                  <span className="flex w-full items-center justify-between gap-xs">
-                    {label}
-                    {chosen && (
-                      <Check
-                        aria-hidden="true"
-                        className="size-(--component-icon-sm-size)"
-                      />
-                    )}
-                  </span>
-                </button>
-              );
-            })}
+      <div
+        data-testid="wb-layout-popover"
+        className="flex flex-1 flex-col gap-sm overflow-hidden"
+      >
+        {category !== "common" ? (
+          <div className="flex gap-xs">
+            {(["y", "x"] as Axis[]).map((axis) => (
+              <Button
+                size="sm"
+                key={axis}
+                aria-pressed={category === axis}
+                onClick={() => setCategory(axis)}
+              >
+                {t(axis === "y" ? "wbRows" : "wbColumns")}
+              </Button>
+            ))}
           </div>
-          <div className="flex flex-wrap items-center justify-between gap-sm border-t border-outline pt-sm">
-            <Button
-              size="sm"
-              onClick={() =>
-                setCategory(category === "common" ? "y" : "common")
-              }
-            >
-              {t(category === "common" ? "wbMore" : "wbCommon")}
-            </Button>
-            <Button size="sm" onClick={() => setEditing(true)}>
-              <SlidersHorizontal
-                aria-hidden="true"
-                className="size-(--component-icon-sm-size)"
-              />
-              {t("wbEdit")}
-            </Button>
-          </div>
+        ) : null}
+        <div className="grid max-h-dropdown-list grid-cols-2 gap-sm overflow-y-auto sm:grid-cols-3">
+          {cards.map((preset) => {
+            const candidate = buildLayout(ids, preset.axis, preset.groups);
+            const chosen = samePositions(candidate, layout);
+            const label = presetName(preset, t, locale);
+            return (
+              <button
+                type="button"
+                data-testid="wb-preset"
+                key={preset.axis + preset.groups.join("-")}
+                aria-pressed={chosen}
+                aria-label={label}
+                className={`flex flex-col gap-xs rounded-md border p-sm text-left text-label-sm hover:bg-surface-hover focus-visible:outline-2 focus-visible:outline-focus ${chosen ? "border-accent bg-accent-soft" : "border-outline bg-surface"}`}
+                onClick={() => apply(candidate)}
+              >
+                <LayoutGlyph layout={candidate} />
+                <span className="flex w-full items-center justify-between gap-xs">
+                  <span className="truncate">{label}</span>
+                  {chosen ? (
+                    <Check
+                      aria-hidden="true"
+                      className="size-(--component-icon-sm-size) shrink-0"
+                    />
+                  ) : null}
+                </span>
+              </button>
+            );
+          })}
         </div>
-      )}
-    </Dialog>
+        <div className="flex flex-wrap items-center justify-between gap-sm border-t border-outline pt-sm">
+          <Button
+            size="sm"
+            onClick={() => setCategory(category === "common" ? "y" : "common")}
+          >
+            {t(category === "common" ? "wbMore" : "wbCommon")}
+          </Button>
+          <Button
+            size="sm"
+            data-testid="wb-layout-default"
+            onClick={() => apply(defaultLayout(ids))}
+          >
+            {t("wbDefault")}
+          </Button>
+        </div>
+      </div>
+    </Popover>
   );
 }

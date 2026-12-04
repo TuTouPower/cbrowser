@@ -243,3 +243,53 @@ export function rectStyle(r: Rect) {
     height: r.h * 100 + "%",
   };
 }
+
+function axisLeafCount(node: Layout, axis: Axis): number {
+  if (typeof node === "string") return 1;
+  return node.axis === axis
+    ? axisLeafCount(node.first, axis) + axisLeafCount(node.second, axis)
+    : Math.max(axisLeafCount(node.first, axis), axisLeafCount(node.second, axis));
+}
+
+export function equalizeSplit(root: Layout, path: string): Layout {
+  function targetRatio(node: Layout, depth: number): number | null {
+    if (typeof node === "string") return null;
+    if (depth === path.length) {
+      const a = axisLeafCount(node.first, node.axis);
+      const b = axisLeafCount(node.second, node.axis);
+      return a / (a + b);
+    }
+    const next = path[depth] === "0" ? node.first : node.second;
+    return targetRatio(next, depth + 1);
+  }
+  const eq = targetRatio(root, 0);
+  return eq === null ? root : resizeSplit(root, path, eq);
+}
+
+export function dropSideFromPoint(
+  clientX: number,
+  clientY: number,
+  rect: Pick<DOMRect, "left" | "top" | "width" | "height">,
+): DropSide {
+  if (rect.width <= 0 || rect.height <= 0) return "center";
+  const x = (clientX - rect.left) / rect.width - 0.5;
+  const y = (clientY - rect.top) / rect.height - 0.5;
+  if (Math.max(Math.abs(x), Math.abs(y)) < 0.25) return "center";
+  if (Math.abs(x) > Math.abs(y)) return x < 0 ? "left" : "right";
+  return y < 0 ? "top" : "bottom";
+}
+
+export function landingArea(rect: Rect, side: DropSide): Rect {
+  switch (side) {
+    case "left":
+      return { ...rect, w: rect.w / 2 };
+    case "right":
+      return { ...rect, x: rect.x + rect.w / 2, w: rect.w / 2 };
+    case "top":
+      return { ...rect, h: rect.h / 2 };
+    case "bottom":
+      return { ...rect, y: rect.y + rect.h / 2, h: rect.h / 2 };
+    default:
+      return rect;
+  }
+}

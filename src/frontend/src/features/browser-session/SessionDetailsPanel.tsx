@@ -22,6 +22,7 @@ export interface SessionDetailsPanelProps {
   proxies: ProxyResponse[];
   fontSets: FontSetInfo[];
   open: boolean;
+  showActiveIdentity?: boolean;
   onApplyConfig: () => void;
   applyPending?: boolean;
 }
@@ -233,6 +234,19 @@ export function SessionDetailsPanel(props: SessionDetailsPanelProps): JSX.Elemen
       aria-label={t("sessDetails")}
       className="flex h-full w-details flex-col gap-md border-l border-outline bg-surface p-md"
     >
+      {props.showActiveIdentity ? (
+        <div
+          data-testid="sess-details-active-target"
+          className="flex items-center justify-between gap-sm rounded-md border border-outline bg-surface-subtle px-sm py-xs"
+        >
+          <span className="font-ui text-label-sm text-on-surface-muted">
+            {t("wbDetailsActiveTarget")}
+          </span>
+          <span className="truncate font-ui text-label-md text-on-surface">
+            {profile.name}
+          </span>
+        </div>
+      ) : null}
       <div className="flex flex-col gap-lg overflow-y-auto">
         <Section
           title={t("navEnvironments")}

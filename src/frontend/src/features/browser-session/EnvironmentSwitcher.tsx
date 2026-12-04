@@ -1,6 +1,6 @@
 import { useMemo, useState } from "react";
 import { Link } from "react-router";
-import { ChevronDown } from "lucide-react";
+import { Check, ChevronDown } from "lucide-react";
 import { useI18n } from "../../i18n";
 import { useApiClient } from "../../shared/api/client_context";
 import type {
@@ -27,6 +27,9 @@ export interface EnvironmentSwitcherProps {
   currentProfileId: string;
   profiles: ProfileCollectionItem[];
   groups: GroupResponse[];
+  workbenchIds?: string[];
+  onFocusWorkbenchPane?: (profileId: string) => void;
+  onReplaceActivePane?: (profileId: string) => void;
 }
 
 interface SwitcherSection {
@@ -39,8 +42,6 @@ export function currentStatus(
   observed: string | undefined,
   t: ReturnType<typeof useI18n>["t"],
 ): { tone: StatusTone; label: string } {
-  // t079 AC-002/AC-003: one shared status vocabulary; an unloaded or
-  // unknown state reads "unknown", never a disguised "stopped".
   const descriptor = environmentStatusDescriptor(observed);
   return { tone: descriptor.tone, label: t(descriptor.label) };
 }
@@ -62,17 +63,17 @@ export function EnvironmentSwitcher({
   currentProfileId,
   profiles,
   groups,
+  workbenchIds,
+  onFocusWorkbenchPane,
+  onReplaceActivePane,
 }: EnvironmentSwitcherProps) {
   const { t } = useI18n();
   const client = useApiClient();
   const [query, setQuery] = useState("");
   const [open, setOpen] = useState(false);
 
+  const isMultiPane = Boolean(workbenchIds && workbenchIds.length >= 2);
   const current = profiles.find((profile) => profile.id === currentProfileId);
-  // t098: item states come from the collection rows themselves (each
-  // carries its runtime projection) — no separate summary read, open
-  // or closed. The trigger's current profile still gets its own
-  // fresher single-runtime read on top.
   const { data: currentRuntime } = useProfileRuntimeQuery(
     currentProfileId,
     client,
@@ -90,11 +91,16 @@ export function EnvironmentSwitcher({
     t,
   );
 
+  const normalized = query.trim().toLowerCase();
+  const matching = useMemo(
+    () =>
+      profiles.filter((profile) =>
+        profile.name.toLowerCase().includes(normalized),
+      ),
+    [profiles, normalized],
+  );
+
   const sections = useMemo<SwitcherSection[]>(() => {
-    const normalized = query.trim().toLowerCase();
-    const matching = profiles.filter((profile) =>
-      profile.name.toLowerCase().includes(normalized),
-    );
     const result: SwitcherSection[] = [];
     for (const group of groups) {
       const items = matching.filter(
@@ -117,7 +123,60 @@ export function EnvironmentSwitcher({
       });
     }
     return result;
-  }, [query, profiles, groups, t]);
+  }, [matching, groups, t]);
+
+  const workbenchItems = useMemo(() => {
+    if (!isMultiPane || !workbenchIds) return [];
+    const byId = new Map(matching.map((p) => [p.id, p]));
+    return workbenchIds
+      .map((id) => byId.get(id))
+      .filter((p): p is ProfileCollectionItem => Boolean(p));
+  }, [isMultiPane, workbenchIds, matching]);
+
+  const otherItems = useMemo(() => {
+    if (!isMultiPane || !workbenchIds) return [];
+    const memberSet = new Set(workbenchIds);
+    return matching.filter((p) => !memberSet.has(p.id));
+  }, [isMultiPane, workbenchIds, matching]);
+
+  const renderActionRow = (
+    profile: ProfileCollectionItem,
+    onPick: () => void,
+    isCurrent: boolean,
+  ) => {
+    const itemStatus = currentStatus(observedById.get(profile.id), t);
+    return (
+      <li key={profile.id} data-testid={SESS_SWITCHER_ITEM}>
+        <button
+          type="button"
+          data-testid={sessId("switcher-item", profile.id)}
+          aria-current={isCurrent ? "true" : undefined}
+          aria-label={`${profile.name} (${itemStatus.label})`}
+          onClick={() => {
+            setOpen(false);
+            onPick();
+          }}
+          className="flex w-full cursor-pointer items-center justify-between gap-sm rounded-sm px-sm py-xs text-left font-ui text-body-md text-on-surface hover:bg-surface-hover focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-focus"
+        >
+          <span className="flex min-w-none items-center gap-sm truncate">
+            <span
+              data-testid={sessId("switcher-dot", profile.id)}
+              aria-hidden="true"
+              className={statusDotClass(itemStatus.tone)}
+            />
+            <span className="truncate">{profile.name}</span>
+            <span className="sr-only">{itemStatus.label}</span>
+          </span>
+          {isCurrent ? (
+            <Check
+              aria-hidden="true"
+              className="size-(--component-icon-sm-size) shrink-0 text-accent"
+            />
+          ) : null}
+        </button>
+      </li>
+    );
+  };
 
   return (
     <Popover
@@ -155,9 +214,60 @@ export function EnvironmentSwitcher({
           value={query}
           onChange={(event) => setQuery(event.target.value)}
         />
-        {/* t077 AC-004: the list scrolls inside the popover instead
-            of a fixed panel height that can run past the viewport. */}
-        {sections.length === 0 ? (
+        {isMultiPane ? (
+          workbenchItems.length === 0 && otherItems.length === 0 ? (
+            <p className="px-sm py-md font-ui text-body-sm text-on-surface-muted">
+              {t("sessSwitcherEmpty")}
+            </p>
+          ) : (
+            <div className="flex flex-1 flex-col gap-sm overflow-y-auto">
+              {workbenchItems.length > 0 ? (
+                <div
+                  data-testid="sess-switcher-zone-workbench"
+                  className="flex flex-col gap-xs"
+                >
+                  <p
+                    data-testid={SESS_SWITCHER_GROUP}
+                    className="px-sm font-ui text-label-sm text-on-surface-muted"
+                  >
+                    {t("wbSwitcherInWorkbench")}
+                  </p>
+                  <ul className="flex flex-col gap-xs">
+                    {workbenchItems.map((profile) =>
+                      renderActionRow(
+                        profile,
+                        () => onFocusWorkbenchPane?.(profile.id),
+                        profile.id === currentProfileId,
+                      ),
+                    )}
+                  </ul>
+                </div>
+              ) : null}
+              {otherItems.length > 0 ? (
+                <div
+                  data-testid="sess-switcher-zone-others"
+                  className="flex flex-col gap-xs border-t border-outline pt-xs"
+                >
+                  <p
+                    data-testid={SESS_SWITCHER_GROUP}
+                    className="px-sm font-ui text-label-sm text-on-surface-muted"
+                  >
+                    {t("wbSwitcherOtherEnvs")}
+                  </p>
+                  <ul className="flex flex-col gap-xs">
+                    {otherItems.map((profile) =>
+                      renderActionRow(
+                        profile,
+                        () => onReplaceActivePane?.(profile.id),
+                        false,
+                      ),
+                    )}
+                  </ul>
+                </div>
+              ) : null}
+            </div>
+          )
+        ) : sections.length === 0 ? (
           <p className="px-sm py-md font-ui text-body-sm text-on-surface-muted">
             {t("sessSwitcherEmpty")}
           </p>
@@ -178,10 +288,7 @@ export function EnvironmentSwitcher({
                       t,
                     );
                     return (
-                      <li
-                        key={profile.id}
-                        data-testid={SESS_SWITCHER_ITEM}
-                      >
+                      <li key={profile.id} data-testid={SESS_SWITCHER_ITEM}>
                         <Link
                           data-testid={sessId("switcher-item", profile.id)}
                           to={`/session/${encodeURIComponent(profile.id)}`}
@@ -196,9 +303,6 @@ export function EnvironmentSwitcher({
                               className={statusDotClass(itemStatus.tone)}
                             />
                             <span className="truncate">{profile.name}</span>
-                            {/* t079 AC-003: no duplicate right-side badge;
-                                the status stays available to assistive
-                                tech as text, not color alone. */}
                             <span className="sr-only">{itemStatus.label}</span>
                           </span>
                         </Link>

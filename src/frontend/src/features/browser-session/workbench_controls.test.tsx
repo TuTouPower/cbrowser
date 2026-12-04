@@ -1,10 +1,9 @@
-import { beforeEach, expect, it, vi } from "vitest";
+import { beforeAll, beforeEach, expect, it, vi } from "vitest";
 import {
   render,
   screen,
   fireEvent,
   within,
-  waitFor,
 } from "@testing-library/react";
 import "@testing-library/jest-dom/vitest";
 import { I18nProvider } from "../../i18n";
@@ -17,7 +16,20 @@ import {
   readWorkbench,
   rememberWorkbench,
 } from "./workbench_state";
-import { defaultLayout, geometry } from "./workbench_layout";
+import { defaultLayout, geometry, resizeSplit } from "./workbench_layout";
+
+beforeAll(() => {
+  if (!window.ResizeObserver) {
+    vi.stubGlobal(
+      "ResizeObserver",
+      class {
+        observe() {}
+        unobserve() {}
+        disconnect() {}
+      },
+    );
+  }
+});
 
 beforeEach(() => {
   localStorage.setItem("cbrowser.locale", "en");
@@ -33,7 +45,7 @@ const profiles = [...members, "G"].map(
     }) as ProfileCollectionItem,
 );
 
-it("stages searchable choices, enforces 1–6, retains selection when filtering and cancels cleanly", () => {
+it("stages searchable choices in an anchored Popover, enforces 1–6, retains selection when filtering and cancels cleanly", () => {
   const apply = vi.fn();
   render(
     <I18nProvider>
@@ -41,6 +53,7 @@ it("stages searchable choices, enforces 1–6, retains selection when filtering 
     </I18nProvider>,
   );
   fireEvent.click(screen.getByTestId("wb-picker"));
+  expect(screen.getByTestId("wb-picker-popover")).toBeInTheDocument();
   expect(screen.getByTestId("wb-open")).toBeDisabled();
   for (const id of members)
     fireEvent.click(screen.getByRole("checkbox", { name: id }));
@@ -56,13 +69,18 @@ it("stages searchable choices, enforces 1–6, retains selection when filtering 
   expect(apply).toHaveBeenCalledWith(["G"]);
 });
 
-it("browses all 32 row/column presets without applying, edits a draft and restores trigger focus", async () => {
+// t121 AC-007 contract change: replaces the modal Dialog + `Custom layout` draft editor
+// assertions. LayoutPicker is now an anchored Popover offering common presets, 32 row/column
+// arrangements, and instant `Restore default` without any modal draft editor (live split
+// dividers and drag-docking live directly on the stage and are covered in workbench_unified_ux.test.tsx).
+it("browses common and all 32 row/column presets in an anchored Popover, restores equal default, and removes modal Custom layout editor (t121 AC-007)", () => {
   const apply = vi.fn();
+  const skewed = resizeSplit(defaultLayout(members), "", 0.7);
   render(
     <I18nProvider>
       <LayoutPicker
         ids={members}
-        layout={defaultLayout(members)}
+        layout={skewed}
         names={new Map(members.map((id) => [id, id]))}
         onApply={apply}
       />
@@ -70,40 +88,22 @@ it("browses all 32 row/column presets without applying, edits a draft and restor
   );
   const trigger = screen.getByTestId("wb-layout");
   fireEvent.click(trigger);
+  const popover = screen.getByTestId("wb-layout-popover");
+  expect(within(popover).queryByText("Custom layout")).toBeNull();
+
+  fireEvent.click(within(popover).getByRole("button", { name: "More layouts" }));
+  expect(within(popover).getAllByTestId("wb-preset")).toHaveLength(32);
+  fireEvent.click(within(popover).getByRole("button", { name: "By column" }));
+  expect(within(popover).getAllByTestId("wb-preset")).toHaveLength(32);
   expect(
-    screen.getByRole("button", { name: "3 above · 3 below" }),
-  ).toHaveAttribute("aria-pressed", "true");
-  fireEvent.click(screen.getByRole("button", { name: "More layouts" }));
-  expect(
-    within(screen.getByRole("dialog")).getAllByTestId("wb-preset"),
-  ).toHaveLength(32);
-  fireEvent.click(screen.getByRole("button", { name: "By column" }));
-  expect(
-    within(screen.getByRole("dialog")).getAllByTestId("wb-preset"),
-  ).toHaveLength(32);
-  expect(
-    screen.getByRole("button", { name: "2 left · 4 right" }),
+    within(popover).getByRole("button", { name: "2 left · 4 right" }),
   ).toBeInTheDocument();
-  fireEvent.click(screen.getByRole("button", { name: "Custom layout" }));
-  fireEvent.click(screen.getByRole("button", { name: "Swap" }));
-  const divider = screen.getAllByRole("separator")[0]!;
-  expect(divider).toHaveAttribute("aria-valuenow", "50");
-  fireEvent.keyDown(divider, { key: "ArrowDown" });
-  expect(divider).toHaveAttribute("aria-valuenow", "55");
-  expect(apply).not.toHaveBeenCalled();
-  fireEvent.click(screen.getByRole("button", { name: "Cancel" }));
-  await waitFor(() => expect(trigger).toHaveFocus());
-  expect(apply).not.toHaveBeenCalled();
-  fireEvent.click(trigger);
-  fireEvent.click(screen.getByRole("button", { name: "Custom layout" }));
-  fireEvent.click(screen.getByRole("button", { name: "Swap" }));
-  fireEvent.click(screen.getByRole("button", { name: "Apply" }));
-  expect(geometry(apply.mock.calls[0]![0]).panes.get("A")).toEqual(
-    geometry(defaultLayout(members)).panes.get("B"),
-  );
+
+  fireEvent.click(within(popover).getByTestId("wb-layout-default"));
+  expect(apply).toHaveBeenCalledWith(defaultLayout(members));
 });
 
-it("persists membership, activates the next surviving neighbor and repairs invalid stored geometry", () => {
+it("persists membership, normalizes 1-window lastSessionPath to single route, activates next surviving neighbor and repairs invalid stored geometry", () => {
   const saved = chooseWindows(null, members)!;
   saved.active = "D";
   rememberWorkbench(saved);
@@ -127,6 +127,11 @@ it("persists membership, activates the next surviving neighbor and repairs inval
   };
   sessionStorage.setItem("cbrowser.workbench", JSON.stringify(two));
   expect(readWorkbench()?.layout).toEqual(defaultLayout(two.ids));
+
+  // Single-pane workbench state normalizes lastSessionPath to `/session/:id` (t121 AC-001)
+  rememberWorkbench(chooseWindows(null, ["only-one"]));
+  expect(lastSessionPath()).toBe("/session/only-one");
+
   rememberWorkbench(null, "single");
   expect(lastSessionPath()).toBe("/session/single");
   rememberWorkbench(null);
