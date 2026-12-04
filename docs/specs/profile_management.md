@@ -1,7 +1,7 @@
 ---
 slug: profile_management
 status: active
-tasks: [t127, t124, t119, baseline, t075, t076, t077, t078, t079, t090, t094, t095, t098, t099, t101, t103, t104, t106, t107, t108, t111]
+tasks: [t128, t127, t124, t119, baseline, t075, t076, t077, t078, t079, t090, t094, t095, t098, t099, t101, t103, t104, t106, t107, t108, t111]
 ---
 # 需求规范：Profile 管理与外部标签页
 
@@ -167,3 +167,8 @@ tasks: [t127, t124, t119, baseline, t075, t076, t077, t078, t079, t090, t094, t0
 
 - `ProfileForm` 勾选「允许安装扩展」展开受管扩展选择器时，不再渲染大面积黄色警告横幅（`Banner`），隐私与本地凭据缓存隔离说明整合至「允许安装扩展」字段的 `FieldHelp` 悬浮提示与选择器顶部的单行次级说明文字中；四大区块按 3 列（基本、网络与代理）与 2 列（指纹、高级布尔项）对称对齐。
 - `ProfileEditDialog` 根据目标环境运行状态（`observed_state` 为 `running` 或 `starting`）与是否存在需重启生效变更（`hasRuntimeConfigChange` 为真或环境已处于 `config_pending`）动态切换底部操作栏：未运行或仅改元数据/即时字段（`name`、`group_id`、`notes`、`capture_preview`、`disable_idle_sleep`）时仅渲染单一主按钮「保存修改」；运行中且存在运行配置变更或 `config_pending` 时，右侧并排展示次按钮「保存修改」（仅执行增量 `PATCH`）与唯一主按钮「保存并重启」（先执行增量 `PATCH`，仅保存成功后调用 `useApplyConfigRestart` 完成重启并关窗，请求期间双按钮禁用；若保存失败则保留弹窗显示错误且绝不触发重启）。
+
+## 代理选择框探测状态与延迟展示（t128）
+
+- 新建与编辑环境弹窗的代理选择框（`ProfileNetworkSection`）通过 `SelectOption.suffix` / `suffixTitle` 在下拉选项右侧与选中触发器内实时展示代理探测状态：「直连」不展示后缀；`observation_status === "ok"` 以成功色展示 `{latency_ms}ms`（缺延迟时展示「可用」）；`failed` 以危险色展示 `proxyProbeErrorLabelKey` 映射的具体失败原因并在 `title` 暴露原始错误码；`pending` 与 `unknown` 以弱化色分别展示「探测中」与「未测速」。
+- 后缀节点独立于 `SelectPrimitive.ItemText` 与 `option.label`，`SearchableSelect` 搜索输入严格只匹配代理名称 `label`，不会因状态或毫秒数文本误命中无关代理。

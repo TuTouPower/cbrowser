@@ -57,8 +57,11 @@ const PROXY_PROBE_ERROR_KEYS: Record<string, TranslationKey> = {
   invalid_echo_response: "proxyErrorInvalidEchoResponse",
   geoip_lookup_failed: "proxyErrorGeoipLookupFailed",
   geoip_db_missing: "proxyErrorGeoipDbMissing",
+  local_geoip_missing: "proxyErrorGeoipDbMissing",
   geoip2_missing: "proxyErrorGeoip2Missing",
   proxy_auth_failed: "proxyErrorAuthFailed",
+  proxy_auth_rejected: "proxyErrorAuthFailed",
+  egress_target_blocked: "proxyErrorEchoUnreachable",
   proxy_unreachable: "proxyErrorUnreachable",
 };
 

@@ -6,7 +6,8 @@ import {
   Select,
   type SelectOption,
 } from "../../shared/ui";
-import { useI18n } from "../../i18n";
+import { useI18n, type TranslationKey } from "../../i18n";
+import { proxyProbeErrorLabelKey } from "../../shared/presentation";
 import { DEFAULT_PROFILE_CREATE_VALUES } from "../../shared/api/types";
 import type { ProfileCreateRequest, ProxyResponse } from "../../shared/api/types";
 import {
@@ -21,6 +22,64 @@ export interface ProfileNetworkSectionProps {
   values: ProfileCreateRequest;
   setValues: Dispatch<SetStateAction<ProfileCreateRequest>>;
   proxies: ProxyResponse[];
+}
+
+function buildProxySelectOption(
+  proxy: ProxyResponse,
+  t: (key: TranslationKey) => string,
+): SelectOption {
+  if (proxy.observation_status === "ok") {
+    const okLabel =
+      proxy.latency_ms != null ? `${proxy.latency_ms}ms` : t("proxyAvailable");
+    return {
+      value: proxy.id,
+      label: proxy.name,
+      suffixTitle: okLabel,
+      suffix: (
+        <span className="font-mono text-label-sm text-success">{okLabel}</span>
+      ),
+    };
+  }
+  if (proxy.observation_status === "failed") {
+    const errLabel = t(proxyProbeErrorLabelKey(proxy.observation_error_code));
+    return {
+      value: proxy.id,
+      label: proxy.name,
+      suffixTitle: errLabel,
+      suffix: (
+        <span
+          className="font-ui text-label-sm text-danger"
+          title={proxy.observation_error_code ?? undefined}
+        >
+          {errLabel}
+        </span>
+      ),
+    };
+  }
+  if (proxy.observation_status === "pending") {
+    const pendingLabel = t("proxyStatusPending");
+    return {
+      value: proxy.id,
+      label: proxy.name,
+      suffixTitle: pendingLabel,
+      suffix: (
+        <span className="font-ui text-label-sm text-on-surface-muted">
+          {pendingLabel}
+        </span>
+      ),
+    };
+  }
+  const unknownLabel = t("proxyStatusUnknown");
+  return {
+    value: proxy.id,
+    label: proxy.name,
+    suffixTitle: unknownLabel,
+    suffix: (
+      <span className="font-ui text-label-sm text-on-surface-muted">
+        {unknownLabel}
+      </span>
+    ),
+  };
 }
 
 export function ProfileNetworkSection({
@@ -47,7 +106,7 @@ export function ProfileNetworkSection({
 
   const proxyOptions: SelectOption[] = [
     { value: "__direct__", label: t("formDirect") },
-    ...proxies.map((item) => ({ value: item.id, label: item.name })),
+    ...proxies.map((item) => buildProxySelectOption(item, t)),
   ];
   const localeOptions: SelectOption[] = [
     { value: "zh-CN", label: t("formLocaleChinese") },
