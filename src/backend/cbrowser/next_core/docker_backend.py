@@ -62,6 +62,8 @@ class DockerSandboxBackend:
         storage_volume: str | None = None,
         vault_volume: str | None = None,
         runtime_volume: str | None = None,
+        artifacts_volume: str | None = None,
+        artifacts_root: Path | None = None,
         engine_cache_volume: str | None = None,
         chrome_binary_in_container: str = "/data/engine-cache/chromium-146.0.7680.177.3/chrome",
     ) -> None:
@@ -74,6 +76,8 @@ class DockerSandboxBackend:
         self.storage_volume = storage_volume
         self.vault_volume = vault_volume
         self.runtime_volume = runtime_volume
+        self.artifacts_volume = artifacts_volume
+        self.artifacts_root = artifacts_root
         self.engine_cache_volume = engine_cache_volume
         self.chrome_binary_in_container = chrome_binary_in_container
         self._frame_subscribers: dict[str, set[asyncio.Queue[bytes]]] = {}
@@ -186,6 +190,19 @@ class DockerSandboxBackend:
                 "FONTCONFIG_FILE=/mnt/spec/fonts.conf",
             ]
         )
+        if self.artifacts_root is not None:
+            up_dir = self.artifacts_root / prof.profile_id / "exchange" / "uploads"
+            dl_dir = self.artifacts_root / prof.profile_id / "exchange" / "downloads"
+            up_dir.mkdir(parents=True, exist_ok=True)
+            dl_dir.mkdir(parents=True, exist_ok=True)
+            with suppress(OSError):
+                os.chmod(dl_dir, 0o777)
+            args.extend([
+                "-v",
+                f"{up_dir}:/exchange/uploads:ro",
+                "-v",
+                f"{dl_dir}:/exchange/downloads:rw",
+            ])
         for idx, ext_mount in enumerate(spec.readonly_extension_mounts):
             args.extend(["-v", f"{ext_mount}:/mnt/extensions/{idx}:ro"])
         args.extend(
@@ -257,6 +274,32 @@ class DockerSandboxBackend:
                     "ReadOnly": True,
                     "VolumeOptions": {"Subpath": f"extension/{ext_id}"},
                 }
+            )
+        if self.artifacts_volume:
+            if self.artifacts_root is not None:
+                up_dir = self.artifacts_root / prof.profile_id / "exchange" / "uploads"
+                dl_dir = self.artifacts_root / prof.profile_id / "exchange" / "downloads"
+                up_dir.mkdir(parents=True, exist_ok=True)
+                dl_dir.mkdir(parents=True, exist_ok=True)
+                with suppress(OSError):
+                    os.chmod(dl_dir, 0o777)
+            mounts.extend(
+                [
+                    {
+                        "Type": "volume",
+                        "Source": self.artifacts_volume,
+                        "Target": "/exchange/uploads",
+                        "ReadOnly": True,
+                        "VolumeOptions": {"Subpath": f"{prof.profile_id}/exchange/uploads"},
+                    },
+                    {
+                        "Type": "volume",
+                        "Source": self.artifacts_volume,
+                        "Target": "/exchange/downloads",
+                        "ReadOnly": False,
+                        "VolumeOptions": {"Subpath": f"{prof.profile_id}/exchange/downloads"},
+                    },
+                ]
             )
         if self.engine_cache_volume:
             mounts.append(

@@ -72,14 +72,19 @@ def encode_rgba_to_png(rgba: bytes, width: int, height: int) -> bytes:
     return b"\x89PNG\r\n\x1a\n" + _chunk(b"IHDR", ihdr) + _chunk(b"IDAT", idat) + _chunk(b"IEND", b"")
 
 
-def write_gtk3_upload_bookmark(home_dir: Path, upload_dir: Path = Path("/exchange/uploads")) -> Path:
-    """Register `/exchange/uploads` in GTK3 bookmarks so Chromium file picker shows it directly."""
+def write_gtk3_upload_bookmark(
+    home_dir: Path,
+    upload_dir: Path = Path("/exchange/uploads"),
+    download_dir: Path = Path("/exchange/downloads"),
+) -> Path:
+    """Register `/exchange/uploads` and `/exchange/downloads` in GTK3 bookmarks."""
     bm_path = home_dir / ".config" / "gtk-3.0" / "bookmarks"
     bm_path.parent.mkdir(parents=True, exist_ok=True)
-    entry = f"file://{upload_dir.as_posix()} Uploads\n"
-    existing = bm_path.read_text(encoding="utf-8") if bm_path.is_file() else ""
-    if entry.strip() not in existing.splitlines():
-        bm_path.write_text(existing + entry, encoding="utf-8")
+    lines = bm_path.read_text(encoding="utf-8").splitlines() if bm_path.is_file() else []
+    for entry in (f"file://{upload_dir.as_posix()} Uploads", f"file://{download_dir.as_posix()} Downloads"):
+        if entry not in lines:
+            lines.append(entry)
+    bm_path.write_text("\n".join(lines) + "\n", encoding="utf-8")
     return bm_path
 
 
@@ -565,6 +570,9 @@ class GuestSandboxDaemon:
         drop_kwargs: dict[str, Any] = {}
         if os.geteuid() == 0:
             try:
+                dl_exchange = Path("/exchange/downloads")
+                if dl_exchange.is_dir():
+                    os.chown(dl_exchange, 1000, 1000)
                 for p in (home_dir, user_data_dir):
                     if p.exists():
                         os.chown(p, 1000, 1000)

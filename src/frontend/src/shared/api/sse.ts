@@ -28,6 +28,12 @@ export interface ReferenceChangedEvent {
 /** t094: a server-owned probe job progress snapshot. The wire `data` is the
  * bare ProxyProbeJob; the `event` discriminator is added by this client after
  * parsing (same pattern as runtime_state / profile_preview). */
+export interface ArtifactsChangedEvent {
+  event: "artifacts_changed";
+  profile_id: string;
+  count?: number;
+}
+
 export type ProbeJobProgressEvent = ProxyProbeJob & {
   event: "probe_job_progress";
 };
@@ -36,7 +42,8 @@ export type ProfileSseEvent =
   | ProfileRuntimeEvent
   | ProfilePreviewEvent
   | ReferenceChangedEvent
-  | ProbeJobProgressEvent;
+  | ProbeJobProgressEvent
+  | ArtifactsChangedEvent;
 
 export type ProfileEventListener = (event: ProfileRuntimeEvent) => void;
 export type ProfilePreviewEventListener = (event: ProfilePreviewEvent) => void;
@@ -44,7 +51,14 @@ export type ReferenceChangedEventListener = (
   event: ReferenceChangedEvent,
 ) => void;
 export type ProbeJobProgressListener = (event: ProbeJobProgressEvent) => void;
+export type ArtifactsChangedListener = (event: ArtifactsChangedEvent) => void;
 export type ProfileErrorListener = (error: unknown) => void;
+
+export function isArtifactsChangedEvent(
+  event: ProfileSseEvent,
+): event is ArtifactsChangedEvent {
+  return "event" in event && event.event === "artifacts_changed";
+}
 
 export function isProbeJobProgressEvent(
   event: ProfileSseEvent,
@@ -226,6 +240,16 @@ export function parseReferenceChangedEvent(
   return raw as ReferenceChangedEvent;
 }
 
+export function parseArtifactsChangedEvent(
+  raw: unknown,
+): ArtifactsChangedEvent | null {
+  if (!raw || typeof raw !== "object" || Array.isArray(raw)) return null;
+  const e = raw as Record<string, unknown>;
+  if (e.event !== "artifacts_changed") return null;
+  if (typeof e.profile_id !== "string" || e.profile_id.length === 0) return null;
+  return raw as ArtifactsChangedEvent;
+}
+
 const PROBE_JOB_STATES = new Set(["running", "done"]);
 const PROBE_MEMBER_STATES = new Set(["pending", "ok", "failed"]);
 
@@ -298,6 +322,7 @@ export class ProfileEventsClient {
   private previewListeners: Set<ProfilePreviewEventListener> = new Set();
   private referenceListeners: Set<ReferenceChangedEventListener> = new Set();
   private probeJobProgressListeners: Set<ProbeJobProgressListener> = new Set();
+  private artifactsListeners: Set<ArtifactsChangedListener> = new Set();
   private errorListeners: Set<ProfileErrorListener> = new Set();
 
   constructor(options: ProfileEventsClientOptions = {}) {
@@ -326,6 +351,11 @@ export class ProfileEventsClient {
   onProbeJobProgress(listener: ProbeJobProgressListener): () => void {
     this.probeJobProgressListeners.add(listener);
     return () => this.probeJobProgressListeners.delete(listener);
+  }
+
+  onArtifactsEvent(listener: ArtifactsChangedListener): () => void {
+    this.artifactsListeners.add(listener);
+    return () => this.artifactsListeners.delete(listener);
   }
 
   setOnUnauthorized(callback?: () => void): void {
@@ -482,6 +512,14 @@ export class ProfileEventsClient {
             );
             return;
           }
+        } else if (eventName === "artifacts_changed") {
+          event = parseArtifactsChangedEvent(parsed);
+          if (!event) {
+            this.dispatchError(
+              new Error("Malformed artifacts_changed event payload"),
+            );
+            return;
+          }
         } else {
           return;
         }
@@ -542,6 +580,16 @@ export class ProfileEventsClient {
   }
 
   private dispatchEvent(event: ProfileSseEvent): void {
+    if (isArtifactsChangedEvent(event)) {
+      for (const listener of this.artifactsListeners) {
+        try {
+          listener(event);
+        } catch (err) {
+          console.error("Error in SSE artifacts listener:", err);
+        }
+      }
+      return;
+    }
     if (isProbeJobProgressEvent(event)) {
       for (const listener of this.probeJobProgressListeners) {
         try {

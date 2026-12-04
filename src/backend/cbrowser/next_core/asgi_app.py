@@ -21,7 +21,7 @@ from urllib.parse import parse_qs
 
 from .artifacts_and_extensions import ManagedExtensionCatalog, ProfileArtifactCatalog
 from .cdp_automation import AutomationController
-from .control_server import SingleCoreControlHub, encode_surface_packet, format_error_response
+from .control_server import SingleCoreControlHub, encode_surface_packet, format_error_response, format_sse_frame
 from .proxy_url_parser import GeoResolver, TransportFetcher
 from .sandbox_zygote import SandboxBackend, ZygoteSandboxCoordinator
 from .state_store import AuthoritativeStateStore
@@ -134,16 +134,31 @@ def create_asgi_app(
             surf.remote_height = prof.screen_height
         return surfaces[profile_id]
 
+    def _sync_profile_downloads(pid: str) -> None:
+        newly_added, active_dl = artifacts.reconcile_profile_downloads(pid)
+        if pid in coordinator.activities or pid in coordinator.active_sandboxes:
+            coordinator.activities.setdefault(pid, coordinator.activities.get(pid) or __import__("cbrowser.next_core.sandbox_zygote", fromlist=["ActiveActivitySignals"]).ActiveActivitySignals()).active_downloads = active_dl
+        if newly_added:
+            hub._emit_sse(
+                format_sse_frame(
+                    "artifacts_changed",
+                    f"{hub.epoch}:art:{pid}:{int(time.time() * 1000)}",
+                    {"event": "artifacts_changed", "profile_id": pid, "count": len(newly_added)},
+                )
+            )
+
     async def _supervisor_loop(stop_event: asyncio.Event) -> None:
         while not stop_event.is_set():
             try:
+                for pid in list(coordinator.active_sandboxes):
+                    _sync_profile_downloads(pid)
                 mono = time.monotonic()
                 coordinator.observe_host_clocks(monotonic_now=mono, wall_now=time.time())
                 await coordinator.evaluate_idle_sleep(mono)
             except Exception:  # noqa: BLE001
                 pass
             try:
-                await asyncio.wait_for(stop_event.wait(), timeout=supervisor_tick_sec)
+                await asyncio.wait_for(stop_event.wait(), timeout=min(1.0, supervisor_tick_sec))
             except TimeoutError:
                 continue
 
@@ -682,6 +697,7 @@ def create_asgi_app(
                 status, payload = 401, format_error_response("unauthorized", "请先登录")
             else:
                 pid = parts[3]
+                _sync_profile_downloads(pid)
                 status, payload = 200, [_serialize_artifact_v1(a) for a in artifacts.list_for_profile(pid)]
         elif len(parts) == 5 and parts[:3] == ["api", "v1", "profiles"] and parts[4] == "artifacts" and method == "POST":
             auth_err = hub.authorize_mutation(session_token=sess, csrf_token=csrf, origin=req_origin)

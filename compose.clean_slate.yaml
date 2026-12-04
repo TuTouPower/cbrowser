@@ -26,6 +26,7 @@ services:
       CBROWSER_STORAGE_VOLUME: ${CBROWSER_PREFIX:-cbrowser-cs}-storage
       CBROWSER_VAULT_VOLUME: ${CBROWSER_PREFIX:-cbrowser-cs}-vault
       CBROWSER_RUNTIME_VOLUME: ${CBROWSER_PREFIX:-cbrowser-cs}-runtime
+      CBROWSER_ARTIFACTS_VOLUME: ${CBROWSER_PREFIX:-cbrowser-cs}-artifacts
       CBROWSER_ENGINE_CACHE_VOLUME: ${CBROWSER_ENGINE_CACHE_VOLUME:-cbrowser-data}
       CBROWSER_RUNTIME_SOCK_ROOT: /run/cbrowser
     ports:

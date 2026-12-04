@@ -68,6 +68,7 @@ def main(argv: list[str] | None = None) -> int:
     p_serve.add_argument("--storage-volume", default=os.environ.get("CBROWSER_STORAGE_VOLUME"))
     p_serve.add_argument("--vault-volume", default=os.environ.get("CBROWSER_VAULT_VOLUME"))
     p_serve.add_argument("--runtime-volume", default=os.environ.get("CBROWSER_RUNTIME_VOLUME"))
+    p_serve.add_argument("--artifacts-volume", default=os.environ.get("CBROWSER_ARTIFACTS_VOLUME"))
     p_serve.add_argument("--engine-cache-volume", default=os.environ.get("CBROWSER_ENGINE_CACHE_VOLUME"))
     p_serve.add_argument("--runtime-sock-root", type=Path, default=Path(os.environ.get("CBROWSER_RUNTIME_SOCK_ROOT", "/run/cbrowser")))
 
@@ -114,6 +115,8 @@ def main(argv: list[str] | None = None) -> int:
                 storage_volume=args.storage_volume,
                 vault_volume=args.vault_volume,
                 runtime_volume=args.runtime_volume,
+                artifacts_volume=args.artifacts_volume,
+                artifacts_root=args.data_root / "artifacts",
                 engine_cache_volume=args.engine_cache_volume,
             )
 

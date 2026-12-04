@@ -41,6 +41,7 @@ import type {
   ExtensionUsedByResponse,
 } from "../../shared/api/types";
 import { ProfileEventsClient } from "../../shared/api/sse";
+import { artifactKeys } from "../artifacts/useArtifacts";
 
 export const profileKeys = {
   all: ["profiles"] as const,
@@ -1329,6 +1330,13 @@ export function useProfileEventsSync(sseClient: ProfileEventsClient): void {
         invalidateProxyLists(queryClient);
       });
 
+    const unsubscribeArtifacts: (() => void) | undefined =
+      sseClient.onArtifactsEvent?.((event) => {
+        queryClient.invalidateQueries({
+          queryKey: artifactKeys.list(event.profile_id),
+        });
+      });
+
     sseClient.start();
 
     return () => {
@@ -1336,6 +1344,7 @@ export function useProfileEventsSync(sseClient: ProfileEventsClient): void {
       unsubscribePreview?.();
       unsubscribeReference?.();
       unsubscribeProbeJob?.();
+      unsubscribeArtifacts?.();
       sseClient.stop();
     };
   }, [sseClient, queryClient]);

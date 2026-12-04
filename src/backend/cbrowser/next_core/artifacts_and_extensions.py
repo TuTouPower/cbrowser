@@ -1,6 +1,9 @@
 """Per-profile upload/download artifact catalog & managed .zip/.crx extension catalog.
 
-Preserves 100% of product capabilities for file exchange (`uploads` / `downloads`)
+Preserves 100% of product capabilities for file exchange (`uploads` / `downloads`),
+automatic reconciliation of completed Chromium downloads in `/exchange/downloads`
+(filtering `.crdownload` / `.tmp` / `.part` / CDP GUID partials, deduplicating by
+filename + SHA-256, and preventing deleted downloads from resurrecting — p194),
 and `.zip` / CRX2 / CRX3 unpacked extension sealing with deterministic Chromium
 32-char `a-p` extension ID derivation and `extension_in_use` deletion protection.
 """
@@ -11,6 +14,7 @@ import base64
 import hashlib
 import io
 import json
+import os
 import re
 import shutil
 import struct
@@ -23,6 +27,19 @@ from .state_store import AuthoritativeStateStore
 from .storage_cow import SealedAssetVault, atomic_write_bytes, utc_now_iso
 
 _SAFE_FILENAME_RE = re.compile(r"[^A-Za-z0-9._\-\u4e00-\u9fff ]+")
+_TEMP_DOWNLOAD_SUFFIXES = (".crdownload", ".part", ".partial", ".download", ".tmp")
+_CDP_GUID_NAME_RE = re.compile(
+    r"^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$",
+    re.IGNORECASE,
+)
+
+
+def is_temporary_download_filename(name: str) -> bool:
+    """Return True for in-flight Chromium/GTK temporary download files or internal CDP GUIDs."""
+    lowered = name.lower()
+    if name.startswith(".") or lowered.endswith(_TEMP_DOWNLOAD_SUFFIXES):
+        return True
+    return bool(_CDP_GUID_NAME_RE.fullmatch(name))
 
 
 def sanitize_filename(name: str) -> str:
@@ -67,6 +84,24 @@ class ProfileArtifactCatalog:
         body = {"items": [asdict(v) for v in sorted(self._items.values(), key=lambda x: x.created_at)]}
         atomic_write_bytes(self._index_path, json.dumps(body, ensure_ascii=False, sort_keys=True).encode("utf-8"))
 
+    def exchange_uploads_dir(self, profile_id: str) -> Path:
+        return self.artifacts_root / profile_id / "exchange" / "uploads"
+
+    def exchange_downloads_dir(self, profile_id: str) -> Path:
+        return self.artifacts_root / profile_id / "exchange" / "downloads"
+
+    def ensure_exchange_dirs(self, profile_id: str) -> tuple[Path, Path]:
+        """Ensure per-profile `/exchange/uploads` and `/exchange/downloads` host dirs exist."""
+        up_dir = self.exchange_uploads_dir(profile_id)
+        dl_dir = self.exchange_downloads_dir(profile_id)
+        up_dir.mkdir(parents=True, exist_ok=True)
+        dl_dir.mkdir(parents=True, exist_ok=True)
+        try:
+            os.chmod(dl_dir, 0o777)
+        except OSError:
+            pass
+        return up_dir, dl_dir
+
     def profile_used_bytes(self, profile_id: str) -> int:
         return sum(a.size_bytes for a in self._items.values() if a.profile_id == profile_id)
 
@@ -101,6 +136,10 @@ class ProfileArtifactCatalog:
         dest = self.artifacts_root / profile_id / subdir / f"{artifact_id}_{safe_name}"
         atomic_write_bytes(dest, content)
 
+        if direction == "upload":
+            up_dir, _ = self.ensure_exchange_dirs(profile_id)
+            atomic_write_bytes(up_dir / safe_name, content)
+
         meta = ArtifactMetadata(
             artifact_id=artifact_id,
             profile_id=profile_id,
@@ -114,6 +153,57 @@ class ProfileArtifactCatalog:
         self._save()
         return meta
 
+    def reconcile_profile_downloads(self, profile_id: str) -> tuple[list[ArtifactMetadata], int]:
+        """Scan `/exchange/downloads` for completed browser downloads and sync into catalog.
+
+        Returns `(newly_registered_metadata_list, in_flight_temp_download_count)`.
+        Skips symlinks and `.crdownload`/`.tmp`/`.part`/CDP-GUID in-flight files, and
+        deduplicates by `(sanitized_filename, sha256)` so repeated scans are idempotent.
+        """
+        dl_dir = self.exchange_downloads_dir(profile_id)
+        if not dl_dir.is_dir():
+            return [], 0
+
+        existing_dl_keys = {
+            (a.filename, a.sha256)
+            for a in self._items.values()
+            if a.profile_id == profile_id and a.direction == "download"
+        }
+        newly_added: list[ArtifactMetadata] = []
+        active_temp_count = 0
+
+        for entry in sorted(dl_dir.iterdir(), key=lambda p: p.name):
+            if entry.is_symlink():
+                continue
+            if is_temporary_download_filename(entry.name):
+                if entry.is_file():
+                    active_temp_count += 1
+                continue
+            if not entry.is_file():
+                continue
+            try:
+                content = entry.read_bytes()
+            except OSError:
+                continue
+
+            safe_name = sanitize_filename(entry.name)
+            digest = hashlib.sha256(content).hexdigest()
+            if (safe_name, digest) in existing_dl_keys:
+                continue
+            if self.profile_used_bytes(profile_id) + len(content) > self.per_profile_quota_bytes:
+                continue
+
+            meta = self.store_artifact(
+                profile_id=profile_id,
+                direction="download",
+                filename=safe_name,
+                content=content,
+            )
+            existing_dl_keys.add((safe_name, digest))
+            newly_added.append(meta)
+
+        return newly_added, active_temp_count
+
     def delete_artifact(self, profile_id: str, artifact_id: str) -> None:
         meta = self._items.get(artifact_id)
         if meta is None or meta.profile_id != profile_id:
@@ -122,6 +212,26 @@ class ProfileArtifactCatalog:
         fpath = self.artifacts_root / profile_id / subdir / f"{meta.artifact_id}_{meta.filename}"
         fpath.unlink(missing_ok=True)
         self._items.pop(artifact_id, None)
+
+        if meta.direction == "upload":
+            still_has_same_name = any(
+                a.profile_id == profile_id and a.direction == "upload" and a.filename == meta.filename
+                for a in self._items.values()
+            )
+            if not still_has_same_name:
+                (self.exchange_uploads_dir(profile_id) / meta.filename).unlink(missing_ok=True)
+        else:
+            dl_dir = self.exchange_downloads_dir(profile_id)
+            if dl_dir.is_dir():
+                for candidate in list(dl_dir.iterdir()):
+                    if candidate.is_symlink() or not candidate.is_file():
+                        continue
+                    if sanitize_filename(candidate.name) == meta.filename:
+                        try:
+                            if hashlib.sha256(candidate.read_bytes()).hexdigest() == meta.sha256:
+                                candidate.unlink(missing_ok=True)
+                        except OSError:
+                            pass
         self._save()
 
     def purge_profile_artifacts(self, profile_id: str) -> None:
