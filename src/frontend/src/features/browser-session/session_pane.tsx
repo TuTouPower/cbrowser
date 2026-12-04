@@ -1,46 +1,54 @@
-import { useCallback, useEffect, useRef, useState } from "react";
-import type { JSX, ReactNode } from "react";
+import { useCallback, useEffect, useRef, useState, type DragEvent, type JSX } from "react";
 import { useNavigate } from "react-router";
+import {
+  Ellipsis,
+  GripVertical,
+  Maximize2,
+  Minimize2,
+  VolumeX,
+  X,
+} from "lucide-react";
 import { useI18n } from "../../i18n";
 import { ApiError } from "../../shared/api/client";
 import { useApiClient } from "../../shared/api/client_context";
-import { Check, Ellipsis } from "lucide-react";
-import type { ProfileCollectionItem } from "../../shared/api/types";
+import { environmentStatusDescriptor } from "../../shared/presentation";
+import type {
+  ProfileCollectionItem,
+  ProfileResponse,
+  ProfileRuntimeResponse,
+} from "../../shared/api/types";
 import { Banner, Button, DropdownMenu, IconButton } from "../../shared/ui";
 import {
+  useApplyConfigRestart,
   useProfileQuery,
   useProfileRuntimeQuery,
-  useGroupsQuery,
-  useProxiesQuery,
-  useFontSetsQuery,
   useSetDesiredStateMutation,
   useStopProfileMutation,
-  useApplyConfigRestart,
 } from "../profiles/useProfilesQuery";
-import { useBrowserSession } from "./useBrowserSession";
-import { deriveSessionStage } from "./session_stage";
-import type { SessionDiagnosticsData, SessionStage } from "./types";
-import { SESS_PAGE, SESS_STAGE, SESS_IFRAME, sessId } from "./session_keys";
-import { useSessionFocus } from "./session_focus";
-import { SessionHeader } from "./SessionHeader";
-import { SessionStagePanelConnected } from "./session_stage_panel_connected";
-import { SessionDetailsPanel } from "./SessionDetailsPanel";
-import { FocusModeToolbar } from "./FocusModeToolbar";
+import { statusDotClass } from "./EnvironmentSwitcher";
 import { ClipboardPermissionHint } from "./ClipboardPermissionHint";
 import { DiagnosticsOverlay } from "./diagnostics_overlay";
+import { SESS_IFRAME, SESS_PAGE, SESS_STAGE, sessId } from "./session_keys";
+import { deriveSessionStage } from "./session_stage";
+import { SessionStagePanelConnected } from "./session_stage_panel_connected";
+import type { SessionDiagnosticsData, SessionStage } from "./types";
+import { useBrowserSession } from "./useBrowserSession";
 import {
   NativeSurfaceCanvas,
   type SurfaceConnectionStatus,
 } from "../../next_workbench/NativeSurfaceCanvas";
 
-const DETAILS_OPEN_KEY = "cbrowser.session.details_open";
-
-function readDetailsOpen(): boolean {
-  try {
-    return localStorage.getItem(DETAILS_OPEN_KEY) === "1";
-  } catch {
-    return false;
-  }
+export interface PaneLiveSnapshot {
+  id: string;
+  ready: boolean;
+  profile: ProfileResponse | null;
+  runtime: ProfileRuntimeResponse | null;
+  audioMuted: boolean;
+  isPending: boolean;
+  applyPending: boolean;
+  toggleAudio: () => void;
+  applyRestart: () => void;
+  stop: () => void;
 }
 
 function CenteredMessage({
@@ -89,29 +97,45 @@ function LoadErrorView({
   );
 }
 
-interface PaneProps {
+export interface SessionPaneProps {
   id: string;
   profiles: ProfileCollectionItem[];
-  picker: ReactNode;
+  workbenchIds: string[];
   split: boolean;
   active: boolean;
   enlarged: boolean;
+  focusMode: boolean;
+  diagnosticsOpen: boolean;
+  onCloseDiagnostics: () => void;
   onActivate: () => void;
   onEnlarge: () => void;
   onRemove: () => void;
+  onKeepOnly: () => void;
+  onReplaceWith: (nextId: string) => void;
+  onDragHeaderStart?: (event: DragEvent<HTMLElement>) => void;
+  onDragHeaderEnd?: () => void;
+  onSnapshotChange: (snapshot: PaneLiveSnapshot) => void;
 }
 
 export function SessionPane({
   id,
   profiles,
-  picker,
+  workbenchIds,
   split,
   active,
   enlarged,
+  focusMode,
+  diagnosticsOpen,
+  onCloseDiagnostics,
   onActivate,
   onEnlarge,
   onRemove,
-}: PaneProps): JSX.Element {
+  onKeepOnly,
+  onReplaceWith,
+  onDragHeaderStart,
+  onDragHeaderEnd,
+  onSnapshotChange,
+}: SessionPaneProps): JSX.Element {
   const { t } = useI18n();
   const client = useApiClient();
   const navigate = useNavigate();
@@ -131,53 +155,95 @@ export function SessionPane({
     client,
     split && runtimeQuery.data?.observed_state === "stopped",
   );
-  const groupsQuery = useGroupsQuery(client);
-  const proxiesQuery = useProxiesQuery(client);
-  const fontSetsQuery = useFontSetsQuery(client);
 
   const session = useBrowserSession(id, iframeRef, {
     apiClient: client,
     runtimeState: runtimeQuery.data?.observed_state ?? null,
   });
 
-  const [detailsOpen, setDetailsOpen] = useState(readDetailsOpen);
-  const [diagnosticsOpen, setDiagnosticsOpen] = useState(false);
-  const { focusMode, setFocusMode } = useSessionFocus();
-
-  useEffect(() => {
-    return () => setFocusMode(false);
-  }, [setFocusMode]);
-
   const setDesiredStateMutation = useSetDesiredStateMutation(client);
   const stopMutation = useStopProfileMutation(client);
   const apply = useApplyConfigRestart(client);
   const applyScope = apply.scope(id);
   const headerPending = stopMutation.isPending || applyScope.isPending;
-  const reloadKeyRef = useRef(session.reloadKey);
-  reloadKeyRef.current = session.reloadKey;
+  const actionsRef = useRef({
+    id,
+    reloadKey: session.reloadKey,
+    reconnect: session.reconnect,
+    toggleAudio: session.toggleAudio,
+    apply: apply.apply,
+    stop: stopMutation.mutate,
+  });
+  actionsRef.current = {
+    id,
+    reloadKey: session.reloadKey,
+    reconnect: session.reconnect,
+    toggleAudio: session.toggleAudio,
+    apply: apply.apply,
+    stop: stopMutation.mutate,
+  };
+
   const handleApplyRestart = useCallback(() => {
-    const before = reloadKeyRef.current;
-    apply.apply(id, {
+    const cur = actionsRef.current;
+    const before = cur.reloadKey;
+    cur.apply(cur.id, {
       onSuccess: () => {
-        if (reloadKeyRef.current === before) session.reconnect();
+        if (actionsRef.current.reloadKey === before) {
+          actionsRef.current.reconnect();
+        }
       },
     });
-  }, [apply, id, session]);
-  const applyErrorMessage =
-    applyScope.error?.message ??
-    (applyScope.isError ? t("runtimeStateUnknown") : null);
+  }, []);
 
-  const handleDetailsOpenChange = useCallback((open: boolean) => {
-    setDetailsOpen(open);
-    try {
-      localStorage.setItem(DETAILS_OPEN_KEY, open ? "1" : "0");
-    } catch {
-      return;
-    }
+  const handleStop = useCallback(() => {
+    actionsRef.current.stop(actionsRef.current.id);
+  }, []);
+
+  const handleToggleAudio = useCallback(() => {
+    actionsRef.current.toggleAudio();
   }, []);
 
   const profile = profileQuery.data ?? null;
   const runtime = runtimeQuery.data ?? null;
+  const ready =
+    !profileQuery.isLoading &&
+    !runtimeQuery.isLoading &&
+    !profileQuery.isError &&
+    !runtimeQuery.isError &&
+    Boolean(profile);
+  const snapshotCbRef = useRef(onSnapshotChange);
+  snapshotCbRef.current = onSnapshotChange;
+
+  useEffect(() => {
+    snapshotCbRef.current({
+      id,
+      ready,
+      profile,
+      runtime,
+      audioMuted: session.audioMuted,
+      isPending: headerPending,
+      applyPending: applyScope.isPending,
+      toggleAudio: handleToggleAudio,
+      applyRestart: handleApplyRestart,
+      stop: handleStop,
+    });
+  }, [
+    id,
+    ready,
+    profile,
+    runtime,
+    session.audioMuted,
+    headerPending,
+    applyScope.isPending,
+    handleToggleAudio,
+    handleApplyRestart,
+    handleStop,
+  ]);
+
+  const applyErrorMessage =
+    applyScope.error?.message ??
+    (applyScope.isError ? t("runtimeStateUnknown") : null);
+
   const baseStage: SessionStage = deriveSessionStage(
     session.stage,
     runtime?.observed_state,
@@ -193,13 +259,13 @@ export function SessionPane({
       ? `${window.location.protocol === "https:" ? "wss:" : "ws:"}//${window.location.host}/stream/${encodeURIComponent(id)}/surface?_k=${session.reloadKey}`
       : undefined;
   const diagnosticsEnabled = diagnosticsOpen || stage !== "connected";
+
   useEffect(() => {
     session.diagnosticsSource?.setDiagnosticsEnabled(diagnosticsEnabled);
   }, [diagnosticsEnabled, session.diagnosticsSource]);
+
   useEffect(() => {
-    if (!surfaceStatus.connected) {
-      return;
-    }
+    if (!surfaceStatus.connected) return;
     session.diagnosticsSource?.ingestSurfaceTelemetry?.({
       connected: true,
       connectionState: "connected",
@@ -223,12 +289,21 @@ export function SessionPane({
       },
     });
   }, [id, diagnosticsEnabled, surfaceStatus, session.diagnosticsSource]);
+
   const diagnosticsView: SessionDiagnosticsData = {
     ...session.diagnostics,
     stage,
-    connectionState: surfaceStatus.connected ? "connected" : session.diagnostics.connectionState,
-    framesDecoded: surfaceStatus.framesDecoded > 0 ? surfaceStatus.framesDecoded : session.diagnostics.framesDecoded,
-    errorMessage: surfaceStatus.errorMessage ?? session.errorMessage ?? session.diagnostics.errorMessage,
+    connectionState: surfaceStatus.connected
+      ? "connected"
+      : session.diagnostics.connectionState,
+    framesDecoded:
+      surfaceStatus.framesDecoded > 0
+        ? surfaceStatus.framesDecoded
+        : session.diagnostics.framesDecoded,
+    errorMessage:
+      surfaceStatus.errorMessage ??
+      session.errorMessage ??
+      session.diagnostics.errorMessage,
   };
   const profileErrorStatus =
     profileQuery.error instanceof ApiError
@@ -267,122 +342,89 @@ export function SessionPane({
       />
     );
   } else {
+    const canvasNode = (
+      <NativeSurfaceCanvas
+        profileId={id}
+        remoteWidth={profile.screen_width || 1920}
+        remoteHeight={profile.screen_height || 1080}
+        focused={!split || active}
+        clipboardMode={profile.clipboard_sync ? "paste_only" : "isolated"}
+        audioMuted={session.audioMuted}
+        wsUrl={surfaceWsUrl}
+        testId={SESS_IFRAME}
+        dataStage={stage}
+        workbenchPane={split}
+        onFocusRequest={() => activateRef.current()}
+        onConnectionStateChange={setSurfaceStatus}
+      />
+    );
     pageBody = (
       <div className="flex min-h-none flex-1 flex-col">
-        <div className={focusMode || split ? "hidden" : "shrink-0"}>
-          {!split && (
-            <SessionHeader
-              profile={profile}
-              runtime={runtime}
-              profiles={profiles}
-              windowPicker={picker}
-              groups={groupsQuery.data ?? []}
-              audioMuted={session.audioMuted}
-              diagnosticsOpen={diagnosticsOpen}
-              detailsOpen={detailsOpen}
-              focusMode={focusMode}
-              isPending={headerPending}
-              onAudioToggle={session.toggleAudio}
-              onDiagnosticsToggle={() => setDiagnosticsOpen(!diagnosticsOpen)}
-              onDetailsToggle={() => handleDetailsOpenChange(!detailsOpen)}
-              onFocusToggle={() => setFocusMode(!focusMode)}
-              onStop={() => stopMutation.mutate(id)}
-              onApplyRestart={handleApplyRestart}
-            />
-          )}
-        </div>
         <div
-          className={`flex min-h-none flex-1 ${
-            focusMode || split ? "p-none" : "gap-xs p-xs"
+          data-testid={SESS_STAGE}
+          style={split ? { containerType: "size" } : undefined}
+          data-stage={stage}
+          className={`relative flex min-w-none flex-1 overflow-hidden bg-stage ${
+            focusMode || split ? "p-2xs" : "rounded-md border border-outline"
           }`}
         >
           <div
-            data-testid={SESS_STAGE}
-            style={split ? { containerType: "size" } : undefined}
-            data-stage={stage}
-            className={`relative min-w-none flex-1 overflow-hidden bg-stage ${
-              focusMode || split ? "" : "rounded-md border border-outline"
-            }`}
+            data-testid={split ? "wb-surface-frame" : undefined}
+            className={
+              split
+                ? "flex h-full w-full overflow-hidden rounded-sm border border-outline"
+                : "flex h-full w-full"
+            }
           >
-            <NativeSurfaceCanvas
-              profileId={id}
-              remoteWidth={profile.screen_width || 1920}
-              remoteHeight={profile.screen_height || 1080}
-              focused={!split || active}
-              clipboardMode={profile.clipboard_sync ? "paste_only" : "isolated"}
-              audioMuted={session.audioMuted}
-              wsUrl={surfaceWsUrl}
-              testId={SESS_IFRAME}
-              dataStage={stage}
-              workbenchPane={split}
-              onFocusRequest={() => activateRef.current()}
-              onConnectionStateChange={setSurfaceStatus}
+            {canvasNode}
+          </div>
+          {stage === "connected" && (!split || active) ? (
+            <ClipboardPermissionHint />
+          ) : null}
+          {setDesiredStateMutation.isError ? (
+            <div className="pointer-events-none absolute inset-x-none top-none z-10 flex justify-center p-md">
+              <div className="pointer-events-auto max-w-panel">
+                <Banner tone="danger" testId={sessId("launch", "error")}>
+                  {t("sessionStartFailed", {
+                    error:
+                      setDesiredStateMutation.error instanceof Error
+                        ? setDesiredStateMutation.error.message
+                        : t("runtimeStateUnknown"),
+                  })}
+                </Banner>
+              </div>
+            </div>
+          ) : null}
+          {applyErrorMessage ? (
+            <div className="pointer-events-none absolute inset-x-none top-none z-10 flex justify-center p-md">
+              <div className="pointer-events-auto max-w-panel">
+                <Banner tone="danger" testId={sessId("apply", "error")}>
+                  {t("displayApplyFailed", { error: applyErrorMessage })}
+                </Banner>
+              </div>
+            </div>
+          ) : null}
+          {stage !== "connected" ? (
+            <SessionStagePanelConnected
+              compact={split && !enlarged}
+              stage={stage}
+              diagnostics={diagnosticsView}
+              source={session.diagnosticsSource}
+              onReconnect={session.reconnect}
+              onViewStatus={() => navigate(`/profiles/${id}/config`)}
+              onLaunch={() =>
+                setDesiredStateMutation.mutate({ id, state: "running" })
+              }
             />
-            {stage === "connected" && (!split || active) ? (
-              <ClipboardPermissionHint />
-            ) : null}
-            {setDesiredStateMutation.isError ? (
-              <div className="pointer-events-none absolute inset-x-none top-none z-10 flex justify-center p-md">
-                <div className="pointer-events-auto max-w-panel">
-                  <Banner tone="danger" testId={sessId("launch", "error")}>
-                    {t("sessionStartFailed", {
-                      error:
-                        setDesiredStateMutation.error instanceof Error
-                          ? setDesiredStateMutation.error.message
-                          : t("runtimeStateUnknown"),
-                    })}
-                  </Banner>
-                </div>
-              </div>
-            ) : null}
-            {applyErrorMessage ? (
-              <div className="pointer-events-none absolute inset-x-none top-none z-10 flex justify-center p-md">
-                <div className="pointer-events-auto max-w-panel">
-                  <Banner tone="danger" testId={sessId("apply", "error")}>
-                    {t("displayApplyFailed", { error: applyErrorMessage })}
-                  </Banner>
-                </div>
-              </div>
-            ) : null}
-            {stage !== "connected" ? (
-              <SessionStagePanelConnected
-                compact={split && !enlarged}
-                stage={stage}
-                diagnostics={diagnosticsView}
-                source={session.diagnosticsSource}
-                onReconnect={session.reconnect}
-                onViewStatus={() => navigate(`/profiles/${id}/config`)}
-                onLaunch={() =>
-                  setDesiredStateMutation.mutate({ id, state: "running" })
-                }
-              />
-            ) : null}
-            {diagnosticsOpen ? (
-              <DiagnosticsOverlay
-                diagnostics={diagnosticsView}
-                source={session.diagnosticsSource}
-                onClose={() => setDiagnosticsOpen(false)}
-              />
-            ) : null}
-          </div>
-          <div className={focusMode ? "hidden" : "flex"}>
-            {!split && (
-              <SessionDetailsPanel
-                profile={profile}
-                runtime={runtime}
-                groups={groupsQuery.data ?? []}
-                proxies={proxiesQuery.data ?? []}
-                fontSets={fontSetsQuery.data?.items ?? []}
-                open={detailsOpen}
-                onApplyConfig={handleApplyRestart}
-                applyPending={applyScope.isPending}
-              />
-            )}
-          </div>
+          ) : null}
+          {diagnosticsOpen ? (
+            <DiagnosticsOverlay
+              diagnostics={diagnosticsView}
+              source={session.diagnosticsSource}
+              onClose={onCloseDiagnostics}
+            />
+          ) : null}
         </div>
-        {focusMode ? (
-          <FocusModeToolbar onExit={() => setFocusMode(false)} />
-        ) : null}
       </div>
     );
   }
@@ -391,37 +433,97 @@ export function SessionPane({
     profile?.name ??
     profiles.find((p) => p.id === id)?.name ??
     t("profileNotFound");
+  const statusTone = environmentStatusDescriptor(runtime?.observed_state).tone;
+  const replacementCandidates = profiles
+    .filter(
+      (p) =>
+        !workbenchIds.includes(p.id) && p.runtime?.observed_state === "running",
+    )
+    .slice(0, 5);
+
   return (
     <div
       data-testid={SESS_PAGE}
       data-stage={stage}
       className="flex h-full min-h-none flex-col bg-background"
     >
-      {split && (
-        <header className="flex shrink-0 items-center overflow-hidden border-b border-outline bg-surface px-xs">
+      {split && !focusMode ? (
+        <header
+          data-testid="wb-pane-header"
+          draggable
+          onDragStart={onDragHeaderStart}
+          onDragEnd={onDragHeaderEnd}
+          className="flex shrink-0 items-center gap-xs overflow-hidden border-b border-outline bg-surface px-xs py-2xs"
+        >
+          <GripVertical
+            data-testid="wb-pane-drag-handle"
+            aria-hidden="true"
+            className="size-(--component-icon-xs-size) shrink-0 cursor-grab text-on-surface-muted"
+          />
           <button
             type="button"
             data-testid="wb-activate"
             title={name}
             aria-pressed={active}
-            aria-label={active ? name + " · " + t("wbActive") : name}
+            aria-label={active ? `${name} · ${t("wbActive")}` : name}
             onClick={onActivate}
-            className="flex min-w-none flex-1 items-center gap-xs overflow-hidden text-left text-label-sm"
+            className="flex min-w-none flex-1 cursor-pointer items-center gap-xs overflow-hidden text-left font-ui text-label-sm text-on-surface"
           >
-            {active && (
-              <Check
+            <span
+              aria-hidden="true"
+              className={statusDotClass(statusTone)}
+            />
+            <span className="truncate">{name}</span>
+            {session.audioMuted ? (
+              <VolumeX
+                data-testid="wb-pane-muted-badge"
                 aria-hidden="true"
-                className="size-(--component-icon-xs-size) shrink-0 text-accent"
+                className="size-(--component-icon-xs-size) shrink-0 text-on-surface-muted"
+              />
+            ) : null}
+            {runtime?.config_pending ? (
+              <span
+                data-testid="wb-pane-pending-badge"
+                aria-hidden="true"
+                className="size-(--component-group-chip-size) shrink-0 rounded-full bg-warning"
+              />
+            ) : null}
+          </button>
+          <IconButton
+            data-testid="wb-pane-enlarge"
+            label={t(enlarged ? "wbRestore" : "wbEnlarge")}
+            title={t(enlarged ? "wbRestore" : "wbEnlarge")}
+            onClick={onEnlarge}
+          >
+            {enlarged ? (
+              <Minimize2
+                aria-hidden="true"
+                className="size-(--component-icon-sm-size)"
+              />
+            ) : (
+              <Maximize2
+                aria-hidden="true"
+                className="size-(--component-icon-sm-size)"
               />
             )}
-            <span className="truncate">{name}</span>
-          </button>
+          </IconButton>
+          <IconButton
+            data-testid="wb-pane-remove"
+            label={t("wbRemove")}
+            title={t("wbRemove")}
+            onClick={onRemove}
+          >
+            <X
+              aria-hidden="true"
+              className="size-(--component-icon-sm-size)"
+            />
+          </IconButton>
           <DropdownMenu
             ariaLabel={t("wbActions")}
             trigger={
               <IconButton
                 data-testid="wb-actions"
-                label={name + " · " + t("wbActions")}
+                label={`${name} · ${t("wbActions")}`}
               >
                 <Ellipsis
                   aria-hidden="true"
@@ -431,19 +533,39 @@ export function SessionPane({
             }
             items={[
               {
-                label: t(enlarged ? "wbRestore" : "wbEnlarge"),
-                onSelect: onEnlarge,
+                label: t("wbKeepOnly"),
+                onSelect: onKeepOnly,
+              },
+              ...replacementCandidates.map((candidate) => ({
+                label: `${t("wbReplaceEnv")}: ${candidate.name}`,
+                onSelect: () => onReplaceWith(candidate.id),
+              })),
+              {
+                label: t("sessionReconnect"),
+                onSelect: session.reconnect,
               },
               {
                 label: t(session.audioMuted ? "wbUnmute" : "wbMute"),
                 onSelect: session.toggleAudio,
               },
-              { label: t("sessionReconnect"), onSelect: session.reconnect },
-              { label: t("wbRemove"), onSelect: onRemove },
+              {
+                label: t("wbOpenNewTab"),
+                onSelect: () => {
+                  window.open(
+                    `/session/${encodeURIComponent(id)}`,
+                    "_blank",
+                    "noopener,noreferrer",
+                  );
+                },
+              },
+              {
+                label: t("sessStop"),
+                onSelect: handleStop,
+              },
             ]}
           />
         </header>
-      )}
+      ) : null}
       {pageBody}
     </div>
   );

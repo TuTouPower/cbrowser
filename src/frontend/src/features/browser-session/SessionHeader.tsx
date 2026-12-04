@@ -1,4 +1,4 @@
-import type { JSX, ReactNode } from "react";
+import { useState, type JSX, type ReactNode } from "react";
 import {
   Activity,
   Maximize2,
@@ -18,14 +18,13 @@ import {
   Button,
   ConfigPendingNotice,
   IconButton,
+  Popover,
   StatusBadge,
   type StatusTone,
 } from "../../shared/ui";
 import { EnvironmentSwitcher } from "./EnvironmentSwitcher";
 import { environmentStatusDescriptor } from "../../shared/presentation";
-import {
-  transportStateTone,
-} from "./transport_state";
+import { transportStateTone } from "./transport_state";
 import {
   SESS_APPLY_RESTART,
   SESS_AUDIO_TOGGLE,
@@ -37,6 +36,11 @@ import {
 
 export interface SessionHeaderProps {
   windowPicker?: ReactNode;
+  layoutPicker?: ReactNode;
+  workbenchIds?: string[];
+  onFocusWorkbenchPane?: (profileId: string) => void;
+  onReplaceActivePane?: (profileId: string) => void;
+  confirmStop?: boolean;
   profile: ProfileResponse;
   runtime: ProfileRuntimeResponse | null;
   profiles: ProfileCollectionItem[];
@@ -63,9 +67,6 @@ function observedStatus(
   observed: ProfileRuntimeResponse["observed_state"] | undefined,
   t: ReturnType<typeof useI18n>["t"],
 ): { tone: StatusTone; label: string } {
-  // t079 AC-002/AC-003: the header uses the same shared status
-  // vocabulary as every other surface (running reads 运行中/Running);
-  // a missing state is an explicit unknown, not a disguised stopped.
   const descriptor = environmentStatusDescriptor(observed);
   return { tone: descriptor.tone, label: t(descriptor.label) };
 }
@@ -73,11 +74,6 @@ function observedStatus(
 function headerTransportLabelKey(
   state: string | null | undefined,
 ): TranslationKey {
-  // The header transport badge keeps its subject-carrying labels
-  // (数据传输正常 / Data Ready) so transport stays distinguishable from
-  // the environment status beside it (t079 AC-003); the details panel
-  // uses the subject-less set from transport_state.ts under its own
-  // field label. Same vocabulary roots, different surface subjects.
   switch (state) {
     case "ready":
       return "sessHeaderTransportReady";
@@ -96,6 +92,10 @@ export function SessionHeader(props: SessionHeaderProps): JSX.Element {
     runtime,
     profiles,
     groups,
+    workbenchIds,
+    onFocusWorkbenchPane,
+    onReplaceActivePane,
+    confirmStop = false,
     audioMuted,
     diagnosticsOpen,
     detailsOpen,
@@ -109,17 +109,34 @@ export function SessionHeader(props: SessionHeaderProps): JSX.Element {
     onApplyRestart,
   } = props;
   const { t } = useI18n();
+  const [stopOpen, setStopOpen] = useState(false);
   const observed = observedStatus(runtime?.observed_state, t);
   const transportState = runtime?.transport?.transport_state;
+
+  const stopBtn = (
+    <Button
+      variant="danger"
+      aria-label={t("sessStop")}
+      data-testid={SESS_STOP}
+      disabled={isPending}
+      onClick={confirmStop ? undefined : onStop}
+    >
+      <Square aria-hidden="true" className="size-(--component-icon-md-size)" />
+    </Button>
+  );
+
   return (
     <header
       data-testid={SESS_HEADER}
-      className="flex items-center gap-sm border-b border-outline bg-surface-raised px-sm py-xs"
+      className="flex flex-wrap items-center gap-sm border-b border-outline bg-surface-raised px-sm py-xs"
     >
       <EnvironmentSwitcher
         currentProfileId={profile.id}
         profiles={profiles}
         groups={groups}
+        workbenchIds={workbenchIds}
+        onFocusWorkbenchPane={onFocusWorkbenchPane}
+        onReplaceActivePane={onReplaceActivePane}
       />
 
       <div data-testid={OBSERVED_STATE_ID} className="flex items-center gap-xs">
@@ -143,6 +160,7 @@ export function SessionHeader(props: SessionHeaderProps): JSX.Element {
 
       <div className="ml-auto flex items-center gap-xs">
         {props.windowPicker}
+        {props.layoutPicker}
         <IconButton
           label={audioMuted ? t("audioUnmute") : t("audioMute")}
           data-testid={SESS_AUDIO_TOGGLE}
@@ -187,15 +205,45 @@ export function SessionHeader(props: SessionHeaderProps): JSX.Element {
           <Maximize2 aria-hidden="true" className="size-(--component-icon-md-size)" />
         </IconButton>
 
-        <Button
-          variant="danger"
-          aria-label={t("sessStop")}
-          data-testid={SESS_STOP}
-          disabled={isPending}
-          onClick={onStop}
-        >
-          <Square aria-hidden="true" className="size-(--component-icon-md-size)" />
-        </Button>
+        {confirmStop ? (
+          <Popover
+            ariaLabel={t("wbStopConfirmTitle")}
+            open={stopOpen}
+            onOpenChange={setStopOpen}
+            trigger={stopBtn}
+          >
+            <div
+              data-testid="sess-stop-confirm-popover"
+              className="flex flex-col gap-sm"
+            >
+              <p className="font-ui text-body-sm text-on-surface">
+                {t("wbStopConfirmPrompt", { name: profile.name })}
+              </p>
+              <div className="flex justify-end gap-xs">
+                <Button
+                  size="sm"
+                  data-testid="sess-stop-cancel"
+                  onClick={() => setStopOpen(false)}
+                >
+                  {t("cancel")}
+                </Button>
+                <Button
+                  size="sm"
+                  variant="danger"
+                  data-testid="sess-stop-confirm"
+                  onClick={() => {
+                    setStopOpen(false);
+                    onStop();
+                  }}
+                >
+                  {t("sessStop")}
+                </Button>
+              </div>
+            </div>
+          </Popover>
+        ) : (
+          stopBtn
+        )}
       </div>
     </header>
   );

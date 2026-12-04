@@ -52,6 +52,25 @@ export function chooseWindows(
   };
 }
 
+export function replaceWorkbenchMember(
+  current: Workbench,
+  fromId: string,
+  toId: string,
+): Workbench {
+  if (!fromId || !toId || fromId === toId || current.ids.includes(toId)) {
+    return current;
+  }
+  const idx = current.ids.indexOf(fromId);
+  if (idx < 0) return current;
+  const ids = current.ids.slice();
+  ids[idx] = toId;
+  return {
+    ids,
+    active: current.active === fromId ? toId : current.active,
+    layout: replaceWindowIds(current.layout, new Map([[fromId, toId]])),
+  };
+}
+
 export function readWorkbench(): Workbench | null {
   try {
     const saved = JSON.parse(sessionStorage.getItem(STORAGE_KEY) ?? "null");
@@ -88,7 +107,13 @@ export function lastSessionPath(): string {
   try {
     const target = sessionStorage.getItem(SINGLE_KEY);
     if (target) return "/session/" + encodeURIComponent(target);
-    if (readWorkbench()) return SPLIT_PATH;
+    const wb = readWorkbench();
+    if (wb) {
+      if (wb.ids.length === 1) {
+        return "/session/" + encodeURIComponent(wb.ids[0]!);
+      }
+      return SPLIT_PATH;
+    }
   } catch {
     /* Storage can be unavailable. */
   }

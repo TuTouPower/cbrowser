@@ -1,16 +1,17 @@
 import { useState } from "react";
 import { PanelsTopLeft } from "lucide-react";
 import { useI18n } from "../../i18n";
-import { Button, Dialog, IconButton, SearchField } from "../../shared/ui";
+import { Button, IconButton, Popover, SearchField } from "../../shared/ui";
 import type { ProfileCollectionItem } from "../../shared/api/types";
 
 interface Props {
   profiles: ProfileCollectionItem[];
   selected: string[];
+  countBadge?: number;
   onApply: (ids: string[]) => void;
 }
 
-export function WindowPicker({ profiles, selected, onApply }: Props) {
+export function WindowPicker({ profiles, selected, countBadge, onApply }: Props) {
   const { t } = useI18n();
   const [open, setOpen] = useState(false);
   const [search, setSearch] = useState("");
@@ -24,18 +25,43 @@ export function WindowPicker({ profiles, selected, onApply }: Props) {
     name: p.name,
     running: p.runtime?.observed_state === "running",
   }));
-  for (const id of kept)
-    if (!choices.some((p) => p.id === id))
+  for (const id of kept) {
+    if (!choices.some((p) => p.id === id)) {
       choices.push({ id, name: t("profileNotFound"), running: false });
+    }
+  }
   const query = search.trim().toLocaleLowerCase();
   const label = t("wbSelect");
   const matches = choices.filter((p) =>
     p.name.toLocaleLowerCase().includes(query),
   );
+  const trigger =
+    countBadge !== undefined && countBadge >= 2 ? (
+      <Button
+        size="sm"
+        variant="ghost"
+        aria-label={label}
+        title={label}
+        data-testid="wb-picker"
+      >
+        <PanelsTopLeft
+          aria-hidden="true"
+          className="size-(--component-icon-sm-size)"
+        />
+        <span>{countBadge}</span>
+      </Button>
+    ) : (
+      <IconButton label={label} title={label} data-testid="wb-picker">
+        <PanelsTopLeft
+          aria-hidden="true"
+          className="size-(--component-icon-md-size)"
+        />
+      </IconButton>
+    );
+
   return (
-    <Dialog
-      title={label}
-      closeLabel={t("wbClose")}
+    <Popover
+      ariaLabel={label}
       open={open}
       onOpenChange={(next) => {
         if (next) {
@@ -44,38 +70,30 @@ export function WindowPicker({ profiles, selected, onApply }: Props) {
         }
         setOpen(next);
       }}
-      trigger={
-        <IconButton
-          label={label}
-          title={label}
-          data-testid="wb-picker"
-        >
-          <PanelsTopLeft
-            aria-hidden="true"
-            className="size-(--component-icon-md-size)"
-          />
-        </IconButton>
-      }
+      trigger={trigger}
     >
-      <div className="flex flex-col gap-md">
+      <div
+        data-testid="wb-picker-popover"
+        className="flex flex-1 flex-col gap-sm overflow-hidden"
+      >
         <SearchField
           label={t("sessSwitcherSearch")}
           placeholder={t("sessSwitcherSearch")}
           value={search}
           onChange={(e) => setSearch(e.target.value)}
         />
-        <div className="flex flex-col gap-xs">
-          {matches.length === 0 && (
-            <p className="text-body-sm text-on-surface-muted">
+        <div className="flex flex-1 flex-col gap-xs overflow-y-auto">
+          {matches.length === 0 ? (
+            <p className="px-sm py-xs text-body-sm text-on-surface-muted">
               {t("wbNoMatch")}
             </p>
-          )}
+          ) : null}
           {matches.map((p) => {
             const checked = draft.includes(p.id);
             return (
               <label
                 key={p.id}
-                className="flex items-center gap-sm rounded-md px-sm py-xs hover:bg-surface-hover"
+                className="flex cursor-pointer items-center gap-sm rounded-md px-sm py-xs hover:bg-surface-hover"
               >
                 <input
                   type="checkbox"
@@ -89,28 +107,31 @@ export function WindowPicker({ profiles, selected, onApply }: Props) {
                     )
                   }
                 />
-                <span className="truncate" title={p.name}>
+                <span className="truncate text-body-sm" title={p.name}>
                   {p.name}
                 </span>
-                {!p.running && (
+                {!p.running ? (
                   <span className="ml-auto shrink-0 text-label-sm text-on-surface-muted">
                     {t("wbInactive")}
                   </span>
-                )}
+                ) : null}
               </label>
             );
           })}
         </div>
-        <div className="flex items-center justify-between gap-sm">
+        <div className="flex items-center justify-between gap-sm border-t border-outline pt-sm">
           <span
             aria-live="polite"
-            className="text-body-sm text-on-surface-muted"
+            className="text-label-sm text-on-surface-muted"
           >
             {t("wbCount", { n: draft.length })}
           </span>
           <div className="flex gap-xs">
-            <Button onClick={() => setOpen(false)}>{t("cancel")}</Button>
+            <Button size="sm" onClick={() => setOpen(false)}>
+              {t("cancel")}
+            </Button>
             <Button
+              size="sm"
               data-testid="wb-open"
               variant="primary"
               disabled={!draft.length}
@@ -124,6 +145,6 @@ export function WindowPicker({ profiles, selected, onApply }: Props) {
           </div>
         </div>
       </div>
-    </Dialog>
+    </Popover>
   );
 }
