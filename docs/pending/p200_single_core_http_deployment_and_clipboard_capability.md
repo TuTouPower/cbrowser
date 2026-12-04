@@ -1,7 +1,10 @@
 ---
 pid: "p200"
 slug: "single_core_http_deployment_and_clipboard_capability"
-status: "todo"
+status: "closed"
+resolution: "transferred"
+reason: "已转入正式任务 t126（single_core_http_deployment_and_clipboard_capability）实施单核默认 HTTP 部署、动态认证 Cookie 安全属性与前端安全上下文剪贴板复制开关"
+fix_ref: "t126"
 ---
 # p200 单核默认切换 HTTP 部署并在非安全上下文自动关闭一键复制
 
@@ -15,4 +18,4 @@ status: "todo"
             - **本地 HTTP（`127.0.0.1` / `localhost`）与 HTTPS**：属于安全上下文，「详情栏点击参数值复制」「自动化端点/令牌一键复制」等功能与交互提示（悬浮可复制态、点击后已复制反馈）全部正常开启。
             - **局域网明文 HTTP（如 `http://192.168.x.x`）**：属于非安全上下文，直接关闭所有一键复制交互并隐藏“点击复制”相关按钮、可点击样式与提示，同时**不展示**局域网复制不可用或非安全上下文警告提示，避免用户误解或界面干扰；手动在远程画布内按 `Cmd+V` / `Ctrl+V` 粘贴仍保持可用。
     3. 同步更新相关配置、单测、集成测试、E2E 与部署文档。
-- 处理：未开
+- 处理：t126；resolution=transferred；reason=已转入正式任务 t126（single_core_http_deployment_and_clipboard_capability）实施单核默认 HTTP 部署、动态认证 Cookie 安全属性与前端安全上下文剪贴板复制开关
