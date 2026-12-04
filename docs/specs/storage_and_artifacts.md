@@ -1,7 +1,7 @@
 ---
 slug: storage_and_artifacts
 status: active
-tasks: [baseline, t078, t080, t089, t104, t107, t116]
+tasks: [t123, baseline, t078, t080, t089, t104, t107, t116]
 ---
 # 需求规范：数据持久化、迁移与文件交换 (storage_and_artifacts)
 
@@ -93,3 +93,9 @@ tasks: [baseline, t078, t080, t089, t104, t107, t116]
 ## `extension_paths` 前向迁移 `0017` 与内容寻址扩展目录（t104）
 
 - 迁移 `0017_managed_extensions.py`（revision `e10400170001`，接 `a10300160001` 保持单一 head）删除 `profiles.extension_paths`、新增 `allow_extensions`（默认 0）与 `extension_ids`（默认 `[]`）及 `extension_assets` 表，并调用 `cbrowser/adapters/database/extension_paths_migration.py` 对 `profiles` 行与全部 `profile_config_versions.snapshot`（平铺与包装格式）只读盘点后一次性改写：空配置迁为 `allow_extensions=False, extension_ids=[]`；非空旧路径必须解析出完整解压目录并校验 `manifest.json["key"]` 连续性且一对一匹配已接入 `<data_root>/extensions/{asset_id}` 受管资产，否则在任何写盘前整体失败阻断且数据库零写入；允许幂等重跑并原封保留 `chrome.runtime.id` 与本地扩展存储。
+
+## 单核托管扩展图标、元数据回填与安全图标端点（t123）
+
+- 单核控制面（`next_core`）在函数内部惰性复用 `cbrowser.extensions.manifest`（保持 `cbrowser-zygote` 最小镜像零额外顶层依赖），在 `ManagedExtensionCatalog.import_package` 中完整解析 CRX3、CRX2 与 ZIP（含单层嵌套根目录剥离）、`_locales/*/messages.json` 的 `__MSG_*__` 本地化名称/描述、CRX 公钥写回封存目录 `manifest.json["key"]` 及图标优选路径（`128` -> `96/64/48/32` -> 其余尺寸，严格校验白名单后缀与 `<= 2 MiB`）。
+- 启动加载 `extensions_catalog.json` 及执行 `migrate_sealed_legacy_to_next_core` 时，对缺少 `icon_relpath`、`description`、`package_format` 或含未展开 `__MSG_*__` 占位符的存量条目自动从 `SealedAssetVault` 封存扩展目录无损回填并原子更新目录索引。
+- 控制面提供受管理员会话鉴权保护的 `GET /api/v1/extensions/{asset_id}` 与 `GET /api/v1/extensions/{asset_id}/icon`（支持 multipart、原始二进制与 JSON 上传文件名透传）；`/icon` 逐级拦截路径穿越、符号链接与超限文件，并固定返回精确图片 MIME、`X-Content-Type-Options: nosniff`、`Content-Security-Policy: default-src 'none'; sandbox` 与 `Cache-Control: private, max-age=86400, immutable`；前端共享 `ExtensionIcon` 组件在加载异常时自动回退至占位图标。

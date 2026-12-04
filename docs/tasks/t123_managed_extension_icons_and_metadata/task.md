@@ -38,11 +38,11 @@
 
 <!-- /规范 -->
 
-- [ ] AC-001：上传包含图标（支持 `icons` 或 `action/browser_action/page_action.default_icon` 声明，按 128 -> 96/64/48/32 -> 其余尺寸优先级选取）与 `_locales/*/messages.json`（`__MSG_*__` 占位符）的 `.crx`（CRX2/CRX3）或 `.zip`（含顶层单目录嵌套）扩展包后，`POST /api/v1/extensions`、`GET /api/v1/extensions` 与 `GET /api/v1/extensions/{asset_id}` 均返回解析后的本地化 `name`、`description`、真实 `package_format`（`crx3` / `crx2` / `zip`）、`identity_source`、`file_count`、`total_bytes`，以及 `has_icon: true` 与 `icon_url: "/api/v1/extensions/{asset_id}/icon"`；无图标扩展返回 `has_icon: false` 与 `icon_url: null`。
-- [ ] AC-002：针对不含 `manifest.json["key"]` 的 CRX2/CRX3 扩展包，导入封存后的扩展目录内 `manifest.json` 自动写入与 CRX 头部公钥一致的 `key`，使 Chromium 挂载该扩展目录时获得与 `chromium_id` 完全一致的确定性 32 位 `[a-p]` 扩展 ID。
-- [ ] AC-003：`GET /api/v1/extensions/{asset_id}/icon` 强制校验管理员会话鉴权（未登录返回 `401`）；鉴权通过且图标合法时返回 `200`、原始图标字节、对应 `Content-Type`（含 `.png`/`.jpg`/`.webp`/`.svg`）以及 `X-Content-Type-Options: nosniff`、`Content-Security-Policy: default-src 'none'; sandbox`、`Cache-Control: private, max-age=86400, immutable`；当 `asset_id` 不存在、扩展无图标、或图标路径尝试穿越封存目录/指向符号链接/超出 `2 MiB` 上限时拒绝读取并返回 `404`。
-- [ ] AC-004：当 `ManagedExtensionCatalog` 加载仅含旧版精简字段的既有 `extensions_catalog.json` 时，自动从 `SealedAssetVault` 封存扩展目录回填 `icon_relpath`、本地化 `name`/`description`、`file_count`、`total_bytes` 并更新目录索引；`migrate_sealed_legacy_to_next_core` 迁移封存扩展时完整保留旧库元数据字段并在缺省时从封存目录回填。
-- [ ] AC-005：`cbrowser.next_core.sandbox_zygote` 及其启动路径在 `cbrowser.extensions` 子包不可用的受限环境中仍可正常导入和运行（惰性导入隔离验证），且前端 `ExtensionsPage` 与 `ProfileExtensionsSelector` 真实渲染 `asset.icon_url` 并在图片加载异常时平滑回退到默认占位图标。
+- [x] AC-001：上传包含图标（支持 `icons` 或 `action/browser_action/page_action.default_icon` 声明，按 128 -> 96/64/48/32 -> 其余尺寸优先级选取）与 `_locales/*/messages.json`（`__MSG_*__` 占位符）的 `.crx`（CRX2/CRX3）或 `.zip`（含顶层单目录嵌套）扩展包后，`POST /api/v1/extensions`、`GET /api/v1/extensions` 与 `GET /api/v1/extensions/{asset_id}` 均返回解析后的本地化 `name`、`description`、真实 `package_format`（`crx3` / `crx2` / `zip`）、`identity_source`、`file_count`、`total_bytes`，以及 `has_icon: true` 与 `icon_url: "/api/v1/extensions/{asset_id}/icon"`；无图标扩展返回 `has_icon: false` 与 `icon_url: null`。
+- [x] AC-002：针对不含 `manifest.json["key"]` 的 CRX2/CRX3 扩展包，导入封存后的扩展目录内 `manifest.json` 自动写入与 CRX 头部公钥一致的 `key`，使 Chromium 挂载该扩展目录时获得与 `chromium_id` 完全一致的确定性 32 位 `[a-p]` 扩展 ID。
+- [x] AC-003：`GET /api/v1/extensions/{asset_id}/icon` 强制校验管理员会话鉴权（未登录返回 `401`）；鉴权通过且图标合法时返回 `200`、原始图标字节、对应 `Content-Type`（含 `.png`/`.jpg`/`.webp`/`.svg`）以及 `X-Content-Type-Options: nosniff`、`Content-Security-Policy: default-src 'none'; sandbox`、`Cache-Control: private, max-age=86400, immutable`；当 `asset_id` 不存在、扩展无图标、或图标路径尝试穿越封存目录/指向符号链接/超出 `2 MiB` 上限时拒绝读取并返回 `404`。
+- [x] AC-004：当 `ManagedExtensionCatalog` 加载仅含旧版精简字段的既有 `extensions_catalog.json` 时，自动从 `SealedAssetVault` 封存扩展目录回填 `icon_relpath`、本地化 `name`/`description`、`file_count`、`total_bytes` 并更新目录索引；`migrate_sealed_legacy_to_next_core` 迁移封存扩展时完整保留旧库元数据字段并在缺省时从封存目录回填。
+- [x] AC-005：`cbrowser.next_core.sandbox_zygote` 及其启动路径在 `cbrowser.extensions` 子包不可用的受限环境中仍可正常导入和运行（惰性导入隔离验证），且前端 `ExtensionsPage` 与 `ProfileExtensionsSelector` 真实渲染 `asset.icon_url` 并在图片加载异常时平滑回退到默认占位图标。
 
 ### 可测试性声明
 
