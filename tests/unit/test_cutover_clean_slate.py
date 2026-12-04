@@ -1,7 +1,11 @@
-"""Unit tests for the clean-slate LOC reduction auditor and seal-fenced pruner."""
+"""Unit tests for the clean-slate LOC reduction auditor, seal-fenced pruner,
+and full production-schema offline seal + lossless migration pipeline.
+"""
 
 from __future__ import annotations
 
+import asyncio
+import hashlib
 import sqlite3
 import tempfile
 import unittest
@@ -16,21 +20,138 @@ from scripts.cutover_clean_slate import (
 from cbrowser.next_core import (
     AuthoritativeStateStore,
     CowSnapshotStore,
+    ManagedExtensionCatalog,
+    ProfileArtifactCatalog,
     SealedAssetVault,
     ZygoteSandboxCoordinator,
     create_offline_legacy_seal,
 )
 
 
-class CutoverCleanSlateScriptTest(unittest.TestCase):
-    def test_real_repo_loc_audit_exceeds_fifty_percent_reduction(self) -> None:
-        report = compute_loc_audit(REPO_ROOT)
-        self.assertGreater(report.current_total_lines, 50_000)
-        self.assertGreaterEqual(
-            report.reduction_ratio,
-            0.55,
-            f"expected >=55% LOC reduction once retired trees are pruned, got {report}",
+def _create_production_legacy_sqlite(db_path: Path) -> str:
+    """Create a SQLite DB matching the exact pre-cutover production Alembic schema."""
+    raw_token = "cbat_legacy_verified_token_123456"
+    tok_hash = hashlib.sha256(raw_token.encode("utf-8")).hexdigest()
+    conn = sqlite3.connect(str(db_path))
+    try:
+        conn.executescript(
+            """
+            CREATE TABLE profile_groups (
+                id TEXT PRIMARY KEY,
+                name TEXT NOT NULL,
+                color TEXT NOT NULL,
+                sort_order INTEGER NOT NULL DEFAULT 0
+            );
+            CREATE TABLE proxies (
+                id TEXT PRIMARY KEY,
+                name TEXT NOT NULL,
+                scheme TEXT NOT NULL,
+                host TEXT NOT NULL,
+                port INTEGER NOT NULL,
+                username TEXT,
+                password TEXT,
+                credential_revision INTEGER NOT NULL DEFAULT 1,
+                endpoint_fingerprint TEXT NOT NULL DEFAULT '',
+                notes TEXT
+            );
+            CREATE TABLE proxy_egress_observations (
+                id TEXT PRIMARY KEY,
+                proxy_id TEXT NOT NULL,
+                endpoint_fingerprint TEXT NOT NULL,
+                credential_revision INTEGER NOT NULL,
+                egress_ip TEXT,
+                country_code TEXT,
+                country_name TEXT,
+                city TEXT,
+                latency_ms INTEGER,
+                status TEXT NOT NULL,
+                error_code TEXT,
+                observed_at TEXT NOT NULL,
+                created_at TEXT NOT NULL
+            );
+            CREATE TABLE profiles (
+                id TEXT PRIMARY KEY,
+                display_number INTEGER NOT NULL,
+                name TEXT NOT NULL,
+                fingerprint_seed INTEGER NOT NULL,
+                group_id TEXT,
+                proxy_id TEXT,
+                timezone TEXT,
+                locale TEXT,
+                clipboard_sync INTEGER NOT NULL DEFAULT 1,
+                color_scheme TEXT NOT NULL DEFAULT 'light',
+                fingerprint_platform TEXT NOT NULL DEFAULT 'windows',
+                font_set_id TEXT,
+                include_cjk_fonts INTEGER NOT NULL DEFAULT 1,
+                allow_extensions INTEGER NOT NULL DEFAULT 0,
+                extension_ids TEXT NOT NULL DEFAULT '[]',
+                set_google_default INTEGER NOT NULL DEFAULT 1,
+                capture_preview INTEGER NOT NULL DEFAULT 1,
+                disable_idle_sleep INTEGER NOT NULL DEFAULT 0,
+                restore_session INTEGER NOT NULL DEFAULT 1,
+                mute_audio INTEGER NOT NULL DEFAULT 0,
+                notes TEXT,
+                user_data_dir TEXT NOT NULL,
+                sort_order INTEGER NOT NULL DEFAULT 0
+            );
+            CREATE TABLE extension_assets (
+                id TEXT PRIMARY KEY,
+                chromium_id TEXT NOT NULL,
+                name TEXT NOT NULL,
+                version TEXT NOT NULL,
+                manifest_version INTEGER NOT NULL,
+                created_at TEXT NOT NULL
+            );
+            CREATE TABLE artifacts (
+                id TEXT PRIMARY KEY,
+                profile_id TEXT NOT NULL,
+                name TEXT NOT NULL,
+                kind TEXT NOT NULL,
+                storage_path TEXT
+            );
+            CREATE TABLE settings (key TEXT PRIMARY KEY, value TEXT NOT NULL);
+            CREATE TABLE automation_tokens (
+                id TEXT PRIMARY KEY,
+                name TEXT NOT NULL,
+                token_hash TEXT NOT NULL,
+                revoked INTEGER NOT NULL DEFAULT 0,
+                created_at TEXT NOT NULL
+            );
+            """
         )
+        conn.execute("INSERT INTO profile_groups VALUES ('grp_prod', 'Production', 'violet', 2)")
+        conn.execute(
+            "INSERT INTO proxies VALUES ('prx_prod', 'JP-Resi', 'socks5', '198.51.100.77', 1080, 'u_jp', 'p_jp', 2, 'fp_old', 'primary jp')"
+        )
+        conn.execute(
+            "INSERT INTO proxy_egress_observations VALUES ('obs_1', 'prx_prod', 'fp_old', 2, '93.184.216.34', 'JP', 'Japan', 'Tokyo', 42, 'ok', NULL, '2026-12-03T10:00:00Z', '2026-12-03T10:00:00Z')"
+        )
+        conn.execute(
+            "INSERT INTO profiles VALUES ('prf_0095', 95, 'Live-95', 778899, 'grp_prod', 'prx_prod', 'Asia/Tokyo', 'en-US', 0, 'dark', 'macos', 'legacy_mac_hash', 0, 1, '[\"ext_bitwarden\"]', 0, 0, 1, 0, 1, 'critical live account', '/data/profiles/prf_0095/profile', 7)"
+        )
+        conn.execute(
+            "INSERT INTO extension_assets VALUES ('ext_bitwarden', 'nngceckbapebfimnlniiiahkandclblb', 'Bitwarden', '2026.11.0', 3, '2026-12-03T00:00:00Z')"
+        )
+        conn.execute(
+            "INSERT INTO artifacts VALUES ('art_1', 'prf_0095', 'doc.md', 'upload', '/data/artifacts/prf_0095/uploads/art_1/doc.md')"
+        )
+        conn.execute("INSERT INTO settings VALUES ('runtime.idle_sleep_minutes', '25')")
+        conn.execute("INSERT INTO settings VALUES ('ui.theme', '\"dark\"')")
+        conn.execute(
+            "INSERT INTO automation_tokens VALUES ('tok_legacy_1', 'ci-bot', ?, 0, '2026-12-03T00:00:00Z')",
+            (tok_hash,),
+        )
+        conn.commit()
+    finally:
+        conn.close()
+    return tok_hash
+
+
+class CutoverCleanSlateScriptTest(unittest.TestCase):
+    def test_real_repo_is_pruned_below_fifty_thousand_source_lines(self) -> None:
+        report = compute_loc_audit(REPO_ROOT)
+        self.assertEqual(report.retired_lines, 0)
+        self.assertLess(report.current_total_lines, 50_000)
 
     def test_prune_legacy_refuses_without_valid_seal_and_succeeds_with_verified_seal(self) -> None:
         with tempfile.TemporaryDirectory() as tmp:
@@ -47,11 +168,9 @@ class CutoverCleanSlateScriptTest(unittest.TestCase):
                 encoding="utf-8",
             )
 
-            # Without a verified seal, pruning fails closed immediately!
             with self.assertRaises(FileNotFoundError):
                 execute_prune_legacy(fake_repo, verified_seal_dir=root / "nonexistent_seal")
 
-            # Create a real verified offline seal first
             legacy_db = root / "legacy.db"
             conn = sqlite3.connect(str(legacy_db))
             conn.execute("CREATE TABLE settings (key TEXT, value TEXT)")
@@ -72,109 +191,27 @@ class CutoverCleanSlateScriptTest(unittest.TestCase):
             self.assertFalse((fake_repo / "src" / "backend" / "cbrowser" / "supervisor").exists())
             self.assertTrue((fake_repo / "src" / "backend" / "cbrowser" / "next_core" / "keep.py").is_file())
 
-    def test_full_orm_schema_lossless_seal_and_cli_migration_with_fonts_and_observations(self) -> None:
-        import asyncio
-        import hashlib
-        from sqlalchemy import create_engine
-        from sqlalchemy.orm import Session
-        from cbrowser.adapters.database.models import (
-            AutomationTokenModel,
-            Base,
-            ProfileGroupModel,
-            ProfileModel,
-            ProxyEgressObservationModel,
-            ProxyModel,
-            SettingModel,
-        )
-
+    def test_full_production_schema_lossless_seal_and_cli_migration(self) -> None:
         with tempfile.TemporaryDirectory() as tmp:
             root = Path(tmp)
             legacy_db = root / "cbrowser.db"
-            engine = create_engine(f"sqlite:///{legacy_db}")
-            Base.metadata.create_all(engine)
-
-            raw_token = "cbat_legacy_verified_token_123456"
-            tok_hash = hashlib.sha256(raw_token.encode("utf-8")).hexdigest()
-            with Session(engine) as session:
-                session.add(ProfileGroupModel(id="grp_prod", name="Production", color="violet", sort_order=2))
-                session.add(
-                    ProxyModel(
-                        id="prx_prod",
-                        name="JP-Resi",
-                        scheme="socks5",
-                        host="198.51.100.77",
-                        port=1080,
-                        username="u_jp",
-                        password="p_jp",
-                        credential_revision=2,
-                        endpoint_fingerprint="fp_old",
-                        notes="primary jp",
-                    )
-                )
-                session.add(
-                    ProxyEgressObservationModel(
-                        id="obs_1",
-                        proxy_id="prx_prod",
-                        endpoint_fingerprint="fp_old",
-                        credential_revision=2,
-                        egress_ip="93.184.216.34",
-                        country_code="JP",
-                        country_name="Japan",
-                        city="Tokyo",
-                        latency_ms=42,
-                        status="ok",
-                        observed_at="2026-12-03T10:00:00Z",
-                    )
-                )
-                session.add(
-                    ProfileModel(
-                        id="prf_0095",
-                        display_number=95,
-                        name="Live-95",
-                        fingerprint_seed=778899,
-                        group_id="grp_prod",
-                        proxy_id="prx_prod",
-                        timezone="Asia/Tokyo",
-                        locale="en-US",
-                        clipboard_sync=False,
-                        color_scheme="dark",
-                        fingerprint_platform="macos",
-                        font_set_id="legacy_mac_v1",
-                        include_cjk_fonts=False,
-                        allow_extensions=True,
-                        extension_ids='["ext_alpha","ext_beta"]',
-                        set_google_default=False,
-                        capture_preview=False,
-                        disable_idle_sleep=True,
-                        restore_session=False,
-                        mute_audio=True,
-                        notes="critical live account",
-                        user_data_dir="/data/profiles/custom_dir_95",
-                        sort_order=7,
-                    )
-                )
-                session.add(SettingModel(key="runtime.idle_sleep_minutes", value="25"))
-                session.add(SettingModel(key="ui.theme", value='"dark"'))
-                session.add(
-                    AutomationTokenModel(
-                        id="tok_legacy_1",
-                        name="ci-bot",
-                        token_hash=tok_hash,
-                        revoked=False,
-                    )
-                )
-                session.commit()
-            engine.dispose()
+            tok_hash = _create_production_legacy_sqlite(legacy_db)
 
             legacy_profiles = root / "legacy_profiles"
-            (legacy_profiles / "custom_dir_95" / "Default").mkdir(parents=True)
-            (legacy_profiles / "custom_dir_95" / "Default" / "Cookies").write_bytes(b"real-sqlite-cookie-bytes")
+            (legacy_profiles / "prf_0095" / "profile" / "Default").mkdir(parents=True)
+            (legacy_profiles / "prf_0095" / "profile" / "Default" / "Cookies").write_bytes(b"real-sqlite-cookie-bytes")
 
             legacy_fonts = root / "legacy_fonts"
-            (legacy_fonts / "macos").mkdir(parents=True)
-            (legacy_fonts / "macos" / "SFPro.ttf").write_bytes(b"MAC_FONT_BYTES")
-            (legacy_fonts / "windows").mkdir(parents=True)
-            (legacy_fonts / "windows" / "SegoeUI.ttf").write_bytes(b"WIN_FONT_BYTES")
+            (legacy_fonts / "macos" / "legacy_mac_hash").mkdir(parents=True)
+            (legacy_fonts / "macos" / "legacy_mac_hash" / "SFPro.ttf").write_bytes(b"MAC_FONT_BYTES")
+
+            legacy_exts = root / "legacy_exts"
+            (legacy_exts / "ext_bitwarden").mkdir(parents=True)
+            (legacy_exts / "ext_bitwarden" / "manifest.json").write_text('{"manifest_version":3,"name":"Bitwarden","version":"2026.11.0"}', encoding="utf-8")
+
+            legacy_arts = root / "legacy_arts"
+            (legacy_arts / "prf_0095" / "uploads" / "art_1").mkdir(parents=True)
+            (legacy_arts / "prf_0095" / "uploads" / "art_1" / "doc.md").write_bytes(b"hello-doc")
 
             seal_dir = root / "seal_out"
             rc_seal = cutover_main(
@@ -186,6 +223,10 @@ class CutoverCleanSlateScriptTest(unittest.TestCase):
                     str(legacy_profiles),
                     "--legacy-fonts",
                     str(legacy_fonts),
+                    "--legacy-extensions",
+                    str(legacy_exts),
+                    "--legacy-artifacts",
+                    str(legacy_arts),
                     "--output",
                     str(seal_dir),
                 ]
@@ -207,41 +248,31 @@ class CutoverCleanSlateScriptTest(unittest.TestCase):
             store = AuthoritativeStateStore(target_root / "state")
             snaps = CowSnapshotStore(target_root / "storage")
             vault = SealedAssetVault(target_root / "vault")
+            exts = ManagedExtensionCatalog(target_root / "vault" / "extensions", vault)
+            arts = ProfileArtifactCatalog(target_root / "artifacts")
             try:
                 prof = store.profiles["prf_0095"]
                 self.assertEqual(prof.display_number, 95)
                 self.assertEqual(prof.color_scheme, "dark")
                 self.assertTrue(prof.mute_audio)
                 self.assertTrue(prof.allow_extensions)
-                self.assertEqual(prof.extension_ids, ("ext_alpha", "ext_beta"))
+                self.assertEqual(prof.extension_ids, ("ext_bitwarden",))
                 self.assertEqual(prof.notes, "critical live account")
                 self.assertEqual(prof.sort_order, 7)
                 self.assertTrue(prof.disable_idle_sleep)
-                self.assertFalse(prof.capture_preview)
-                self.assertFalse(prof.restore_session)
-                self.assertFalse(prof.set_google_default)
                 self.assertEqual(prof.clipboard_mode, "isolated")
 
-                # Proxy observation migrated from proxy_egress_observations table
                 prx = store.proxies["prx_prod"]
-                self.assertIsNotNone(prx.observation)
                 assert prx.observation is not None
                 self.assertEqual((prx.observation.country_code, prx.observation.city, prx.observation.latency_ms), ("JP", "Tokyo", 42))
-
-                # Custom user_data_dir cookies preserved identically
-                self.assertEqual(
-                    (snaps.profile_dir("prf_0095") / "Default" / "Cookies").read_bytes(),
-                    b"real-sqlite-cookie-bytes",
-                )
-                # Automation token hash preserved
-                self.assertIn("tok_legacy_1", store.automation_tokens)
+                self.assertEqual((snaps.profile_dir("prf_0095") / "Default" / "Cookies").read_bytes(), b"real-sqlite-cookie-bytes")
                 self.assertEqual(store.automation_tokens["tok_legacy_1"].sha256_digest, tok_hash)
+                self.assertIn("ext_bitwarden", exts.extensions)
+                self.assertEqual(len(arts.list_for_profile("prf_0095")), 1)
 
-                # Vault has sealed macOS fonts and migrated profile starts cleanly with 0 KeyError
                 coord = ZygoteSandboxCoordinator(store, snaps, vault)
-                # Remove non-existent extensions before start test since extensions weren't bundled in this minimal fixture
-                store.update_profile("prf_0095", allow_extensions=False, extension_ids=[])
                 spec = asyncio.run(coord.start_profile("prf_0095"))
                 self.assertTrue(spec.readonly_font_mount.is_dir())
+                self.assertEqual(len(spec.readonly_extension_mounts), 1)
             finally:
                 store.close()

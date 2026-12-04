@@ -65,6 +65,11 @@ def main(argv: list[str] | None = None) -> int:
     p_serve.add_argument("--insecure-http", action="store_true")
     p_serve.add_argument("--docker-backend", action="store_true")
     p_serve.add_argument("--zygote-image", default=os.environ.get("CBROWSER_ZYGOTE_IMAGE"))
+    p_serve.add_argument("--storage-volume", default=os.environ.get("CBROWSER_STORAGE_VOLUME"))
+    p_serve.add_argument("--vault-volume", default=os.environ.get("CBROWSER_VAULT_VOLUME"))
+    p_serve.add_argument("--runtime-volume", default=os.environ.get("CBROWSER_RUNTIME_VOLUME"))
+    p_serve.add_argument("--engine-cache-volume", default=os.environ.get("CBROWSER_ENGINE_CACHE_VOLUME"))
+    p_serve.add_argument("--runtime-sock-root", type=Path, default=Path(os.environ.get("CBROWSER_RUNTIME_SOCK_ROOT", "/run/cbrowser")))
 
     p_tok = sub.add_parser("issue-automation-token", help="Mint and persist a cbat_... automation bearer token")
     p_tok.add_argument("--data-root", type=Path, required=True)
@@ -98,12 +103,19 @@ def main(argv: list[str] | None = None) -> int:
         import uvicorn
 
         backend = None
-        if args.docker_backend:
+        if args.docker_backend or os.environ.get("CBROWSER_DOCKER_BACKEND") == "1":
             from .docker_backend import DockerSandboxBackend
 
             if not args.zygote_image:
                 raise SystemExit("--zygote-image or CBROWSER_ZYGOTE_IMAGE is required with --docker-backend")
-            backend = DockerSandboxBackend(zygote_image=args.zygote_image)
+            backend = DockerSandboxBackend(
+                zygote_image=args.zygote_image,
+                runtime_sock_root=args.runtime_sock_root,
+                storage_volume=args.storage_volume,
+                vault_volume=args.vault_volume,
+                runtime_volume=args.runtime_volume,
+                engine_cache_volume=args.engine_cache_volume,
+            )
 
         origin = args.allowed_origin
         if origin is None:

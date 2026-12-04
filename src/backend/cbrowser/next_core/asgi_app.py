@@ -88,6 +88,7 @@ def create_asgi_app(
     root = data_root or Path(os.environ.get("CBROWSER_DATA_ROOT", "/data"))
     secret = _resolve_admin_secret(admin_credential)
     origin = allowed_origin or os.environ.get("CBROWSER_ALLOWED_ORIGIN", "https://127.0.0.1:56661")
+    allowed_origins = frozenset(o.strip() for o in origin.split(",") if o.strip())
     env_geoip = os.environ.get("CBROWSER_GEOIP_DB")
     resolved_geoip = geoip_db_path or (Path(env_geoip) if env_geoip else None)
     env_static = os.environ.get("CBROWSER_STATIC_DIR")
@@ -103,7 +104,7 @@ def create_asgi_app(
     coordinator = ZygoteSandboxCoordinator(store, snapshots, vault, backend=sandbox_backend)
     artifacts = ProfileArtifactCatalog(root / "artifacts")
     extensions = ManagedExtensionCatalog(root / "vault" / "extensions", vault)
-    automation = AutomationController(coordinator, store=store, allowed_origins=frozenset({origin}))
+    automation = AutomationController(coordinator, store=store, allowed_origins=allowed_origins)
     surfaces: dict[str, SurfaceSessionController] = {}
 
     hub = SingleCoreControlHub(
@@ -249,7 +250,7 @@ def create_asgi_app(
 
             # Binary CBSF surface stream WebSocket
             sess = _extract_cookie(headers, "cbrowser_session")
-            if not sess or sess not in hub._sessions or ws_origin != origin or not path.startswith("/stream/"):
+            if not sess or sess not in hub._sessions or not ws_origin or ws_origin not in allowed_origins or not path.startswith("/stream/"):
                 await send({"type": "websocket.close", "code": 4401})
                 return
             parts = path.strip("/").split("/")

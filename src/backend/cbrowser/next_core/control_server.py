@@ -247,13 +247,16 @@ class SingleCoreControlHub:
         self.vault = vault
         self.coordinator = coordinator
         self.allowed_origin = allowed_origin
+        self.allowed_origins: frozenset[str] = frozenset(
+            o.strip() for o in allowed_origin.split(",") if o.strip()
+        )
         self.epoch = secrets.token_hex(8)
         self._transport_fetch: TransportFetcher = transport_fetch or httpx_proxy_transport_fetch
         self._geo_resolve: GeoResolver = geo_resolve or make_geoip2_resolver(geoip_db_path)
         self.automation = automation or AutomationController(
             coordinator,
             store=store,
-            allowed_origins=frozenset({allowed_origin}),
+            allowed_origins=self.allowed_origins,
         )
 
         self._password_salt = secrets.token_bytes(16)
@@ -404,7 +407,7 @@ class SingleCoreControlHub:
     ) -> tuple[int, dict[str, Any]] | None:
         if not session_token or session_token not in self._sessions:
             return 401, format_error_response("unauthorized", "登录会话无效或已过期", retryable=False)
-        if origin != self.allowed_origin:
+        if not origin or origin not in self.allowed_origins:
             return 403, format_error_response("origin_forbidden", "跨源写请求已被拦截", retryable=False)
         expected_csrf = self._sessions[session_token]
         if not csrf_token or not hmac.compare_digest(csrf_token, expected_csrf):

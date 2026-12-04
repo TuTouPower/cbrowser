@@ -1,13 +1,15 @@
 # Clean-slate single-core stack definition.
 # Replaces the 4-daemon + 3-per-profile-container topology with 1 unified HTTPS hub,
 # 1 pre-warmed zygote sandbox image, and 1 global managed bridge.
-name: ${CBROWSER_COMPOSE_PROJECT:-cbrowser}
+name: ${CBROWSER_COMPOSE_PROJECT:-cbrowser-clean-slate}
 
 services:
   core:
-    image: ${CBROWSER_CORE_IMAGE:?build single_core/Dockerfile.core first}
-    container_name: ${CBROWSER_PREFIX:-cbrowser}-core
+    image: ${CBROWSER_CORE_IMAGE:-cbrowser-core:clean-slate}
+    container_name: ${CBROWSER_PREFIX:-cbrowser-cs}-core
     read_only: true
+    group_add:
+      - "0"
     tmpfs:
       - /tmp:rw,size=256m
     extra_hosts:
@@ -16,9 +18,16 @@ services:
       MALLOC_ARENA_MAX: "2"
       CBROWSER_DATA_ROOT: /data
       CBROWSER_STATIC_DIR: /app/static
-      CBROWSER_ALLOWED_ORIGIN: "https://127.0.0.1:${CBROWSER_HTTPS_PORT:-56661}"
+      CBROWSER_GEOIP_DB: /data/engine-cache/geoip/GeoLite2-City.mmdb
+      CBROWSER_ALLOWED_ORIGIN: "${CBROWSER_ALLOWED_ORIGIN:-https://127.0.0.1:56661}"
       CBROWSER_ADMIN_PASSWORD_FILE: /run/secrets/admin_password
-      CBROWSER_ZYGOTE_IMAGE: ${CBROWSER_ZYGOTE_IMAGE:?build single_core/Dockerfile.zygote first}
+      CBROWSER_DOCKER_BACKEND: "1"
+      CBROWSER_ZYGOTE_IMAGE: ${CBROWSER_ZYGOTE_IMAGE:-cbrowser-zygote:clean-slate}
+      CBROWSER_STORAGE_VOLUME: ${CBROWSER_PREFIX:-cbrowser-cs}-storage
+      CBROWSER_VAULT_VOLUME: ${CBROWSER_PREFIX:-cbrowser-cs}-vault
+      CBROWSER_RUNTIME_VOLUME: ${CBROWSER_PREFIX:-cbrowser-cs}-runtime
+      CBROWSER_ENGINE_CACHE_VOLUME: ${CBROWSER_ENGINE_CACHE_VOLUME:-cbrowser-data}
+      CBROWSER_RUNTIME_SOCK_ROOT: /run/cbrowser
     ports:
       - "127.0.0.1:${CBROWSER_HTTPS_PORT:-56661}:8443"
     volumes:
@@ -26,8 +35,15 @@ services:
       - storage:/data/storage
       - vault:/data/vault
       - artifacts:/data/artifacts
-      - ${CBROWSER_SECRETS_DIR:?set CBROWSER_SECRETS_DIR}/admin_password:/run/secrets/admin_password:ro
-      - /var/run/docker.sock:/var/run/docker.sock:ro
+      - runtime:/run/cbrowser
+      - type: volume
+        source: engine_cache
+        target: /data/engine-cache
+        read_only: true
+        volume:
+          subpath: engine-cache
+      - ${CBROWSER_SECRETS_DIR:-./config/deploy/secrets}/admin_password:/run/secrets/admin_password:ro
+      - /var/run/docker.sock:/var/run/docker.sock
     networks:
       - isolated_br0
     restart: unless-stopped
@@ -39,10 +55,15 @@ networks:
 
 volumes:
   state:
-    name: ${CBROWSER_PREFIX:-cbrowser}-state
+    name: ${CBROWSER_PREFIX:-cbrowser-cs}-state
   storage:
-    name: ${CBROWSER_PREFIX:-cbrowser}-storage
+    name: ${CBROWSER_PREFIX:-cbrowser-cs}-storage
   vault:
-    name: ${CBROWSER_PREFIX:-cbrowser}-vault
+    name: ${CBROWSER_PREFIX:-cbrowser-cs}-vault
   artifacts:
-    name: ${CBROWSER_PREFIX:-cbrowser}-artifacts
+    name: ${CBROWSER_PREFIX:-cbrowser-cs}-artifacts
+  runtime:
+    name: ${CBROWSER_PREFIX:-cbrowser-cs}-runtime
+  engine_cache:
+    external: true
+    name: ${CBROWSER_ENGINE_CACHE_VOLUME:-cbrowser-data}

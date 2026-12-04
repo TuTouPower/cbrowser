@@ -1,9 +1,11 @@
 """Real Docker / OrbStack SandboxBackend for the clean-slate 2-image architecture.
 
-Maintains a single global managed bridge (`cbrowser-isolated-br0` or custom test bridge),
-spawns read-only isolated single-sandbox containers from `Dockerfile.zygote`, applies
-creation-time dual-stack `nftables` rules atomically, and bridges live binary `CBSF`
-surface frames & structured input over a per-sandbox Unix Domain Socket.
+Supports two execution transports seamlessly:
+1. **In-container Docker Engine Unix Socket API** (`httpx.AsyncHTTPTransport(uds="/var/run/docker.sock")`)
+   with typed Docker named-volume subpath mounts (`storage_volume`, `vault_volume`,
+   `runtime_volume`, `engine_cache_volume`) and native Linux UDS CBSF streaming — zero
+   `docker` CLI dependency inside `cbrowser-core`.
+2. **Host `docker` CLI mode** (when `storage_volume` is None) for host-driven E2E tests.
 """
 
 from __future__ import annotations
@@ -19,7 +21,11 @@ from pathlib import Path
 from typing import Any
 
 from .guest_daemon import KIND_CBSF, KIND_JSON, read_uds_frame, write_uds_frame
-from .linux_sandbox_driver import render_nftables_atomic_ruleset, render_profile_fontconfig_xml
+from .linux_sandbox_driver import (
+    build_cloakbrowser_launch_argv,
+    render_nftables_atomic_ruleset,
+    render_profile_fontconfig_xml,
+)
 from .sandbox_zygote import GLOBAL_MANAGED_BRIDGE, EgressRuleSet, SandboxRuntimeSpec
 from .state_store import ProfileRecord
 from .surface_stream import InputEventFrame
@@ -47,16 +53,54 @@ class DockerSandboxBackend:
         zygote_image: str,
         bridge_name: str = GLOBAL_MANAGED_BRIDGE,
         container_prefix: str = "cbrowser-cs",
-        runtime_sock_root: Path = Path("/tmp/cbrowser-cs-socks"),
+        runtime_sock_root: Path = Path("/run/cbrowser"),
         apply_nftables: bool = True,
+        docker_sock: Path = Path("/var/run/docker.sock"),
+        storage_volume: str | None = None,
+        vault_volume: str | None = None,
+        runtime_volume: str | None = None,
+        engine_cache_volume: str | None = None,
+        chrome_binary_in_container: str = "/data/engine-cache/chromium-146.0.7680.177.3/chrome",
     ) -> None:
         self.zygote_image = zygote_image
         self.bridge_name = bridge_name
         self.container_prefix = container_prefix
         self.runtime_sock_root = runtime_sock_root
         self.apply_nftables = apply_nftables
+        self.docker_sock = docker_sock
+        self.storage_volume = storage_volume
+        self.vault_volume = vault_volume
+        self.runtime_volume = runtime_volume
+        self.engine_cache_volume = engine_cache_volume
+        self.chrome_binary_in_container = chrome_binary_in_container
         self._frame_subscribers: dict[str, set[asyncio.Queue[bytes]]] = {}
         self._bridge_ready = False
+
+    @property
+    def _use_engine_uds_api(self) -> bool:
+        return bool(self.storage_volume and self.vault_volume and self.runtime_volume)
+
+    async def _docker_api(
+        self,
+        method: str,
+        path: str,
+        *,
+        json_body: dict[str, Any] | None = None,
+        expected_statuses: tuple[int, ...] = (200, 201, 204),
+    ) -> tuple[int, Any]:
+        import httpx
+
+        transport = httpx.AsyncHTTPTransport(uds=str(self.docker_sock))
+        async with httpx.AsyncClient(transport=transport, base_url="http://docker", timeout=30.0) as client:
+            resp = await client.request(method, path, json=json_body)
+            if resp.status_code not in expected_statuses:
+                raise RuntimeError(f"docker API {method} {path} failed ({resp.status_code}): {resp.text[:300]}")
+            if not resp.content:
+                return resp.status_code, None
+            try:
+                return resp.status_code, resp.json()
+            except ValueError:
+                return resp.status_code, resp.text
 
     async def _run_docker(self, *args: str, check: bool = True) -> tuple[int, str, str]:
         proc = await asyncio.create_subprocess_exec(
@@ -77,6 +121,18 @@ class DockerSandboxBackend:
         """Ensure the single global managed bridge exists (O(1) NIC invariant #16)."""
         if self._bridge_ready:
             return self.bridge_name
+        if self._use_engine_uds_api:
+            st, _ = await self._docker_api("GET", f"/networks/{self.bridge_name}", expected_statuses=(200, 404))
+            if st == 404:
+                await self._docker_api(
+                    "POST",
+                    "/networks/create",
+                    json_body={"Name": self.bridge_name, "Driver": "bridge", "CheckDuplicate": True},
+                    expected_statuses=(201, 409),
+                )
+            self._bridge_ready = True
+            return self.bridge_name
+
         rc, _, _ = await self._run_docker("network", "inspect", self.bridge_name, check=False)
         if rc != 0:
             await self._run_docker("network", "create", "--driver", "bridge", self.bridge_name)
@@ -144,11 +200,104 @@ class DockerSandboxBackend:
                 str(hw.screen_height),
                 "--control-sock",
                 "/run/cbrowser/guest.sock",
+                "--launch-spec",
+                "/mnt/spec/launch.json",
             ]
         )
         if control_tcp_host_port is not None:
             args.extend(["--control-tcp", "0.0.0.0:19800"])
         return args
+
+    def _build_engine_container_payload(
+        self,
+        prof: ProfileRecord,
+        spec: SandboxRuntimeSpec,
+    ) -> dict[str, Any]:
+        assert self.storage_volume and self.vault_volume and self.runtime_volume
+        hw = spec.hardware
+        mounts: list[dict[str, Any]] = [
+            {
+                "Type": "volume",
+                "Source": self.storage_volume,
+                "Target": "/data/profile",
+                "ReadOnly": False,
+                "VolumeOptions": {"Subpath": f"profiles/{prof.profile_id}"},
+            },
+            {
+                "Type": "volume",
+                "Source": self.vault_volume,
+                "Target": "/mnt/fonts",
+                "ReadOnly": True,
+                "VolumeOptions": {"Subpath": f"font_set/{prof.font_set_id}"},
+            },
+            {
+                "Type": "volume",
+                "Source": self.runtime_volume,
+                "Target": "/run/cbrowser",
+                "ReadOnly": False,
+                "VolumeOptions": {"Subpath": prof.profile_id},
+            },
+            {
+                "Type": "volume",
+                "Source": self.runtime_volume,
+                "Target": "/mnt/spec",
+                "ReadOnly": True,
+                "VolumeOptions": {"Subpath": f"{prof.profile_id}.spec"},
+            },
+        ]
+        for idx, ext_id in enumerate(prof.extension_ids if prof.allow_extensions else ()):
+            mounts.append(
+                {
+                    "Type": "volume",
+                    "Source": self.vault_volume,
+                    "Target": f"/mnt/extensions/{idx}",
+                    "ReadOnly": True,
+                    "VolumeOptions": {"Subpath": f"extension/{ext_id}"},
+                }
+            )
+        if self.engine_cache_volume:
+            mounts.append(
+                {
+                    "Type": "volume",
+                    "Source": self.engine_cache_volume,
+                    "Target": "/data/engine-cache",
+                    "ReadOnly": True,
+                    "VolumeOptions": {"Subpath": "engine-cache"},
+                }
+            )
+        cap_add = ["NET_ADMIN", "SETUID", "SETGID", "CHOWN", "DAC_OVERRIDE"] if self.apply_nftables else []
+        return {
+            "Image": self.zygote_image,
+            "Env": ["FONTCONFIG_FILE=/mnt/spec/fonts.conf"],
+            "Cmd": [
+                "python3",
+                "-m",
+                "cbrowser.next_core.guest_daemon",
+                "zygote",
+                "--display",
+                ":99",
+                "--width",
+                str(hw.screen_width),
+                "--height",
+                str(hw.screen_height),
+                "--control-sock",
+                "/run/cbrowser/guest.sock",
+                "--launch-spec",
+                "/mnt/spec/launch.json",
+            ],
+            "HostConfig": {
+                "AutoRemove": True,
+                "ReadonlyRootfs": True,
+                "ShmSize": 512 * 1024 * 1024,
+                "Tmpfs": {"/tmp": "rw,size=256m"},
+                "SecurityOpt": ["no-new-privileges:true"],
+                "CapDrop": ["ALL"],
+                "CapAdd": cap_add,
+                "ExtraHosts": ["host.docker.internal:host-gateway"],
+                "NetworkMode": self.bridge_name,
+                "Mounts": mounts,
+            },
+        }
 
     def subscribe_frames(self, profile_id: str) -> asyncio.Queue[bytes]:
         q: asyncio.Queue[bytes] = asyncio.Queue(maxsize=64)
@@ -196,6 +345,8 @@ class DockerSandboxBackend:
         spec_dir = self.runtime_sock_root / f"{prof.profile_id}.spec"
         sock_dir.mkdir(parents=True, exist_ok=True)
         spec_dir.mkdir(parents=True, exist_ok=True)
+        os.chmod(sock_dir, 0o777)
+
         (spec_dir / "fonts.conf").write_text(
             render_profile_fontconfig_xml(Path("/mnt/fonts"), include_cjk_fonts=prof.include_cjk_fonts),
             encoding="utf-8",
@@ -204,22 +355,66 @@ class DockerSandboxBackend:
             render_nftables_atomic_ruleset(spec.egress_rules),
             encoding="utf-8",
         )
-        container_name = f"{self.container_prefix}-{prof.display_number:04d}-{spec.runtime_instance_id[-6:]}"
-        use_loopback_tcp = os.uname().sysname == "Darwin"
-        host_tcp_port: int | None = None
-        if use_loopback_tcp:
-            with socket.socket(socket.AF_INET, socket.SOCK_STREAM) as s:
-                s.bind(("127.0.0.1", 0))
-                host_tcp_port = int(s.getsockname()[1])
-        run_args = self.build_docker_run_args(
-            prof,
-            spec,
-            container_name=container_name,
-            spec_dir=spec_dir,
-            sock_dir=sock_dir,
-            control_tcp_host_port=host_tcp_port,
+
+        container_ext_mounts = tuple(
+            Path(f"/mnt/extensions/{idx}")
+            for idx in range(len(prof.extension_ids if prof.allow_extensions else ()))
         )
-        _, cid, _ = await self._run_docker(*run_args)
+        container_spec = SandboxRuntimeSpec(
+            runtime_instance_id=spec.runtime_instance_id,
+            profile_id=spec.profile_id,
+            zygote_generation=spec.zygote_generation,
+            network_bridge=spec.network_bridge,
+            egress_rules=spec.egress_rules,
+            hardware=spec.hardware,
+            readonly_font_mount=Path("/mnt/fonts"),
+            readonly_extension_mounts=container_ext_mounts,
+            user_data_dir=Path("/data/profile"),
+        )
+        chrome_argv = build_cloakbrowser_launch_argv(
+            prof,
+            container_spec,
+            chrome_binary=Path(self.chrome_binary_in_container),
+            proxy_url=proxy_url,
+        )
+        launch_spec = {
+            "user_data_dir": "/data/profile",
+            "fontconfig_file": "/mnt/spec/fonts.conf",
+            "nft_file": "/mnt/spec/egress.nft",
+            "apply_nftables": self.apply_nftables,
+            "color_scheme": prof.color_scheme,
+            "cdp_port": 9222,
+            "chrome_argv": chrome_argv if self.engine_cache_volume else [],
+        }
+        (spec_dir / "launch.json").write_text(json.dumps(launch_spec, ensure_ascii=False), encoding="utf-8")
+
+        container_name = f"{self.container_prefix}-{prof.display_number:04d}-{spec.runtime_instance_id[-6:]}"
+        host_tcp_port: int | None = None
+        if self._use_engine_uds_api:
+            payload = self._build_engine_container_payload(prof, spec)
+            _, created = await self._docker_api(
+                "POST",
+                f"/containers/create?name={container_name}",
+                json_body=payload,
+                expected_statuses=(201,),
+            )
+            cid = str(created["Id"])
+            await self._docker_api("POST", f"/containers/{cid}/start", expected_statuses=(204, 304))
+        else:
+            if os.uname().sysname == "Darwin":
+                with socket.socket(socket.AF_INET, socket.SOCK_STREAM) as s:
+                    s.bind(("127.0.0.1", 0))
+                    host_tcp_port = int(s.getsockname()[1])
+            run_args = self.build_docker_run_args(
+                prof,
+                spec,
+                container_name=container_name,
+                spec_dir=spec_dir,
+                sock_dir=sock_dir,
+                control_tcp_host_port=host_tcp_port,
+            )
+            _, cid, _ = await self._run_docker(*run_args)
+
         sock_path = sock_dir / "guest.sock"
         handle = DockerSandboxHandle(
             profile_id=prof.profile_id,
@@ -230,7 +425,7 @@ class DockerSandboxBackend:
             reply_queue=asyncio.Queue(),
         )
         connected = False
-        for _ in range(100):
+        for _ in range(120):
             try:
                 if host_tcp_port is not None:
                     reader, writer = await asyncio.open_connection("127.0.0.1", host_tcp_port)
@@ -252,15 +447,27 @@ class DockerSandboxBackend:
             except (OSError, TimeoutError):
                 await asyncio.sleep(0.05)
         if not connected:
-            await self._run_docker("rm", "-f", container_name, check=False)
+            await self._remove_container(container_name)
             raise RuntimeError(f"guest_daemon did not become ready in container {container_name}")
-        if self.apply_nftables and handle.writer is not None:
-            try:
-                await self.refresh_egress(prof.profile_id, handle, spec.egress_rules)
-            except BaseException:
-                await self.stop(prof.profile_id, handle)
-                raise
         return handle
+
+    async def _remove_container(self, container_name: str, *, stop_timeout: int = 5) -> None:
+        if self._use_engine_uds_api:
+            with suppress(Exception):
+                await self._docker_api(
+                    "POST",
+                    f"/containers/{container_name}/stop?t={stop_timeout}",
+                    expected_statuses=(204, 304, 404),
+                )
+            with suppress(Exception):
+                await self._docker_api(
+                    "DELETE",
+                    f"/containers/{container_name}?force=true",
+                    expected_statuses=(204, 404),
+                )
+        else:
+            await self._run_docker("stop", "-t", str(stop_timeout), container_name, check=False)
+            await self._run_docker("rm", "-f", container_name, check=False)
 
     async def _send_cmd(self, handle: DockerSandboxHandle, cmd: dict[str, Any]) -> dict[str, Any] | None:
         if handle.writer is None or handle.reply_queue is None:
@@ -316,5 +523,4 @@ class DockerSandboxBackend:
                 await handle.pump_task
         if handle.writer is not None:
             handle.writer.close()
-        await self._run_docker("stop", "-t", str(int(max(1, min(15, max_wait_sec)))), handle.container_name, check=False)
-        await self._run_docker("rm", "-f", handle.container_name, check=False)
+        await self._remove_container(handle.container_name, stop_timeout=int(max(1, min(15, max_wait_sec))))

@@ -26,6 +26,7 @@ import struct
 import subprocess
 import sys
 import time
+import urllib.request
 import zlib
 from pathlib import Path
 from typing import Any
@@ -278,6 +279,7 @@ class GuestSandboxDaemon:
         control_sock: Path | None = Path("/tmp/cbrowser-guest.sock"),
         control_tcp: tuple[str, int] | None = None,
         ready_file: Path = Path("/tmp/zygote.ready"),
+        launch_spec_path: Path | None = None,
     ) -> None:
         self.display = display
         self.width = width
@@ -285,6 +287,7 @@ class GuestSandboxDaemon:
         self.control_sock = control_sock
         self.control_tcp = control_tcp
         self.ready_file = ready_file
+        self.launch_spec_path = launch_spec_path
         self.xvfb_proc: subprocess.Popen[bytes] | None = None
         self.openbox_proc: subprocess.Popen[bytes] | None = None
         self.browser_proc: subprocess.Popen[bytes] | None = None
@@ -296,6 +299,9 @@ class GuestSandboxDaemon:
         self._last_rgba: bytes | None = None
         self._last_write_bytes: int = 0
         self._stop_event = asyncio.Event()
+        self._cdp_ws: Any = None
+        self._cdp_seq: int = 1
+        self._cdp_port: int | None = None
 
     def start_display_stack(self) -> None:
         disp_num = self.display.lstrip(":")
@@ -332,7 +338,101 @@ class GuestSandboxDaemon:
         except FileNotFoundError:
             self.openbox_proc = None
         self.reader = X11FramebufferReader(self.display, self.width, self.height)
+        self._launch_browser_if_configured()
         self.ready_file.write_text(f"ready:{self.display}:{self.width}x{self.height}\n", encoding="utf-8")
+
+    def _launch_browser_if_configured(self) -> None:
+        if self.launch_spec_path is None or not self.launch_spec_path.is_file():
+            return
+        spec = json.loads(self.launch_spec_path.read_text(encoding="utf-8"))
+        nft_file = spec.get("nft_file")
+        if nft_file and Path(str(nft_file)).is_file() and spec.get("apply_nftables", False):
+            apply_nftables_ruleset(Path(str(nft_file)).read_text(encoding="utf-8"))
+
+        user_data_dir = Path(str(spec.get("user_data_dir") or "/data/profile"))
+        color_scheme = str(spec.get("color_scheme") or "light")
+        try:
+            sync_chromium_theme_preferences(user_data_dir, color_scheme)
+        except OSError:
+            pass
+
+        home_dir = Path("/tmp/cbrowser-home")
+        home_dir.mkdir(parents=True, exist_ok=True)
+        write_gtk3_upload_bookmark(home_dir)
+
+        argv = [str(a) for a in spec.get("chrome_argv") or []]
+        if not argv or not Path(argv[0]).is_file():
+            return
+
+        # Ensure deterministic loopback CDP port for structured input injection
+        cdp_port = int(spec.get("cdp_port") or 9222)
+        argv = [a for a in argv if not a.startswith("--remote-debugging-port=")]
+        argv.append(f"--remote-debugging-port={cdp_port}")
+        if "--no-sandbox" not in argv:
+            argv.append("--no-sandbox")
+        self._cdp_port = cdp_port
+
+        env = {
+            **os.environ,
+            "DISPLAY": self.display,
+            "HOME": str(home_dir),
+            "XDG_CONFIG_HOME": "/tmp/.config",
+            "XDG_CACHE_HOME": "/tmp/.cache",
+            "XDG_DATA_HOME": "/tmp/.local/share",
+        }
+        if spec.get("fontconfig_file"):
+            env["FONTCONFIG_FILE"] = str(spec["fontconfig_file"])
+
+        # Drop privileges to uid/gid 1000 (cbrowser) if daemon started as root for nftables setup
+        drop_kwargs: dict[str, Any] = {}
+        if os.geteuid() == 0:
+            try:
+                os.chown(home_dir, 1000, 1000)
+                for p in home_dir.rglob("*"):
+                    os.chown(p, 1000, 1000)
+            except OSError:
+                pass
+            drop_kwargs = {"user": 1000, "group": 1000}
+
+        self.browser_proc = subprocess.Popen(
+            argv,
+            env=env,
+            stdout=subprocess.DEVNULL,
+            stderr=subprocess.DEVNULL,
+            **drop_kwargs,
+        )
+
+    async def _dispatch_cdp_input(self, method: str, params: dict[str, Any]) -> bool:
+        if self._cdp_port is None:
+            return False
+        try:
+            import websockets
+        except ImportError:
+            return False
+
+        if self._cdp_ws is None:
+            try:
+                raw = await asyncio.to_thread(
+                    lambda: urllib.request.urlopen(f"http://127.0.0.1:{self._cdp_port}/json", timeout=1.5).read()
+                )
+                targets = json.loads(raw.decode("utf-8"))
+                page = next(
+                    (t for t in targets if t.get("type") == "page" and t.get("webSocketDebuggerUrl")),
+                    None,
+                )
+                if page is None:
+                    return False
+                self._cdp_ws = await websockets.connect(str(page["webSocketDebuggerUrl"]))
+            except Exception:  # noqa: BLE001
+                return False
+
+        try:
+            self._cdp_seq += 1
+            await self._cdp_ws.send(json.dumps({"id": self._cdp_seq, "method": method, "params": params}))
+            return True
+        except Exception:  # noqa: BLE001
+            self._cdp_ws = None
+            return False
 
     def capture_once_cbsf(self) -> bytes | None:
         if self.reader is None:
@@ -401,7 +501,8 @@ class GuestSandboxDaemon:
                         delta_x=float(cmd.get("delta_x", 0.0)),
                         delta_y=float(cmd.get("delta_y", 0.0)),
                     )
-                    resp = json.dumps({"ok": True, "cdp_method": cdp_cmd.method}).encode("utf-8")
+                    dispatched = await self._dispatch_cdp_input(cdp_cmd.method, cdp_cmd.params)
+                    resp = json.dumps({"ok": True, "cdp_method": cdp_cmd.method, "dispatched": dispatched}).encode("utf-8")
                     await write_uds_frame(writer, KIND_JSON, resp)
                 elif action == "refresh_egress":
                     rules = EgressRuleSet(
@@ -466,6 +567,7 @@ def main(argv: list[str] | None = None) -> int:
     p_zyg.add_argument("--control-sock", type=Path, default=Path("/tmp/cbrowser-guest.sock"))
     p_zyg.add_argument("--control-tcp", default=None, help="Optional host:port for cross-VM control bridge")
     p_zyg.add_argument("--ready-file", type=Path, default=Path("/tmp/zygote.ready"))
+    p_zyg.add_argument("--launch-spec", type=Path, default=None, help="Optional JSON launch spec for CloakBrowser")
 
     p_cap = sub.add_parser("capture-once", help="Capture one live X11 CBSF frame and emit JSON summary")
     p_cap.add_argument("--display", default=":99")
@@ -534,6 +636,7 @@ def main(argv: list[str] | None = None) -> int:
             control_sock=args.control_sock,
             control_tcp=tcp_pair,
             ready_file=args.ready_file,
+            launch_spec_path=args.launch_spec,
         )
         loop = asyncio.new_event_loop()
         asyncio.set_event_loop(loop)

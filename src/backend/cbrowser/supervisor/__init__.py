@@ -1,1 +1,0 @@
-# cbrowser Supervisor Package

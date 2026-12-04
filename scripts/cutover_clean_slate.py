@@ -158,13 +158,14 @@ def main(argv: list[str] | None = None) -> int:
         return 0
 
     if args.cmd == "migrate-seal":
-        from cbrowser.next_core import ProfileArtifactCatalog
+        from cbrowser.next_core import ManagedExtensionCatalog, ProfileArtifactCatalog
 
         store = AuthoritativeStateStore(args.target_data_root / "state")
         snaps = CowSnapshotStore(args.target_data_root / "storage")
         vault = SealedAssetVault(args.target_data_root / "vault")
         arts = ProfileArtifactCatalog(args.target_data_root / "artifacts")
-        use_vault = vault if (args.seal_dir / "fonts").is_dir() else None
+        exts = ManagedExtensionCatalog(args.target_data_root / "vault" / "extensions", vault)
+        use_vault = vault if ((args.seal_dir / "fonts").is_dir() or (args.seal_dir / "extensions").is_dir()) else None
         try:
             counts = migrate_sealed_legacy_to_next_core(
                 seal_dir=args.seal_dir,
@@ -176,8 +177,19 @@ def main(argv: list[str] | None = None) -> int:
                 },
                 vault=use_vault,
                 target_artifacts=arts,
+                target_extensions=exts,
             )
-            logger.info(json.dumps({"status": "migrated", "counts": counts, "vault_root": str(vault.vault_root)}))
+            logger.info(
+                json.dumps(
+                    {
+                        "status": "migrated",
+                        "counts": counts,
+                        "vault_assets": len(vault.list_sealed_assets()),
+                        "extensions": len(exts.extensions),
+                        "vault_root": str(vault.vault_root),
+                    }
+                )
+            )
         finally:
             store.close()
         return 0

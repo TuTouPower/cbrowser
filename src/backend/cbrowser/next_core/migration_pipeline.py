@@ -14,7 +14,11 @@ from dataclasses import asdict, dataclass
 from pathlib import Path
 from typing import Any
 
-from .artifacts_and_extensions import ProfileArtifactCatalog
+from .artifacts_and_extensions import (
+    ManagedExtensionAsset,
+    ManagedExtensionCatalog,
+    ProfileArtifactCatalog,
+)
 from .state_store import AuthoritativeStateStore, ProxyObservation, StoredAutomationToken
 from .storage_cow import (
     CowSnapshotStore,
@@ -154,20 +158,62 @@ def migrate_sealed_legacy_to_next_core(
     default_font_set_by_platform: dict[str, str],
     vault: SealedAssetVault | None = None,
     target_artifacts: ProfileArtifactCatalog | None = None,
+    target_extensions: ManagedExtensionCatalog | None = None,
 ) -> dict[str, int]:
     """Step 6: Deterministically import verified legacy seal into the new single-core store."""
     verify_offline_legacy_seal(seal_dir)
     extracted = import_legacy_sqlite_db(seal_dir / "cbrowser.db")
 
-    # Auto-seal any platform font directories bundled in the offline seal
+    # Auto-seal platform font directories bundled in the offline seal (supports both
+    # flat `fonts/<platform>/*.ttf` and production nested `fonts/<platform>/<hash>/...`).
     effective_fonts = dict(default_font_set_by_platform)
     sealed_fonts_root = seal_dir / "fonts"
     if vault is not None and sealed_fonts_root.is_dir():
         for plat in ("windows", "macos"):
             pdir = sealed_fonts_root / plat
-            if pdir.is_dir() and any(f.is_file() for f in pdir.rglob("*")):
+            if not pdir.is_dir():
+                continue
+            subdirs = [c for c in sorted(pdir.iterdir()) if c.is_dir() and any(f.is_file() for f in c.rglob("*"))]
+            top_files = [c for c in pdir.iterdir() if c.is_file()]
+            if subdirs and not top_files:
+                for sub in subdirs:
+                    rec = vault.import_and_seal_directory(
+                        asset_kind="font_set",
+                        source_dir=sub,
+                        platform=plat,
+                        preferred_asset_id=sub.name,
+                    )
+                    effective_fonts[plat] = rec.asset_id
+            elif any(f.is_file() for f in pdir.rglob("*")):
                 rec = vault.import_and_seal_directory(asset_kind="font_set", source_dir=pdir, platform=plat)
                 effective_fonts[plat] = rec.asset_id
+
+    # Auto-seal legacy managed extensions preserving original asset IDs
+    sealed_exts_root = seal_dir / "extensions"
+    if vault is not None and sealed_exts_root.is_dir():
+        ext_rows = {str(r["id"]): r for r in extracted.get("extension_assets", [])}
+        for ext_dir in sorted(sealed_exts_root.iterdir()):
+            if not ext_dir.is_dir() or not any(f.is_file() for f in ext_dir.rglob("*")):
+                continue
+            ext_id = ext_dir.name
+            sealed_ext = vault.import_and_seal_directory(
+                asset_kind="extension",
+                source_dir=ext_dir,
+                preferred_asset_id=ext_id,
+            )
+            if target_extensions is not None:
+                row = ext_rows.get(ext_id, {})
+                target_extensions.extensions[ext_id] = ManagedExtensionAsset(
+                    asset_id=ext_id,
+                    chromium_extension_id=str(row.get("chromium_id") or ext_id[:32]),
+                    name=str(row.get("name") or ext_id),
+                    version=str(row.get("version") or "1.0.0"),
+                    manifest_version=int(row.get("manifest_version") or 3),
+                    content_sha256=sealed_ext.content_sha256,
+                    created_at=str(row.get("created_at") or sealed_ext.sealed_at),
+                )
+        if target_extensions is not None:
+            target_extensions._save()
 
     raw_settings = extracted.get("settings", {})
     settings_patch: dict[str, object] = {}
@@ -324,13 +370,21 @@ def migrate_sealed_legacy_to_next_core(
             font_set_id=font_id,
         )
 
-        # Match profile directory via explicit user_data_dir basename first, then old_id
+        # Match profile directory:
+        # 1. Production layout: `profiles/<uuid>/profile` (when user_data_dir ends with `/profile`)
+        # 2. Explicit `user_data_dir` basename (e.g. `profiles/custom_dir_95`)
+        # 3. Direct `profiles/<uuid>`
         candidate_dirs: list[Path] = []
+        nested_prod = sealed_profiles_root / old_id / "profile"
+        if nested_prod.is_dir():
+            candidate_dirs.append(nested_prod)
         raw_udd = prof.get("user_data_dir")
         if raw_udd:
-            udd_name = Path(str(raw_udd)).name
-            if udd_name:
-                candidate_dirs.append(sealed_profiles_root / udd_name)
+            udd_path = Path(str(raw_udd))
+            if udd_path.name == "profile" and udd_path.parent.name:
+                candidate_dirs.append(sealed_profiles_root / udd_path.parent.name / "profile")
+            elif udd_path.name:
+                candidate_dirs.append(sealed_profiles_root / udd_path.name)
         candidate_dirs.append(sealed_profiles_root / old_id)
         for legacy_pdir in candidate_dirs:
             if legacy_pdir.is_dir():
@@ -345,19 +399,22 @@ def migrate_sealed_legacy_to_next_core(
             pid = str(art_row.get("profile_id") or "")
             if pid not in target_store.profiles:
                 continue
-            storage_rel = art_row.get("storage_path")
+            storage_rel = str(art_row.get("storage_path") or "")
             if not storage_rel:
                 continue
-            cand = sealed_artifacts_root / Path(str(storage_rel)).name
-            if not cand.is_file():
-                cand = sealed_artifacts_root / pid / Path(str(storage_rel)).name
-            if cand.is_file():
+            cand_paths: list[Path] = []
+            if "/artifacts/" in storage_rel:
+                cand_paths.append(sealed_artifacts_root / storage_rel.split("/artifacts/", 1)[1].lstrip("/"))
+            cand_paths.append(sealed_artifacts_root / Path(storage_rel).name)
+            cand_paths.append(sealed_artifacts_root / pid / Path(storage_rel).name)
+            matched = next((c for c in cand_paths if c.is_file()), None)
+            if matched is not None:
                 direction = "download" if str(art_row.get("kind")) == "download" else "upload"
                 target_artifacts.store_artifact(
                     profile_id=pid,
                     direction=direction,
-                    filename=str(art_row.get("name") or cand.name),
-                    content=cand.read_bytes(),
+                    filename=str(art_row.get("name") or matched.name),
+                    content=matched.read_bytes(),
                 )
 
     target_store.write_checkpoint()

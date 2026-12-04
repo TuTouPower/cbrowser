@@ -103,7 +103,7 @@ class ZygoteSandboxCoordinator:
         self.store = store
         self.snapshots = snapshots
         self.vault = vault
-        self._dns_resolver = dns_resolver or (lambda host: (host,))
+        self._dns_resolver = dns_resolver or self._default_dns_resolver
         self._quiescence_poll_sec = quiescence_poll_sec
         self._max_graceful_stop_sec = max_graceful_stop_sec
         self.backend = backend
@@ -154,6 +154,23 @@ class ZygoteSandboxCoordinator:
         if self.backend is not None and profile_id in self.active_handles:
             return await self.backend.capture_preview(profile_id, self.active_handles[profile_id])
         return None
+
+    @staticmethod
+    def _default_dns_resolver(host: str) -> tuple[str, ...]:
+        import ipaddress
+        import socket
+
+        try:
+            ipaddress.ip_address(host)
+            return (host,)
+        except ValueError:
+            pass
+        try:
+            infos = socket.getaddrinfo(host, None, type=socket.SOCK_STREAM)
+            ips = tuple(dict.fromkeys(str(info[4][0]) for info in infos))
+            return ips or (host,)
+        except OSError:
+            return (host,)
 
     def active_bridge_count(self) -> int:
         """Constant O(1) single managed bridge regardless of active sandbox count (#16)."""

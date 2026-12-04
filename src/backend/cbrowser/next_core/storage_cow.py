@@ -306,6 +306,7 @@ class SealedAssetVault:
         asset_kind: str,
         source_dir: Path,
         platform: str | None = None,
+        preferred_asset_id: str | None = None,
     ) -> SealedAssetRecord:
         if asset_kind not in {"font_set", "extension"}:
             raise ValueError(f"unsupported asset_kind: {asset_kind!r}")
@@ -328,7 +329,7 @@ class SealedAssetVault:
             overall.update(f"{rel}:{file_hash.hexdigest()}\n".encode("utf-8"))
 
         content_sha256 = overall.hexdigest()
-        asset_id = f"{asset_kind[:3]}_{content_sha256[:16]}"
+        asset_id = preferred_asset_id or f"{asset_kind[:3]}_{content_sha256[:16]}"
         key = (asset_kind, asset_id)
         dest = self.vault_root / asset_kind / asset_id
         if key in self._records and dest.is_dir():
