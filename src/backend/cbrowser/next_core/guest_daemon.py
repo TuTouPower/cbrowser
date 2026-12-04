@@ -74,6 +74,25 @@ def encode_rgba_to_png(rgba: bytes, width: int, height: int) -> bytes:
     return b"\x89PNG\r\n\x1a\n" + _chunk(b"IHDR", ihdr) + _chunk(b"IDAT", idat) + _chunk(b"IEND", b"")
 
 
+_CHROMIUM_SINGLETON_FILES = ("SingletonLock", "SingletonCookie", "SingletonSocket")
+
+
+def cleanup_stale_chromium_singleton_locks(user_data_dir: Path) -> list[str]:
+    """Remove stale Chromium ProcessSingleton symlinks left by previous container hostnames."""
+    removed: list[str] = []
+    if not user_data_dir.is_dir():
+        return removed
+    for name in _CHROMIUM_SINGLETON_FILES:
+        target = user_data_dir / name
+        if target.is_symlink() or target.exists():
+            try:
+                target.unlink()
+                removed.append(name)
+            except OSError:
+                pass
+    return removed
+
+
 def write_gtk3_upload_bookmark(
     home_dir: Path,
     upload_dir: Path = Path("/exchange/uploads"),
@@ -652,6 +671,7 @@ class GuestSandboxDaemon:
         self.start_audio_stack(mute_audio=bool(spec.get("mute_audio", False)))
 
         user_data_dir = Path(str(spec.get("user_data_dir") or "/data/profile"))
+        cleanup_stale_chromium_singleton_locks(user_data_dir)
         color_scheme = str(spec.get("color_scheme") or "light")
         try:
             sync_chromium_theme_preferences(
@@ -694,17 +714,23 @@ class GuestSandboxDaemon:
 
         drop_kwargs: dict[str, Any] = {}
         if os.geteuid() == 0:
-            try:
-                dl_exchange = Path("/exchange/downloads")
-                if dl_exchange.is_dir():
+            dl_exchange = Path("/exchange/downloads")
+            if dl_exchange.is_dir():
+                try:
                     os.chown(dl_exchange, 1000, 1000)
-                for p in (home_dir, user_data_dir):
-                    if p.exists():
-                        os.chown(p, 1000, 1000)
-                        for sub in p.rglob("*"):
-                            os.chown(sub, 1000, 1000)
-            except OSError:
-                pass
+                except OSError:
+                    pass
+            for p in (home_dir, user_data_dir):
+                if p.exists():
+                    try:
+                        os.lchown(p, 1000, 1000)
+                    except OSError:
+                        pass
+                    for sub in p.rglob("*"):
+                        try:
+                            os.lchown(sub, 1000, 1000)
+                        except OSError:
+                            pass
             drop_kwargs = {"user": 1000, "group": 1000}
 
         self.browser_proc = subprocess.Popen(
@@ -980,7 +1006,7 @@ class GuestSandboxDaemon:
                 if proc is not None and proc.poll() is None:
                     proc.terminate()
                     try:
-                        proc.wait(timeout=3)
+                        proc.wait(timeout=8 if proc is self.browser_proc else 3)
                     except subprocess.TimeoutExpired:
                         proc.kill()
 

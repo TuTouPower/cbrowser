@@ -423,3 +423,20 @@ class P195SurfaceFullscreenAndInputTest(unittest.TestCase):
                 srv_task.cancel()
 
         asyncio.run(_run())
+
+    def test_cleanup_stale_chromium_singleton_locks_removes_broken_symlinks(self) -> None:
+        from cbrowser.next_core.guest_daemon import cleanup_stale_chromium_singleton_locks
+
+        udir = self.root / "profile_with_stale_locks"
+        udir.mkdir()
+        (udir / "Local State").write_text("{}", encoding="utf-8")
+        (udir / "SingletonLock").symlink_to("deadcontainer123-42")
+        (udir / "SingletonCookie").symlink_to("1234567890")
+        (udir / "SingletonSocket").symlink_to("/tmp/nonexistent/SingletonSocket")
+
+        removed = cleanup_stale_chromium_singleton_locks(udir)
+        self.assertEqual(set(removed), {"SingletonLock", "SingletonCookie", "SingletonSocket"})
+        self.assertFalse((udir / "SingletonLock").is_symlink())
+        self.assertFalse((udir / "SingletonCookie").is_symlink())
+        self.assertFalse((udir / "SingletonSocket").is_symlink())
+        self.assertTrue((udir / "Local State").is_file())
