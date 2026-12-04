@@ -2,21 +2,28 @@
 
 本文件只维护当前有效上下文，历史由 Git 保存。
 
-## 2026-11-19T02:15:00+08:00 本地线收尾验证与远端合入
+## 2026-12-04T20:40:00+08:00 单核架构收口、门禁对齐与双镜像真机验收完成
 
-- 当前焦点：cbrowser 本地真实链路验证与远端 `origin/main` 合入收尾全部完成（`t075`、`t083`、`t081`、`t082` 等已合入 `main` 并推送；`p127`、`p129`、`p130`、`p131`、`p132`、`p133`、`p134`、`p135`、`p136`、`p137` 共 10 条条目全部闭环，当前 `todo` 待办清零，8 条 `parked` 条目保持原位）。
+- 当前焦点：cbrowser 单核双镜像架构（`cbrowser-core` + `cbrowser-zygote`）全套收口、门禁对齐与隔离真机 CloakBrowser 146 四项端到端验收全部完成；`p192`、`p193`、`p194`、`p195` 已全部闭环，当前 `todo` 待办清零，10 条 `parked` 条目（`p031 / p038 / p039 / p040 / p041 / p043 / p045 / p053 / p143 / p175`）保持原位。
 - branch：`main`。
-- head_commit：`8181b1737d169034776af362bed645e879d77d4c`（本交接文档记录该已完成全量门禁与本地闭环推送的主干提交，随后以独立 `docs(handoff)` 提交推送至 `origin/main`）。
+- head_commit：`1c18bd8d746d69ef749b3084e0a9515f581945e3`（本交接文档记录该已完成全量门禁与双镜像真机验收的主干提交，随后以独立 `docs(handoff)` 提交推送至 `origin/main`）。
 - 已完成：
-    - 集成测试失败定性：`tests/integration/test_font_sets_api.py` 在 `-n 4` 并行下的 `sqlite3.OperationalError: database is locked` 经隔离复跑（`-n 0` 全套及 10 轮目标用例全过，`-n 4` 5 轮复跑第 3 轮复现）确认属既有 `t081` 缺陷，非本批回归；根因为 `src/backend/cbrowser/adapters/database/font_repository.py` 中 `apply_audit_verdict` 缺少 `write_transaction(session)`（`BEGIN IMMEDIATE`），与并发写事务冲突触发 SQLite WAL `SQLITE_BUSY_SNAPSHOT`。按指令保留现场如实记录。
-    - 按关注点提交、合入与修复：`7e919fd`（p130/p136 删除批次成员关系分离与并发竞态修复，迁移 `0012`）；`54fa1ec`（命名卷属主初始化、gate subpath 校验、正常退出竞态修复与 `docs/findings/d052_policy_agent_net_admin_and_pause_isolation.md` / ADR 039）；`ad4ff6b`（p127/p129/p131/p132/p133 闭环）；`9af0098`（合入 `origin/main` 的 t075/t083/ebeb744 并将 `0012` 接续至 t075 `d75a0013f001` 之后，补齐 macOS `/data` 只读测试兼容）；`2092a35`（修复 `scripts/steady_state_probe.py` 去掉 `-q` 以兼容 `--format "{{json .}}"`、纳入 Compose 服务容器、并将 `with_rchar` 的 `cat /proc/1/io` 纳入 `measurement_exec_ids`）；`8181b17`（闭环 p134/p135/p137 并回填 `docs/spikes/s026_gpu_platform_capability/report.md`）。
-    - 隔离真实栈补验：p127（6/6）、p129（5/5）、p131（4/4，143 份 Windows 字体 / 600.17 s 零字体正文读取）、p132（4/4，d052 实证）、p133（7/7，8 Policy Agent 600 s 稳态 + 4 类故障）于合入前正式栈通过；合入并重新部署后，p137（7/7，AC-009 双平台字体隔离/CJK 开关/GPU 矩阵/`color_scheme` 独立性/迁移阻断与回滚）、p134（600 s 稳态：`policy_helper_churn_events=0`、`policy_agent_churn_events=0`、`stack_execs=0`、`font_audit_logs=[]`、Browser/Stream 状态与下载完整）、p135（8/8，API/Gateway/Supervisor 重启、丢通知 `1.54 s` 兜底收敛、双栈漂移 `30.59 s` fail-closed、单 Profile 阻断隔离）全部通过。
-    - 全量门禁：合入提交 `9af0098` 及 `8181b17` 均通过 `scripts/run_gates.sh` 9/9 套件（最近完整门禁 `run_id=4ca4631558de45a5a8f972baa141ac1e`：`protocol_drift_check`、`requirements_check`、`contract` 388 passed / 1 skipped、`unit` 2372+84 passed / 13 skipped 共 2469 cases、`integration` 206+4 passed / 18 skipped 共 228 cases、`design_lint`、`design_check`、`frontend_test` 85 files / 693 passed、`frontend_build` 全部 `exit 0`；`real_engine` 默认不跑，由上述独立真实 Docker + Chrome 链路替代覆盖）。
-- 部署上下文：主机主部署（小写数据根 `data/instance`）当前运行 `release 20261119011954-9af0098`，DB 迁移版本为 `d7e3a91f4c62`，核心 4 服务（api / gateway / supervisor / caddy）均处于 `running`，Supervisor readiness 与 API health 均正常；已采纳 Windows（143 文件）与 macOS（371 文件）两套 `verified` 字体集；受保护 Profile `#22/#23/#24/#26` 全程保持 `stopped` 及配置/绑定/proxy 完整不变。后续仅修改了宿主机探针脚本 `scripts/steady_state_probe.py`、单元测试及文档，未进运行中容器镜像。
-- 未完成：`src/backend/cbrowser/adapters/database/font_repository.py` 中 `apply_audit_verdict` 缺失 `write_transaction(session)` 的 `t081` 既有并发锁升级隐患（需单立缺陷修复 task 处理，避免与其余写入并发时偶发 `SQLITE_BUSY_SNAPSHOT`）；如后续调整容器内运行代码，需重新发布并按需触发 `CBROWSER_REQUIRE_REAL_ENGINE=1`。
+    - `p192` 真浏览器 UI E2E 闭环（`346b945`、`0ca89fe`）：修复 `SingleCoreApiClient` `globalThis.fetch` 绑定与 `DiagnosticsOverlay` 连接后再展开时 `framesDecoded=0` 的水合缺陷（`src/frontend/src/features/browser-session/diagnostics_source.ts`、`session_pane.tsx` 及单测回归），补齐并跑通真实 Chromium UI 登录 / Canvas 输入 / 诊断 / 音频静音 / 文件下载页 E2E（`tests/e2e/test_p192_real_browser_ui_e2e.py`），并闭环 `p192`。
+    - 旧多守护进程测试清理与单核门禁对齐（`884f227`）：移除 `1508ba8` 单核切换后失效的 334 份旧测试（`tests/unit/` 留 72 份、`tests/integration/` 留 1 份并补足下载自动同步与 Profile 解析契约测试、`tests/e2e/` 留 4 份），消除 `DEFAULT_HTTPS_PORT` 硬编码与裸 `pytest.skip`，为 `test_clean_slate_container_e2e.py` 补齐 `serial` 与 `e2e_images` 标记；同步对齐 `scripts/run_gates.sh`、`scripts/generate_requirements.sh`、`scripts/check_gate_count.py` 与门禁契约测试至单核架构。
+    - 双镜像真机验收根因修复（`1c18bd8`）：
+        - `asgi_app.py` / `control_server.py` 改为按需懒加载 `DEFAULT_HTTPS_PORT`，并从 `config/docker/single_core/Dockerfile.zygote` 移除多余的 `network_config.py` 拷贝，修复 Zygote 最小镜像启动时 `ModuleNotFoundError: cbrowser.shared`。
+        - `guest_daemon.py` 将 `ime_preedit` 与 `text_commit` 优先经 CDP `Input.imeSetComposition` / `Input.insertText` 注入（修正 Chromium 146 Ozone/X11 XKB 将 `XChangeKeyboardMapping` 临时 keycode 映射为 `\x00` 导致中文 IME 与粘贴乱码的问题），并增强 `_dispatch_cdp_input` 响应 `id` 匹配；`NativeSurfaceCanvas.tsx` 增加隐藏可聚焦 IME `<textarea>`、`Process` 键过滤与 `handlePointerDown` `preventDefault()` 以保证真实浏览器 OS 中文输入法激活。
+        - `linux_sandbox_driver.py` 移除 `--window-position` / `--window-size`（仅保留 `--start-maximized` + `Preferences` `window_placement`），消除 Chromium 146 将 `window.open(..., 'popup,width=420,height=320')` 强行撑满为 `1438x898` 且主窗口少 1px（`1439x899`）的问题。
+    - 全量门禁与容器 E2E 验证：
+        - `bash scripts/run_gates.sh` 9/9 套件全绿退出 `0`：`protocol_drift_check`、`requirements_check`（`api`/`browser`/`gate` 3/3）、`contract`（393 passed / 1 skipped，394 cases >= 389）、`unit`（610 passed = 609 并行 + 1 串行 >= 600）、`integration`（3 passed >= 3）、`design_lint`（0 error / 0 warning，126 source + 7 public clean）、`design_check`（up to date）、`frontend_test`（100 files / 814 passed >= 800）、`frontend_build`（`verify:selkies --check-freshness` 通过）。
+        - 官方 `tests/e2e`（`CBROWSER_RUN_E2E=1 CBROWSER_E2E_REQUIRED=1`，传入不可变 `sha256` 镜像 ID）：11/11 passed（7.89 s）。
+        - 隔离双镜像真机 CloakBrowser 146 四项端到端验收全过：① `1440x900` 全屏无黑边（`Xvfb=1440x900`、`outer=1440x900`、`canvas=1440x900`、右下角像素 `[15, 118, 110, 255]`）且 `p175` 弹窗保持 `420x354`；② 点击、滚轮（`scrollTop=400`）、`Ctrl+A`/`Backspace`、ASCII 与中文 IME（`ok中文测试`）；③ `PulseAudio cbrowser_sink` → `CBAU` 实时音频流（诊断 `音频正常`，`已解码帧数=34`，`丢包数=0`）与双标签页独立静音；④ 真实 Chromium 下载 `live_container_receipt.pdf` 落盘 `/exchange/downloads` 并自动同步至 `/profiles/{id}/files` UI，全程零 `pageerror`。
+- 部署上下文：
+    - 本机已构建并验证最新双镜像：`cbrowser-core:clean-slate`（`sha256:4ddf2fe141a01c1b7b351527ee812b34f650e8aefc08ba51d18eb3e2f5e1c3d7`）与 `cbrowser-zygote:clean-slate`（`sha256:f8cbc247dc429187f4e153b89c4e3df3782a2764a1f5baeb33f40bfbcbc2e49c`）；重建前旧镜像已打回退保护标签 `cbrowser-core:pre-p192-backup`（`4c11d53ed087`）与 `cbrowser-zygote:pre-p192-backup`（`88922e548644`）。
+    - 宿主机当前运行中的生产容器 `cbrowser-core` 与受保护 Profile 容器 `cbrowser-cs-0094-7e4362`、`cbrowser-cs-0095-f699ea` 及对应 `cbrowser-cs-*` 命名卷全程未受干扰，仍在旧镜像上正常运行；待方便停机窗口时可执行 `docker compose -f compose.clean_slate.yaml up -d --force-recreate` 切换 `cbrowser-core` 并按需重启目标 Profile 容器以应用新镜像。
+- 未完成：无阻塞项；如后续需将新镜像切入宿主机生产容器，按上述部署上下文平滑重建即可。
 - 陷阱：
-    - 主库已在合入部署演练中校验从 `d83a2c12b083` 阻断门禁、修复升级至 `d7e3a91f4c62` 与回滚恢复链路，勿在未核对 `alembic_version` 的情况下手工改表。
-    - OrbStack 在宿主同时运行多栈与多套双网桥 Profile 容器时，`vmgr.log` 于 P4 快速停启重配置窗口出现过归属于 `cb134-net-*` / `cb134-browser-net-*` 的 `failed to add network (error="too many interfaces")`（该次 P4 仍于 10.71 s 正常启动与就绪）；排查宿主机日志须按当前容器/网络 ID 严格过滤归属。
-    - `tests/integration/test_font_sets_api.py` 在 `-n 4` 高并发下受上述 `t081` WAL 写锁竞态影响可能偶发失败，`-n 0` 串行执行可稳定通过。
-    - 模板 sync 事务维持 `applied` 状态，8 条 `parked` pending（p031 / p038 / p039 / p040 / p041 / p043 / p045 / p053）继续保持原位。
-- 下一步：如需消除 `test_font_sets_api.py` 在 `-n 4` 下的偶发锁竞争，可另开 task 为 `apply_audit_verdict` 补齐 `write_transaction(session)` 并增加并发回归测试；日常开发继续依据 `docs/blueprint/` 与门禁规范推进。
+    - `cbrowser-zygote:clean-slate` 仅包含 `src/backend/cbrowser/next_core` 与 `__init__.py`（不含 `cbrowser.shared`），`next_core` 模块顶层不得新增对 `cbrowser.network_config` 或 `cbrowser.shared` 的急切导入。
+    - Chromium 146 传入 `--window-size` / `--window-position` 会强制覆盖 `window.open` 弹窗尺寸并使主窗口少 1px，切勿在 `build_cloakbrowser_launch_argv` 中重新引入该参数。
+    - `CBROWSER_E2E_REQUIRED=1` 模式校验 `CBROWSER_CORE_IMAGE` / `CBROWSER_ZYGOTE_IMAGE` 必须为不可变 `sha256:...` 镜像 ID（可用 `docker image inspect <tag> --format '{{.Id}}'` 获取）。
+- 下一步：在合适窗口将宿主机运行中的 `cbrowser-core` 与 `#94/#95` 容器平滑切至已验证的新 `clean-slate` 镜像；后续新需求继续按 `docs/blueprint/` 与单核门禁规范推进。
