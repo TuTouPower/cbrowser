@@ -31,11 +31,11 @@
 
 <!-- /规范 -->
 
-- [ ] AC-001：持久化登录与跨重启保持——使用正确管理员密码调用 `POST /api/v1/auth/login` 后，响应下发 `cbrowser_session`（`Path=/; HttpOnly; SameSite=Strict; Max-Age=2592000`，HTTPS 入口另带 `Secure`）与 `cbrowser_csrf`（`Path=/; SameSite=Strict; Max-Age=2592000`，HTTPS 入口另带 `Secure`）；关闭服务端并以同一数据目录启动新实例后，携带原 `cbrowser_session`（以及写请求对应的原 `csrf_token` 与允许 `Origin`）访问 `GET /api/v1/auth/me`、受保护 HTTP 读接口、受保护 HTTP 写接口、SSE `/api/v1/events` 与 WebSocket `/stream/` 均持续成功，无需重新输入密码；错误密码仍返回 401，缺少或错误 CSRF / 非允许 `Origin` 的写请求仍返回 403。
-- [ ] AC-002：登出永久撤销与多会话隔离——已登录会话调用 `POST /api/v1/auth/logout` 后，响应下发 `Max-Age=0` 清除 `cbrowser_session` 与 `cbrowser_csrf`；该会话令牌立即失效，且在服务端重启后携带该原 `cbrowser_session` 访问全部受保护入口（HTTP 读/写、SSE、WebSocket）仍持续返回未授权拒绝，不会复活；同时不影响其他独立登录且未登出会话的持续有效。
-- [ ] AC-003：30 天默认有效期、可配置校验与到期自动清理——默认会话有效期为 30 天（`2592000` 秒）；支持通过服务启动参数或环境变量覆盖会话有效期秒数，下发 Cookie 的 `Max-Age` 与服务端到期判定与该配置严格一致；传入非法有效期（非整数或 `<= 0`）在启动阶段立即失败拒绝；会话到达或超过到期时间后，全部受保护入口（HTTP 读/写、SSE、WebSocket）均拒绝访问，且过期记录从持久化存储中自动清理。
-- [ ] AC-004：凭据安全、升级兼容与恢复点隔离——持久化数据目录中任何文件均不包含明文 `session_token`（仅持久化单向摘要），会话持久化文件权限为仅属主可读写；登录、登出与过期清理操作均不向 SSE 事件流推送包含 `session_token`、其摘要或 `csrf_token` 的任何消息；创建或回滚业务恢复点既不中断当前有效管理员会话，也不复活历史上已登出或过期的会话；面对不含会话文件的全新或既有旧版数据目录均可无损正常启动。
-- [ ] [deploy] AC-005：真实容器重建部署保持登录态——在真实 `cbrowser-core` 容器部署环境中完成登录后，停止并销毁原 `cbrowser-core` 容器、以同一持久化数据卷启动新 `cbrowser-core` 容器，携带原 `cbrowser_session` 与 `cbrowser_csrf` Cookie 访问受保护接口（含写操作与界面入口）持续保持已登录状态，无需重新输入密码；执行登出并再次重建容器后原 Cookie 持续被拒绝。
+- [x] AC-001：持久化登录与跨重启保持——使用正确管理员密码调用 `POST /api/v1/auth/login` 后，响应下发 `cbrowser_session`（`Path=/; HttpOnly; SameSite=Strict; Max-Age=2592000`，HTTPS 入口另带 `Secure`）与 `cbrowser_csrf`（`Path=/; SameSite=Strict; Max-Age=2592000`，HTTPS 入口另带 `Secure`）；关闭服务端并以同一数据目录启动新实例后，携带原 `cbrowser_session`（以及写请求对应的原 `csrf_token` 与允许 `Origin`）访问 `GET /api/v1/auth/me`、受保护 HTTP 读接口、受保护 HTTP 写接口、SSE `/api/v1/events` 与 WebSocket `/stream/` 均持续成功，无需重新输入密码；错误密码仍返回 401，缺少或错误 CSRF / 非允许 `Origin` 的写请求仍返回 403。
+- [x] AC-002：登出永久撤销与多会话隔离——已登录会话调用 `POST /api/v1/auth/logout` 后，响应下发 `Max-Age=0` 清除 `cbrowser_session` 与 `cbrowser_csrf`；该会话令牌立即失效，且在服务端重启后携带该原 `cbrowser_session` 访问全部受保护入口（HTTP 读/写、SSE、WebSocket）仍持续返回未授权拒绝，不会复活；同时不影响其他独立登录且未登出会话的持续有效。
+- [x] AC-003：30 天默认有效期、可配置校验与到期自动清理——默认会话有效期为 30 天（`2592000` 秒）；支持通过服务启动参数或环境变量覆盖会话有效期秒数，下发 Cookie 的 `Max-Age` 与服务端到期判定与该配置严格一致；传入非法有效期（非整数或 `<= 0`）在启动阶段立即失败拒绝；会话到达或超过到期时间后，全部受保护入口（HTTP 读/写、SSE、WebSocket）均拒绝访问，且过期记录从持久化存储中自动清理。
+- [x] AC-004：凭据安全、升级兼容与恢复点隔离——持久化数据目录中任何文件均不包含明文 `session_token`（仅持久化单向摘要），会话持久化文件权限为仅属主可读写；登录、登出与过期清理操作均不向 SSE 事件流推送包含 `session_token`、其摘要或 `csrf_token` 的任何消息；创建或回滚业务恢复点既不中断当前有效管理员会话，也不复活历史上已登出或过期的会话；面对不含会话文件的全新或既有旧版数据目录均可无损正常启动。
+- [x] [deploy] AC-005：真实容器重建部署保持登录态——在真实 `cbrowser-core` 容器部署环境中完成登录后，停止并销毁原 `cbrowser-core` 容器、以同一持久化数据卷启动新 `cbrowser-core` 容器，携带原 `cbrowser_session` 与 `cbrowser_csrf` Cookie 访问受保护接口（含写操作与界面入口）持续保持已登录状态，无需重新输入密码；执行登出并再次重建容器后原 Cookie 持续被拒绝。
 
 ### 可测试性声明
 

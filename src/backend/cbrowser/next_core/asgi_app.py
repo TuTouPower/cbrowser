@@ -13,6 +13,7 @@ import json
 import mimetypes
 import os
 import time
+from collections.abc import Callable
 from contextlib import suppress
 from dataclasses import asdict
 from pathlib import Path
@@ -91,6 +92,8 @@ def create_asgi_app(
     supervisor_tick_sec: float = 5.0,
     container_mode: bool | None = None,
     hub_phrase: str | None = None,
+    session_ttl_seconds: int | str | None = None,
+    session_clock: Callable[[], float] | None = None,
 ) -> Any:
     """Construct the unified single-core ASGI 3.0 application."""
     root = data_root or Path(os.environ.get("CBROWSER_DATA_ROOT", "/data"))
@@ -141,6 +144,9 @@ def create_asgi_app(
         transport_fetch=transport_fetch,
         geo_resolve=geo_resolve,
         automation=automation,
+        session_store_path=root / "auth" / "admin_sessions.json",
+        session_ttl_seconds=session_ttl_seconds,
+        session_clock=session_clock,
     )
 
     def _get_surface(profile_id: str) -> SurfaceSessionController:
@@ -339,7 +345,7 @@ def create_asgi_app(
 
             # Binary CBSF surface stream WebSocket
             sess = _extract_cookie(headers, "cbrowser_session")
-            if not sess or sess not in hub._sessions or not ws_origin or ws_origin not in allowed_origins or not path.startswith("/stream/"):
+            if hub.verify_session(sess) is None or not ws_origin or ws_origin not in allowed_origins or not path.startswith("/stream/"):
                 await send({"type": "websocket.close", "code": 4401})
                 return
             parts = path.strip("/").split("/")
@@ -511,7 +517,7 @@ def create_asgi_app(
 
         # --- Live Streaming SSE (/api/v1/events) ---
         if path == "/api/v1/events" and method == "GET":
-            if not sess or sess not in hub._sessions:
+            if hub.verify_session(sess) is None:
                 await _send_json(send, 401, format_error_response("unauthorized", "请先登录"))
                 return
 
@@ -599,7 +605,7 @@ def create_asgi_app(
             and parts[4] == "preview"
             and method == "GET"
         ):
-            if not sess or sess not in hub._sessions:
+            if hub.verify_session(sess) is None:
                 await _send_json(send, 401, format_error_response("unauthorized", "请先登录"))
                 return
             pid = parts[3]
@@ -633,7 +639,7 @@ def create_asgi_app(
             and parts[4] == "artifacts"
             and method == "GET"
         ):
-            if not sess or sess not in hub._sessions:
+            if hub.verify_session(sess) is None:
                 await _send_json(send, 401, format_error_response("unauthorized", "请先登录"))
                 return
             pid, aid = parts[3], parts[5]
@@ -688,7 +694,7 @@ def create_asgi_app(
 
         # --- Extensions & Artifacts Routes backed by local catalogs ---
         if path == "/api/v1/extensions" and method == "GET":
-            if not sess or sess not in hub._sessions:
+            if hub.verify_session(sess) is None:
                 status, payload = 401, format_error_response("unauthorized", "请先登录")
             else:
                 status, payload = 200, {
@@ -706,7 +712,7 @@ def create_asgi_app(
                 except ValueError as exc:
                     status, payload = 422, format_error_response("validation_error", str(exc))
         elif len(parts) == 5 and parts[:3] == ["api", "v1", "extensions"] and parts[4] == "used-by" and method == "GET":
-            if not sess or sess not in hub._sessions:
+            if hub.verify_session(sess) is None:
                 status, payload = 401, format_error_response("unauthorized", "请先登录")
             else:
                 eid = parts[3]
@@ -744,7 +750,7 @@ def create_asgi_app(
                 except RuntimeError as exc:
                     status, payload = 409, format_error_response("extension_in_use", str(exc))
         elif len(parts) == 5 and parts[:3] == ["api", "v1", "profiles"] and parts[4] == "artifacts" and method == "GET":
-            if not sess or sess not in hub._sessions:
+            if hub.verify_session(sess) is None:
                 status, payload = 401, format_error_response("unauthorized", "请先登录")
             else:
                 pid = parts[3]
@@ -802,16 +808,17 @@ def create_asgi_app(
         if path == "/api/v1/auth/login" and status == 200:
             s_tok = payload["session_token"]
             c_tok = payload["csrf_token"]
+            ttl_s = hub.session_ttl_seconds
             extra_headers.append(
                 (
                     b"set-cookie",
-                    f"cbrowser_session={s_tok}; Path=/; HttpOnly{secure_attr}; SameSite=Strict".encode("latin1"),
+                    f"cbrowser_session={s_tok}; Path=/; Max-Age={ttl_s}; HttpOnly{secure_attr}; SameSite=Strict".encode("latin1"),
                 )
             )
             extra_headers.append(
                 (
                     b"set-cookie",
-                    f"cbrowser_csrf={c_tok}; Path=/{secure_attr}; SameSite=Strict".encode("latin1"),
+                    f"cbrowser_csrf={c_tok}; Path=/; Max-Age={ttl_s}{secure_attr}; SameSite=Strict".encode("latin1"),
                 )
             )
             payload = {"authenticated": True, "csrf_token": c_tok}

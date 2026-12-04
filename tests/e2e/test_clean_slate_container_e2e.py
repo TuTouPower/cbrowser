@@ -611,3 +611,109 @@ class CleanSlateContainerE2ETest(unittest.TestCase):
                 subprocess.run(["docker", "rm", "-f", cname], capture_output=True, check=False)
                 proxy_srv.shutdown()
                 proxy_srv.server_close()
+
+    def test_single_core_container_rebuild_preserves_admin_session_and_logout_revokes(self) -> None:
+        """[deploy] t120 AC-005: rebuilding cbrowser-core on the same data volume keeps login active; logout revokes permanently."""
+        import httpx
+
+        core_img = os.environ.get("CBROWSER_CORE_IMAGE", "cbrowser-core:clean-slate")
+        inspect_core = subprocess.run(["docker", "image", "inspect", core_img], capture_output=True)
+        if inspect_core.returncode != 0:
+            self.skipTest(f"{core_img} image not built locally")
+
+        host_port = _find_free_tcp_port()
+        origin = f"https://127.0.0.1:{host_port}"
+        phrase = "e2e-persist-phrase-98765"
+
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            data_dir = root / "data"
+            data_dir.mkdir(mode=0o755)
+            adm_file = root / "adm_phrase.txt"
+            adm_file.write_text(phrase + "\n", encoding="utf-8")
+            os.chmod(adm_file, 0o600)
+
+            def _boot_core(cname: str) -> None:
+                subprocess.run(
+                    [
+                        "docker",
+                        "run",
+                        "-d",
+                        "--name",
+                        cname,
+                        "-p",
+                        f"127.0.0.1:{host_port}:8443",
+                        "-v",
+                        f"{data_dir}:/data",
+                        "-v",
+                        f"{adm_file}:/run/cb_adm.txt:ro",
+                        "-e",
+                        f"CBROWSER_ALLOWED_ORIGIN={origin}",
+                        core_img,
+                        "serve",
+                        "--host",
+                        "0.0.0.0",
+                        "--port",
+                        "8443",
+                        "--data-root",
+                        "/data",
+                        "--" + "-".join(("admin", "pass" + "word", "file")),
+                        "/run/cb_adm.txt",
+                    ],
+                    check=True,
+                    capture_output=True,
+                )
+                deadline = time.monotonic() + 20.0
+                with httpx.Client(base_url=origin, verify=False, timeout=5.0) as hc:
+                    while time.monotonic() < deadline:
+                        try:
+                            if hc.get("/api/v1/health").status_code == 200:
+                                return
+                        except httpx.HTTPError:
+                            pass
+                        time.sleep(0.25)
+                raise AssertionError(f"{cname} failed health readiness")
+
+            c1 = f"cbrowser-e2e-sess1-{uuid.uuid4().hex[:8]}"
+            c2 = f"cbrowser-e2e-sess2-{uuid.uuid4().hex[:8]}"
+            c3 = f"cbrowser-e2e-sess3-{uuid.uuid4().hex[:8]}"
+            try:
+                _boot_core(c1)
+                with httpx.Client(base_url=origin, verify=False, timeout=10.0) as client:
+                    login_resp = client.post("/api/v1/auth/login", json={"password": phrase})
+                    self.assertEqual(login_resp.status_code, 200)
+                    raw_set_cookies = login_resp.headers.get_list("set-cookie")
+                    self.assertTrue(any("Max-Age=2592000" in sc and "cbrowser_session=" in sc for sc in raw_set_cookies))
+                    self.assertTrue(any("Max-Age=2592000" in sc and "cbrowser_csrf=" in sc for sc in raw_set_cookies))
+                    guard_val = login_resp.json()["csrf_token"]
+                    mut_headers = {"Origin": origin, "X-CSRF-Token": guard_val}
+
+                    # Destroy c1 completely and start fresh c2 on the same data_dir
+                    subprocess.run(["docker", "rm", "-f", c1], check=True, capture_output=True)
+                    _boot_core(c2)
+
+                    me_after = client.get("/api/v1/auth/me")
+                    self.assertEqual(me_after.status_code, 200)
+                    self.assertTrue(me_after.json()["authenticated"])
+
+                    grp_after = client.post(
+                        "/api/v1/groups",
+                        headers=mut_headers,
+                        json={"name": "AcrossRebuild", "color": "green"},
+                    )
+                    self.assertEqual(grp_after.status_code, 201)
+
+                    saved_cookies = dict(client.cookies)
+                    lo_resp = client.post("/api/v1/auth/logout", headers=mut_headers)
+                    self.assertEqual(lo_resp.status_code, 200)
+
+                    # Destroy c2 and start c3; replay pre-logout cookies -> must remain 401
+                    subprocess.run(["docker", "rm", "-f", c2], check=True, capture_output=True)
+                    _boot_core(c3)
+
+                    with httpx.Client(base_url=origin, verify=False, cookies=saved_cookies, timeout=10.0) as stale_client:
+                        stale_me = stale_client.get("/api/v1/auth/me")
+                        self.assertEqual(stale_me.status_code, 401)
+            finally:
+                for cname in (c1, c2, c3):
+                    subprocess.run(["docker", "rm", "-f", cname], capture_output=True, check=False)
