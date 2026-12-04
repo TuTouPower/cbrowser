@@ -405,12 +405,12 @@ describe("ProfileForm", () => {
       onSubmit,
     });
 
-    const cjkCheckbox = () =>
-      within(screen.getByTestId("profile-form-include-cjk")).getByRole(
-        "checkbox",
-      );
-
+    // t124 AC-001 contract change: the standalone manual `profile-form-include-cjk`
+    // checkbox was retired; `include_cjk_fonts` now binds automatically to `locale`
+    // (`zh-CN` -> true, `en-US` -> false) and surfaces via `profile-form-alignment-summary`
+    // and the submitted payload.
     await screen.findByTestId("profile-form-name");
+    expect(screen.queryByTestId("profile-form-include-cjk")).not.toBeInTheDocument();
 
     // 1. Pick US proxy -> US timezone, en-US locale, CJK fonts excluded
     fireEvent.click(
@@ -426,7 +426,6 @@ describe("ProfileForm", () => {
       within(screen.getByTestId("profile-form-locale")).getByRole("combobox")
         .textContent,
     ).toContain(en.formLocaleEnglish);
-    expect(cjkCheckbox()).toHaveAttribute("aria-checked", "false");
     expect(
       screen.getByTestId("profile-form-alignment-summary").textContent,
     ).toContain(en.formAlignFontsEn);
@@ -443,7 +442,6 @@ describe("ProfileForm", () => {
       within(screen.getByTestId("profile-form-locale")).getByRole("combobox")
         .textContent,
     ).toContain(en.formLocaleChinese);
-    expect(cjkCheckbox()).toHaveAttribute("aria-checked", "true");
     expect(
       screen.getByTestId("profile-form-alignment-summary").textContent,
     ).toContain(en.formAlignFontsZh);
@@ -464,7 +462,9 @@ describe("ProfileForm", () => {
     expect(
       screen.getByTestId("profile-form-alignment-summary").textContent,
     ).toContain(en.formAlignManualNote);
-    expect(cjkCheckbox()).toHaveAttribute("aria-checked", "true");
+    expect(
+      screen.getByTestId("profile-form-alignment-summary").textContent,
+    ).toContain(en.formAlignFontsZh);
 
     // 4. Reset alignment restores proxy defaults (US timezone + en-US + CJK off)
     fireEvent.click(screen.getByTestId("profile-form-reset-alignment"));
@@ -475,7 +475,9 @@ describe("ProfileForm", () => {
       within(screen.getByTestId("profile-form-locale")).getByRole("combobox")
         .textContent,
     ).toContain(en.formLocaleEnglish);
-    expect(cjkCheckbox()).toHaveAttribute("aria-checked", "false");
+    expect(
+      screen.getByTestId("profile-form-alignment-summary").textContent,
+    ).toContain(en.formAlignFontsEn);
 
     fireEvent.change(screen.getByTestId("profile-form-name"), {
       target: { value: "US Env" },
@@ -497,33 +499,51 @@ describe("ProfileForm", () => {
     );
   });
 
-  it("keeps a manually toggled CJK switch across later language changes", async () => {
-    renderForm({ mode: "create", stub: makeStub() });
-    const cjkCheckbox = () =>
-      within(screen.getByTestId("profile-form-include-cjk")).getByRole(
-        "checkbox",
-      );
+  // t124 AC-001 contract change: replaces the retired manual CJK checkbox override
+  // test (`keeps a manually toggled CJK switch across later language changes`).
+  // `include_cjk_fonts` now strictly follows `locale` (`zh-CN` -> true, `en-US` -> false)
+  // in both create and edit modes without exposing a manual checkbox.
+  it("automatically binds include_cjk_fonts to locale across create and edit language switches (t124 AC-001)", async () => {
+    const onCreateSubmit = vi.fn(
+      async (_values: ProfileCreateRequest | ProfileUpdateRequest) => undefined,
+    );
+    const createView = renderForm({
+      mode: "create",
+      stub: makeStub(),
+      onSubmit: onCreateSubmit,
+    });
     await screen.findByTestId("profile-form-name");
-    expect(cjkCheckbox()).toHaveAttribute("aria-checked", "false");
+    expect(screen.queryByTestId("profile-form-include-cjk")).not.toBeInTheDocument();
+    expect(screen.queryByText(en.formIncludeCjk)).not.toBeInTheDocument();
 
-    // User turns CJK on for an English profile; switching the language
-    // afterwards must not silently revert the explicit choice.
-    fireEvent.click(cjkCheckbox());
-    expect(cjkCheckbox()).toHaveAttribute("aria-checked", "true");
+    fireEvent.change(screen.getByTestId("profile-form-name"), {
+      target: { value: "Locale CJK Create" },
+    });
     fireEvent.click(
       within(screen.getByTestId("profile-form-locale")).getByRole("combobox"),
     );
     fireEvent.click(
       await screen.findByRole("option", { name: en.formLocaleChinese }),
     );
-    expect(cjkCheckbox()).toHaveAttribute("aria-checked", "true");
+    fireEvent.click(screen.getByTestId("profile-form-submit"));
+    await waitFor(() => expect(onCreateSubmit).toHaveBeenCalledTimes(1));
+    expect(onCreateSubmit).toHaveBeenLastCalledWith(
+      expect.objectContaining({ locale: "zh-CN", include_cjk_fonts: true }),
+    );
+
     fireEvent.click(
       within(screen.getByTestId("profile-form-locale")).getByRole("combobox"),
     );
     fireEvent.click(
       await screen.findByRole("option", { name: en.formLocaleEnglish }),
     );
-    expect(cjkCheckbox()).toHaveAttribute("aria-checked", "true");
+    fireEvent.click(screen.getByTestId("profile-form-submit"));
+    await waitFor(() => expect(onCreateSubmit).toHaveBeenCalledTimes(2));
+    expect(onCreateSubmit).toHaveBeenLastCalledWith(
+      expect.objectContaining({ locale: "en-US", include_cjk_fonts: false }),
+    );
+    createView.unmount();
+
   });
 
   it("aligns timezone to Asia/Shanghai when locale is switched on an unassigned form", async () => {
@@ -600,11 +620,8 @@ describe("ProfileForm", () => {
       within(screen.getByTestId("profile-form-locale")).getByRole("combobox")
         .textContent,
     ).toContain(en.formLocaleEnglish);
-    expect(
-      within(screen.getByTestId("profile-form-include-cjk")).getByRole(
-        "checkbox",
-      ),
-    ).toHaveAttribute("aria-checked", "false");
+    // t124 AC-001: manual CJK checkbox retired; reset alignment sets include_cjk_fonts=false (verified via summary).
+    expect(screen.queryByTestId("profile-form-include-cjk")).not.toBeInTheDocument();
     expect(
       screen.queryByTestId("profile-form-reset-alignment"),
     ).not.toBeInTheDocument();
@@ -678,11 +695,9 @@ describe("ProfileForm", () => {
       screen.getByTestId("profile-form-alignment-summary").textContent,
     ).toContain(en.formAlignFontsZh);
 
-    const cjkCheckbox = within(
-      screen.getByTestId("profile-form-include-cjk"),
-    ).getByRole("checkbox");
-    fireEvent.click(cjkCheckbox);
-    expect(cjkCheckbox).toHaveAttribute("aria-checked", "false");
+    // t124 AC-001: manual CJK checkbox retired; legacy mismatched profile (`en-US` + `include_cjk_fonts: true`)
+    // exposes `profile-form-reset-alignment` and aligns `include_cjk_fonts` to `false` on reset.
+    fireEvent.click(screen.getByTestId("profile-form-reset-alignment"));
     expect(
       screen.getByTestId("profile-form-alignment-summary").textContent,
     ).toContain(en.formAlignFontsEn);
@@ -1041,12 +1056,18 @@ describe("ProfileForm (t077)", () => {
     expect(screen.queryByTestId("profile-form-extensions-warning")).not.toBeInTheDocument();
     expect(screen.queryByLabelText("Extension paths")).not.toBeInTheDocument();
 
-    // 2. Toggle ON: privacy/vault-cache warning + Free Mode hint appear.
+    // 2. Toggle ON (t124 AC-003 contract change): bulky yellow Banner `profile-form-extensions-warning`
+    // is retired; privacy/vault notice lives in `formAllowExtensions` FieldHelp tooltip plus a compact
+    // secondary caption `profile-form-extensions-privacy-note` alongside the Free Mode hint.
     fireEvent.click(allowBox);
     expect(allowBox).toBeChecked();
-    expect(await screen.findByTestId("profile-form-extensions-warning")).toHaveTextContent(
-      en.formExtensionsPrivacyNotice,
-    );
+    expect(screen.queryByTestId("profile-form-extensions-warning")).not.toBeInTheDocument();
+    expect(await screen.findByTestId("profile-form-extensions-privacy-note")).toBeInTheDocument();
+    const allowHelpBtn = screen.getByRole("button", {
+      name: en.formShowHelp.replace("{field}", en.formAllowExtensions),
+    });
+    fireEvent.focus(allowHelpBtn);
+    expect(await screen.findByRole("tooltip")).toHaveTextContent(/vault|fingerprint/i);
     expect(screen.getByTestId("profile-form-free-extensions-hint")).toHaveTextContent(
       en.formExtensionsFreeModeHint,
     );
@@ -1166,3 +1187,4 @@ describe("ProfileForm (t077)", () => {
     expect(onFreeSubmit.mock.calls[0]?.[0]).toEqual({ allow_extensions: true });
   });
 });
+

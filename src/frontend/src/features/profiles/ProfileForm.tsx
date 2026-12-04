@@ -32,15 +32,10 @@ import {
   useGroupsQuery,
   useProxiesQuery,
 } from "./useProfilesQuery";
-import {
-  defaultIncludeCjkForLocale,
-  localeForTimezone,
-  timezoneForLocale,
-  timezoneForProxy,
-} from "./profile_locale";
-import { diffProfileValues } from "./profile_field_diff";
+import { defaultIncludeCjkForLocale } from "./profile_locale";
+import { diffProfileValues, hasRuntimeConfigChange } from "./profile_field_diff";
 import { ProfileExtensionsSelector } from "./ProfileExtensionsSelector";
-import { TimezoneCombobox } from "./TimezoneCombobox";
+import { ProfileNetworkSection } from "./ProfileNetworkSection";
 
 export type ProfileFormValues = ProfileCreateRequest;
 
@@ -50,7 +45,11 @@ export interface ProfileFormProps {
   onSubmit: (
     values: ProfileCreateRequest | ProfileUpdateRequest,
   ) => Promise<void>;
+  onSubmitAndRestart?: (values: ProfileUpdateRequest) => Promise<void>;
   submitLabel?: string;
+  submitAndRestartLabel?: string;
+  isRunning?: boolean;
+  configPending?: boolean;
   isPending?: boolean;
 }
 
@@ -73,9 +72,12 @@ function randomValidSeed(): number {
 
 function toFormValues(initial?: ProfileResponse): ProfileFormValues {
   if (!initial) {
+    const initialLocale = DEFAULT_PROFILE_CREATE_VALUES.locale ?? "en-US";
     return {
       name: "",
       ...DEFAULT_PROFILE_CREATE_VALUES,
+      locale: initialLocale,
+      include_cjk_fonts: defaultIncludeCjkForLocale(initialLocale),
       fingerprint_seed:
         DEFAULT_PROFILE_CREATE_VALUES.fingerprint_seed ?? randomValidSeed(),
     };
@@ -138,8 +140,8 @@ function BoolRow({
   onChange: (checked: boolean) => void;
 }) {
   return (
-    <div className="flex items-center gap-sm font-ui text-body-sm text-on-surface">
-      <label className="flex items-center gap-sm">
+    <div className="flex items-center gap-sm py-xs font-ui text-body-sm text-on-surface">
+      <label className="flex cursor-pointer items-center gap-sm">
         <Checkbox checked={checked} onCheckedChange={onChange} label={label} />
         <span>{label}</span>
       </label>
@@ -148,13 +150,6 @@ function BoolRow({
   );
 }
 
-/**
- * Accessible help trigger for a field (t077 AC-006): the "!" icon
- * from DESIGN.md, but a real focusable button so the Tooltip opens on
- * keyboard focus as well as hover. Radix links the trigger to the
- * tooltip content via aria-describedby while it is open, so the help
- * is readable by mouse, keyboard and screen reader alike.
- */
 function FieldHelp({ field, text }: { field: string; text: string }) {
   const { t } = useI18n();
   return (
@@ -175,21 +170,21 @@ function FieldHelp({ field, text }: { field: string; text: string }) {
 
 function Section({
   title,
+  columns = 3,
   children,
 }: {
   title: string;
+  columns?: 2 | 3;
   children: ReactNode;
 }) {
+  const gridClass =
+    columns === 2
+      ? "grid grid-cols-1 gap-md @[24rem]:grid-cols-2"
+      : "grid grid-cols-1 gap-md @[24rem]:grid-cols-2 @[36rem]:grid-cols-3";
   return (
     <section className="flex flex-col gap-md rounded-md border border-outline bg-surface p-md">
       <h2 className="font-ui text-headline-md text-on-surface">{title}</h2>
-      {/* t077 AC-001: columns follow the dialog's actual usable width
-          (the form is the @container) instead of the viewport
-          breakpoint, so the same form lays out correctly in a narrow
-          dialog and in a wide one. */}
-      <div className="grid grid-cols-1 gap-md @[24rem]:grid-cols-2 @[36rem]:grid-cols-3">
-        {children}
-      </div>
+      <div className={gridClass}>{children}</div>
     </section>
   );
 }
@@ -235,7 +230,11 @@ export function ProfileForm({
   mode,
   initial,
   onSubmit,
+  onSubmitAndRestart,
   submitLabel,
+  submitAndRestartLabel,
+  isRunning = false,
+  configPending = false,
   isPending = false,
 }: ProfileFormProps) {
   const { t } = useI18n();
@@ -251,7 +250,13 @@ export function ProfileForm({
     toFormValues(initial),
   );
   const baselineRef = useRef<ProfileFormValues>(toFormValues(initial));
-  const intentRef = useRef<"create" | "create-start" | "save">("create");
+  useEffect(() => {
+    baselineRef.current = toFormValues(initial);
+  }, [initial?.id, initial?.current_config_version, initial?.updated_at]);
+
+  const intentRef = useRef<"create" | "create-start" | "save" | "save-restart">(
+    mode === "create" ? "create" : "save",
+  );
   const [showErrors, setShowErrors] = useState(false);
   const [creatingGroup, setCreatingGroup] = useState(false);
   const [newGroupName, setNewGroupName] = useState("");
@@ -268,19 +273,8 @@ export function ProfileForm({
 
   const platform = normalizePlatform(values.fingerprint_platform);
 
-  const timezoneManualRef = useRef(false);
-  const localeManualRef = useRef(false);
-  const cjkUserChosenRef = useRef(false);
-  const [manualOverrides, setManualOverrides] = useState({
-    timezone: false,
-    locale: false,
-  });
-
-  // t075: until the user touches the switch, the CJK inclusion default
-  // follows the language (Chinese on, English off), mirroring the
-  // backend derivation for requests that omit the field.
   useEffect(() => {
-    if (mode !== "create" || cjkUserChosenRef.current) return;
+    if (mode !== "create") return;
     setValues((prev) => {
       const aligned = defaultIncludeCjkForLocale(prev.locale);
       return prev.include_cjk_fonts === aligned
@@ -289,20 +283,10 @@ export function ProfileForm({
     });
   }, [mode, values.locale]);
 
-  const selectedProxy = proxies.find((item) => item.id === values.proxy_id);
-
   const groupOptions: SelectOption[] = [
     { value: "__none__", label: t("envUngrouped") },
     ...groups.map((item) => ({ value: item.id, label: item.name })),
     { value: "__create_group__", label: t("formNewGroup") },
-  ];
-  const proxyOptions: SelectOption[] = [
-    { value: "__direct__", label: t("formDirect") },
-    ...proxies.map((item) => ({ value: item.id, label: item.name })),
-  ];
-  const localeOptions: SelectOption[] = [
-    { value: "zh-CN", label: t("formLocaleChinese") },
-    { value: "en-US", label: t("formLocaleEnglish") },
   ];
   const platformOptions: SelectOption[] = [
     { value: "windows", label: t("formPlatformWindows") },
@@ -322,14 +306,21 @@ export function ProfileForm({
     setShowErrors(false);
     setSubmitting(true);
     try {
-      const start = intentRef.current === "create-start";
-      intentRef.current = "create";
-      const payload: ProfileCreateRequest | ProfileUpdateRequest =
-        mode === "edit"
-          ? diffProfileValues(values, baselineRef.current)
-          : start
-            ? Object.assign({}, values, { __startAfterCreate: true })
-            : values;
+      const intent = intentRef.current;
+      intentRef.current = mode === "create" ? "create" : "save";
+      if (mode === "edit") {
+        const diff = diffProfileValues(values, baselineRef.current);
+        if (intent === "save-restart" && onSubmitAndRestart) {
+          await onSubmitAndRestart(diff);
+        } else {
+          await onSubmit(diff);
+        }
+        return;
+      }
+      const start = intent === "create-start";
+      const payload: ProfileCreateRequest = start
+        ? Object.assign({}, values, { __startAfterCreate: true })
+        : values;
       await onSubmit(payload);
     } finally {
       setSubmitting(false);
@@ -338,10 +329,18 @@ export function ProfileForm({
 
   const handleSubmit = (event: FormEvent<HTMLFormElement>) => {
     event.preventDefault();
+    intentRef.current = mode === "create" ? "create" : "save";
     void submitValues();
   };
 
   const nameInvalid = !values.name.trim();
+  const runtimeDirty =
+    mode === "edit" && hasRuntimeConfigChange(values, baselineRef.current);
+  const showSaveAndRestart =
+    mode === "edit" &&
+    Boolean(onSubmitAndRestart) &&
+    isRunning &&
+    (runtimeDirty || configPending);
 
   return (
     <form
@@ -350,7 +349,7 @@ export function ProfileForm({
       onSubmit={handleSubmit}
       className="@container flex flex-col gap-md"
     >
-      <Section title={t("formSectionBasic")}>
+      <Section title={t("formSectionBasic")} columns={3}>
         <Row label={t("formName")}>
           <Input
             data-testid="profile-form-name"
@@ -440,215 +439,13 @@ export function ProfileForm({
         </Row>
       </Section>
 
-      <Section title={t("formSectionNetwork")}>
-        <Row label={t("formProxy")}>
-          <div data-testid="profile-form-proxy">
-            <SearchableSelect
-              value={values.proxy_id ?? "__direct__"}
-              onValueChange={(value) => {
-                const nextProxyId = value === "__direct__" ? null : value;
-                const matchedProxy = proxies.find((item) => item.id === nextProxyId);
-                const inferredTz = timezoneForProxy(matchedProxy);
-                if (inferredTz != null) {
-                  timezoneManualRef.current = false;
-                  localeManualRef.current = false;
-                  cjkUserChosenRef.current = false;
-                  setManualOverrides({
-                    timezone: false,
-                    locale: false,
-                  });
-                }
-                setValues((prev) => {
-                  const nextTz =
-                    inferredTz ??
-                    (timezoneManualRef.current ? prev.timezone : null);
-                  const nextLocale =
-                    inferredTz != null
-                      ? localeForTimezone(inferredTz)
-                      : prev.locale;
-                  return {
-                    ...prev,
-                    proxy_id: nextProxyId,
-                    timezone: nextTz,
-                    locale: nextLocale,
-                    include_cjk_fonts: cjkUserChosenRef.current
-                      ? prev.include_cjk_fonts
-                      : defaultIncludeCjkForLocale(nextLocale),
-                  } as ProfileFormValues;
-                });
-              }}
-              options={proxyOptions}
-              ariaLabel={t("formProxy")}
-              searchPlaceholder={t("proxySearch")}
-              noResultsLabel={t("noMatchingProxies")}
-              className="w-full"
-            />
-          </div>
-        </Row>
-        <BoolRow
-          label={t("formGeoip")}
-          checked={values.geoip}
-          onChange={(checked) => setField("geoip", checked)}
-        />
-        {/* t077 AC-001: timezone and language are direct grid items,
-            not two half-columns nested inside one flex item. */}
-        <Row label={t("formTimezone")}>
-          <TimezoneCombobox
-            testId="profile-form-timezone"
-            ariaLabel={t("formTimezone")}
-            value={values.timezone ?? null}
-            onValueChange={(timezone) => {
-              timezoneManualRef.current = true;
-              setManualOverrides((prev) => ({ ...prev, timezone: true }));
-              setValues((prev) => {
-                const nextLocale =
-                  !localeManualRef.current && timezone != null
-                    ? localeForTimezone(timezone)
-                    : prev.locale;
-                return {
-                  ...prev,
-                  timezone,
-                  locale: nextLocale,
-                  include_cjk_fonts: cjkUserChosenRef.current
-                    ? prev.include_cjk_fonts
-                    : defaultIncludeCjkForLocale(nextLocale),
-                } as ProfileFormValues;
-              });
-            }}
-          />
-        </Row>
-        <Row label={t("formLocale")}>
-          <div data-testid="profile-form-locale">
-            <Select
-              value={values.locale ?? "en-US"}
-              onValueChange={(value) => {
-                const nextLocale = value === "zh-CN" ? "zh-CN" : "en-US";
-                const proxyInferredTz = timezoneForProxy(selectedProxy);
-                localeManualRef.current = true;
-                setManualOverrides((prev) => ({ ...prev, locale: true }));
-                setValues((prev) => {
-                  const keepExistingTimezone =
-                    timezoneManualRef.current ||
-                    proxyInferredTz != null ||
-                    Boolean(prev.timezone);
-                  const nextTimezone = keepExistingTimezone
-                    ? prev.timezone
-                    : timezoneForLocale(nextLocale, prev.timezone);
-                  return {
-                    ...prev,
-                    locale: nextLocale,
-                    timezone: nextTimezone,
-                    include_cjk_fonts: cjkUserChosenRef.current
-                      ? prev.include_cjk_fonts
-                      : defaultIncludeCjkForLocale(nextLocale),
-                  } as ProfileFormValues;
-                });
-              }}
-              options={localeOptions}
-              ariaLabel={t("formLocale")}
-              className="w-full"
-            />
-          </div>
-        </Row>
-        {(() => {
-          const proxyInferredTz = timezoneForProxy(selectedProxy);
-          const expectedProxyLocale =
-            proxyInferredTz != null
-              ? (localeForTimezone(proxyInferredTz) ?? "en-US")
-              : null;
-          const proxyRegion =
-            selectedProxy?.country_code ||
-            selectedProxy?.region_label ||
-            selectedProxy?.name ||
-            "";
-          const activeLocale = values.locale === "zh-CN" ? "zh-CN" : "en-US";
-          const localeText =
-            activeLocale === "zh-CN"
-              ? t("formLocaleChinese")
-              : t("formLocaleEnglish");
-          const fontRule = values.include_cjk_fonts
-            ? t("formAlignFontsZh")
-            : t("formAlignFontsEn");
-          const tzText = values.timezone ?? t("formTimezoneAuto");
-          const proxyMismatch =
-            proxyInferredTz != null &&
-            (values.timezone !== proxyInferredTz ||
-              activeLocale !== expectedProxyLocale);
-          const hasOverrides =
-            proxyInferredTz != null
-              ? proxyMismatch
-              : manualOverrides.timezone || manualOverrides.locale;
-          if (!proxyInferredTz && !values.timezone && !hasOverrides) {
-            return null;
-          }
-          const summaryMessage = proxyInferredTz
-            ? proxyMismatch
-              ? t("formAlignProxyOverriddenSummary", {
-                  region: proxyRegion,
-                  proxyTimezone: proxyInferredTz,
-                  proxyLocale: expectedProxyLocale ?? "en-US",
-                  timezone: tzText,
-                  locale: localeText,
-                  fontRule,
-                })
-              : t("formAlignProxySummary", {
-                  region: proxyRegion,
-                  timezone: tzText,
-                  locale: localeText,
-                  fontRule,
-                })
-            : t("formAlignLocaleSummary", {
-                timezone: tzText,
-                locale: localeText,
-                fontRule,
-              });
-          return (
-            <div
-              data-testid="profile-form-alignment-summary"
-              className="col-span-full flex flex-wrap items-center justify-between gap-sm rounded-md border border-outline bg-surface-subtle px-sm py-xs font-ui text-label-sm text-on-surface-muted"
-            >
-              <span>{summaryMessage}</span>
-              {hasOverrides && (
-                <span className="flex items-center gap-sm">
-                  <span>{t("formAlignManualNote")}</span>
-                  <button
-                    type="button"
-                    data-testid="profile-form-reset-alignment"
-                    onClick={() => {
-                      timezoneManualRef.current = false;
-                      localeManualRef.current = false;
-                      cjkUserChosenRef.current = false;
-                      setManualOverrides({
-                        timezone: false,
-                        locale: false,
-                      });
-                      setValues((prev) => {
-                        const resetTz = proxyInferredTz ?? null;
-                        const resetLocale =
-                          proxyInferredTz != null
-                            ? localeForTimezone(proxyInferredTz)
-                            : (DEFAULT_PROFILE_CREATE_VALUES.locale ?? "en-US");
-                        return {
-                          ...prev,
-                          timezone: resetTz,
-                          locale: resetLocale,
-                          include_cjk_fonts:
-                            defaultIncludeCjkForLocale(resetLocale),
-                        } as ProfileFormValues;
-                      });
-                    }}
-                    className="cursor-pointer font-ui text-label-sm text-primary hover:underline focus-visible:outline-2 focus-visible:outline-focus"
-                  >
-                    {t("formAlignReset")}
-                  </button>
-                </span>
-              )}
-            </div>
-          );
-        })()}
-      </Section>
+      <ProfileNetworkSection
+        values={values}
+        setValues={setValues}
+        proxies={proxies}
+      />
 
-      <Section title={t("formSectionFingerprint")}>
+      <Section title={t("formSectionFingerprint")} columns={2}>
         <Row label={t("formPlatform")}>
           <div data-testid="profile-form-platform">
             <Select
@@ -685,8 +482,6 @@ export function ProfileForm({
           label={t("formSeed")}
           hint={
             <>
-              {/* t077 AC-006: the seed hint is a focusable button now,
-                  so keyboard users can read it too (it was a span). */}
               <Tooltip content={t("formSeedRangeHint")}>
                 <button
                   type="button"
@@ -700,8 +495,6 @@ export function ProfileForm({
                   />
                 </button>
               </Tooltip>
-              {/* t077 AC-002: the reseed button lives on the label row,
-                  next to the hint, instead of beside the input. */}
               <button
                 type="button"
                 data-testid="profile-form-reseed"
@@ -717,8 +510,6 @@ export function ProfileForm({
             </>
           }
         >
-          {/* t077 AC-002: six digits only, so the input is compact
-              (seed token) instead of stretching across the column. */}
           <Input
             type="number"
             min={100000}
@@ -737,8 +528,6 @@ export function ProfileForm({
             {values.fingerprint_seed ?? ""}
           </span>
         </Row>
-        {/* t077 AC-001: color scheme and CJK are direct grid items,
-            not two half-columns nested inside one flex item. */}
         <Row
           label={t("formColorScheme")}
           hint={
@@ -758,16 +547,6 @@ export function ProfileForm({
             className="w-full"
           />
         </Row>
-        <div data-testid="profile-form-include-cjk">
-          <BoolRow
-            label={t("formIncludeCjk")}
-            checked={values.include_cjk_fonts ?? false}
-            onChange={(checked) => {
-              cjkUserChosenRef.current = true;
-              setField("include_cjk_fonts", checked);
-            }}
-          />
-        </div>
         <Row label={t("formResolution")}>
           <div className="flex items-center gap-sm">
             <Input
@@ -801,8 +580,7 @@ export function ProfileForm({
           {t("formSectionAdvanced")}
         </summary>
         <div className="mt-md flex flex-col gap-md">
-          {/* t077 AC-001: the bool grid follows the dialog width too. */}
-          <div className="grid grid-cols-1 gap-sm @[24rem]:grid-cols-2">
+          <div className="grid grid-cols-1 gap-x-lg gap-y-xs @[24rem]:grid-cols-2">
             {ADVANCED_BOOL_FIELDS.map(({ key, labelKey, helpKey }) => (
               <BoolRow
                 key={key}
@@ -815,7 +593,7 @@ export function ProfileForm({
               />
             ))}
           </div>
-          <div className="flex flex-col gap-md border-t border-outline-subtle pt-md">
+          <div className="flex flex-col gap-sm border-t border-outline-subtle pt-md">
             <div data-testid="profile-form-allow-extensions">
               <BoolRow
                 label={t("formAllowExtensions")}
@@ -866,6 +644,31 @@ export function ProfileForm({
             }}
           >
             {t("formCreateAndStart")}
+          </Button>
+        </div>
+      ) : showSaveAndRestart ? (
+        <div className="flex justify-end gap-sm">
+          <Button
+            data-testid="profile-form-submit"
+            variant="secondary"
+            disabled={submitDisabled}
+            onClick={() => {
+              intentRef.current = "save";
+              void submitValues();
+            }}
+          >
+            {submitLabel ?? t("formSave")}
+          </Button>
+          <Button
+            data-testid="profile-form-submit-restart"
+            variant="primary"
+            disabled={submitDisabled}
+            onClick={() => {
+              intentRef.current = "save-restart";
+              void submitValues();
+            }}
+          >
+            {submitAndRestartLabel ?? t("formSaveAndRestart")}
           </Button>
         </div>
       ) : (
