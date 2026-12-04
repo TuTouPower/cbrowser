@@ -1,7 +1,7 @@
 ---
 slug: profile_management
 status: active
-tasks: [t124, t119, baseline, t075, t076, t077, t078, t079, t090, t094, t095, t098, t099, t101, t103, t104, t106, t107, t108, t111]
+tasks: [t127, t124, t119, baseline, t075, t076, t077, t078, t079, t090, t094, t095, t098, t099, t101, t103, t104, t106, t107, t108, t111]
 ---
 # 需求规范：Profile 管理与外部标签页
 

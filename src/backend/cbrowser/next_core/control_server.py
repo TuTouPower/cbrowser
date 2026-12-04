@@ -801,7 +801,10 @@ class SingleCoreControlHub:
         for prof in self.store.profiles.values():
             obs = _normalize_observed_state(prof.runtime.observed_state)
             if status and status != "all":
-                if status == "running" and obs not in {"running", "starting"}:
+                if status == "running_exact":
+                    if obs != "running":
+                        continue
+                elif status == "running" and obs not in {"running", "starting"}:
                     continue
                 elif status == "stopped" and obs not in {"stopped", "stopping"}:
                     continue

@@ -49,12 +49,12 @@
 - ICE：`failed` 立即进入 `ice_failed`；`disconnected` 持续 5 秒（`iceDisconnectGraceMs`）才判失败，期间恢复则不报。
 - 宿主只接受来自本会话 iframe（`event.source`）且同源的 postMessage；适配层向父窗口发送时指定具体 origin。
 - 显式单窗链接优先显示指定环境。侧栏「工作台」回到本标签页最近的单窗或分屏，无目标时打开选择入口。
-- 剪贴板：`ClipboardPermissionHint` 在宿主会话页中按需探测权限（与 `/selkies` iframe 同源），拒绝/提示状态显示可执行说明；自身不调用 `navigator.clipboard` 读写，复制粘贴同步由 iframe 内官方 Selkies seamless 客户端完成（decisions 012）。
-- 音频：每页静音按钮经官方 `pipelineControl` audio（`STOP_AUDIO`/`START_AUDIO`）；音频状态（`audio_status.ts`）由 getStats 推导，与视频阶段独立：`normal`/`muted`/`no_track`/`no_data`/`unknown`，内容静音不判故障。
+- 剪贴板（`t127` 收口）：原生 `NativeSurfaceCanvas` 仅通过浏览器标准 `onPaste` 事件按需读取粘贴文本并受 `clipboard_mode` 隔离门控，不调用 `navigator.clipboard.readText()`；历史 Selkies WebRTC 时代的左下角 `ClipboardPermissionHint` 常驻浮层与 `clipboard_bridge.ts` 已整体移除，已连接会话画面零常驻剪贴板提示遮挡。
+- 音频：每页静音按钮通过表面流 `audio_control` 控制 `CBAU` Web Audio 播放；音频状态（`audio_status.ts`）与视频阶段独立：`normal`/`muted`/`no_track`/`no_data`/`unknown`，内容静音不判故障。
 - 显示设置：运行时 `config_version` 与 Profile 当前配置版本不同即显示待应用提示与“应用并重启”（经 API stop → running）。该动作带阶段跟踪（按动作键保存 stop 前实例与 start 已发出标记）：自动重试先观测运行时再续跑——stop 已生效不重发不重等、start 已生效而响应丢失时收敛到新实例的 running（不等待 stopped、不停止或重建新实例）、未生效步骤以同一操作键续跑、状态查询持续失败有界报错。
-- 会话页画面区由 `SessionPage` 承载：iframe 铺满并仅保留 `xs`（4px）外边距、不绘制模拟浏览器框（ADR 003/006）。阶段呈现按本节分级矩阵由 `SessionStagePanel` 渲染（等待态轻量指示、故障态居中诊断面板），`connected` 不显示面板；阶段清单以 `SessionStage` 类型为权威（t061）。页头 transport 状态与详情面板统一经单一映射显示本地化文案（ready/recovering/failed/unknown 均有中英文案，未知或缺失值回落本地化「未知」，不显示原始机器码）；环境切换器触发器与下拉列表内每个环境项前均渲染状态指示灯（圆点），触发器不带文字状态徽标，顶栏文字运行状态只出现一次，各环境文字状态徽标保留在下拉条目内（t061+）。
-- 详情面板（`SessionDetailsPanel`）右侧 300px、默认收起，分环境 / 代理 / 指纹 / 运行状态四区（全部标签与平台/字体包名称均显示本地化可读文案，不暴露内部 ID），每个值可复制（t039+）。开关只有页头详情按钮一个：面板内无标题与第二开关，关闭时不渲染、不占宽度（t061）。
-- 剪贴板权限提示（`ClipboardPermissionHint`）、音频状态与诊断浮层按设计系统重建、行为语义不变：剪贴板只探测权限不读写本机剪贴板，音频经官方 `pipelineControl` 的 `STOP_AUDIO` / `START_AUDIO`，诊断取自 `RTCPeerConnection` 状态与 `getStats()`（t039）。
+- 会话页画面区由 `SessionPage` 承载：画布铺满并仅保留 `xs`（4px）外边距、不绘制模拟浏览器框（ADR 003/006）。阶段呈现按本节分级矩阵由 `SessionStagePanel` 渲染（等待态轻量指示、故障态居中诊断面板），`connected` 不显示面板；阶段清单以 `SessionStage` 类型为权威（t061）。页头 transport 状态与详情面板统一经单一映射显示本地化文案（ready/recovering/failed/unknown 均有中英文案，未知或缺失值回落本地化「未知」，不显示原始机器码）；环境切换器触发器与下拉列表内每个环境项前均渲染状态指示灯（圆点），触发器不带文字状态徽标，顶栏文字运行状态只出现一次，各环境文字状态徽标保留在下拉条目内（t061+）。
+- 详情面板（`SessionDetailsPanel`）右侧 300px、默认收起，分环境 / 代理 / 指纹 / 运行状态四区（全部标签与平台/字体包名称均显示本地化可读文案，不暴露内部 ID），在安全上下文下每个值可复制（t039+，t126）。开关只有页头详情按钮一个：面板内无标题与第二开关，关闭时不渲染、不占宽度（t061）。
+- 音频状态与诊断浮层按设计系统构建（`ClipboardPermissionHint` 已于 `t127` 移除）。
 - 旧会话页组件（`BrowserSessionPage` / `BrowserSessionView` / `BrowserSessionMount` 及旧测试）整体删除；`data-testid` 全部改 `sess-*` 结构（旧 `browser-session-*` / `session-*` / `diag-*` 弃用），会话 E2E 与组件测试选择器同步改写（t039）。
 - 旧页面全部替换后启用全局颜色门禁：`npm run design:lint` 的 `--lint` 经 `runLintSources(sources)` 同时跑尺寸断言与颜色断言，扫描前端源码颜色字面量与默认调色板类发现即失败、无豁免（见 testing.md「t039 全局颜色门禁」）。
 - t073：工作台顶栏状态徽标直接显示带主语的本地化文案（`sessHeaderEnv*` / `sessHeaderTransport*`），不再用 `sr-only` 隐藏主语；`SessionDetailsPanel` 左列短词仍用 `sessTransport` / `transportState*` 不受影响。`status-badge-running-*` 指向 success 语义色，环境切换器 running 圆点改 `bg-success`，深色顶栏上彩色文字与语义描边通过 WCAG AA。`SearchField` 改 Flex 组合（外层容器承载边框 / 聚焦高亮，内部图标槽 + 无边框 input），从架构上根除图标与文本重叠。

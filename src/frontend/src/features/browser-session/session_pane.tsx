@@ -26,7 +26,6 @@ import {
   useStopProfileMutation,
 } from "../profiles/useProfilesQuery";
 import { statusDotClass } from "./EnvironmentSwitcher";
-import { ClipboardPermissionHint } from "./ClipboardPermissionHint";
 import { DiagnosticsOverlay } from "./diagnostics_overlay";
 import { SESS_IFRAME, SESS_PAGE, SESS_STAGE, sessId } from "./session_keys";
 import { deriveSessionStage } from "./session_stage";
@@ -378,9 +377,6 @@ export function SessionPane({
           >
             {canvasNode}
           </div>
-          {stage === "connected" && (!split || active) ? (
-            <ClipboardPermissionHint />
-          ) : null}
           {setDesiredStateMutation.isError ? (
             <div className="pointer-events-none absolute inset-x-none top-none z-10 flex justify-center p-md">
               <div className="pointer-events-auto max-w-panel">

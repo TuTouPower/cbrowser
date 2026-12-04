@@ -1,0 +1,15 @@
+{
+  "tid": "t127",
+  "attempt": 1,
+  "execution_id": "f9966f975ebd492a97ed95ebb99df7a7",
+  "status": "done",
+  "branch": "t127_workbench_running_exact_and_overlay_cleanup",
+  "base_sha": "4853770d27622a7753f1f51b744b6af11482e76f",
+  "spec_source_sha": "4853770d27622a7753f1f51b744b6af11482e76f",
+  "tests": "`pytest tests/unit/test_t127_running_exact_collection.py tests/unit/test_next_core_subsystems.py tests/integration/test_next_core_asgi_lifecycle.py`（10 passed）、`npm run design:lint`、`npm run design:check`、`npm run test:types`、Vitest `browser-session/` 与 `i18n.test.tsx`（24 files / 203 passed）及 Vite 生产构建（含 `verify:dist`）全部通过",
+  "blackbox": "通过 `SingleCoreControlHub` 协议级请求验证多态环境下 `status=running_exact` 与 `status=running` 精确返回集，并通过组件集成测试验证 `SessionEntryPage` + `WindowPicker` 运行中环境展示及单窗/分屏已连接画布零剪贴板权限常驻浮层",
+  "review": "`review_code.md` PASS，`review_test.md` PASS（Round 1）",
+  "review_scope": "05c2577d07503835",
+  "pending": [],
+  "findings": []
+}

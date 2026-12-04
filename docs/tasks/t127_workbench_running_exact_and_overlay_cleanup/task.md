@@ -28,10 +28,10 @@
 
 <!-- /规范 -->
 
-- [ ] AC-001：当存在 `running`、`starting`、`stopped`、`error` 等多态环境时，请求 `GET /api/v1/profiles/collection?status=running_exact` 仅返回 `observed_state == "running"` 的环境及准确 `total`（不包含 `starting`）；请求 `status=running` 仍返回 `running` 与 `starting` 的并集。
-- [ ] AC-002：在真实后端集合响应驱动下，`SessionEntryPage`（`/session`）准确列出全部运行中环境并同步供给右上角 `<WindowPicker>`，仅在确实无任何 `running` 环境时才显示空态。
-- [ ] AC-003：单窗会话与分屏工作台激活窗格在 `stage === "connected"` 时（无论浏览器 `navigator.permissions` 返回 `"prompt"`、`"denied"` 或 `"granted"`）均不再渲染左下角剪贴板权限提示浮层（`sess-clipboard-hint`），画面区域零常驻剪贴板提示遮挡。
-- [ ] AC-004：相关前后端单元/集成测试、`i18n` 键值对称测试、`design:lint`、`design:check`、`test:types` 及前端生产构建全部通过。
+- [x] AC-001：当存在 `running`、`starting`、`stopped`、`error` 等多态环境时，请求 `GET /api/v1/profiles/collection?status=running_exact` 仅返回 `observed_state == "running"` 的环境及准确 `total`（不包含 `starting`）；请求 `status=running` 仍返回 `running` 与 `starting` 的并集。
+- [x] AC-002：在真实后端集合响应驱动下，`SessionEntryPage`（`/session`）准确列出全部运行中环境并同步供给右上角 `<WindowPicker>`，仅在确实无任何 `running` 环境时才显示空态。
+- [x] AC-003：单窗会话与分屏工作台激活窗格在 `stage === "connected"` 时（无论浏览器 `navigator.permissions` 返回 `"prompt"`、`"denied"` 或 `"granted"`）均不再渲染左下角剪贴板权限提示浮层（`sess-clipboard-hint`），画面区域零常驻剪贴板提示遮挡。
+- [x] AC-004：相关前后端单元/集成测试、`i18n` 键值对称测试、`design:lint`、`design:check`、`test:types` 及前端生产构建全部通过。
 
 ### 可测试性声明
 
