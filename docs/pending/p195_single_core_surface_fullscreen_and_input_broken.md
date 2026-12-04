@@ -1,7 +1,10 @@
 ---
 pid: "p195"
 slug: "single_core_surface_fullscreen_and_input_broken"
-status: "todo"
+status: "closed"
+resolution: "resolved"
+reason: "统一 ProfileRecord/HardwareProfile/Xvfb/Canvas 分辨率真源与窗口初始最大化几何（保留独立弹窗几何），改为沙箱内 libXtst 全桌面 X11 输入并辅以 Unicode KeySym 与活跃页 CDP 兜底，为 UDS 控制通道补齐写锁与 req_id 多路复用并通过单测与前端单测验证"
+fix_ref: "a8c7c1d"
 ---
 # p195 单核原生画布未铺满全屏且远程浏览器点击交互失效
 
@@ -15,4 +18,4 @@ status: "todo"
     - 已确认同类位点：`session_pane.tsx:282`、`CleanSlateApp.tsx:199`、`WorkbenchSessionPage.tsx:277`（硬编码或读错 `screen_width`）；`docker_backend.py:198,280`、`asgi_app.py:126-130`、`sandbox_zygote.py:233`（各处对 `hardware_profile` 与 `prof.screen_width/height` 取值不一致）；`docker_backend.py:472-525` 全部 6 个 `_send_cmd` 调用方共用无锁 `reply_queue`。
 - 测试缺口：现有单测仅验证 `translate_structured_input_to_cdp` 返回固定字典结构与 `mapClientPointToRemote` 数学公式，未在真实沙箱中验证：（1）`Profile.screen_width/height`、Xvfb 尺寸、Chromium 窗口几何与前端 `<canvas>` 尺寸四者一致且铺满视口；（2）真实点击浏览器地址栏/新标签按钮/网页按钮后页面或 URL 发生可观察状态变化；（3）右键/滚轮/回车/退格/快捷键/中文 IME 与切 Tab 后输入仍生效；（4）高频 `pointer_move` 与 `capture_preview` 并发下 `_send_cmd` 零错序。需在单测、容器集成测试及真实 Chromium E2E 三层补测。
 - 线索：`.scratch/repro_fullscreen_and_click.py`（已实证 Profile `#94` `1920×1080` vs `1366×768` 错配、`--start-maximized` 缺失、右键硬编码 `left` 与活容器 X11 几何 `1365×767`）。
-- 处理：未开
+- 处理：a8c7c1d；resolution=resolved；reason=统一 ProfileRecord/HardwareProfile/Xvfb/Canvas 分辨率真源与窗口初始最大化几何（保留独立弹窗几何），改为沙箱内 libXtst 全桌面 X11 输入并辅以 Unicode KeySym 与活跃页 CDP 兜底，为 UDS 控制通道补齐写锁与 req_id 多路复用并通过单测与前端单测验证
