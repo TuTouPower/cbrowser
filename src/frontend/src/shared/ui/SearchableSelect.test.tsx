@@ -111,15 +111,33 @@ describe("SearchableSelect (t077 AC-003/AC-005)", () => {
     await waitFor(() => expect(document.activeElement).toBe(trigger));
   });
 
-  it("ArrowDown from the search box moves focus to the first filtered item", async () => {
-    renderSelect();
+  // Retired in t132: deleted old "ArrowDown from the search box moves focus to the first filtered item"
+  // test as a whole because it asserted DOM focus leaving the search `<input>` onto the Radix `SelectItem`,
+  // which broke CJK IME composition on candidate unmount/hover (p210). Replaced below by virtual highlight
+  // (`aria-activedescendant` + `data-highlighted`) navigation that keeps DOM focus strictly on `<input>`.
+  it("ArrowDown and ArrowUp move virtual highlight across filtered items while keeping DOM focus on the search box (t132)", async () => {
+    const { onValueChange } = renderSelect();
     const search = await openAndSearch("19");
+    const firstOpt = screen.getByRole("option", { name: "Proxy19" });
+    const secondOpt = screen.getByRole("option", { name: "Proxy119" });
+
+    expect(document.activeElement).toBe(search);
+    expect(search).toHaveAttribute("aria-activedescendant", firstOpt.id);
+    expect(firstOpt).toHaveAttribute("data-highlighted");
+
     fireEvent.keyDown(search, { key: "ArrowDown" });
-    // Radix moves focus on a setTimeout; let it run.
-    await new Promise((resolve) => setTimeout(resolve, 20));
-    expect(document.activeElement).toBe(
-      screen.getByRole("option", { name: "Proxy19" }),
-    );
+    expect(document.activeElement).toBe(search);
+    expect(search).toHaveAttribute("aria-activedescendant", secondOpt.id);
+    expect(secondOpt).toHaveAttribute("data-highlighted");
+
+    fireEvent.keyDown(search, { key: "ArrowUp" });
+    expect(document.activeElement).toBe(search);
+    expect(search).toHaveAttribute("aria-activedescendant", firstOpt.id);
+    expect(firstOpt).toHaveAttribute("data-highlighted");
+
+    fireEvent.keyDown(search, { key: "ArrowDown" });
+    fireEvent.keyDown(search, { key: "Enter" });
+    expect(onValueChange).toHaveBeenCalledWith("proxy-119");
   });
 
   it("Home/End in the search box keep focus and the caret in the search box (t077_gen_f001)", async () => {

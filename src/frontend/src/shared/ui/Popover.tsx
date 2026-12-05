@@ -1,5 +1,6 @@
 import type { ReactNode } from "react";
 import * as PopoverPrimitive from "@radix-ui/react-popover";
+import { preventDismissWhileImeComposing } from "./Input";
 import { cn } from "./cn";
 
 export function Popover({
@@ -24,6 +25,7 @@ export function Popover({
         <PopoverPrimitive.Content
           aria-label={ariaLabel}
           sideOffset={4}
+          onEscapeKeyDown={preventDismissWhileImeComposing}
           className={cn(
             "z-50 flex max-h-available-height w-(--component-popover-width) flex-col overflow-hidden rounded-lg border border-outline bg-surface-raised p-md text-on-surface shadow-lg",
             "focus:outline-none",

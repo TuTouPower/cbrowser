@@ -1,7 +1,7 @@
 ---
 slug: ui_design_system
 status: active
-tasks: [t130, t121, t119, t118, baseline, t075, t077, t078, t079, t099, t104, t108]
+tasks: [t132, t130, t121, t119, t118, baseline, t075, t077, t078, t079, t099, t104, t108]
 ---
 # 需求规范：设计系统、视口滚动隔离与应用外壳 (ui_design_system)
 
@@ -24,8 +24,9 @@ tasks: [t130, t121, t119, t118, baseline, t075, t077, t078, t079, t099, t104, t1
 2. **侧栏导航与 `SettingsDialog` 宽弹窗**：
     - 左侧栏顶部放置「环境管理 / 代理管理 / 工作台」真实 `<a href>` 导航，支持 `200–360px` 拖拽调宽（双击分隔条恢复默认）与 `72px` 折叠态（折叠时隐藏折叠按钮，点击左上角品牌图标展开；`< 1024px` 窄屏切换为抽屉）。
     - 侧栏左下角「设置」按钮直接在当前页面打开 `SettingsDialog`（`Dialog size="lg"`，访问 `/settings` 自动跳转至 `/`），分区收纳主题（`system`/`light`/`dark`）、界面语言（`en`/`zh`）、空闲自动休眠设置（`IdleSleepSettingsSection`）、控制面健康状态与退出登录、只读访问入口说明、平台字体包卡片及受管扩展库（`ExtensionLibrarySection`）；设置偏好经 `/api/v1/settings` 持久化同步。
-3. **Radix 浮层、可搜索选择与吸底常驻分页（`CollectionPagination`）**：
-    - 共享 `Select` 与 `Popover` 高度受 Radix 可用高度（`max-h-available-height`）约束并启用内部滚动；固定枚举使用 `Select`，增长型候选（代理/环境/分组/国家/城市）使用带顶部搜索框的 `SearchableSelect`，时区组合框通过 Portal 锚定输入框避免弹窗裁切；表单帮助统一使用键盘可聚焦的 `FieldHelp` 感叹号 Tooltip。
+3. **Radix 浮层、可搜索选择、CJK 输入法合成与吸底常驻分页（`CollectionPagination`）**：
+    - 共享 `Select` 与 `Popover` 高度受 Radix 可用高度（`max-h-available-height`）约束并启用内部滚动；固定枚举使用 `Select`，增长型候选（代理/环境/分组/国家/城市）使用基于 `Popover` + `aria-activedescendant` 虚拟高亮的 `SearchableSelect`（打开期间将 DOM 焦点唯一锁定在顶部搜索 `<input>` 上，已选项过滤卸载或指针划过均零次失焦），时区组合框通过 Portal 锚定输入框并禁用浮层抢焦以避免弹窗裁切与失焦；表单帮助统一使用键盘可聚焦的 `FieldHelp` 感叹号 Tooltip。
+    - 共享 `SearchField` 统一内建 CJK 输入法合成态（`compositionstart` 至 `compositionend`）草稿缓冲与按键隔离：组词预编辑期间受控展示实时拼音草稿但不向外派发未上屏 `onChange`，待 `compositionend` 汉字上屏后再同步更新查询或候选过滤；在合成态（`isComposing` 或 `keyCode === 229`）下隔离 `Enter`、`ArrowUp`/`ArrowDown`、`Escape`、`Home`/`End`，并在 `Dialog`、`Popover`、`SearchableSelect` 与 `TimezoneCombobox` 的捕获阶段拦截合成态 `Escape` 关闭事件。
     - 环境与代理集合列表底部粘性停靠栏在 `total > 0` 时常驻渲染 `CollectionPagination`（单页与多页均不隐藏），支持 `20 / 50 / 100 / 200` 条/页容量选择器、数字页码按钮直达、上一页/下一页及与上方批量操作栏流式无遮挡叠加。
     - 单项与批量删除等破坏性操作统一使用居中模态 `Dialog`（确认前零请求，就地展示逐项阶段、失败原因与重试入口）。
 
