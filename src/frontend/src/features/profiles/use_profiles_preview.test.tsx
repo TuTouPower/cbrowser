@@ -20,8 +20,6 @@ const profile: ProfileResponse = {
   screen_width: 1920,
   screen_height: 1080,
   color_scheme: "light",
-  include_cjk_fonts: false,
-  geoip: false,
   clipboard_sync: false,
   allow_extensions: false,
   extension_ids: [],

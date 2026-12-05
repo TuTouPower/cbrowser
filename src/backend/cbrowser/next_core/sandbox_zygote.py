@@ -137,6 +137,7 @@ class ZygoteSandboxCoordinator:
         self.active_sandboxes: dict[str, SandboxRuntimeSpec] = {}
         self.active_handles: dict[str, Any] = {}
         self.activities: dict[str, ActiveActivitySignals] = {}
+        self._lifecycle_locks: dict[str, asyncio.Lock] = {}
         self._frame_subscribers: dict[str, set[asyncio.Queue[bytes]]] = {}
         self._audio_subscribers: dict[str, set[asyncio.Queue[bytes]]] = {}
 
@@ -276,7 +277,22 @@ class ZygoteSandboxCoordinator:
             revision=revision,
         )
 
+    def _profile_lock(self, profile_id: str) -> asyncio.Lock:
+        return self._lifecycle_locks.setdefault(profile_id, asyncio.Lock())
+
     async def start_profile(self, profile_id: str, *, allow_lineage_collision: bool = False) -> SandboxRuntimeSpec:
+        async with self._profile_lock(profile_id):
+            return await self._start_profile_unlocked(
+                profile_id,
+                allow_lineage_collision=allow_lineage_collision,
+            )
+
+    async def _start_profile_unlocked(
+        self,
+        profile_id: str,
+        *,
+        allow_lineage_collision: bool = False,
+    ) -> SandboxRuntimeSpec:
         prof = self.store.profiles[profile_id]
         if prof.profile_id in self.active_sandboxes and prof.runtime.observed_state == "running":
             return self.active_sandboxes[profile_id]
@@ -353,6 +369,10 @@ class ZygoteSandboxCoordinator:
         return spec
 
     async def stop_profile(self, profile_id: str, *, for_idle_sleep: bool = False) -> None:
+        async with self._profile_lock(profile_id):
+            await self._stop_profile_unlocked(profile_id, for_idle_sleep=for_idle_sleep)
+
+    async def _stop_profile_unlocked(self, profile_id: str, *, for_idle_sleep: bool = False) -> None:
         """Write-quiescence adaptive graceful stop (#14)."""
         if profile_id not in self.active_sandboxes:
             self.store.transition_runtime(
@@ -400,8 +420,10 @@ class ZygoteSandboxCoordinator:
 
     async def apply_config_and_restart(self, profile_id: str) -> SandboxRuntimeSpec:
         """Server-owned atomic stop -> re-fork with latest config version (#08)."""
-        await self.stop_profile(profile_id, for_idle_sleep=False)
-        return await self.start_profile(profile_id)
+        async with self._profile_lock(profile_id):
+            if profile_id in self.active_sandboxes or profile_id in self.active_handles:
+                await self._stop_profile_unlocked(profile_id, for_idle_sleep=False)
+            return await self._start_profile_unlocked(profile_id)
 
     def refresh_dynamic_proxy_egress(self, profile_id: str) -> EgressRuleSet:
         """Atomically hot-swap kernel allowed IPs when a residential proxy domain rotates (#06)."""

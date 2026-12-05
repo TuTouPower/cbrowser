@@ -1,7 +1,7 @@
 ---
 slug: release_deployment
 status: active
-tasks: [t126, t119, t118, baseline, t075, t080, t097, t100, t102, t103, t104]
+tasks: [t131, t126, t119, t118, baseline, t075, t080, t097, t100, t102, t103, t104]
 ---
 # 需求规范：容器栈编排、默认 HTTP 发布与恢复点契约 (release_deployment)
 
@@ -20,6 +20,7 @@ tasks: [t126, t119, t118, baseline, t075, t080, t097, t100, t102, t103, t104]
 - **默认回环明文 HTTP**：`Dockerfile.core` 默认暴露并监听容器内明文 HTTP `8080` 端口，`compose.core.yaml` 默认将其映射至宿主机回环 `56661` 端口（`127.0.0.1:${CBROWSER_HTTPS_PORT:-56661}:8080`），并将 `CBROWSER_ALLOWED_ORIGIN` 默认设为本机回环双源（IP 与 `localhost`）。
 - **内置 TLS 与反向代理扩展**：当需要内置 HTTPS 时，挂载证书目录并传入 `--tls-dir` 即可自动生成或加载 `0600` 回环证书；置于外层反向代理之后时，按 `X-Forwarded-Proto` 动态适配安全 Cookie。
 - **管理员口令只读挂载**：管理员口令仅经 `${CBROWSER_SECRETS_DIR}/admin_password:/run/secrets/admin_password:ro` 只读挂载注入，日志、状态检查点与恢复点均不记录口令真值。
+- **前端静态资源 HTTP 缓存协商**：`next_core/asgi_app.py` 静态托管层同时支持 `GET` 与 `HEAD` 方法：带构建哈希指纹的 `/assets/*` 返回 `Cache-Control: public, max-age=31536000, immutable`；入口文档 `/`、`index.html` 与所有 SPA 前端路由回退响应返回 `Cache-Control: no-cache, must-revalidate` 及基于文件字节计算的强 `ETag`（命中 `If-None-Match` 直接返回 `304 Not Modified`），确保容器镜像升级后普通刷新立即加载最新前端构建而不复用陈旧入口壳。
 - **空闲自动休眠控制面收口**：全局空闲自动休眠开关与等待分钟数统一持久化于控制面系统设置（`/api/v1/settings`）。
 
 ## 3. 命名卷持久化、实例隔离与恢复点
@@ -31,6 +32,6 @@ tasks: [t126, t119, t118, baseline, t075, t080, t097, t100, t102, t103, t104]
 ## 4. 验收判据摘要
 
 - [x] AC-001：`Dockerfile.core` 与 `Dockerfile.zygote` 构建上下文严格排除凭据与运行数据目录，非 root 只读根文件系统启动正常。
-- [x] AC-002：`compose.core.yaml` 默认在宿主回环 `56661` 端口暴露明文 HTTP 服务，传入 `--tls-dir` 可启用 HTTPS。
+- [x] AC-002：`compose.core.yaml` 默认在宿主回环 `56661` 端口暴露明文 HTTP 服务，传入 `--tls-dir` 可启用 HTTPS；静态托管对 `/assets/*` 下发 `immutable` 缓存头，对 `index.html` 与 SPA 回退路由下发 `no-cache, must-revalidate` + `ETag`（支持 `HEAD` 与 `304` 协商）。
 - [x] AC-003：`stop_grace_period: 60s` 保障停机期间活跃沙箱顺序回收并完整写入检查点。
 - [x] AC-004：在线写时复制恢复点在磁盘空间不足或校验失配时失败封闭，不破坏现有数据。

@@ -78,6 +78,7 @@ function proxy(): ProxyResponse {
     credential_revision: 1,
     proxy_url: "http://proxy.example:8080",
     country_code: "US",
+    inferred_timezone: "America/Los_Angeles",
     observation_status: "ok",
     region_label: null,
     notes: null,
@@ -99,10 +100,8 @@ function profile(overrides: Partial<ProfileResponse> = {}): ProfileResponse {
     locale: null,
     screen_width: 1920,
     screen_height: 1080,
-    geoip: true,
     clipboard_sync: true,
     color_scheme: "light",
-    include_cjk_fonts: false,
     fingerprint_platform: "windows",
     font_set_id: null,
     allow_extensions: false,
@@ -302,73 +301,13 @@ describe("ProfileForm", () => {
     localStorage.clear();
   });
 
-  it("links language to the timezone and allows a manual override", async () => {
-    const onSubmit = vi.fn(
-      async (_values: ProfileCreateRequest | ProfileUpdateRequest) => undefined,
-    );
-    renderForm({ mode: "create", stub: makeStub(), onSubmit });
-    const tz = screen.getByTestId("profile-form-timezone");
-    const localeBox = within(
-      screen.getByTestId("profile-form-locale"),
-    ).getByRole("combobox");
-
-    fireEvent.focus(tz);
-    fireEvent.change(tz, { target: { value: "Asia/Shanghai" } });
-    fireEvent.keyDown(tz, { key: "Enter" });
-    await waitFor(() => expect(tz).toHaveValue("Asia/Shanghai"));
-    expect(localeBox.textContent).toContain(en.formLocaleChinese);
-
-    fireEvent.focus(tz);
-    fireEvent.change(tz, { target: { value: "Europe/London" } });
-    fireEvent.keyDown(tz, { key: "Enter" });
-    await waitFor(() => expect(tz).toHaveValue("Europe/London"));
-    expect(localeBox.textContent).toContain(en.formLocaleEnglish);
-
-    fireEvent.click(localeBox);
-    fireEvent.click(
-      await screen.findByRole("option", { name: en.formLocaleChinese }),
-    );
-    fireEvent.change(screen.getByTestId("profile-form-name"), {
-      target: { value: "Linked" },
-    });
-    fireEvent.click(screen.getByTestId("profile-form-submit"));
-    await waitFor(() => expect(onSubmit).toHaveBeenCalledTimes(1));
-    expect(onSubmit).toHaveBeenCalledWith(
-      expect.objectContaining({ timezone: "Europe/London", locale: "zh-CN" }),
-    );
-  });
-
-  it("keeps the language when the timezone is cleared to auto", async () => {
-    const onSubmit = vi.fn(
-      async (_values: ProfileCreateRequest | ProfileUpdateRequest) => undefined,
-    );
-    renderForm({ mode: "create", stub: makeStub(), onSubmit });
-    const tz = screen.getByTestId("profile-form-timezone");
-    fireEvent.focus(tz);
-    fireEvent.change(tz, { target: { value: "Asia/Shanghai" } });
-    fireEvent.keyDown(tz, { key: "Enter" });
-    await waitFor(() => expect(tz).toHaveValue("Asia/Shanghai"));
-    const localeBox = within(
-      screen.getByTestId("profile-form-locale"),
-    ).getByRole("combobox");
-    expect(localeBox.textContent).toContain(en.formLocaleChinese);
-
-    fireEvent.focus(tz);
-    fireEvent.change(tz, { target: { value: "" } });
-    fireEvent.keyDown(tz, { key: "Enter" });
-    await waitFor(() => expect(tz).toHaveValue(""));
-    expect(localeBox.textContent).toContain(en.formLocaleChinese);
-
-    fireEvent.change(screen.getByTestId("profile-form-name"), {
-      target: { value: "Auto" },
-    });
-    fireEvent.click(screen.getByTestId("profile-form-submit"));
-    await waitFor(() => expect(onSubmit).toHaveBeenCalledTimes(1));
-    expect(onSubmit).toHaveBeenCalledWith(
-      expect.objectContaining({ timezone: null, locale: "zh-CN" }),
-    );
-  });
-
+  // Retired in t131: removed obsolete timezone->locale coupling, `include_cjk_fonts`,
+  // `profile-form-alignment-summary` / `profile-form-reset-alignment`, and
+  // `profile-form-effective-timezone` cases (`links language to the timezone...`,
+  // `keeps the language when the timezone is cleared...`, `aligns timezone, language, and CJK...`,
+  // `automatically binds include_cjk_fonts...`, `preserves auto timezone (null) and previews...`,
+  // `detects saved proxy deviation...`, and `renders CJK alignment summary...`).
+  // Covered under the purified t131 contract in `t131_identity_and_timezone_form.test.tsx`.
 
   it("reseeds the fingerprint seed", async () => {
     renderForm({ mode: "create", stub: makeStub() });
@@ -381,384 +320,13 @@ describe("ProfileForm", () => {
     );
   });
 
-  it("aligns timezone, language, and CJK inclusion when selecting a proxy, keeps manual overrides, and resets alignment on request", async () => {
-    const usProxy: ProxyResponse = {
-      ...proxy(),
-      id: "px-us",
-      name: "US West Node",
-      country_code: "US",
-      region_label: "Los Angeles",
-    };
-    const hkProxy: ProxyResponse = {
-      ...proxy(),
-      id: "px-hk",
-      name: "HK Node",
-      country_code: "HK",
-      region_label: "Hong Kong",
-    };
-    const onSubmit = vi.fn(
-      async (_values: ProfileCreateRequest | ProfileUpdateRequest) => undefined,
-    );
-    renderForm({
-      mode: "create",
-      stub: makeStub({ proxies: [usProxy, hkProxy] }),
-      onSubmit,
-    });
-
-    // t124 AC-001 contract change: the standalone manual `profile-form-include-cjk`
-    // checkbox was retired; `include_cjk_fonts` now binds automatically to `locale`
-    // (`zh-CN` -> true, `en-US` -> false) and surfaces via `profile-form-alignment-summary`
-    // and the submitted payload.
-    await screen.findByTestId("profile-form-name");
-    expect(screen.queryByTestId("profile-form-include-cjk")).not.toBeInTheDocument();
-
-    // 1. Pick US proxy -> US timezone, en-US locale, CJK fonts excluded
-    fireEvent.click(
-      within(screen.getByTestId("profile-form-proxy")).getByRole("combobox"),
-    );
-    fireEvent.click(
-      await screen.findByRole("option", { name: "US West Node" }),
-    );
-    expect(screen.getByTestId("profile-form-timezone")).toHaveValue(
-      "America/Los_Angeles",
-    );
-    expect(
-      within(screen.getByTestId("profile-form-locale")).getByRole("combobox")
-        .textContent,
-    ).toContain(en.formLocaleEnglish);
-    expect(
-      screen.getByTestId("profile-form-alignment-summary").textContent,
-    ).toContain(en.formAlignFontsEn);
-
-    // 2. Switch to HK proxy -> Hong Kong timezone, zh-CN locale, CJK included
-    fireEvent.click(
-      within(screen.getByTestId("profile-form-proxy")).getByRole("combobox"),
-    );
-    fireEvent.click(await screen.findByRole("option", { name: "HK Node" }));
-    expect(screen.getByTestId("profile-form-timezone")).toHaveValue(
-      "Asia/Hong_Kong",
-    );
-    expect(
-      within(screen.getByTestId("profile-form-locale")).getByRole("combobox")
-        .textContent,
-    ).toContain(en.formLocaleChinese);
-    expect(
-      screen.getByTestId("profile-form-alignment-summary").textContent,
-    ).toContain(en.formAlignFontsZh);
-
-    // 3. Switch back to US proxy, then manually override locale to zh-CN
-    fireEvent.click(
-      within(screen.getByTestId("profile-form-proxy")).getByRole("combobox"),
-    );
-    fireEvent.click(
-      await screen.findByRole("option", { name: "US West Node" }),
-    );
-    fireEvent.click(
-      within(screen.getByTestId("profile-form-locale")).getByRole("combobox"),
-    );
-    fireEvent.click(
-      await screen.findByRole("option", { name: en.formLocaleChinese }),
-    );
-    expect(
-      screen.getByTestId("profile-form-alignment-summary").textContent,
-    ).toContain(en.formAlignManualNote);
-    expect(
-      screen.getByTestId("profile-form-alignment-summary").textContent,
-    ).toContain(en.formAlignFontsZh);
-
-    // 4. Reset alignment restores proxy defaults (US timezone + en-US + CJK off)
-    fireEvent.click(screen.getByTestId("profile-form-reset-alignment"));
-    expect(screen.getByTestId("profile-form-timezone")).toHaveValue(
-      "America/Los_Angeles",
-    );
-    expect(
-      within(screen.getByTestId("profile-form-locale")).getByRole("combobox")
-        .textContent,
-    ).toContain(en.formLocaleEnglish);
-    expect(
-      screen.getByTestId("profile-form-alignment-summary").textContent,
-    ).toContain(en.formAlignFontsEn);
-
-    fireEvent.change(screen.getByTestId("profile-form-name"), {
-      target: { value: "US Env" },
-    });
-    fireEvent.click(screen.getByTestId("profile-form-submit"));
-    await waitFor(() => expect(onSubmit).toHaveBeenCalledTimes(1));
-    expect(onSubmit).toHaveBeenCalledWith(
-      expect.objectContaining({
-        proxy_id: "px-us",
-        timezone: "America/Los_Angeles",
-        locale: "en-US",
-        include_cjk_fonts: false,
-      }),
-    );
-    // The font set binding is backend-managed (t075): the create
-    // payload no longer carries a font_set_id at all.
-    expect(onSubmit).not.toHaveBeenCalledWith(
-      expect.objectContaining({ font_set_id: expect.anything() }),
-    );
-  });
-
-  // t124 AC-001 contract change: replaces the retired manual CJK checkbox override
-  // test (`keeps a manually toggled CJK switch across later language changes`).
-  // `include_cjk_fonts` now strictly follows `locale` (`zh-CN` -> true, `en-US` -> false)
-  // in both create and edit modes without exposing a manual checkbox.
-  it("automatically binds include_cjk_fonts to locale across create and edit language switches (t124 AC-001)", async () => {
-    const onCreateSubmit = vi.fn(
-      async (_values: ProfileCreateRequest | ProfileUpdateRequest) => undefined,
-    );
-    const createView = renderForm({
-      mode: "create",
-      stub: makeStub(),
-      onSubmit: onCreateSubmit,
-    });
-    await screen.findByTestId("profile-form-name");
-    expect(screen.queryByTestId("profile-form-include-cjk")).not.toBeInTheDocument();
-    expect(screen.queryByText(en.formIncludeCjk)).not.toBeInTheDocument();
-
-    fireEvent.change(screen.getByTestId("profile-form-name"), {
-      target: { value: "Locale CJK Create" },
-    });
-    fireEvent.click(
-      within(screen.getByTestId("profile-form-locale")).getByRole("combobox"),
-    );
-    fireEvent.click(
-      await screen.findByRole("option", { name: en.formLocaleChinese }),
-    );
-    fireEvent.click(screen.getByTestId("profile-form-submit"));
-    await waitFor(() => expect(onCreateSubmit).toHaveBeenCalledTimes(1));
-    expect(onCreateSubmit).toHaveBeenLastCalledWith(
-      expect.objectContaining({ locale: "zh-CN", include_cjk_fonts: true }),
-    );
-
-    fireEvent.click(
-      within(screen.getByTestId("profile-form-locale")).getByRole("combobox"),
-    );
-    fireEvent.click(
-      await screen.findByRole("option", { name: en.formLocaleEnglish }),
-    );
-    fireEvent.click(screen.getByTestId("profile-form-submit"));
-    await waitFor(() => expect(onCreateSubmit).toHaveBeenCalledTimes(2));
-    expect(onCreateSubmit).toHaveBeenLastCalledWith(
-      expect.objectContaining({ locale: "en-US", include_cjk_fonts: false }),
-    );
-    createView.unmount();
-
-  });
-
-  // p202/t129 AC-003 contract change: replaces `aligns timezone to Asia/Shanghai when locale is switched on an unassigned form`.
-  // Switching browser locale (`zh-CN` / `en-US`) now updates `include_cjk_fonts` without mutating
-  // an automatic (`timezone: null`) field into a manual fixed string, while surfacing the
-  // resolved effective timezone preview (`profile-form-effective-timezone`).
-  it("preserves auto timezone (null) and previews effective timezone when locale is switched on an unassigned form (t129 AC-003)", async () => {
-    const onSubmit = vi.fn(
-      async (_values: ProfileCreateRequest | ProfileUpdateRequest) => undefined,
-    );
-    renderForm({ mode: "create", stub: makeStub(), onSubmit });
-
-    expect(screen.getByTestId("profile-form-effective-timezone")).toBeInTheDocument();
-    const localeBox = within(
-      screen.getByTestId("profile-form-locale"),
-    ).getByRole("combobox");
-    fireEvent.click(localeBox);
-    fireEvent.click(
-      await screen.findByRole("option", { name: en.formLocaleChinese }),
-    );
-    expect(screen.getByTestId("profile-form-timezone")).toHaveValue("");
-
-    fireEvent.change(screen.getByTestId("profile-form-name"), {
-      target: { value: "AutoTzAfterLocale" },
-    });
-    fireEvent.click(screen.getByTestId("profile-form-submit"));
-    await waitFor(() => expect(onSubmit).toHaveBeenCalledTimes(1));
-    expect(onSubmit).toHaveBeenCalledWith(
-      expect.objectContaining({
-        timezone: null,
-        locale: "zh-CN",
-        include_cjk_fonts: true,
-      }),
-    );
-  });
-
-  it("detects saved proxy deviation after async proxy fetch, resets cleanly, and preserves matched edit alignment (t090 AC-001)", async () => {
-    const jpProxy: ProxyResponse = {
-      ...proxy(),
-      id: "px-jp",
-      name: "Tokyo Relay",
-      country_code: "JP",
-      region_label: "Tokyo",
-    };
-    let resolveProxies!: (items: ProxyResponse[]) => void;
-    const delayedStub = {
-      ...makeStub(),
-      proxies: {
-        list: vi.fn(
-          () =>
-            new Promise<ProxyResponse[]>((resolve) => {
-              resolveProxies = resolve;
-            }),
-        ),
-      },
-    } as unknown as ApiClient;
-
-    renderForm({
-      mode: "edit",
-      initial: profile({
-        id: "prof-jp-misaligned",
-        proxy_id: "px-jp",
-        timezone: "Asia/Shanghai",
-        locale: "zh-CN",
-        include_cjk_fonts: true,
-      }),
-      stub: delayedStub,
-    });
-
-    await screen.findByTestId("profile-form-name");
-    resolveProxies([jpProxy]);
-
-    await waitFor(() => {
-      expect(
-        screen.queryByTestId("profile-form-reset-alignment"),
-      ).toBeInTheDocument();
-    });
-    const summaryMismatch = screen.getByTestId(
-      "profile-form-alignment-summary",
-    ).textContent ?? "";
-    expect(summaryMismatch).not.toContain("Aligned to proxy");
-    expect(summaryMismatch).toContain("Asia/Shanghai");
-    expect(summaryMismatch).toContain(en.formAlignManualNote);
-
-    fireEvent.click(screen.getByTestId("profile-form-reset-alignment"));
-    expect(screen.getByTestId("profile-form-timezone")).toHaveValue(
-      "Asia/Tokyo",
-    );
-    expect(
-      within(screen.getByTestId("profile-form-locale")).getByRole("combobox")
-        .textContent,
-    ).toContain(en.formLocaleEnglish);
-    // t124 AC-001: manual CJK checkbox retired; reset alignment sets include_cjk_fonts=false (verified via summary).
-    expect(screen.queryByTestId("profile-form-include-cjk")).not.toBeInTheDocument();
-    expect(
-      screen.queryByTestId("profile-form-reset-alignment"),
-    ).not.toBeInTheDocument();
-    expect(
-      screen.getByTestId("profile-form-alignment-summary").textContent,
-    ).toContain("Aligned to proxy (JP)");
-    expect(
-      screen.getByTestId("profile-form-alignment-summary").textContent,
-    ).toContain(en.formAlignFontsEn);
-
-    // Timezone-only mismatch on reopen also triggers deviation notice + reset.
-    const tzOnlyView = renderForm({
-      mode: "edit",
-      initial: profile({
-        id: "prof-jp-tz-only",
-        proxy_id: "px-jp",
-        timezone: "Europe/London",
-        locale: "en-US",
-        include_cjk_fonts: false,
-      }),
-      stub: makeStub({ proxies: [jpProxy] }),
-    });
-    await waitFor(() => {
-      expect(
-        within(tzOnlyView.container).queryByTestId("profile-form-reset-alignment"),
-      ).toBeInTheDocument();
-    });
-    expect(
-      within(tzOnlyView.container).getByTestId("profile-form-alignment-summary")
-        .textContent,
-    ).not.toContain("Aligned to proxy");
-    tzOnlyView.unmount();
-
-    // Exact saved alignment shows aligned banner without a reset button.
-    const matchedView = renderForm({
-      mode: "edit",
-      initial: profile({
-        id: "prof-jp-matched",
-        proxy_id: "px-jp",
-        timezone: "Asia/Tokyo",
-        locale: "en-US",
-        include_cjk_fonts: false,
-      }),
-      stub: makeStub({ proxies: [jpProxy] }),
-    });
-    await waitFor(() => {
-      expect(
-        within(matchedView.container).getByTestId("profile-form-alignment-summary")
-          .textContent,
-      ).toContain("Aligned to proxy (JP)");
-    });
-    expect(
-      within(matchedView.container).queryByTestId("profile-form-reset-alignment"),
-    ).not.toBeInTheDocument();
-    matchedView.unmount();
-  });
-
-  it("renders CJK alignment summary from actual include_cjk_fonts across init, toggle, and reset (t090 AC-002)", async () => {
-    const view = renderForm({
-      mode: "edit",
-      initial: profile({
-        id: "prof-cjk-en",
-        timezone: "Asia/Tokyo",
-        locale: "en-US",
-        include_cjk_fonts: true,
-      }),
-      stub: makeStub(),
-    });
-    await screen.findByTestId("profile-form-name");
-    expect(
-      screen.getByTestId("profile-form-alignment-summary").textContent,
-    ).toContain(en.formAlignFontsZh);
-
-    // t124 AC-001: manual CJK checkbox retired; legacy mismatched profile (`en-US` + `include_cjk_fonts: true`)
-    // exposes `profile-form-reset-alignment` and aligns `include_cjk_fonts` to `false` on reset.
-    fireEvent.click(screen.getByTestId("profile-form-reset-alignment"));
-    expect(
-      screen.getByTestId("profile-form-alignment-summary").textContent,
-    ).toContain(en.formAlignFontsEn);
-    view.unmount();
-
-    const cnProxy: ProxyResponse = {
-      ...proxy(),
-      id: "px-cn",
-      name: "Shanghai Node",
-      country_code: "CN",
-      region_label: "Shanghai",
-    };
-    const resetStub = {
-      ...makeStub(),
-      proxies: { list: vi.fn().mockResolvedValue([cnProxy]) },
-    } as unknown as ApiClient;
-    renderForm({
-      mode: "edit",
-      initial: profile({
-        id: "prof-zh-nocjk",
-        proxy_id: "px-cn",
-        timezone: "Asia/Tokyo",
-        locale: "zh-CN",
-        include_cjk_fonts: false,
-      }),
-      stub: resetStub,
-    });
-    await screen.findByTestId("profile-form-name");
-    expect(
-      screen.getByTestId("profile-form-alignment-summary").textContent,
-    ).toContain(en.formAlignFontsEn);
-
-    const resetBtn = await screen.findByTestId("profile-form-reset-alignment");
-    fireEvent.click(resetBtn);
-    expect(
-      screen.getByTestId("profile-form-alignment-summary").textContent,
-    ).toContain(en.formAlignFontsZh);
-  });
-
   it("does not overwrite proxy or saved non-null timezone when locale changes (t090 AC-003)", async () => {
     const jpProxy: ProxyResponse = {
       ...proxy(),
       id: "px-jp",
       name: "Tokyo Relay",
       country_code: "JP",
+      inferred_timezone: "Asia/Tokyo",
       region_label: "Tokyo",
     };
     const createView = renderForm({
@@ -770,7 +338,7 @@ describe("ProfileForm", () => {
     fireEvent.click(
       within(screen.getByTestId("profile-form-proxy")).getByRole("combobox"),
     );
-    fireEvent.click(await screen.findByRole("option", { name: "Tokyo Relay" }));
+    fireEvent.click(await screen.findByRole("option", { name: /Tokyo Relay/ }));
     expect(screen.getByTestId("profile-form-timezone")).toHaveValue(
       "Asia/Tokyo",
     );
@@ -793,7 +361,6 @@ describe("ProfileForm", () => {
         proxy_id: null,
         timezone: "Europe/Berlin",
         locale: "en-US",
-        include_cjk_fonts: false,
       }),
       stub: makeStub(),
     });
@@ -843,10 +410,10 @@ describe("ProfileForm (t077)", () => {
     const search = await screen.findByLabelText(en.proxySearch);
     fireEvent.change(search, { target: { value: "Zebra" } });
     expect(
-      screen.queryByRole("option", { name: "Proxy A" }),
+      screen.queryByRole("option", { name: /Proxy A/ }),
     ).not.toBeInTheDocument();
     expect(
-      screen.getByRole("option", { name: "Zebra Node" }),
+      screen.getByRole("option", { name: /Zebra Node/ }),
     ).toBeInTheDocument();
     fireEvent.keyDown(search, { key: "Enter" });
     await waitFor(() =>

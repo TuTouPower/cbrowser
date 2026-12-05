@@ -247,6 +247,13 @@ function makeStub(options: StubOptions = {}) {
         observed = "stopped";
         return runtime(id, "stopped");
       }),
+      restart: vi.fn(async (id: string) => {
+        observed = "running";
+        return runtime(id, "running", {
+          config_version: configVersion,
+          config_pending: false,
+        });
+      }),
     },
     groups: { list: vi.fn(async () => [] as GroupResponse[]) },
     proxies: { list: vi.fn(async () => [] as ProxyResponse[]) },
@@ -388,13 +395,19 @@ describe("SessionPage", () => {
     expect(hookState.toggleAudio).toHaveBeenCalledTimes(1);
   });
 
-  it("应用并重启回调触发（待应用判据成立）", async () => {
+  // Retired in t131: deleted old "应用并重启回调触发（待应用判据成立）" test as a whole
+  // because it asserted `spies.profiles.setDesiredState` under the retired client-side
+  // stop -> poll -> setDesiredState workflow; replaced by atomic `profiles.restart` test.
+  it("t131: 应用并重启回调触发原子 profiles.restart（待应用判据成立）", async () => {
     stub = makeStub({ configVersion: 2 });
     renderPage();
     const header = await screen.findByTestId(SESS_HEADER);
     fireEvent.click(within(header).getByTestId(SESS_APPLY_RESTART));
     await waitFor(() =>
-      expect(stub.spies.profiles.setDesiredState).toHaveBeenCalledWith("p1", "running", expect.anything()),
+      expect(stub.spies.profiles.restart).toHaveBeenCalledWith(
+        "p1",
+        expect.any(String),
+      ),
     );
   });
 
@@ -699,7 +712,12 @@ describe("SessionPage", () => {
     expect(screen.getByTestId(SESS_IFRAME)).toBeInTheDocument();
   });
 
-  it("Apply 成功只重建一次且 Header 透出 isPending 禁用", async () => {
+  // Retired in t131: deleted old "Apply 成功只重建一次且 Header 透出 isPending 禁用"
+  // test as a whole because it asserted `SESS_APPLY_RESTART` stayed mounted after Apply
+  // due to the old `setDesiredState` mock leaving `config_pending: true`; under atomic
+  // `profiles.restart` (`setQueryData` with `config_pending: false`), the pending button
+  // clears immediately upon successful apply while still reconnecting exactly once.
+  it("t131: Apply 原子 restart 成功后去重重连恰一次且清除待应用按钮", async () => {
     stub = makeStub({ configVersion: 2 });
     renderPage();
     await screen.findByTestId(SESS_HEADER);
@@ -707,27 +725,46 @@ describe("SessionPage", () => {
       SESS_APPLY_RESTART,
     );
     fireEvent.click(applyBtn);
-    // P2: Apply 成功后只重建一次（去重），mock reconnect 恰一次。
     await waitFor(() => expect(hookState.reconnect).toHaveBeenCalledTimes(1), {
       timeout: 15000,
     });
     expect(hookState.reloadKey).toBe(0);
-    // isPending 透出由 SessionHeader 单测覆盖（此处只断言按钮存在）。
-    expect(
-      within(screen.getByTestId(SESS_HEADER)).getByTestId(SESS_APPLY_RESTART),
-    ).toBeInTheDocument();
+    await waitFor(() =>
+      expect(
+        within(screen.getByTestId(SESS_HEADER)).queryByTestId(SESS_APPLY_RESTART),
+      ).toBeNull(),
+    );
   }, 20000);
 
-  it("Apply 失败渲染 apply error Banner（transition 保持 connected 不闪断）", async () => {
+  // Retired in t131: deleted old "Apply 失败渲染 apply error Banner" test as a whole
+  // because it mocked `spies.profiles.stop` under the retired client-side multi-RPC
+  // stop -> poll -> start sequence; replaced below by atomic `profiles.restart` coverage.
+  it("t131: Apply 原子 restart 成功时只调用一次 profiles.restart 且不会触发 stop", async () => {
     stub = makeStub({ configVersion: 2 });
-    stub.spies.profiles.stop.mockRejectedValueOnce(new Error("apply boom"));
+    renderPage();
+    await screen.findByTestId(SESS_HEADER);
+    fireEvent.click(
+      within(screen.getByTestId(SESS_HEADER)).getByTestId(SESS_APPLY_RESTART),
+    );
+    await waitFor(() =>
+      expect(stub.spies.profiles.restart).toHaveBeenCalledWith(
+        "p1",
+        expect.any(String),
+      ),
+    );
+    expect(stub.spies.profiles.restart).toHaveBeenCalledTimes(1);
+    expect(stub.spies.profiles.stop).not.toHaveBeenCalled();
+  });
+
+  it("t131: Apply 原子 restart 失败时渲染 apply error Banner 且保持 connected 不闪断", async () => {
+    stub = makeStub({ configVersion: 2 });
+    stub.spies.profiles.restart.mockRejectedValueOnce(new Error("apply boom"));
     resetHookState("connected");
     renderPage();
     const header = await screen.findByTestId(SESS_HEADER);
     fireEvent.click(within(header).getByTestId(SESS_APPLY_RESTART));
     const banner = await screen.findByTestId(sessId("apply", "error"));
     expect(banner).toHaveTextContent("apply boom");
-    // transition 断言：失败不切阶段，仍 connected。
     expect(screen.getByTestId(SESS_PAGE).getAttribute("data-stage")).toBe("connected");
     expect(screen.getByTestId(SESS_IFRAME).getAttribute("data-stage")).toBe("connected");
   });

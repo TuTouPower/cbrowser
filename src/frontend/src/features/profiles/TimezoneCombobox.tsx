@@ -25,6 +25,7 @@ import { filterTimezones } from "./profile_locale";
  */
 export interface TimezoneComboboxProps {
   value: string | null;
+  displayValue?: string | null;
   onValueChange: (value: string | null) => void;
   ariaLabel: string;
   testId?: string;
@@ -38,6 +39,7 @@ interface Option {
 
 export function TimezoneCombobox({
   value,
+  displayValue,
   onValueChange,
   ariaLabel,
   testId,
@@ -46,16 +48,17 @@ export function TimezoneCombobox({
   const listboxId = useId();
   const wrapperRef = useRef<HTMLDivElement>(null);
   const [open, setOpen] = useState(false);
-  const [query, setQuery] = useState(value ?? "");
+  const closedDisplay = value ?? displayValue ?? "";
+  const [query, setQuery] = useState(closedDisplay);
   const [activeIndex, setActiveIndex] = useState(0);
 
   // Keep the input in sync with the form value when it changes from
-  // outside (e.g. a profile is loaded); while open, the user owns it.
+  // outside (e.g. a profile is loaded or proxy changes); while open, the user owns it.
   useEffect(() => {
     if (!open) {
-      setQuery(value ?? "");
+      setQuery(closedDisplay);
     }
-  }, [value, open]);
+  }, [closedDisplay, open]);
 
   const options = useMemo<Option[]>(() => {
     const needle = query.trim().toLowerCase();
@@ -92,7 +95,7 @@ export function TimezoneCombobox({
 
   const select = (option: Option) => {
     onValueChange(option.value);
-    setQuery(option.value ?? "");
+    setQuery(option.value ?? displayValue ?? "");
     setOpen(false);
   };
 
@@ -105,13 +108,14 @@ export function TimezoneCombobox({
       return;
     }
     setOpen(false);
-    setQuery(value ?? "");
+    setQuery(closedDisplay);
   };
 
   const handleKeyDown = (event: KeyboardEvent<HTMLInputElement>) => {
     if (event.key === "ArrowDown") {
       event.preventDefault();
       if (!open) {
+        setQuery(value ?? "");
         setOpen(true);
         return;
       }
@@ -119,6 +123,7 @@ export function TimezoneCombobox({
     } else if (event.key === "ArrowUp") {
       event.preventDefault();
       if (!open) {
+        setQuery(value ?? "");
         setOpen(true);
         return;
       }
@@ -130,7 +135,7 @@ export function TimezoneCombobox({
       }
     } else if (event.key === "Escape") {
       event.preventDefault();
-      setQuery(value ?? "");
+      setQuery(closedDisplay);
       setOpen(false);
     } else if (event.key === "Home" && open) {
       event.preventDefault();
@@ -157,7 +162,7 @@ export function TimezoneCombobox({
             aria-autocomplete="list"
             autoComplete="off"
             className="h-(--component-input-height) w-full rounded-md border border-outline bg-surface px-md font-ui text-body-md text-on-surface placeholder:text-on-surface-subtle focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-focus disabled:opacity-50"
-            value={query}
+            value={open ? query : closedDisplay}
             placeholder={t("formTimezoneAuto")}
             onFocus={() => {
               setQuery(value ?? "");
@@ -177,7 +182,7 @@ export function TimezoneCombobox({
                 return;
               }
               setOpen(false);
-              setQuery(value ?? "");
+              setQuery(closedDisplay);
             }}
           />
         </div>

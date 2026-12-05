@@ -19,20 +19,6 @@ from zoneinfo import ZoneInfo, ZoneInfoNotFoundError
 FINGERPRINT_SEED_MIN = 100_000
 FINGERPRINT_SEED_MAX = 999_999
 
-CHINESE_SPEAKING_COUNTRIES = frozenset({"CN", "HK", "MO", "TW", "SG"})
-CHINESE_TIMEZONES = frozenset(
-    {
-        "Asia/Shanghai",
-        "Asia/Chongqing",
-        "Asia/Urumqi",
-        "Asia/Harbin",
-        "Asia/Hong_Kong",
-        "Asia/Macau",
-        "Asia/Taipei",
-        "Asia/Singapore",
-    }
-)
-
 COUNTRY_DEFAULT_TIMEZONE: dict[str, str] = {
     "CN": "Asia/Shanghai",
     "HK": "Asia/Hong_Kong",
@@ -314,22 +300,6 @@ class HardwareProfile:
 
 
 @dataclass(frozen=True)
-class IdentityConsistencyIssue:
-    code: str
-    message_zh: str
-    message_en: str
-
-
-@dataclass(frozen=True)
-class IdentityConsistencyReport:
-    consistent: bool
-    issues: tuple[IdentityConsistencyIssue, ...]
-    suggested_locale: str
-    suggested_timezone: str | None
-    suggested_include_cjk_fonts: bool
-
-
-@dataclass(frozen=True)
 class ProxyDiagnostic:
     kind: ProxyFailureKind
     error_code: str | None
@@ -374,88 +344,6 @@ def derive_hardware_profile(
         screen_width=resolved_w,
         screen_height=resolved_h,
         device_pixel_ratio=1,
-    )
-
-
-def align_identity_to_egress(
-    egress_country_code: str | None,
-    current_locale: str = "en-US",
-    current_timezone: str | None = None,
-) -> tuple[str, str | None, bool]:
-    """Compute harmonious (locale, timezone, include_cjk_fonts) for an egress region."""
-    if not egress_country_code:
-        inferred_cjk = current_locale == "zh-CN" or (
-            current_timezone in CHINESE_TIMEZONES if current_timezone else False
-        )
-        return current_locale, current_timezone, inferred_cjk
-
-    cc = egress_country_code.upper()
-    if cc in CHINESE_SPEAKING_COUNTRIES:
-        tz = COUNTRY_DEFAULT_TIMEZONE.get(cc, "Asia/Shanghai")
-        return "zh-CN", None if current_timezone is None else tz, True
-
-    tz = COUNTRY_DEFAULT_TIMEZONE.get(cc, current_timezone)
-    return "en-US", None if current_timezone is None else tz, False
-
-
-def check_identity_consistency(
-    *,
-    egress_country_code: str | None,
-    timezone: str | None,
-    locale: str,
-    include_cjk_fonts: bool,
-) -> IdentityConsistencyReport:
-    """Verify quadruple coherence across egress region, timezone, locale, and CJK fonts."""
-    issues: list[IdentityConsistencyIssue] = []
-    suggested_locale, suggested_tz, suggested_cjk = align_identity_to_egress(
-        egress_country_code,
-        current_locale=locale,
-        current_timezone=timezone,
-    )
-    cc = egress_country_code.upper() if egress_country_code else None
-    effective_chinese_tz = timezone in CHINESE_TIMEZONES if timezone else (cc in CHINESE_SPEAKING_COUNTRIES)
-
-    if cc and cc not in CHINESE_SPEAKING_COUNTRIES and cc not in {"JP", "KR"}:
-        if include_cjk_fonts:
-            issues.append(
-                IdentityConsistencyIssue(
-                    code="western_egress_exposes_cjk_fonts",
-                    message_zh=f"当前代理出口位于 {cc}，但开启了中文字体暴露，易形成跨区缝合指纹。",
-                    message_en=f"Proxy egress is in {cc} while CJK fonts are exposed, creating a cross-region fingerprint mismatch.",
-                )
-            )
-        if locale == "zh-CN":
-            issues.append(
-                IdentityConsistencyIssue(
-                    code="western_egress_with_zh_locale",
-                    message_zh=f"当前代理出口位于 {cc}，但浏览器语言为 zh-CN，建议对齐为 en-US。",
-                    message_en=f"Proxy egress is in {cc} while browser locale is zh-CN; consider aligning to en-US.",
-                )
-            )
-        if timezone and timezone in CHINESE_TIMEZONES:
-            issues.append(
-                IdentityConsistencyIssue(
-                    code="western_egress_with_chinese_timezone",
-                    message_zh=f"当前代理出口位于 {cc}，但显式时区设为 {timezone}，存在明显时区穿帮风险。",
-                    message_en=f"Proxy egress is in {cc} while explicit timezone is {timezone}.",
-                )
-            )
-
-    if (cc in CHINESE_SPEAKING_COUNTRIES or effective_chinese_tz) and locale == "zh-CN" and not include_cjk_fonts:
-        issues.append(
-            IdentityConsistencyIssue(
-                code="zh_locale_missing_cjk_fonts",
-                message_zh="浏览器语言为中文（zh-CN）但裁剪隐藏了全部中文字体，会导致网页汉字方块乱码与检测异常。",
-                message_en="Locale is zh-CN while CJK fonts are disabled, causing tofu rendering and detection anomalies.",
-            )
-        )
-
-    return IdentityConsistencyReport(
-        consistent=len(issues) == 0,
-        issues=tuple(issues),
-        suggested_locale=suggested_locale,
-        suggested_timezone=suggested_tz,
-        suggested_include_cjk_fonts=suggested_cjk,
     )
 
 

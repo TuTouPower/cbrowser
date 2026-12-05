@@ -24,7 +24,7 @@ from pathlib import Path
 from typing import Any
 
 from .cdp_automation import AutomationController
-from .identity_guard import CloneMode, align_identity_to_egress, classify_proxy_failure
+from .identity_guard import CloneMode, classify_proxy_failure
 from .intent_engine import IntentAction, IntentEngine, IntentJob
 from .proxy_url_parser import (
     GeoResolver,
@@ -38,7 +38,21 @@ from .proxy_url_parser import (
 from collections.abc import Callable
 from .sandbox_zygote import ZygoteSandboxCoordinator
 from .session_store import AdminSessionRecord, AdminSessionStore
-from .state_store import AuthoritativeStateStore, GroupRecord, ProfileRecord, ProxyObservation, ProxyRecord, ViewDeltaEvent
+from .state_store import (
+    INSTANT_FIELDS,
+    METADATA_FIELDS,
+    RUNTIME_CONFIG_FIELDS,
+    AuthoritativeStateStore,
+    GroupRecord,
+    ProfileRecord,
+    ProxyObservation,
+    ProxyRecord,
+    ViewDeltaEvent,
+)
+
+_ALLOWED_PROFILE_WRITE_FIELDS = (
+    METADATA_FIELDS | INSTANT_FIELDS | RUNTIME_CONFIG_FIELDS | frozenset({"clipboard_sync"})
+)
 from .storage_cow import CowSnapshotStore, InsufficientDiskHeadroomError, SealedAssetRecord, SealedAssetVault, utc_now_iso
 from .surface_stream import StreamMode, SurfaceFramePacket
 
@@ -230,6 +244,7 @@ def _serialize_proxy(proxy: ProxyRecord, store: AuthoritativeStateStore) -> dict
             "summary_en": d.summary_en,
         }
     used = store.proxy_used_by(proxy.proxy_id)
+    inferred_tz = store.resolve_proxy_inferred_timezone(proxy.proxy_id)
     return {
         "id": proxy.proxy_id,
         "proxy_id": proxy.proxy_id,
@@ -244,6 +259,7 @@ def _serialize_proxy(proxy: ProxyRecord, store: AuthoritativeStateStore) -> dict
         "country_name": obs.country_name if obs else None,
         "city": obs.city if obs else None,
         "egress_ip": obs.egress_ip if obs else None,
+        "inferred_timezone": inferred_tz,
         "observation_status": obs.status if obs else "unknown",
         "latency_ms": obs.latency_ms if obs else None,
         "observation_error_code": obs.error_code if obs else None,
@@ -352,7 +368,6 @@ def _serialize_profile_runtime(prof: ProfileRecord) -> dict[str, Any]:
 
 
 def _serialize_profile_detail(prof: ProfileRecord, store: AuthoritativeStateStore) -> dict[str, Any]:
-    guard = store.check_profile_identity_guard(prof.profile_id)
     grp = store.groups.get(prof.group_id) if prof.group_id else None
     prx = store.proxies.get(prof.proxy_id) if prof.proxy_id else None
     eff_tz, tz_src = store.resolve_profile_effective_timezone(prof.profile_id)
@@ -373,7 +388,6 @@ def _serialize_profile_detail(prof: ProfileRecord, store: AuthoritativeStateStor
         "fingerprint_seed": prof.fingerprint_seed,
         "fingerprint_platform": prof.fingerprint_platform,
         "font_set_id": prof.font_set_id,
-        "include_cjk_fonts": prof.include_cjk_fonts,
         "color_scheme": prof.color_scheme,
         "locale": prof.locale,
         "timezone": prof.timezone,
@@ -381,7 +395,6 @@ def _serialize_profile_detail(prof: ProfileRecord, store: AuthoritativeStateStor
         "timezone_source": tz_src,
         "screen_width": prof.screen_width,
         "screen_height": prof.screen_height,
-        "geoip": prof.geoip,
         "clipboard_sync": prof.clipboard_mode != "isolated",
         "mute_audio": prof.mute_audio,
         "clipboard_mode": prof.clipboard_mode,
@@ -400,13 +413,6 @@ def _serialize_profile_detail(prof: ProfileRecord, store: AuthoritativeStateStor
         "updated_at": prof.updated_at,
         "hardware_profile": asdict(prof.hardware_profile),
         "runtime": rt_proj,
-        "identity_guard": {
-            "consistent": guard.consistent,
-            "issues": [asdict(i) for i in guard.issues],
-            "suggested_locale": guard.suggested_locale,
-            "suggested_timezone": guard.suggested_timezone,
-            "suggested_include_cjk_fonts": guard.suggested_include_cjk_fonts,
-        },
     }
 
 
@@ -764,6 +770,9 @@ class SingleCoreControlHub:
         return defaults
 
     def _normalize_profile_patch(self, pid: str, raw: dict[str, Any]) -> dict[str, Any]:
+        unknown = set(raw.keys()) - _ALLOWED_PROFILE_WRITE_FIELDS
+        if unknown:
+            raise ValueError(f"unsupported profile fields: {sorted(unknown)}")
         changes: dict[str, Any] = {}
         prof = self.store.profiles[pid]
         for k, v in raw.items():
@@ -780,13 +789,7 @@ class SingleCoreControlHub:
                     changes["font_set_id"] = self._default_font_set_map().get(plat) or f"default_{plat}"
                 else:
                     changes["font_set_id"] = str(v)
-            elif k in {
-                "name", "sort_order", "group_id", "proxy_id", "fingerprint_seed",
-                "fingerprint_platform", "include_cjk_fonts", "color_scheme", "timezone",
-                "mute_audio", "clipboard_mode", "capture_preview", "disable_idle_sleep",
-                "allow_extensions", "extension_ids", "restore_session", "set_google_default",
-                "screen_width", "screen_height", "geoip",
-            }:
+            else:
                 changes[k] = v
         return changes
 
@@ -1013,6 +1016,9 @@ class SingleCoreControlHub:
                 return 200, {"entries": entries}
 
             if path == "/api/v1/profiles" and method == "POST":
+                unknown = set(body.keys()) - _ALLOWED_PROFILE_WRITE_FIELDS
+                if unknown:
+                    raise ValueError(f"unsupported profile fields: {sorted(unknown)}")
                 plat = str(body.get("fingerprint_platform") or "windows")
                 clip_mode = body.get("clipboard_mode")
                 if clip_mode is None and "clipboard_sync" in body:
@@ -1028,7 +1034,6 @@ class SingleCoreControlHub:
                     fingerprint_seed=body.get("fingerprint_seed"),
                     locale=str(body.get("locale") or "en-US"),
                     timezone=body.get("timezone"),
-                    include_cjk_fonts=body.get("include_cjk_fonts"),
                     color_scheme=str(body.get("color_scheme") or "light"),
                     mute_audio=bool(body.get("mute_audio", False)),
                     clipboard_mode=str(clip_mode or "paste_only"),
@@ -1040,7 +1045,6 @@ class SingleCoreControlHub:
                     set_google_default=bool(body.get("set_google_default", True)),
                     screen_width=int(body.get("screen_width", 1920)),
                     screen_height=int(body.get("screen_height", 1080)),
-                    geoip=bool(body.get("geoip", True)),
                     font_set_id=font_id,
                 )
                 return 201, _serialize_profile_detail(prof, self.store)
@@ -1140,6 +1144,9 @@ class SingleCoreControlHub:
                 if action_seg == "stop" and method == "POST":
                     await self.coordinator.stop_profile(pid, for_idle_sleep=False)
                     return 200, _serialize_profile_runtime(self.store.profiles[pid])
+                if action_seg == "restart" and method == "POST":
+                    await self.coordinator.apply_config_and_restart(pid)
+                    return 200, _serialize_profile_runtime(self.store.profiles[pid])
                 if action_seg == "automation" and method == "GET":
                     prof = self.store.profiles[pid]
                     return 200, {
@@ -1157,22 +1164,6 @@ class SingleCoreControlHub:
                     new_name = str(body.get("name") or f"{src.name} (Copy)")
                     cloned = self.store.clone_profile(pid, mode=mode, new_name=new_name, snapshot_store=self.snapshots)
                     return 201, _serialize_profile_detail(cloned, self.store)
-                if action_seg == "align-identity" and method == "POST":
-                    prof = self.store.profiles[pid]
-                    cc = None
-                    if prof.proxy_id:
-                        obs = self.store.proxies[prof.proxy_id].observation
-                        if obs is not None:
-                            cc = obs.country_code
-                    loc, tz, cjk = align_identity_to_egress(cc, prof.locale, prof.timezone)
-                    updated = self.store.update_profile(pid, locale=loc, timezone=tz, include_cjk_fonts=cjk)
-                    return 200, {
-                        "profile_id": updated.profile_id,
-                        "locale": updated.locale,
-                        "timezone": updated.timezone,
-                        "include_cjk_fonts": updated.include_cjk_fonts,
-                        "config_pending": updated.config_pending,
-                    }
                 if action_seg == "clone" and method == "POST":
                     mode = CloneMode(str(body["mode"]))
                     cloned = self.store.clone_profile(

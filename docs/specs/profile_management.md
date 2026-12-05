@@ -1,7 +1,7 @@
 ---
 slug: profile_management
 status: active
-tasks: [t130, t129, t128, t127, t124, t119, baseline, t075, t076, t077, t078, t079, t090, t094, t095, t098, t099, t101, t103, t104, t106, t107, t108, t111]
+tasks: [t131, t130, t129, t128, t127, t124, t119, baseline, t075, t076, t077, t078, t079, t090, t094, t095, t098, t099, t101, t103, t104, t106, t107, t108, t111]
 ---
 # 需求规范：Profile 环境管理、集合交互与工作台入口 (profile_management)
 
@@ -23,16 +23,18 @@ tasks: [t130, t129, t128, t127, t124, t119, baseline, t075, t076, t077, t078, t0
     - 界面不向用户暴露内部 `#0001` 显示编号或 UUID；备注通过环境名旁感叹号 Tooltip 呈现；平台与时区列始终展示本地化系统名（`Windows` / `macOS`）及 `effective_timezone`（自动模式附带 `（自动）` / `(Auto)` 标识）。
     - 每行仅保留 1 个文字主按钮（运行态为「打开」，非运行态为「启动」），配置详情、编辑弹窗、复制、停止与最右侧危险色删除为带 `aria-label` 与 `title` 的图标按钮；`config_pending=true` 时统一渲染 `ConfigPendingNotice` 与「应用并重启」入口。
 
-## 2. 创建/编辑表单、代理状态展示与时区/语言解耦
+## 2. 创建/编辑表单、代理状态展示与时区/语言独立契约
 
-1. **容器查询多列布局与幂等防连击**：
+1. **容器查询多列布局、常驻对称双按钮与原子重启/启动**：
     - 新建弹窗（`ProfileCreateDialog`）与编辑弹窗（`ProfileEditDialog`）共用 `@container` 自适应多列 `ProfileForm`；新建提交加同步引用锁并将 `Idempotency-Key` 绑定至当前弹窗会话，防止双击或网络重试产生重复环境。
-    - 编辑弹窗实行差分提交（仅发送变更字段）：目标未运行或仅修改元数据/即时字段时仅展示「保存修改」；目标正在运行且存在运行配置变更（或已处 `config_pending`）时，并排展示次按钮「保存修改」与主按钮「保存并重启」（保存成功后才触发 `useApplyConfigRestart`，保存失败保留弹窗报错且绝不误重启）。
+    - 编辑弹窗实行差分提交（仅发送变更字段），底部操作栏常驻右对齐并排渲染两个动作按钮（符合全视图唯一 `bg-accent` 主按钮规范）：次按钮「保存修改 / Save changes」与唯一主按钮——当目标运行态为 `running` 或 `starting` 时显示「保存并重启 / Save & Restart」，当目标运行态为 `stopped`、`sleeping` 或 `error` 时显示「保存并启动 / Save & Start」。
+    - 「保存并重启 / 启动」与列表/会话顶栏的「应用并重启」统一调用服务端单端点原子接口 `POST /api/v1/profiles/{id}/restart`（底层由按环境粒度互斥锁保护的 `apply_config_and_restart` 一次性完成停止旧实例并以最新配置版本拉起新实例，未运行时直接拉起），取代客户端多步轮询；若存在未提交修改则先执行差分 `PATCH`，`PATCH` 失败立即阻断重启/启动并保留弹窗报错，若 `PATCH` 已成功而重启/启动失败则记录已提交快照，无进一步改动的重试直接跳过冗余 `PATCH`。
 2. **代理下拉探测状态展示**：
     - 表单代理可搜索下拉框（`ProfileNetworkSection`）在选项右侧与触发器内实时展示测速后缀：「直连」无后缀，`ok` 以成功色展示 `{latency_ms}ms`（无延迟值显示「可用」），`failed` 以危险色展示本地化错误说明（`title` 保留机器码），`pending` / `unknown` 以弱化色展示「探测中」/「未测速」；搜索框仅匹配代理名称，不受状态后缀文本干扰。
-3. **自动时区确定性解析与语言切换解耦**：
-    - 新建默认值：`locale="en-US"`、`timezone=null`（自动模式）、`fingerprint_platform="windows"`、`color_scheme="light"`、`mute_audio=false`、`disable_idle_sleep=false`、`allow_extensions=false`，`clipboard_sync` / `set_google_default` / `restore_session` / `capture_preview` 默认开启；写入边界对未定义字段直接拒绝。
-    - 选择代理时可根据代理地区联动对齐时区与语言（ASCII 地域词采用非字母词边界匹配，偏离代理默认值时展示偏离摘要与「恢复默认对齐」按钮）；切换语言（`zh-CN` / `en-US`）仅自动同步 `include_cjk_fonts`，**不再**将自动时区（`timezone: null`）静默改写为手动固定字符串，自动模式下表单实时提示预计生效时区及来源（随代理地区 / 随本机时区）。
+3. **纯净领域字段、跟随代理时区直显与语言彻底独立**：
+    - 新建默认值：`locale="en-US"`、`timezone=null`（自动模式）、`fingerprint_platform="windows"`、`color_scheme="light"`、`mute_audio=false`、`disable_idle_sleep=false`、`allow_extensions=false`，`clipboard_sync` / `set_google_default` / `restore_session` / `capture_preview` 默认开启；公开契约与领域模型不含历史废弃字段 `geoip`、`include_cjk_fonts`、`identity_guard` 及 `align-identity` 接口（状态存储加载旧检查点与 WAL 时自动无损剥离废弃键）。
+    - `locale`（`zh-CN` / `en-US`）与代理及 `timezone` **彻底解耦**：选择/切换代理、勾选/取消「跟随代理时区」或手动选择任意时区，在任何情况下均不自动改写 `locale`；切换 `locale` 亦永不改写 `timezone`。
+    - 当选择了代理且勾选「跟随代理时区」（`timezone === null`）时，`TimezoneCombobox` 直接在输入框内回显后端为该代理计算的权威 `inferred_timezone`（如 `Asia/Tokyo`；代理尚未测出地区时保持空值与占位提示），同时保持表单提交值为 `timezone: null`；手动选择其他 IANA 时区或取消勾选即具象化为显式时区字符串，重新勾选立即恢复回显代理时区并置回 `timezone: null`。界面不渲染任何对齐摘要横幅或预计生效副文本。
 4. **受管扩展库与四态绑定**：
     - 设置弹窗提供受管扩展库（`POST/GET/DELETE /api/v1/extensions`，支持 `.crx` / `.zip` 上传、图标展示与 `409 extension_in_use` 删除保护）；环境表单勾选 `allow_extensions` 后展开有序扩展选择器（无大面积黄色横幅，隐私与本地凭据隔离提示收纳于 `FieldHelp` 与单行次级说明），支持关闭态、自由模式与受管白名单模式。
 
@@ -45,6 +47,6 @@ tasks: [t130, t129, t128, t127, t124, t119, baseline, t075, t076, t077, t078, t0
 ## 4. 验收判据摘要
 
 - [x] AC-001：环境集合分页支持关键字、状态（含工作台入口 `running_exact`）、分组、平台、代理筛选及 6 种排序，吸底 `CollectionPagination` 支持 `20/50/100/200` 页容量记忆且与批量栏零遮挡共存。
-- [x] AC-002：表单代理下拉实时展示延迟与本地化错误原因，切换语言不覆写自动时区，列表/卡片/详情统一展示非空 `effective_timezone`。
-- [x] AC-003：运行中环境编辑运行配置时支持「保存修改」与「保存并重启」双动作闭环，元数据与 `capture_preview` / `disable_idle_sleep` 即时生效不产生 `config_pending`。
+- [x] AC-002：表单代理下拉实时展示延迟与本地化错误原因，勾选「跟随代理时区」直接在时区框回显后端 `inferred_timezone` 且提交 `timezone: null`，`locale` 与代理/时区完全独立互不覆写，无冗余对齐或副文本提示。
+- [x] AC-003：编辑弹窗常驻「保存修改」与「保存并重启 / 保存并启动」双按钮并经服务端原子 `POST /api/v1/profiles/{id}/restart` 闭环；元数据与 `capture_preview` / `disable_idle_sleep` / `clipboard_sync` 即时生效不产生 `config_pending`。
 - [x] AC-004：双模式复制、安全重置、受管扩展引用保护及停止后删除状态机完整闭环。

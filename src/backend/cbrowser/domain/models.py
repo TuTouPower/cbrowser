@@ -325,7 +325,6 @@ class ProfileConfig(BaseModel):
     locale: ProfileLocale | None = Field(default=None, max_length=64)
     screen_width: int = Field(default=1920, ge=100, le=10000)
     screen_height: int = Field(default=1080, ge=100, le=10000)
-    geoip: bool = True
     clipboard_sync: bool = True
     # t075: the web color preference is exactly light or dark.  The old
     # null / "no-preference" states both rendered light on the fixed
@@ -335,9 +334,6 @@ class ProfileConfig(BaseModel):
     # Backend-managed binding (t075): resolved from the font catalog by
     # platform at create / platform-switch time; never user-selected.
     font_set_id: str | None = None
-    # Independent of locale (t075): whether the platform font set's
-    # Chinese fonts are exposed to this Profile.
-    include_cjk_fonts: bool = True
     allow_extensions: bool = False
     extension_ids: list[str] = Field(default_factory=list)
     set_google_default: bool = True
@@ -572,12 +568,9 @@ class ProfileCreateRequest(BaseModel):
     locale: ProfileLocale | None = Field(default="en-US", max_length=64)
     screen_width: int = Field(default=1920, ge=100, le=10000)
     screen_height: int = Field(default=1080, ge=100, le=10000)
-    geoip: bool = True
     clipboard_sync: bool = True
     color_scheme: Literal["light", "dark"] = "light"
     fingerprint_platform: FingerprintPlatform = "windows"
-    # None = derive from locale at creation (zh-CN on, otherwise off).
-    include_cjk_fonts: bool | None = None
     allow_extensions: bool = False
     extension_ids: list[str] = Field(default_factory=list)
     set_google_default: bool = True
@@ -633,11 +626,9 @@ class ProfileUpdateRequest(BaseModel):
     locale: ProfileLocale | None = Field(default=None, max_length=64)
     screen_width: int | None = Field(default=None, ge=100, le=10000)
     screen_height: int | None = Field(default=None, ge=100, le=10000)
-    geoip: bool | None = None
     clipboard_sync: bool | None = None
     color_scheme: Literal["light", "dark"] | None = None
     fingerprint_platform: FingerprintPlatform | None = None
-    include_cjk_fonts: bool | None = None
     allow_extensions: bool | None = None
     extension_ids: list[str] | None = None
     set_google_default: bool | None = None
@@ -710,12 +701,10 @@ class ProfileResponse(BaseModel):
     locale: ProfileLocale | None = None
     screen_width: int = 1920
     screen_height: int = 1080
-    geoip: bool = True
     clipboard_sync: bool = True
     color_scheme: str = "light"
     fingerprint_platform: str = "windows"
     font_set_id: str | None = None
-    include_cjk_fonts: bool = True
     allow_extensions: bool = False
     extension_ids: list[str] = Field(default_factory=list)
     set_google_default: bool = True
@@ -747,12 +736,10 @@ class ProfileResponse(BaseModel):
             locale=cfg.locale,
             screen_width=cfg.screen_width,
             screen_height=cfg.screen_height,
-            geoip=cfg.geoip,
             clipboard_sync=cfg.clipboard_sync,
             color_scheme=cfg.color_scheme,
             fingerprint_platform=cfg.fingerprint_platform,
             font_set_id=cfg.font_set_id,
-            include_cjk_fonts=cfg.include_cjk_fonts,
             allow_extensions=cfg.allow_extensions,
             extension_ids=cfg.extension_ids,
             set_google_default=cfg.set_google_default,

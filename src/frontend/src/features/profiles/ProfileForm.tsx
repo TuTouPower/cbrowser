@@ -32,8 +32,7 @@ import {
   useGroupsQuery,
   useProxiesQuery,
 } from "./useProfilesQuery";
-import { defaultIncludeCjkForLocale } from "./profile_locale";
-import { diffProfileValues, hasRuntimeConfigChange } from "./profile_field_diff";
+import { diffProfileValues } from "./profile_field_diff";
 import { ProfileExtensionsSelector } from "./ProfileExtensionsSelector";
 import { ProfileNetworkSection } from "./ProfileNetworkSection";
 
@@ -49,7 +48,6 @@ export interface ProfileFormProps {
   submitLabel?: string;
   submitAndRestartLabel?: string;
   isRunning?: boolean;
-  configPending?: boolean;
   isPending?: boolean;
 }
 
@@ -77,7 +75,6 @@ function toFormValues(initial?: ProfileResponse): ProfileFormValues {
       name: "",
       ...DEFAULT_PROFILE_CREATE_VALUES,
       locale: initialLocale,
-      include_cjk_fonts: defaultIncludeCjkForLocale(initialLocale),
       fingerprint_seed:
         DEFAULT_PROFILE_CREATE_VALUES.fingerprint_seed ?? randomValidSeed(),
     };
@@ -91,10 +88,8 @@ function toFormValues(initial?: ProfileResponse): ProfileFormValues {
     locale: initial.locale ?? null,
     screen_width: initial.screen_width,
     screen_height: initial.screen_height,
-    geoip: initial.geoip,
     clipboard_sync: initial.clipboard_sync,
     color_scheme: normalizeColorScheme(initial.color_scheme),
-    include_cjk_fonts: initial.include_cjk_fonts,
     fingerprint_platform: normalizePlatform(initial.fingerprint_platform),
     allow_extensions: initial.allow_extensions ?? false,
     extension_ids: initial.extension_ids ?? [],
@@ -234,7 +229,6 @@ export function ProfileForm({
   submitLabel,
   submitAndRestartLabel,
   isRunning = false,
-  configPending = false,
   isPending = false,
 }: ProfileFormProps) {
   const { t } = useI18n();
@@ -272,16 +266,6 @@ export function ProfileForm({
   };
 
   const platform = normalizePlatform(values.fingerprint_platform);
-
-  useEffect(() => {
-    if (mode !== "create") return;
-    setValues((prev) => {
-      const aligned = defaultIncludeCjkForLocale(prev.locale);
-      return prev.include_cjk_fonts === aligned
-        ? prev
-        : ({ ...prev, include_cjk_fonts: aligned } as ProfileFormValues);
-    });
-  }, [mode, values.locale]);
 
   const groupOptions: SelectOption[] = [
     { value: "__none__", label: t("envUngrouped") },
@@ -334,13 +318,8 @@ export function ProfileForm({
   };
 
   const nameInvalid = !values.name.trim();
-  const runtimeDirty =
-    mode === "edit" && hasRuntimeConfigChange(values, baselineRef.current);
   const showSaveAndRestart =
-    mode === "edit" &&
-    Boolean(onSubmitAndRestart) &&
-    isRunning &&
-    (runtimeDirty || configPending);
+    mode === "edit" && Boolean(onSubmitAndRestart);
 
   return (
     <form
@@ -670,7 +649,8 @@ export function ProfileForm({
               void submitValues();
             }}
           >
-            {submitAndRestartLabel ?? t("formSaveAndRestart")}
+            {submitAndRestartLabel ??
+              (isRunning ? t("formSaveAndRestart") : t("formSaveAndStart"))}
           </Button>
         </div>
       ) : (

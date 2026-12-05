@@ -74,8 +74,6 @@ function makeProfile(id: string, name: string): ProfileResponse {
     locale: "zh-CN",
     screen_width: 1920,
     screen_height: 1080,
-    include_cjk_fonts: true,
-    geoip: true,
     clipboard_sync: true,
     color_scheme: "dark",
     fingerprint_platform: "windows",

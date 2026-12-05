@@ -9,6 +9,7 @@ from __future__ import annotations
 
 import asyncio
 import base64
+import hashlib
 import json
 import mimetypes
 import os
@@ -105,6 +106,21 @@ def _parse_multipart_upload(raw_body: bytes, content_type: str) -> tuple[bytes, 
     raise ValueError("multipart/form-data missing file field")
 
 
+def _if_none_match_satisfied(header_val: str | None, etag: str) -> bool:
+    if not header_val:
+        return False
+    stripped = header_val.strip()
+    if stripped == "*":
+        return True
+    for raw_tag in stripped.split(","):
+        candidate = raw_tag.strip()
+        if candidate.startswith("W/"):
+            candidate = candidate[2:].strip()
+        if candidate == etag:
+            return True
+    return False
+
+
 def _resolve_static_file(static_dir: Path, request_path: str) -> Path | None:
     root = static_dir.resolve()
     rel = request_path.lstrip("/") or "index.html"
@@ -118,6 +134,81 @@ def _resolve_static_file(static_dir: Path, request_path: str) -> Path | None:
         if index.is_file():
             return index
     return None
+
+
+async def _serve_static_http(
+    static_dir: Path,
+    etag_cache: dict[tuple[str, int, int], str],
+    method: str,
+    request_path: str,
+    headers: list[tuple[bytes, bytes]],
+    send: Any,
+) -> None:
+    target_file = _resolve_static_file(static_dir, request_path)
+    if target_file is None:
+        not_found_body = b"" if method == "HEAD" else b"Not Found"
+        await send(
+            {
+                "type": "http.response.start",
+                "status": 404,
+                "headers": [
+                    (b"content-type", b"text/plain; charset=utf-8"),
+                    (b"content-length", b"9"),
+                    (b"cache-control", b"no-store"),
+                ],
+            }
+        )
+        await send({"type": "http.response.body", "body": not_found_body, "more_body": False})
+        return
+
+    static_root = static_dir.resolve()
+    cache_control = (
+        b"public, max-age=31536000, immutable"
+        if target_file.is_relative_to(static_root / "assets")
+        else b"no-cache, must-revalidate"
+    )
+    st = target_file.stat()
+    cache_key = (str(target_file), st.st_mtime_ns, st.st_size)
+    etag = etag_cache.get(cache_key)
+    file_bytes: bytes | None = None
+    if etag is None:
+        file_bytes = target_file.read_bytes()
+        etag = f'"{hashlib.sha256(file_bytes).hexdigest()[:32]}"'
+        if len(etag_cache) > 512:
+            etag_cache.clear()
+        etag_cache[cache_key] = etag
+    etag_bytes = etag.encode("latin1")
+    if _if_none_match_satisfied(_extract_header(headers, "if-none-match"), etag):
+        await send(
+            {
+                "type": "http.response.start",
+                "status": 304,
+                "headers": [(b"cache-control", cache_control), (b"etag", etag_bytes)],
+            }
+        )
+        await send({"type": "http.response.body", "body": b"", "more_body": False})
+        return
+
+    ctype, _ = mimetypes.guess_type(str(target_file))
+    content_type = (ctype or "application/octet-stream").encode("latin1")
+    await send(
+        {
+            "type": "http.response.start",
+            "status": 200,
+            "headers": [
+                (b"content-type", content_type),
+                (b"content-length", str(st.st_size).encode("latin1")),
+                (b"cache-control", cache_control),
+                (b"etag", etag_bytes),
+            ],
+        }
+    )
+    body_out = (
+        b""
+        if method == "HEAD"
+        else (file_bytes if file_bytes is not None else target_file.read_bytes())
+    )
+    await send({"type": "http.response.body", "body": body_out, "more_body": False})
 
 
 def create_asgi_app(
@@ -202,7 +293,10 @@ def create_asgi_app(
             surf = surfaces[profile_id]
             surf.remote_width = prof.screen_width
             surf.remote_height = prof.screen_height
+            surf.clipboard_mode = ClipboardMode(prof.clipboard_mode)
         return surfaces[profile_id]
+
+    static_etag_cache: dict[tuple[str, int, int], str] = {}
 
     def _sync_profile_downloads(pid: str) -> None:
         newly_added, active_dl = artifacts.reconcile_profile_downloads(pid)
@@ -646,20 +740,21 @@ def create_asgi_app(
         req_origin = _extract_header(headers, "origin")
 
         # --- Static Frontend Hosting (when configured & not API/stream) ---
-        if method == "GET" and resolved_static is not None and not path.startswith("/api/") and not path.startswith("/stream/"):
-            target_file = _resolve_static_file(resolved_static, path)
-            if target_file is not None:
-                ctype, _ = mimetypes.guess_type(str(target_file))
-                content_type = (ctype or "application/octet-stream").encode("latin1")
-                await send(
-                    {
-                        "type": "http.response.start",
-                        "status": 200,
-                        "headers": [(b"content-type", content_type)],
-                    }
-                )
-                await send({"type": "http.response.body", "body": target_file.read_bytes(), "more_body": False})
-                return
+        if (
+            method in {"GET", "HEAD"}
+            and resolved_static is not None
+            and not path.startswith("/api/")
+            and not path.startswith("/stream/")
+        ):
+            await _serve_static_http(
+                resolved_static,
+                static_etag_cache,
+                method,
+                path,
+                headers,
+                send,
+            )
+            return
 
         # --- Live Streaming SSE (/api/v1/events) ---
         if path == "/api/v1/events" and method == "GET":

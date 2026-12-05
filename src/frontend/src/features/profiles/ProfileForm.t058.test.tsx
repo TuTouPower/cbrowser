@@ -57,6 +57,7 @@ function proxy(): ProxyResponse {
     credential_revision: 1,
     proxy_url: "http://proxy.example:8080",
     country_code: "US",
+    inferred_timezone: "America/Los_Angeles",
     observation_status: "ok",
     region_label: null,
     notes: null,
@@ -78,10 +79,8 @@ function profile(overrides: Partial<ProfileResponse> = {}): ProfileResponse {
     locale: null,
     screen_width: 1920,
     screen_height: 1080,
-    geoip: true,
     clipboard_sync: true,
     color_scheme: "light",
-    include_cjk_fonts: false,
     fingerprint_platform: "windows",
     font_set_id: null,
     allow_extensions: false,
@@ -178,27 +177,9 @@ describe("ProfileForm incremental edit submit (t058 A24, AC-001/AC-002)", () => 
     expect(onSubmit).toHaveBeenCalledWith({ timezone: "America/New_York" });
   });
 
-  it("AC-001: a timezone change carries its linked locale change, nothing else", async () => {
-    const onSubmit = vi.fn(async () => undefined);
-    renderForm({
-      mode: "edit",
-      initial: profile({ timezone: "Europe/London", locale: "en-US" }),
-      onSubmit,
-    });
-    await screen.findByTestId("profile-form-name");
-
-    changeTimezone("Asia/Shanghai");
-    fireEvent.click(screen.getByTestId("profile-form-submit"));
-
-    await waitFor(() => expect(onSubmit).toHaveBeenCalledTimes(1));
-    // t075: CJK font inclusion is a language-linked field like locale —
-    // switching to a Chinese timezone carries it along (false -> true).
-    expect(onSubmit).toHaveBeenCalledWith({
-      timezone: "Asia/Shanghai",
-      locale: "zh-CN",
-      include_cjk_fonts: true,
-    });
-  });
+  // Retired in t131: removed `AC-001: a timezone change carries its linked locale change, nothing else`
+  // because `locale` is strictly decoupled from timezone/proxy and `include_cjk_fonts` was purified
+  // out of the Profile API (covered by `t131_identity_and_timezone_form.test.tsx`).
 
   it("AC-002: toggling only capture_preview submits only capture_preview", async () => {
     const onSubmit = vi.fn(async () => undefined);

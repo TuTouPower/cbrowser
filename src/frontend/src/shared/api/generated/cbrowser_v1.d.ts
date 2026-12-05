@@ -1084,6 +1084,23 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/v1/profiles/{profile_id}/restart": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** Restart Profile */
+        post: operations["restart_profile_api_v1_profiles__profile_id__restart_post"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
 }
 export type webhooks = Record<string, never>;
 export interface components {
@@ -1676,11 +1693,6 @@ export interface components {
              */
             screen_height: number;
             /**
-             * Geoip
-             * @default true
-             */
-            geoip: boolean;
-            /**
              * Clipboard Sync
              * @default true
              */
@@ -1694,11 +1706,6 @@ export interface components {
             fingerprint_platform?: string;
             /** Font Set Id */
             font_set_id?: string | null;
-            /**
-             * Include Cjk Fonts
-             * @default true
-             */
-            include_cjk_fonts: boolean;
             /**
              * Allow Extensions
              * @default false
@@ -1838,11 +1845,6 @@ export interface components {
              */
             screen_height: number;
             /**
-             * Geoip
-             * @default true
-             */
-            geoip: boolean;
-            /**
              * Clipboard Sync
              * @default true
              */
@@ -1858,8 +1860,6 @@ export interface components {
              * @enum {string}
              */
             fingerprint_platform?: "windows" | "macos";
-            /** Include Cjk Fonts */
-            include_cjk_fonts?: boolean | null;
             /**
              * Allow Extensions
              * @default false
@@ -2002,11 +2002,6 @@ export interface components {
              */
             screen_height: number;
             /**
-             * Geoip
-             * @default true
-             */
-            geoip: boolean;
-            /**
              * Clipboard Sync
              * @default true
              */
@@ -2020,11 +2015,6 @@ export interface components {
             fingerprint_platform?: string;
             /** Font Set Id */
             font_set_id?: string | null;
-            /**
-             * Include Cjk Fonts
-             * @default true
-             */
-            include_cjk_fonts: boolean;
             /**
              * Allow Extensions
              * @default false
@@ -2280,16 +2270,12 @@ export interface components {
             screen_width?: number | null;
             /** Screen Height */
             screen_height?: number | null;
-            /** Geoip */
-            geoip?: boolean | null;
             /** Clipboard Sync */
             clipboard_sync?: boolean | null;
             /** Color Scheme */
             color_scheme?: ("light" | "dark") | null;
             /** Fingerprint Platform */
             fingerprint_platform?: ("windows" | "macos") | null;
-            /** Include Cjk Fonts */
-            include_cjk_fonts?: boolean | null;
             /** Allow Extensions */
             allow_extensions?: boolean | null;
             /** Extension Ids */
@@ -2514,6 +2500,8 @@ export interface components {
             created_at: string;
             /** Updated At */
             updated_at: string;
+            /** Inferred Timezone */
+            inferred_timezone?: string | null;
         };
         /**
          * ProxyUpdateRequest
@@ -7744,6 +7732,91 @@ export interface operations {
                 };
             };
             /** @description Service unavailable or database busy */
+            503: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+        };
+    };
+    restart_profile_api_v1_profiles__profile_id__restart_post: {
+        parameters: {
+            query?: {
+                operation_id?: string | null;
+            };
+            header?: {
+                "Idempotency-Key"?: string | null;
+                "X-Operation-ID"?: string | null;
+            };
+            path: {
+                profile_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    /** @description Monotonic intent generation */
+                    "X-Cbrowser-Intent-Generation"?: number;
+                    /** @description Idempotency key of the accepted intent */
+                    "X-Cbrowser-Operation-Id"?: string;
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ProfileRuntimeResponse"];
+                };
+            };
+            /** @description Authentication required */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            /** @description Authorization or CSRF check failed */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            /** @description Profile not found */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            /** @description Idempotency conflict */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ValidationErrorResponse"];
+                };
+            };
+            /** @description Database busy (retryable) */
             503: {
                 headers: {
                     [name: string]: unknown;

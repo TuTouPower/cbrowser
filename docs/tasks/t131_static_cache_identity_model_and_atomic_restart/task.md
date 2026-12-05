@@ -25,7 +25,7 @@
 - **代理权威推导时区与去冗余网络表单交互**（`control_server.py`、`ProfileNetworkSection.tsx`、`ProfileForm.tsx`、`profile_locale.ts`、`i18n.tsx`）：
     - 后端在代理序列化结果（`GET /api/v1/proxies`、`GET /api/v1/proxies/collection`、单条代理详情/创建/更新/测速响应）中直接输出后端唯一权威计算的 `inferred_timezone: string | null`；彻底删除前端重复维护的国家/城市正则映射 `timezoneForProxy` 及跨字段语言映射 `localeForTimezone` / `timezoneForLocale`；
     - 语言（`locale`）与代理、时区完全解耦：切换代理、勾选或取消「跟随代理时区」、手动选择时区均绝不改动 `locale`；切换 `locale` 也绝不改动 `timezone`；
-    - 极简「跟随代理时区」闭环：环境绑定代理且处于自动跟随状态（`timezone: null`）时，「跟随代理时区」复选框勾选，后面的时区选择框直接展示该代理对应的时区（`inferred_timezone`，无推导值时展示生效回退时区）；用户在时区框手动选择其他 IANA 时区或取消勾选复选框时取消勾选状态并保存显式时区值，重新勾选则切回显示代理对应时区并以 `timezone: null` 提交；
+    - 极简「跟随代理时区」闭环：环境绑定代理且处于自动跟随状态（`timezone: null`）时，「跟随代理时区」复选框勾选，后面的时区选择框直接展示该代理对应的时区（`inferred_timezone`，代理尚未测出时区时保持空值与自动占位提示）；用户在时区框手动选择其他 IANA 时区或取消勾选复选框时取消勾选状态并保存显式时区值，重新勾选则切回显示代理对应时区并以 `timezone: null` 提交；
     - 彻底删除 `profile-form-alignment-summary`（「已按代理默认对齐…」「已偏离代理…」「恢复默认对齐」）与 `profile-form-effective-timezone` 两处全部解释性文本及对应废弃多语言词条。
 - **后端单核原子重启原语与「编辑环境」常驻对称双按钮**（`control_server.py`、`sandbox_zygote.py`、`schemas/openapi/cbrowser_v1.json`、`useProfilesQuery.ts`、`ProfileEditDialog.tsx`、`ProfileForm.tsx`）：
     - 新增后端原子重启端点 `POST /api/v1/profiles/{id}/restart`（强制会话鉴权、CSRF 与 Origin 校验），服务端协调器单次原子执行「若存在活跃沙箱则停止旧实例 -> 按最新配置版本启动新实例」并返回最新 `ProfileRuntimeResponse`，前端移除串行停启轮询拼接逻辑；
@@ -44,12 +44,12 @@
 
 <!-- /规范 -->
 
-- [ ] AC-001：单核静态前端托管同时支持 `GET` 与 `HEAD` 请求（`HEAD /` 返回 `200` 而非 `401`）；对 `/assets/*` 构建产物返回 `Cache-Control: public, max-age=31536000, immutable`；对 `/`、`index.html` 及 SPA 前端路由回退（如 `/environments`、`/proxies`、`/session/...`）返回 `Cache-Control: no-cache, must-revalidate` 与 `ETag`，且携带匹配 `If-None-Match` 时返回 `304 Not Modified`。
-- [ ] AC-002：公开 Profile API 请求/响应契约、生成字段分类与新写出的状态检查点彻底不含 `geoip`、`include_cjk_fonts`、`identity_guard` 字段，且 `POST /api/v1/profiles/{id}/align-identity` 已移除；状态存储加载含历史 `geoip` / `include_cjk_fonts` 字段的检查点与 WAL 帧时零报错无损恢复全部环境、代理、分组、扩展绑定与令牌数据；沙箱启动配置仅当环境 `locale` 为 `"zh-CN"` 时启用中文字体、为 `"en-US"` 时禁用中文字体。
-- [ ] AC-003：代理列表、分页集合与详情响应均返回后端权威推导的 `inferred_timezone: string | null`；在新建与编辑环境表单中，切换代理、勾选或取消「跟随代理时区」、手动选择时区均绝不改变「语言（`locale`）」的值，切换语言也绝不改变时区配置。
-- [ ] AC-004：在新建与编辑环境表单中，绑定代理且勾选「跟随代理时区」时，时区选择框直接显示该代理的对应时区且提交载荷将 `timezone` 设为 `null`；手动选择其他 IANA 时区或取消勾选后提交显式时区字符串，重新勾选后恢复显示代理对应时区并提交 `null`；表单不再渲染任何底部「已按代理默认对齐 / 已偏离 / 恢复默认对齐」汇总横条或时区下方附加解释小字。
-- [ ] AC-005：后端 `POST /api/v1/profiles/{id}/restart`（含会话、CSRF 与 Origin 校验）单次调用即可将运行中环境停止旧实例并按最新配置重启为新运行实例（未运行环境直接按最新配置启动）；「编辑环境」弹窗右下角常驻双按钮：`running` / `starting` 状态固定展示次按钮「保存修改」与主按钮「保存并重启」，`stopped` / `sleeping` / `error` 状态固定展示次按钮「保存修改」与主按钮「保存并启动」；点击主按钮在有改动时先 `PATCH` 成功后才执行重启/启动并关窗，无改动时直接执行重启/启动，保存失败阻断重启/启动并展示错误，在途期间双按钮禁用。
-- [ ] AC-006：OpenAPI 契约、前端生成类型与字段分类文件同步校验通过，前后端单元与集成测试、设计系统门禁（零违规）、前端严格类型检查、仓库卫生检查与生产构建校验全部通过。
+- [x] AC-001：单核静态前端托管同时支持 `GET` 与 `HEAD` 请求（`HEAD /` 返回 `200` 而非 `401`）；对 `/assets/*` 构建产物返回 `Cache-Control: public, max-age=31536000, immutable`；对 `/`、`index.html` 及 SPA 前端路由回退（如 `/environments`、`/proxies`、`/session/...`）返回 `Cache-Control: no-cache, must-revalidate` 与 `ETag`，且携带匹配 `If-None-Match` 时返回 `304 Not Modified`。
+- [x] AC-002：公开 Profile API 请求/响应契约、生成字段分类与新写出的状态检查点彻底不含 `geoip`、`include_cjk_fonts`、`identity_guard` 字段，且 `POST /api/v1/profiles/{id}/align-identity` 已移除；状态存储加载含历史 `geoip` / `include_cjk_fonts` 字段的检查点与 WAL 帧时零报错无损恢复全部环境、代理、分组、扩展绑定与令牌数据；沙箱启动配置仅当环境 `locale` 为 `"zh-CN"` 时启用中文字体、为 `"en-US"` 时禁用中文字体。
+- [x] AC-003：代理列表、分页集合与详情响应均返回后端权威推导的 `inferred_timezone: string | null`；在新建与编辑环境表单中，切换代理、勾选或取消「跟随代理时区」、手动选择时区均绝不改变「语言（`locale`）」的值，切换语言也绝不改变时区配置。
+- [x] AC-004：在新建与编辑环境表单中，绑定代理且勾选「跟随代理时区」时，时区选择框直接显示该代理的对应时区且提交载荷将 `timezone` 设为 `null`；手动选择其他 IANA 时区或取消勾选后提交显式时区字符串，重新勾选后恢复显示代理对应时区并提交 `null`；表单不再渲染任何底部「已按代理默认对齐 / 已偏离 / 恢复默认对齐」汇总横条或时区下方附加解释小字。
+- [x] AC-005：后端 `POST /api/v1/profiles/{id}/restart`（含会话、CSRF 与 Origin 校验）单次调用即可将运行中环境停止旧实例并按最新配置重启为新运行实例（未运行环境直接按最新配置启动）；「编辑环境」弹窗右下角常驻双按钮：`running` / `starting` 状态固定展示次按钮「保存修改」与主按钮「保存并重启」，`stopped` / `sleeping` / `error` 状态固定展示次按钮「保存修改」与主按钮「保存并启动」；点击主按钮在有改动时先 `PATCH` 成功后才执行重启/启动并关窗，无改动时直接执行重启/启动，保存失败阻断重启/启动并展示错误，在途期间双按钮禁用。
+- [x] AC-006：OpenAPI 契约、前端生成类型与字段分类文件同步校验通过，前后端单元与集成测试、设计系统门禁（零违规）、前端严格类型检查、仓库卫生检查与生产构建校验全部通过。
 
 ### 可测试性声明
 

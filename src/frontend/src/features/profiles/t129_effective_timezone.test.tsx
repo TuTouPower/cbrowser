@@ -1,16 +1,9 @@
 import { beforeAll, beforeEach, describe, expect, it, vi } from "vitest";
 import "@testing-library/jest-dom/vitest";
-import { fireEvent, render, screen, within } from "@testing-library/react";
-import { useState } from "react";
+import { render, screen } from "@testing-library/react";
 import { I18nProvider, zh } from "../../i18n";
 import { ThemeProvider } from "../../theme";
-import { DEFAULT_PROFILE_CREATE_VALUES } from "../../shared/api/types";
-import type {
-  ProfileCreateRequest,
-  ProfileResponse,
-  ProxyResponse,
-} from "../../shared/api/types";
-import { ProfileNetworkSection } from "./ProfileNetworkSection";
+import type { ProfileResponse } from "../../shared/api/types";
 import {
   EnvironmentTable,
   formatEffectiveTimezoneLabel,
@@ -25,44 +18,7 @@ beforeAll(() => {
     disconnect() {}
   }
   vi.stubGlobal("ResizeObserver", ResizeObserverStub);
-  if (!Element.prototype.scrollIntoView) {
-    Element.prototype.scrollIntoView = () => undefined;
-  }
-  if (!HTMLElement.prototype.hasPointerCapture) {
-    HTMLElement.prototype.hasPointerCapture = () => false;
-  }
-  if (!HTMLElement.prototype.releasePointerCapture) {
-    HTMLElement.prototype.releasePointerCapture = () => undefined;
-  }
 });
-
-function makeProxy(overrides: Partial<ProxyResponse> = {}): ProxyResponse {
-  return {
-    id: "px-jp",
-    name: "Tokyo-Line",
-    scheme: "socks5",
-    host: "198.51.100.20",
-    port: 1080,
-    username: null,
-    has_password: false,
-    credential_revision: 1,
-    proxy_url: "socks5://198.51.100.20:1080",
-    country_code: "JP",
-    country_name: "Japan",
-    city: "Tokyo",
-    egress_ip: "203.0.113.20",
-    observation_status: "ok",
-    latency_ms: 32,
-    observation_error_code: null,
-    observed_at: "2026-12-01T00:00:00Z",
-    region_label: "JP",
-    notes: null,
-    used_by_count: 1,
-    created_at: "2026-12-01T00:00:00Z",
-    updated_at: "2026-12-01T00:00:00Z",
-    ...overrides,
-  };
-}
 
 function makeProfile(overrides: Record<string, unknown> = {}): ProfileResponse {
   return {
@@ -76,12 +32,10 @@ function makeProfile(overrides: Record<string, unknown> = {}): ProfileResponse {
     locale: "en-US",
     screen_width: 1920,
     screen_height: 1080,
-    geoip: true,
     clipboard_sync: true,
     color_scheme: "light",
     fingerprint_platform: "windows",
     font_set_id: "default_windows",
-    include_cjk_fonts: false,
     allow_extensions: false,
     extension_ids: [],
     set_google_default: true,
@@ -99,73 +53,13 @@ function makeProfile(overrides: Record<string, unknown> = {}): ProfileResponse {
   } as ProfileResponse;
 }
 
-function NetworkHarness({
-  proxies = [],
-  initialTimezone = null,
-  initialProxyId = null,
-  effectiveTimezone,
-  timezoneSource,
-}: {
-  proxies?: ProxyResponse[];
-  initialTimezone?: string | null;
-  initialProxyId?: string | null;
-  effectiveTimezone?: string;
-  timezoneSource?: "manual" | "proxy" | "host";
-}) {
-  const [values, setValues] = useState<ProfileCreateRequest>({
-    ...DEFAULT_PROFILE_CREATE_VALUES,
-    name: "Env",
-    timezone: initialTimezone,
-    proxy_id: initialProxyId,
-  });
-  return (
-    <I18nProvider>
-      <ThemeProvider>
-        <ProfileNetworkSection
-          values={values}
-          setValues={setValues}
-          proxies={proxies}
-          effectiveTimezone={effectiveTimezone}
-          timezoneSource={timezoneSource}
-        />
-        <output data-testid="raw-timezone-state">
-          {values.timezone === null ? "__NULL__" : values.timezone}
-        </output>
-      </ThemeProvider>
-    </I18nProvider>
-  );
-}
-
-describe("t129 effective timezone preview, locale decoupling, and list display", () => {
+// Retired in t131: removed the two `profile-form-effective-timezone` subtext cases
+// because `ProfileNetworkSection` now displays the bound proxy's `inferred_timezone`
+// directly inside `TimezoneCombobox` with zero extra subtext below the field
+// (covered by `t131_identity_and_timezone_form.test.tsx`).
+describe("t129 effective timezone list and card display", () => {
   beforeEach(() => {
     localStorage.setItem("cbrowser.locale", "zh");
-  });
-
-  it("switching browser locale does NOT overwrite auto timezone (null) into a manual string and previews effective timezone", async () => {
-    render(
-      <NetworkHarness
-        effectiveTimezone="Asia/Shanghai"
-        timezoneSource="host"
-      />,
-    );
-
-    expect(screen.getByTestId("raw-timezone-state")).toHaveTextContent("__NULL__");
-    expect(screen.getByTestId("profile-form-effective-timezone")).toHaveTextContent(
-      "Asia/Shanghai",
-    );
-
-    const localeTrigger = within(
-      screen.getByTestId("profile-form-locale"),
-    ).getByRole("combobox");
-    fireEvent.click(localeTrigger);
-    fireEvent.click(await screen.findByRole("option", { name: /中文/ }));
-
-    // AC-003: timezone remains null (auto), NOT mutated to manual "Asia/Shanghai"
-    expect(screen.getByTestId("raw-timezone-state")).toHaveTextContent("__NULL__");
-    expect(screen.getByTestId("profile-form-timezone")).toHaveValue("");
-    expect(screen.getByTestId("profile-form-effective-timezone")).toHaveTextContent(
-      "Asia/Shanghai",
-    );
   });
 
   it("renders effective_timezone for auto-timezone profiles in EnvironmentTable and EnvironmentCard instead of leaving blank", () => {
@@ -227,23 +121,5 @@ describe("t129 effective timezone preview, locale decoupling, and list display",
 
     const cardAuto = screen.getByTestId("env-card-prf-auto");
     expect(cardAuto).toHaveTextContent("Asia/Shanghai");
-  });
-
-  it("previews proxy-derived effective timezone when proxy is selected with auto timezone", () => {
-    const bareProxy = makeProxy({
-      id: "px-jp-auto",
-      country_code: "JP",
-      region_label: "JP",
-    });
-    render(
-      <NetworkHarness
-        proxies={[bareProxy]}
-        initialProxyId="px-jp-auto"
-        initialTimezone={null}
-      />,
-    );
-
-    const preview = screen.getByTestId("profile-form-effective-timezone");
-    expect(preview).toHaveTextContent("Asia/Tokyo");
   });
 });
