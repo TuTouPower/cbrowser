@@ -1,26 +1,206 @@
 ---
 name: cbrowser-agent
-description: 用 cbrowser 受控浏览器执行页面动作，走宿主 CLI `cbrowser-agent`，不直接拼 CDP、不用 Playwright 直连浏览器。
+description: 操控 cbrowser 隐私浏览器管理系统与沙箱内的 CloakBrowser 反指纹浏览器。支持查询/创建/配置/启停隐私环境（Profile）、管理与探测代理出口、签发 cbat_ 令牌、宿主机与隔离沙箱文件互传（/exchange），以及通过受控 CDP 隧道执行页面导航、DOM/无障碍树快照（snapshot/ref）、点击输入、按键、JS 提取、弹窗应答、截图与人机协同。涉及 cbrowser 或多身份隐私浏览器自动化时使用。
 ---
 
-# cbrowser-agent 执行器（薄入口）
+# cbrowser 与隐私浏览器操控指南（`cbrowser-agent`）
 
-对 cbrowser 受控浏览器执行自动化页面动作时，统一调用宿主 CLI `cbrowser-agent`（入口定义见 `pyproject.toml` `[project.scripts]`，源码位于 `src/backend/cbrowser/agent_executor/`），禁止直接拼接裸 CDP、禁止用 Playwright 直连容器内浏览器端口、禁止发送 `Browser.close`。
+通过宿主统一 CLI `cbrowser-agent` 同时操控两层能力：
 
-## 调用前核对
+1. **操控 `cbrowser` 管理系统（控制面）**：管理多身份隔离环境（Profile）、代理池与出口探测、沙箱启停、实时桌面截图、`cbat_` 自动化令牌，以及宿主机与只读容器沙箱之间的 `/exchange` 文件上传下载。
+2. **操控沙箱内的隐私浏览器（数据面）**：经 `cbat_` 鉴权与反指纹过滤保护的 `WS /api/v1/automation/profiles/{profileId}/cdp` 隧道驱动 CloakBrowser 执行页面动作——**严禁直接拼裸 CDP 端口、严禁用 Playwright 直连浏览器、严禁覆盖浏览器指纹域**。
 
-1. **核对 CLI 参数与协议版本**：先运行 `cbrowser-agent --help` 核对当前参数表面；通过 `stdin` 传入的动作程序 JSON 顶层字段 `"version"` 必须等于 `1`，否则 CLI 立即以 `invalid_program` 拒绝。
-2. **核对服务端自动化端点状态**：完整执行器动作步骤、错误码、页面账本、`ref` 存活校验与 Dialog 规则以 [Agent 执行器规约](../../../docs/specs/agent_executor.md) 为唯一契约权威。控制面（`next_core/cdp_automation.py`）在 `WS /api/v1/automation/profiles/{profileId}/cdp` 提供 `cbat_` Bearer 鉴权与 Host/Origin 防重绑定围栏；调用页面级动作前须确认目标运行环境已接入沙箱浏览器 CDP 会话（边界见 [受控 CDP 自动化蓝图](../../../docs/blueprint/automation.md)）。
+## 0. 运行前自检
 
-## 调用规则与成功判据
+首次调用或升级后，先执行内置自检确认 CLI 版本与子命令可用：
 
-- **进程与跨调用状态**：每次 CLI 调用为独立短生命周期进程，`stdin` 读入动作程序 JSON，`stdout` 输出机器可读 JSON 结果；`ref` 映射与页面账本通过 `--state-file`（默认 `<cache>/cbrowser/agent-executor/<profile>_<runtime>.json`，`0600` 原子写）按 `(profile, runtime_instance)` 跨调用保持。
-- **凭据传入边界**：仅通过 `--token-file <path>`（文件权限 `0600`）或环境变量 `CBROWSER_AGENT_TOKEN` 传入 `cbat_` 令牌；禁止将令牌、Cookie 或认证头写入动作程序、日志或状态文件。
-- **快照与引用闭环**：执行 `click` / `input` 前必须先执行 `snapshot` 获取当前 `f<frame>e<seq>` 引用；收到错误码 `ref_stale` 时必须重新 `snapshot` 获取新引用，禁止重试旧 `ref`。
-- **弹窗、权限与清理**：JavaScript 弹窗统一用 `dialog_answer` 显式应答；浏览器原生权限或设备提示使用 `permission` 步骤返回需人工介入结果并停止后续自动动作；任务正常完成时显式执行 `cleanup` 关闭本次会话创建的受管标签页（CLI 正常退出默认保留受管页供后续调用续用，异常或取消时自动触发安全清理）。
+```bash
+cbrowser-agent skill
+```
 
-## 禁止事项
+- 若全局 `cbrowser-agent` 尚未安装或版本滞后（缺少 `profiles` / `run` / `skill` 子命令），在 `cbrowser` 仓库根目录执行 `uv tool install --reinstall --editable .` 更新，或直接以 `PYTHONPATH=<cbrowser_repo>/src/backend python3 -m cbrowser.agent_executor.cli` 调用。
 
-- 禁止发送 `Browser.close`、`Browser.setDownloadBehavior` / `Page.setDownloadBehavior`、`Emulation.set*` 覆盖族及 `Network.emulateNetworkConditions`。
-- 禁止关闭用户原有标签页或最后一个剩余页面标签，禁止假设 `ref` 在页面导航或 DOM 节点替换后仍然有效。
-- `extract` 返回的脚本求值结果属于调用方主动读取的业务数据，由调用方自行承担脱敏与保管责任。
+______________________________________________________________________
+
+## 1. 服务连接与凭据边界
+
+- **控制面地址**：环境变量 `CBROWSER_BASE_URL`，默认 `http://127.0.0.1:56661`。
+- **控制面管理员鉴权**（供 `status`、`profiles`、`proxies`、`tokens`、`artifacts` 使用）：
+    - CLI 自动将登录后获取的 `cbrowser_session` 与 `csrf_token` 以 `0600` 原子写入 `~/.cache/cbrowser/admin_session.json`，并在写请求中自动附带同源 `Origin` 与 `X-CSRF-Token`。
+    - 会话未缓存或过期时，按顺序读取管理员口令：`--password-file <path>` -> `$CBROWSER_ADMIN_PASSWORD_FILE` -> `$CBROWSER_PASSWORD` -> 当前目录 `./config/deploy/secrets/admin_password`。
+- **浏览器自动化令牌（`cbat_`）**（供 `run` 驱动隐私浏览器使用）：
+    - 首次在本机签发并落盘（`0600` 原子写，明文不打印到终端或日志）：
+        ```bash
+        cbrowser-agent tokens issue --name agent --save-to ~/.config/cbrowser/agent_token
+        ```
+    - `cbrowser-agent run` 按顺序读取令牌：`--token-file <path>` -> `$CBROWSER_AGENT_TOKEN` -> `$CBROWSER_TOKEN_FILE`（默认 `~/.config/cbrowser/agent_token`）。**禁止通过命令行明文参数传递令牌，禁止把令牌或 Cookie 写入动作程序或日志。**
+
+______________________________________________________________________
+
+## 2. 怎么操控 `cbrowser`（控制面管理）
+
+所有 `<profile>` 参数统一支持三种定位方式：**`profile_id`（`prf_...`）**、**展示序号（`#1` 或 `1`）**、或**唯一环境名称（如 `"US-Account-01"`）**。所有控制面子命令均在 `stdout` 输出结构化 JSON（`{"ok": true, "data": ...}`）。
+
+### 2.1 服务状态与隐私环境管理（`status` / `profiles`）
+
+> **多身份隔离原则**：每个 Profile 拥有独立的用户目录、CloakBrowser 硬件/系统指纹、内核级 `nftables` 代理出站围栏与确定性时区。不同平台账号或不同地区身份必须使用各自独立的 Profile，操作前先用 `profiles list` 或 `profiles get` 核对目标环境的代理与状态，禁止跨身份混用。
+
+```bash
+# 查看服务健康、运行中环境数与宿主机资源快照
+cbrowser-agent status
+
+# 列出环境（可按状态 running_exact / stopped / sleeping 或名称筛选）
+cbrowser-agent profiles list
+cbrowser-agent profiles list --status running_exact --search "US"
+
+# 查看单个环境的完整配置、生效时区、运行实例与自动化端点
+cbrowser-agent profiles get "#1"
+
+# 创建新的隔离隐私环境（--os 可选 windows/macos/linux；--timezone auto 自动跟随代理出口国家）
+cbrowser-agent profiles create \
+    --name "US-Shop-01" \
+    --proxy prx_xxx \
+    --os windows \
+    --locale en-US \
+    --timezone auto
+
+# 修改环境配置（解绑代理传 --proxy none）
+cbrowser-agent profiles update "US-Shop-01" --proxy prx_yyy --disable-idle-sleep true
+
+# 启动 / 平滑停止 / 重启环境沙箱
+cbrowser-agent profiles start "US-Shop-01"
+cbrowser-agent profiles restart "US-Shop-01"
+cbrowser-agent profiles stop "US-Shop-01"
+
+# 抓取沙箱整窗 X11 实时画面（含浏览器地址栏、原生弹窗等桌面级视觉状态）
+cbrowser-agent profiles preview "US-Shop-01" --out /tmp/sandbox_desktop.png
+
+# 删除环境及其隔离存储（破坏性操作，仅在用户明确授权时执行）
+cbrowser-agent profiles delete "US-Shop-01"
+```
+
+### 2.2 代理池管理与出口探测（`proxies`）
+
+绑定代理的环境在容器内核层执行 `nftables` 双栈 `DROP` 出站封锁（仅放行代理端点，杜绝真实 IP 泄漏），宿主机回环代理（`127.0.0.1` / `localhost`）由控制面自动映射至容器可达网关。
+
+```bash
+# 列出代理及最近一次测速延迟、出口国家/城市
+cbrowser-agent proxies list --sort latency
+
+# 新增代理（支持 http / https / socks5）
+cbrowser-agent proxies add --name "US-ISP-01" --url "socks5://user:pass@198.51.100.10:1080"
+
+# 触发出口连通性、GeoIP 国家时区与延迟探测
+cbrowser-agent proxies probe --all
+cbrowser-agent proxies probe prx_xxx --wait 15
+
+# 删除未被环境引用的代理
+cbrowser-agent proxies delete prx_xxx
+```
+
+### 2.3 宿主机与隔离沙箱文件互传（`artifacts`）
+
+隐私浏览器运行在**只读根文件系统的 Docker 沙箱容器**内，无法直接访问宿主机磁盘路径：
+
+- **向网页上传文件**：先执行 `artifacts push` 将宿主机文件推入该环境的上传交换区，读取返回的 `sandbox_path`（固定形如 `/exchange/uploads/<filename>`），再将该路径传给浏览器动作步骤 `set_input_files`。
+- **获取浏览器下载文件**：沙箱内浏览器默认下载目录固定为 `/exchange/downloads/`，下载完成后执行 `artifacts list` 对账并用 `artifacts pull` 拉回宿主机。
+
+```bash
+# 1. 推送宿主机文件进沙箱上传区 -> 返回 sandbox_path: "/exchange/uploads/doc.pdf"
+cbrowser-agent artifacts push "US-Shop-01" ./doc.pdf
+
+# 2. 对账并列出该环境全部上传/下载交换文件
+cbrowser-agent artifacts list "US-Shop-01"
+
+# 3. 按文件名或 artifact_id 将沙箱下载产物拉回宿主机
+cbrowser-agent artifacts pull "US-Shop-01" invoice.pdf --out /tmp/invoice.pdf
+```
+
+______________________________________________________________________
+
+## 3. 怎么操控隐私浏览器（页面自动化执行）
+
+对目标环境内的 CloakBrowser 执行网页交互时，统一使用 `cbrowser-agent run --profile <profile>` 从 `stdin`（或 `--program-file`）传入顶层含 `"version": 1` 的 JSON 动作程序：
+
+- **自动唤醒与会话绑定**：CLI 自动通过 `POST /api/v1/automation/profiles/{selector}/session` 唤醒未启动或已休眠的环境，获取实时 `runtime_instance_id` 与受控 CDP WebSocket 地址，并在活跃期间挂起空闲自动休眠。
+- **跨调用状态保持**：每次 CLI 调用是独立短进程，但快照元素引用（`f<frame>e<seq>`）、页面所有权账本与当前激活标签页（`active_target_id`）自动保存在 `~/.cache/cbrowser/agent-executor/<profile>_<runtime>.json`（`0600` 原子写），支持「第一次调用开页拍快照 -> 查看输出选定 `ref` -> 第二次调用点击输入」。
+
+### 3.1 标准多步闭环示例
+
+```bash
+# 第一步：打开受管新标签页（或用 targets + adopt 接管已有页），等待加载并获取无障碍/DOM 快照
+cbrowser-agent run --profile "US-Shop-01" <<'EOF'
+{
+  "version": 1,
+  "steps": [
+    {"action": "new_page", "url": "https://example.com"},
+    {"action": "wait_for", "expression": "document.readyState === 'complete'", "timeoutMs": 15000},
+    {"action": "snapshot"}
+  ]
+}
+EOF
+
+# 第二步：基于上一步快照返回的 ref（如 f0e1、f0e2）执行输入、按键、点击、数据提取或页面截图
+# 同一会话内已 new_page / adopt 后可省略 targetId（默认作用于当前激活受管页）
+cbrowser-agent run --profile "US-Shop-01" <<'EOF'
+{
+  "version": 1,
+  "steps": [
+    {"action": "input", "ref": "f0e1", "text": "privacy browser"},
+    {"action": "press_key", "key": "Enter"},
+    {"action": "wait_for", "expression": "document.readyState === 'complete'", "timeoutMs": 15000},
+    {"action": "extract", "expression": "({title: document.title, url: location.href})"},
+    {"action": "screenshot", "path": "/tmp/result_page.png"}
+  ]
+}
+EOF
+
+# 第三步：任务正常完成后显式清理本次 Agent 新建的标签页（保留用户原有页与最后一页）
+cbrowser-agent run --profile "US-Shop-01" <<'EOF'
+{"version": 1, "steps": [{"action": "cleanup"}]}
+EOF
+```
+
+### 3.2 动作步骤全表（`"version": 1`）
+
+除 `targets`、`new_page`、`adopt`、`wait_for_target_count`、`cleanup` 外，所有页面级步骤均支持显式传 `"targetId": "<id>"`、传 `"targetId": "@active"`，或在同一会话执行过 `new_page` / `adopt` 后直接省略 `targetId`：
+
+|动作 `action`|必填/可选字段|行为与返回结果|
+|---|---|---|
+|`targets`|无|列出当前全部标签页（`target_id`, `url`, `title`, `origin`, `manageable`, `cleanable`, `active`）|
+|`new_page`|可选 `url`|新建受管标签页（`origin="agent"`, `cleanable=true`）并设为当前激活页，返回 `{"target_id": ...}`|
+|`adopt`|`targetId`|接管已存在的用户标签页并设为激活页（授予操作权，**不授予关闭权** `cleanable=false`）|
+|`navigate`|`url`，可选 `targetId`|导航目标标签页至指定 URL|
+|`snapshot`|可选 `targetId`|穿透采集 Frame 树 + DOM + 无障碍树，生成按 Frame 隔离的元素引用（如 `f0e0`、`f1e3`）|
+|`click`|`ref`，可选 `targetId`|逐项核验 `ref` 存活后滚动入视口并派发真实 CDP 鼠标点击；若点击触发 JS 模态弹窗则立即返回 `{"dialog": ...}`（不死锁）|
+|`input`|`ref`, `text`，可选 `targetId`|核验 `ref` 存活后聚焦节点并经 `Input.insertText` 注入文本（支持中英文与任意 Unicode）|
+|`press_key`|`key`，可选 `ref`, `targetId`|可选先聚焦 `ref`，随后派发真实 `keyDown`/`keyUp`（支持 `Enter`、`Tab`、`Escape`、`Backspace`、`Delete`、`Space`、`ArrowUp/Down/Left/Right`、`Home/End`、`PageUp/Down` 及单字符）|
+|`wait_for`|`expression`，可选 `timeoutMs`（默认 `10000`）, `targetId`|轮询执行 JS 表达式直至返回真值，超时报 `step_timeout`|
+|`extract`|`expression`，可选 `targetId`|在页面求值 JS（支持 Promise，`returnByValue: true`），返回 `{"value": ...}`|
+|`screenshot`|`path`，可选 `fullPage`（默认 `false`）, `targetId`|截取当前标签页 PNG 并保存至宿主机 `path`，返回 `{"path": ..., "bytes": ...}`|
+|`set_input_files`|`ref`, `files`（数组），可选 `targetId`|向 `<input type="file">` 注入沙箱内文件路径（须先用 `cbrowser-agent artifacts push` 上传，传 `/exchange/uploads/...`）|
+|`dialog_wait`|可选 `timeoutMs`, `targetId`|等待页面出现 JS `alert` / `confirm` / `prompt` / `beforeunload` 弹窗|
+|`dialog_answer`|可选 `answer`（`"accept"` / `"dismiss"`）, `promptText`, `targetId`|显式应答当前打开的 JS 弹窗；CLI 绝不自动确认弹窗|
+|`permission`|`kind`，可选 `targetId`|针对摄像头/麦克风/通知等浏览器原生权限提示，固定返回需真人介入的结构化回执|
+|`wait_for_target_count`|`count`，可选 `timeoutMs`|等待浏览器存活页面标签数达到至少 `count`（用于等待新窗口弹出）|
+|`cleanup`|无|关闭本次会话创建且可清理的标签页；若全部页面均为可清理页，自动保留最新一页并返回 `last_tab_protected`|
+
+### 3.3 错误码与恢复规则
+
+- **`ref_stale`**：页面发生了导航、DOM 替换或跨实例失效。**必须重新执行 `snapshot` 获取新 `ref`**，严禁原样重试旧 `ref` 或猜测相邻编号。
+- **`tunnel_rejected`**：发送了违反反指纹或沙箱安全的受限 CDP 命令，检查动作逻辑，不要绕过隧道。
+- **`control_revoked`**：`cbat_` 令牌无效/已吊销，或 `Host`/`Origin` 被防重绑定围栏拦截；通过 `cbrowser-agent tokens list` / `issue` 核对凭据。
+- **失败自动清理与正常续用**：动作程序执行报错或超时取消时，CLI 自动执行 fail-safe 清理关闭本次新建的半成品受管页；动作程序成功退出时默认保留受管页供下一步调用继续操作，整个任务收尾时再显式执行 `cleanup`。
+
+______________________________________________________________________
+
+## 4. 隐私反指纹与人机协同红线
+
+1. **严禁破坏 CloakBrowser 反指纹一致性**：
+    - 禁止使用 Playwright / Puppeteer 直连沙箱端口，禁止向页面注入全局自动化探测变量。
+    - 服务端 `CdpTunnelFilter` 强制拦截 `Browser.close`、`Browser.setDownloadBehavior`、`Page.setDownloadBehavior`、`Emulation.set*` 全族、`Network.emulateNetworkConditions` 与 `Network.setUserAgentOverride`；任何企图在协议层篡改 UA、视口、时区、地理位置或下载路径的操作都会被拒绝——如需调整环境身份参数，必须通过 `cbrowser-agent profiles update` 修改环境配置并 `restart`。
+2. **验证码、二次验证与原生权限的人机无缝协同**：
+    - 严禁尝试自动破解、点击绕过任何 CAPTCHA / Turnstile / 人机验证挑战。
+    - `cbrowser` 工作台支持多端无租约同时接入同一沙箱画面。遇到验证码、登录 2FA 或原生权限弹窗时，**立即停止后续自动动作**，告知用户在宿主机 Chrome 打开 `http://127.0.0.1:56661/session/<profile_id>` 直接完成人工操作，待用户确认后再继续执行 `snapshot` 与后续步骤。
+3. **业务数据保管责任**：
+    - CLI 自动对 `cbat_` 令牌执行输出脱敏，但通过 `extract` 或 `screenshot` 主动读取的网页正文、账号信息与截图属于调用方业务数据，调用方须自行脱敏并妥善清理 `/tmp` 下的临时产物。

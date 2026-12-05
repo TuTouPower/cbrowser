@@ -20,10 +20,229 @@ from dataclasses import dataclass
 from typing import AsyncIterator
 
 from .sandbox_zygote import ZygoteSandboxCoordinator
-from .state_store import AuthoritativeStateStore, StoredAutomationToken
+from .state_store import AuthoritativeStateStore, ProfileRecord, StoredAutomationToken
 from .storage_cow import utc_now_iso
 
 TOKEN_PREFIX = "cbat_"
+
+_REJECT_ALWAYS = frozenset(
+    {
+        "Browser.close",
+        "Browser.setDownloadBehavior",
+        "Page.setDownloadBehavior",
+        "Network.emulateNetworkConditions",
+        "Network.setUserAgentOverride",
+    }
+)
+
+_REJECT_REASONS = {
+    "Browser.close": "Browser.close is rejected: external clients cannot stop the Profile",
+    "Browser.setDownloadBehavior": (
+        "Browser.setDownloadBehavior is rejected: download capture stays "
+        "sandbox-managed during automation sessions"
+    ),
+    "Page.setDownloadBehavior": (
+        "Page.setDownloadBehavior is rejected: download capture stays "
+        "sandbox-managed during automation sessions"
+    ),
+    "Network.emulateNetworkConditions": (
+        "emulation override is rejected: it conflicts with the Profile configuration"
+    ),
+    "Network.setUserAgentOverride": (
+        "emulation override is rejected: it conflicts with the Profile anti-fingerprint identity"
+    ),
+}
+
+_EMULATION_REASON = (
+    "emulation override is rejected: it conflicts with the Profile configuration"
+)
+
+
+def _cdp_tunnel_error(msg: dict[str, object], reason: str) -> dict[str, object] | None:
+    """Build a stable -32000 CDP rejection, or None when msg carries no id."""
+    if "id" not in msg:
+        return None
+    resp: dict[str, object] = {
+        "id": msg["id"],
+        "error": {"code": -32000, "message": f"cbrowser tunnel: {reason}"},
+    }
+    if "sessionId" in msg:
+        resp["sessionId"] = msg["sessionId"]
+    return resp
+
+
+class CdpTunnelFilter:
+    """Per-connection CDP mediation filter enforcing anti-fingerprint and tab guards.
+
+    - Rejects ``Browser.close`` so external automation never terminates the sandbox.
+    - Rejects ``Browser.setDownloadBehavior`` / ``Page.setDownloadBehavior`` so downloads
+      always land in ``/exchange/downloads`` for Artifact catalog reconciliation.
+    - Rejects ``Emulation.set*``, ``Network.emulateNetworkConditions``, and
+      ``Network.setUserAgentOverride`` so automation cannot corrupt CloakBrowser's
+      kernel-level fingerprint, locale, or timezone alignment.
+    - Protects the last remaining page tab (``last_tab_protected``) against
+      ``Target.closeTarget`` and ``Page.close``.
+    - Tracks ``Page.addScriptToEvaluateOnNewDocument`` identifiers per connection and
+      emits ``Page.removeScriptToEvaluateOnNewDocument`` cleanup commands on disconnect.
+    """
+
+    def __init__(self) -> None:
+        self._known_pages: set[str] = set()
+        self._pending_get_targets: set[int] = set()
+        self._pending_attach: dict[int, str] = {}
+        self._session_targets: dict[str, str] = {}
+        self._pending_script: dict[int, str | None] = {}
+        self._scripts: list[tuple[str | None, str]] = []
+        self._next_cleanup_id = 900_000
+
+    def filter_outgoing(
+        self, msg: dict[str, object]
+    ) -> tuple[str, dict[str, object] | None]:
+        method = msg.get("method")
+        if not isinstance(method, str):
+            return "forward", None
+        if method in _REJECT_ALWAYS or method.startswith("Emulation.set"):
+            reason = _REJECT_REASONS.get(method, _EMULATION_REASON)
+            return "reject", _cdp_tunnel_error(msg, reason)
+        params = msg.get("params")
+        params_dict = params if isinstance(params, dict) else {}
+        if method == "Target.closeTarget":
+            target_id = params_dict.get("targetId")
+            if (
+                isinstance(target_id, str)
+                and target_id in self._known_pages
+                and len(self._known_pages) == 1
+            ):
+                return "reject", _cdp_tunnel_error(
+                    msg,
+                    "Target.closeTarget is rejected: refusing to close the "
+                    "last remaining page (last_tab_protected)",
+                )
+            return "forward", None
+        if method == "Page.close":
+            session_id = msg.get("sessionId")
+            target_id = (
+                self._session_targets.get(session_id)
+                if isinstance(session_id, str)
+                else None
+            )
+            if (
+                target_id is not None
+                and target_id in self._known_pages
+                and len(self._known_pages) == 1
+            ):
+                return "reject", _cdp_tunnel_error(
+                    msg,
+                    "Page.close is rejected: refusing to close the last "
+                    "remaining page (last_tab_protected)",
+                )
+            return "forward", None
+        msg_id = msg.get("id")
+        if isinstance(msg_id, int) and not isinstance(msg_id, bool):
+            if method == "Target.getTargets":
+                self._pending_get_targets.add(msg_id)
+            elif method == "Target.attachToTarget":
+                target_id = params_dict.get("targetId")
+                if isinstance(target_id, str):
+                    self._pending_attach[msg_id] = target_id
+            elif method == "Page.addScriptToEvaluateOnNewDocument":
+                session_id = msg.get("sessionId")
+                self._pending_script[msg_id] = (
+                    session_id if isinstance(session_id, str) else None
+                )
+        return "forward", None
+
+    def observe_incoming(self, msg: dict[str, object]) -> None:
+        msg_id = msg.get("id")
+        if isinstance(msg_id, int) and not isinstance(msg_id, bool):
+            if msg_id in self._pending_get_targets:
+                self._pending_get_targets.discard(msg_id)
+                result = msg.get("result")
+                if "error" not in msg and isinstance(result, dict):
+                    infos = result.get("targetInfos", [])
+                    if isinstance(infos, list):
+                        self._known_pages = {
+                            str(t.get("targetId", ""))
+                            for t in infos
+                            if isinstance(t, dict) and t.get("type") == "page" and t.get("targetId")
+                        }
+            if msg_id in self._pending_attach:
+                target_id = self._pending_attach.pop(msg_id)
+                result = msg.get("result")
+                session_id = result.get("sessionId") if isinstance(result, dict) else None
+                if isinstance(session_id, str):
+                    self._session_targets[session_id] = target_id
+            if msg_id in self._pending_script:
+                session_id = self._pending_script.pop(msg_id)
+                result = msg.get("result")
+                identifier = result.get("identifier") if isinstance(result, dict) else None
+                if isinstance(identifier, str):
+                    self._scripts.append((session_id, identifier))
+            return
+
+        method = msg.get("method")
+        params = msg.get("params")
+        params_dict = params if isinstance(params, dict) else {}
+        if method == "Target.targetCreated":
+            info = params_dict.get("targetInfo")
+            if isinstance(info, dict):
+                target_id = info.get("targetId")
+                if isinstance(target_id, str) and info.get("type") == "page":
+                    self._known_pages.add(target_id)
+        elif method == "Target.targetDestroyed":
+            target_id = params_dict.get("targetId")
+            if isinstance(target_id, str):
+                self._known_pages.discard(target_id)
+        elif method == "Target.attachedToTarget":
+            session_id = params_dict.get("sessionId")
+            info = params_dict.get("targetInfo")
+            if isinstance(session_id, str) and isinstance(info, dict):
+                target_id = info.get("targetId")
+                if isinstance(target_id, str):
+                    self._session_targets[session_id] = target_id
+                    if info.get("type") == "page":
+                        self._known_pages.add(target_id)
+        elif method == "Target.detachedFromTarget":
+            session_id = params_dict.get("sessionId")
+            if isinstance(session_id, str):
+                self._session_targets.pop(session_id, None)
+
+    def disconnect_cleanup_commands(self) -> list[dict[str, object]]:
+        commands: list[dict[str, object]] = []
+        for session_id, identifier in self._scripts:
+            self._next_cleanup_id += 1
+            cmd: dict[str, object] = {
+                "id": self._next_cleanup_id,
+                "method": "Page.removeScriptToEvaluateOnNewDocument",
+                "params": {"identifier": identifier},
+            }
+            if session_id is not None:
+                cmd["sessionId"] = session_id
+            commands.append(cmd)
+        self._scripts.clear()
+        return commands
+
+
+def resolve_profile_selector(store: AuthoritativeStateStore, selector: str) -> ProfileRecord:
+    """Resolve a profile by exact profile_id, ``#<display_number>`` / digits, or unique name."""
+    raw = selector.strip()
+    if not raw:
+        raise KeyError("empty_profile_selector")
+    if raw in store.profiles:
+        return store.profiles[raw]
+    num_candidate = raw[1:] if raw.startswith("#") else raw
+    if num_candidate.isdigit():
+        num = int(num_candidate)
+        for prof in store.profiles.values():
+            if prof.display_number == num:
+                return prof
+    by_name = [prof for prof in store.profiles.values() if prof.name == raw]
+    if len(by_name) == 1:
+        return by_name[0]
+    if len(by_name) > 1:
+        ids = ", ".join(sorted(p.profile_id for p in by_name))
+        raise ValueError(f"ambiguous_profile_name: multiple profiles named {raw!r} ({ids}); specify profile_id")
+    raise KeyError(f"profile_not_found:{raw}")
 
 
 @dataclass(frozen=True)

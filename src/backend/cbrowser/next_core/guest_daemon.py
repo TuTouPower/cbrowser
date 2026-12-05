@@ -30,6 +30,7 @@ import threading
 import time
 import urllib.request
 import zlib
+from contextlib import suppress
 from pathlib import Path
 from typing import Any
 
@@ -691,6 +692,7 @@ class GuestSandboxDaemon:
         self._cdp_ws_url: str | None = None
         self._cdp_seq: int = 1
         self._cdp_port: int | None = None
+        self.browser_cdp_ws_url: str | None = None
 
     async def _send_client_frame(self, writer: asyncio.StreamWriter, kind: int, payload: bytes) -> None:
         lock = self._client_locks.setdefault(writer, asyncio.Lock())
@@ -902,6 +904,32 @@ class GuestSandboxDaemon:
             **drop_kwargs,
         )
 
+    async def _resolve_browser_cdp_ws_url(self, timeout_sec: float = 8.0) -> str:
+        """Resolve browser-level CDP WebSocket URL from loopback ``/json/version``."""
+        if self.browser_cdp_ws_url:
+            return self.browser_cdp_ws_url
+        if self._cdp_port is None:
+            raise RuntimeError("browser_cdp_not_configured")
+        deadline = time.monotonic() + timeout_sec
+        last_err = "cdp_endpoint_not_ready"
+        while True:
+            try:
+                raw = await asyncio.to_thread(
+                    lambda: urllib.request.urlopen(
+                        f"http://127.0.0.1:{self._cdp_port}/json/version",
+                        timeout=1.0,
+                    ).read()
+                )
+                meta = json.loads(raw.decode("utf-8"))
+                ws_url = str(meta.get("webSocketDebuggerUrl") or "").strip()
+                if ws_url:
+                    return ws_url
+            except Exception as exc:  # noqa: BLE001
+                last_err = str(exc)
+            if time.monotonic() >= deadline:
+                raise RuntimeError(f"browser_cdp_unavailable: {last_err}")
+            await asyncio.sleep(0.05)
+
     async def _cdp_call(self, method: str, params: dict[str, Any]) -> dict[str, Any] | None:
         if self._cdp_port is None:
             return None
@@ -1028,6 +1056,19 @@ class GuestSandboxDaemon:
     async def _handle_client(self, reader: asyncio.StreamReader, writer: asyncio.StreamWriter) -> None:
         self._client_locks[writer] = asyncio.Lock()
         self.tracker.reset()
+        cdp_conns: dict[str, tuple[Any, asyncio.Task[None]]] = {}
+
+        async def _close_cdp_conn(cid: str) -> None:
+            pair = cdp_conns.pop(cid, None)
+            if pair is None:
+                return
+            b_ws, r_task = pair
+            r_task.cancel()
+            with suppress(asyncio.CancelledError, Exception):
+                await r_task
+            with suppress(Exception):
+                await b_ws.close()
+
         try:
             await self._send_client_frame(
                 writer,
@@ -1051,7 +1092,74 @@ class GuestSandboxDaemon:
                         body = {**body, "req_id": req_id}
                     return json.dumps(body).encode("utf-8")
 
-                if action == "capture_preview":
+                if action == "cdp_open":
+                    conn_id = str(cmd.get("conn_id") or "")
+                    if not conn_id:
+                        await self._send_client_frame(writer, KIND_JSON, _reply({"ok": False, "error": "missing_conn_id"}))
+                        continue
+                    try:
+                        import websockets
+
+                        ws_url = await self._resolve_browser_cdp_ws_url()
+                        b_ws = await websockets.connect(
+                            ws_url,
+                            max_size=32 * 1024 * 1024,
+                            ping_interval=10,
+                            ping_timeout=10,
+                            proxy=None,
+                        )
+
+                        async def _pump_browser_cdp(cid: str, sock: Any) -> None:
+                            try:
+                                async for raw_msg in sock:
+                                    text_msg = (
+                                        raw_msg
+                                        if isinstance(raw_msg, str)
+                                        else raw_msg.decode("utf-8", errors="replace")
+                                    )
+                                    await self._send_client_frame(
+                                        writer,
+                                        KIND_JSON,
+                                        json.dumps(
+                                            {"event": "cdp_message", "conn_id": cid, "data": text_msg}
+                                        ).encode("utf-8"),
+                                    )
+                            except asyncio.CancelledError:
+                                raise
+                            except Exception:  # noqa: BLE001
+                                pass
+                            finally:
+                                if cid in cdp_conns:
+                                    cdp_conns.pop(cid, None)
+                                    with suppress(OSError):
+                                        await self._send_client_frame(
+                                            writer,
+                                            KIND_JSON,
+                                            json.dumps({"event": "cdp_closed", "conn_id": cid}).encode("utf-8"),
+                                        )
+
+                        r_task = asyncio.create_task(_pump_browser_cdp(conn_id, b_ws))
+                        cdp_conns[conn_id] = (b_ws, r_task)
+                        await self._send_client_frame(writer, KIND_JSON, _reply({"ok": True}))
+                    except Exception as exc:  # noqa: BLE001
+                        await self._send_client_frame(writer, KIND_JSON, _reply({"ok": False, "error": str(exc)}))
+                elif action == "cdp_send":
+                    conn_id = str(cmd.get("conn_id") or "")
+                    pair = cdp_conns.get(conn_id)
+                    if pair is None:
+                        await self._send_client_frame(writer, KIND_JSON, _reply({"ok": False, "error": "cdp_conn_not_open"}))
+                    else:
+                        try:
+                            await pair[0].send(str(cmd.get("data") or ""))
+                            await self._send_client_frame(writer, KIND_JSON, _reply({"ok": True}))
+                        except Exception as exc:  # noqa: BLE001
+                            await _close_cdp_conn(conn_id)
+                            await self._send_client_frame(writer, KIND_JSON, _reply({"ok": False, "error": str(exc)}))
+                elif action == "cdp_close":
+                    conn_id = str(cmd.get("conn_id") or "")
+                    await _close_cdp_conn(conn_id)
+                    await self._send_client_frame(writer, KIND_JSON, _reply({"ok": True}))
+                elif action == "capture_preview":
                     if self._last_rgba is None and self.reader is not None:
                         self._last_rgba = await asyncio.to_thread(self.reader.capture_rgba)
                     png_b64 = (
@@ -1167,6 +1275,8 @@ class GuestSandboxDaemon:
                     self._stop_event.set()
                     break
         finally:
+            for cid in list(cdp_conns):
+                await _close_cdp_conn(cid)
             self._clients.discard(writer)
             self._client_locks.pop(writer, None)
             writer.close()

@@ -1,30 +1,51 @@
 > 与代码冲突时以代码与生效 spec 为准，并须同步修正本文。
 
-# 受控 CDP 自动化与 Agent 执行器
+# 受控 CDP 自动化与 `cbrowser-agent` 统一 CLI
 
-本文定义单核架构（`next_core/cdp_automation.py`）的自动化令牌管理、受控 CDP WebSocket 围栏，以及宿主侧 `cbrowser-agent` CLI 执行器（`cbrowser/agent_executor/`）的职责边界。
+本文定义现行单核架构（`next_core/`）的自动化令牌管理、受控 CDP WebSocket 双向桥接与反指纹过滤围栏，以及宿主侧统一 CLI `cbrowser-agent`（`cbrowser/agent_executor/`）的控制面与数据面职责边界。
 
-## 1. 自动化令牌与受控 CDP 入口（`AutomationController`）
+## 1. 自动化令牌与会话自举端点（`AutomationController`）
 
-1. **令牌生命周期与持久化**：
-    - 已登录管理员可通过 `POST /api/v1/automation/tokens`（或离线 CLI `python3 -m cbrowser.next_core.cli issue-automation-token --data-root <dir> --admin-password-file <file>`）签发 `cbat_` 前缀的随机 Bearer 令牌。
-    - 令牌明文仅在签发响应中返回一次；`AuthoritativeStateStore` 的 `automation_tokens` 字典（随 WAL 与检查点持久化）仅保存令牌的 SHA-256 摘要、`token_prefix_hint`、名称与创建时间。
-    - `GET /api/v1/automation/tokens` 列出已签发令牌摘要（不含明文），`DELETE /api/v1/automation/tokens/{tokenId}` 立即吊销令牌。
-2. **专用状态披露面**：
-    - 普通环境列表与详情响应不暴露自动化端点；管理界面 `/profiles/:profileId/automation` 通过 `GET /api/v1/profiles/{profileId}/automation` 读取授权 WebSocket 路径 `/api/v1/automation/profiles/{profileId}/cdp`、当前运行状态、实例 ID 与 `Authorization: Bearer <cbat_...>` 头格式说明（一键复制按钮受 `window.isSecureContext` 门控）。
-3. **CDP WebSocket 鉴权与防重绑定围栏**：
-    - 唯一外部自动化连接入口为 `WS /api/v1/automation/profiles/{profileId}/cdp`；沙箱容器内浏览器回环 CDP 端口不映射到宿主机或外部网络。
-    - 握手阶段强制校验三项边界，任一不满足即以关闭码 `4403`（目标环境不存在为 `4404`）拒绝升级：
-        1. `Authorization: Bearer <cbat_...>` 头存在且匹配未吊销令牌的 SHA-256 摘要（不接受管理员会话 Cookie 充当自动化凭据）。
-        2. 请求 `Host` 头属于合法本机回环或受控服务主机（拦截域名重绑定 DNS Rebinding 探测）。
-        3. 若客户端携带 `Origin` 头（非浏览器 CLI 可不带 `Origin`），该 `Origin` 必须属于服务的 `allowed_origins` 白名单（拦截跨站网页 WebSocket 劫持）。
-    - 自动化会话建立期间，`AutomationController` 在协调器活动信号中登记活跃自动化计数，阻止该环境在自动化执行期间触发空闲自动休眠，连接断开时自动释放计数。
+1. **令牌签发、存储与吊销**：
+    - 管理员可通过 `POST /api/v1/automation/tokens`（`cbrowser-agent tokens issue` 或离线 CLI `python3 -m cbrowser.next_core.cli issue-automation-token`）签发 `cbat_` 前缀的随机 Bearer 令牌。
+    - 明文仅在签发响应中返回一次；`AuthoritativeStateStore` 仅持久化 SHA-256 摘要、`token_prefix_hint`、名称与创建时间，`DELETE /api/v1/automation/tokens/{tokenId}` 立即吊销。
+2. **受控会话自举与防重绑定围栏**：
+    - `POST /api/v1/automation/profiles/{selector}/session` 与 `WS /api/v1/automation/profiles/{selector}/cdp` 共用 `AutomationController.authorize_cdp_handshake` 三重校验（不接受管理员 Cookie 充当自动化凭据）：
+        1. `Authorization: Bearer <cbat_...>` 常量时间匹配未吊销令牌摘要；
+        2. `Host` 头必须属于本机回环地址（拦截 DNS Rebinding 域名重绑定探测）；
+        3. 若携带 `Origin` 头，必须命中服务 `allowed_origins` 白名单（拦截跨站网页 WebSocket 劫持）。
+    - `{selector}` 支持 `profile_id`、`#<display_number>` 或唯一环境名称；`POST .../session` 自动确保目标沙箱已启动并返回实时 `profile_id`、`runtime_instance_id` 与 `cdp_ws_path`。
+    - 自动化 WebSocket 连接存活期间，`coordinator.activities[profile_id].automation_sessions` 计数大于零，自动推迟空闲休眠；连接断开时释放计数并立即触发下载交换区对账（`_sync_profile_downloads`）。
 
-## 2. 宿主 `cbrowser-agent` CLI 执行器边界
+## 2. 单核受控 CDP 转发链与反指纹围栏
 
-仓库提供独立宿主端 CLI 包 `src/backend/cbrowser/agent_executor/`（命令入口 `cbrowser-agent`，薄入口指令位于 `assets/skills/cbrowser-agent/SKILL.md`，协议契约见 [Agent 执行器规约](../specs/agent_executor.md)）：
+```text
+cbrowser-agent (宿主机 CLI)
+  │  Authorization: Bearer cbat_...
+  ▼
+cbrowser-core (next_core/asgi_app.py)
+  ├── AutomationController.open_cdp_session  # Bearer + Loopback Host + Origin 校验 & 防休眠计数
+  ├── CdpTunnelFilter (cdp_automation.py)    # 拦截 Browser.close / 下载覆盖 / Emulation.set* / 最后一页关闭 / 断开清理脚本
+  └── ZygoteSandboxCoordinator.open_cdp_tunnel -> DockerSandboxBackend (UDS/TCP KIND_JSON cdp_*)
+        │
+        ▼
+cbrowser-zygote 沙箱容器 (next_core/guest_daemon.py)
+  └── _resolve_browser_cdp_ws_url (127.0.0.1:9222/json/version)
+        │  容器内回环 WebSocket（不向宿主机或外网映射 9222 端口）
+        ▼
+CloakBrowser 隐私浏览器进程
+```
 
-- **职责定位**：从 `stdin` 读取 `version: 1` 的 JSON 动作程序，通过 `cbat_` Bearer 令牌连接受控 CDP WebSocket，维护跨调用本地状态文件（`0600` 原子写，绑定 `(profile, runtime_instance)`）、页面所有权账本（区分用户原有页与执行器创建页，保留最后一页保护）、DOM/Accessibility 快照 `ref` 存活校验（失配报 `ref_stale`）与 JavaScript Dialog 显式应答。
-- **当前服务端对接范围**：
-    - `cbrowser-agent` 的 CLI 解析、状态账本、`ref` 校验、弹窗状态机与凭据脱敏逻辑由 `tests/unit/test_agent_executor_*.py` 单元测试覆盖。
-    - `next_core/asgi_app.py` 在 `/api/v1/automation/profiles/{profileId}/cdp` 提供鉴权围栏、`cdp_ready` 握手与 `Browser.getVersion` 响应；页面级完整 CDP 会话透传至沙箱浏览器属于待接入范围，在完成对接实测前不宣称页面动作已在单核容器内闭环运行。
+- **单通道复用**：`DockerSandboxBackend` 与容器内 `guest_daemon.py` 直接在既有控制流上按 `conn_id` 复用 `cdp_open` / `cdp_send` / `cdp_close` 与异步 `cdp_message` / `cdp_closed` 事件，在 Linux 容器命名卷 UDS 模式与 macOS 宿主机回环控制端口模式下保持完全一致的传输语义，无需额外开放任何浏览器调试端口。
+- **反指纹与生命周期围栏（`CdpTunnelFilter`）**：
+    - 拒绝 `Browser.close`（外部客户端不得终止环境沙箱）；
+    - 拒绝 `Browser.setDownloadBehavior` 与 `Page.setDownloadBehavior`（确保下载始终落入容器 `/exchange/downloads` 并纳入 Artifact 对账）；
+    - 拒绝 `Emulation.set*` 全族、`Network.emulateNetworkConditions` 与 `Network.setUserAgentOverride`（防止覆盖 CloakBrowser 内核维护的硬件指纹、语言与生效时区）；
+    - 观测存活页面集合拦截关闭唯一剩余页面的 `Target.closeTarget` / `Page.close`（`last_tab_protected`），并在会话断开时自动移除该连接注册的 `Page.addScriptToEvaluateOnNewDocument` 脚本。
+
+## 3. 宿主 `cbrowser-agent` 统一 CLI 与 Skill 入口
+
+宿主入口 `cbrowser-agent`（自包含操作指令位于 `assets/skills/cbrowser-agent/SKILL.md`，亦可直接运行 `cbrowser-agent skill` 输出内置手册，详细协议见 [Agent 执行器规约](../specs/agent_executor.md)）统一覆盖两层职责：
+
+1. **控制面操作（操控 `cbrowser`）**：通过 `status`、`profiles`、`proxies`、`tokens`、`artifacts` 子命令完成环境创建/配置/启停/桌面截图、代理添加与出口探测、`cbat_` 令牌 `0600` 签发落盘，以及宿主机与容器 `/exchange/uploads`、`/exchange/downloads` 之间的文件桥接。
+2. **数据面操作（操控隐私浏览器）**：通过 `run --profile <selector>` 自动唤醒并接入目标环境的受控 CDP 隧道，基于跨调用状态账本与 `f<frame>e<seq>` 快照引用执行页面导航、可信输入、按键、提取、弹窗处理、截图与受管页清理；遇到验证码、二次验证或原生权限提示时停止自动点击，交由用户在工作台 `/session/{profileId}` 无缝协同完成。

@@ -15,10 +15,19 @@ from __future__ import annotations
 import asyncio
 import os
 import uuid
-from collections.abc import Awaitable, Callable
+from collections.abc import AsyncIterator, Awaitable, Callable
+from contextlib import asynccontextmanager
 from dataclasses import dataclass
 from pathlib import Path
 from typing import Any, Protocol
+
+
+@dataclass(frozen=True)
+class CdpBackendBridge:
+    """Bidirectional raw CDP text stream bridged into a running sandbox browser."""
+
+    send_text: Callable[[str], Awaitable[None]]
+    incoming: asyncio.Queue[dict[str, Any] | None]
 
 from .identity_guard import HardwareProfile
 from .proxy_url_parser import ParsedProxyEndpoint, resolve_proxy_target_host
@@ -207,6 +216,21 @@ class ZygoteSandboxCoordinator:
         if self.backend is not None and profile_id in self.active_handles:
             return await self.backend.capture_preview(profile_id, self.active_handles[profile_id])
         return None
+
+    def has_cdp_tunnel(self, profile_id: str) -> bool:
+        return (
+            self.backend is not None
+            and profile_id in self.active_handles
+            and hasattr(self.backend, "open_cdp_tunnel")
+        )
+
+    @asynccontextmanager
+    async def open_cdp_tunnel(self, profile_id: str) -> AsyncIterator[CdpBackendBridge]:
+        if not self.has_cdp_tunnel(profile_id):
+            raise RuntimeError(f"cdp_tunnel_unavailable:{profile_id}")
+        handle = self.active_handles[profile_id]
+        async with self.backend.open_cdp_tunnel(profile_id, handle) as bridge:  # type: ignore[union-attr]
+            yield bridge
 
     @staticmethod
     def _default_dns_resolver(host: str) -> tuple[str, ...]:

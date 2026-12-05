@@ -14,12 +14,10 @@ trigger command can never block its own dialog answer (p032).
 from __future__ import annotations
 
 import asyncio
+import base64
 import time
+from pathlib import Path
 from typing import Any
-from urllib.parse import urlsplit
-
-import httpx
-from cbrowser.shared.error_response import parse_error_response
 
 from .dialogs import DialogRecord, DialogTracker, permission_needs_human_payload
 from .ledger import PageLedger, PageRecord
@@ -95,6 +93,25 @@ def _find_frame(node: dict, frame_id: str) -> dict | None:
     return None
 
 
+_KEY_SPECS: dict[str, tuple[str, str, int, str | None]] = {
+    "Enter": ("Enter", "Enter", 13, "\r"),
+    "Tab": ("Tab", "Tab", 9, None),
+    "Escape": ("Escape", "Escape", 27, None),
+    "Backspace": ("Backspace", "Backspace", 8, None),
+    "Delete": ("Delete", "Delete", 46, None),
+    "Space": (" ", "Space", 32, " "),
+    " ": (" ", "Space", 32, " "),
+    "ArrowUp": ("ArrowUp", "ArrowUp", 38, None),
+    "ArrowDown": ("ArrowDown", "ArrowDown", 40, None),
+    "ArrowLeft": ("ArrowLeft", "ArrowLeft", 37, None),
+    "ArrowRight": ("ArrowRight", "ArrowRight", 39, None),
+    "Home": ("Home", "Home", 36, None),
+    "End": ("End", "End", 35, None),
+    "PageUp": ("PageUp", "PageUp", 33, None),
+    "PageDown": ("PageDown", "PageDown", 34, None),
+}
+
+
 class ExecutorSession:
     def __init__(
         self,
@@ -105,6 +122,7 @@ class ExecutorSession:
         step_timeout: float = 30.0,
         initial_snapshots: dict[str, dict[str, RefEntry]] | None = None,
         initial_ledger: dict[str, PageRecord] | None = None,
+        initial_active_target: str | None = None,
     ) -> None:
         self.endpoint = endpoint
         self.token = token
@@ -112,7 +130,6 @@ class ExecutorSession:
         self.runtime_instance_id = runtime_instance_id
         self.step_timeout = step_timeout
         self.session_id = f"exec-{int(time.time() * 1000)}"
-        self._control_generation: int | None = None
         self.ledger = PageLedger(profile_id, runtime_instance_id)
         self.dialogs = DialogTracker()
         self._client = CdpClient(
@@ -122,11 +139,10 @@ class ExecutorSession:
         self._session_targets: dict[str, str] = {}  # sessionId -> target_id
         self._snapshots: dict[str, dict[str, RefEntry]] = {}
         self._attach_tasks: set[asyncio.Task] = set()
-        # State restored from a previous invocation of the same session
-        # (same profile + runtime-instance); applied at start() once the
-        # live target set is known, so only live targets are restored.
         self._initial_snapshots = initial_snapshots or {}
         self._initial_ledger = initial_ledger or {}
+        self._initial_active_target = initial_active_target
+        self.active_target_id: str | None = None
 
     def export_state(self) -> tuple[dict[str, dict[str, dict]], dict[str, dict]]:
         """Serialize snapshots + ledger for the state file (no secrets)."""
@@ -192,6 +208,8 @@ class ExecutorSession:
         for target_id, refs in self._initial_snapshots.items():
             if target_id in live:
                 self._snapshots[target_id] = dict(refs)
+        if self._initial_active_target and self._initial_active_target in live:
+            self.active_target_id = self._initial_active_target
         try:
             await self._client.send("Target.setDiscoverTargets", {"discover": True})
         except CdpError as exc:
@@ -234,6 +252,8 @@ class ExecutorSession:
             if session_id is not None:
                 self._session_targets.pop(session_id, None)
             self._snapshots.pop(target_id, None)
+            if self.active_target_id == target_id:
+                self.active_target_id = None
         elif method == "Page.javascriptDialogOpening":
             session_id = msg.get("sessionId")
             target_id = self._session_targets.get(session_id) if session_id else None
@@ -294,12 +314,30 @@ class ExecutorSession:
     # -- steps ------------------------------------------------------------------
 
     async def list_targets(self) -> list[dict]:
+        meta_by_id: dict[str, dict[str, str]] = {}
+        try:
+            raw = await self._client.send(
+                "Target.getTargets", timeout=self.step_timeout
+            )
+            for info in raw.get("targetInfos", []) or []:
+                if isinstance(info, dict) and info.get("type") == "page":
+                    tid = str(info.get("targetId", ""))
+                    if tid:
+                        meta_by_id[tid] = {
+                            "url": str(info.get("url", "")),
+                            "title": str(info.get("title", "")),
+                        }
+        except Exception:  # noqa: BLE001
+            pass
         return [
             {
                 "target_id": r.target_id,
+                "url": meta_by_id.get(r.target_id, {}).get("url", ""),
+                "title": meta_by_id.get(r.target_id, {}).get("title", ""),
                 "origin": r.origin,
                 "manageable": r.manageable,
                 "cleanable": r.cleanable,
+                "active": r.target_id == self.active_target_id,
             }
             for r in self.ledger.all()
         ]
@@ -316,6 +354,7 @@ class ExecutorSession:
             raise SessionError("target_not_found", "Target.createTarget gave no id")
         self.ledger.record_created(target_id)
         await self.attach(target_id)
+        self.active_target_id = target_id
         return {"target_id": target_id}
 
     async def adopt(self, target_id: str) -> dict:
@@ -323,23 +362,8 @@ class ExecutorSession:
         if target_id not in live:
             raise SessionError("target_not_found", f"target {target_id} not live")
         record = self.ledger.adopt(target_id)
-        if target_id not in self._target_sessions:
-            # t031: when the attendant holds a dialog on this page,
-            # attaching would hang Page.enable behind the modal dialog
-            # (chain evidence). Skip the attach: the page is still
-            # adopted for dialog operations, which resolve through the
-            # attendant peek path instead of this session.
-            dialogs = await self._attendant_dialogs()
-            if dialogs and any(
-                d.get("target_id") == target_id for d in dialogs
-            ):
-                return {
-                    "target_id": target_id,
-                    "origin": record.origin,
-                    "manageable": record.manageable,
-                    "cleanable": record.cleanable,
-                }
         await self.attach(target_id)
+        self.active_target_id = target_id
         return {
             "target_id": target_id,
             "origin": record.origin,
@@ -614,6 +638,97 @@ class ExecutorSession:
         )
         return {}
 
+    async def press_key(
+        self, target_id: str, key: str, ref: str | None = None
+    ) -> dict:
+        if ref is not None:
+            entry = await self._validated_entry(target_id, ref)
+            session_id = await self.attach(target_id)
+            await self._client.send(
+                "DOM.focus",
+                {"backendNodeId": entry.backend_node_id},
+                session_id=session_id,
+                timeout=self.step_timeout,
+            )
+        else:
+            session_id = await self.attach(target_id)
+
+        spec = _KEY_SPECS.get(key)
+        if spec is not None:
+            key_val, code_val, vk_code, text_val = spec
+        elif len(key) == 1:
+            upper = key.upper()
+            code_val = f"Key{upper}" if upper.isalpha() else (f"Digit{key}" if key.isdigit() else "")
+            key_val, vk_code, text_val = key, ord(upper), key
+        else:
+            raise SessionError("invalid_program", f"unsupported key: {key!r}")
+
+        self.ledger.expect_popup([target_id])
+        for ev_type in ("keyDown", "keyUp"):
+            payload: dict[str, Any] = {
+                "type": ev_type,
+                "key": key_val,
+                "windowsVirtualKeyCode": vk_code,
+                "nativeVirtualKeyCode": vk_code,
+            }
+            if code_val:
+                payload["code"] = code_val
+            if ev_type == "keyDown" and text_val is not None:
+                payload["text"] = text_val
+                payload["unmodifiedText"] = text_val
+            req_key, fut = await self._client.send_request(
+                "Input.dispatchKeyEvent",
+                payload,
+                session_id,
+            )
+            deadline = time.monotonic() + self.step_timeout
+            while True:
+                record = self.dialogs.open_for(target_id)
+                if record is not None:
+                    self._client.drop_pending(req_key)
+                    out: dict[str, Any] = {
+                        "key": key_val,
+                        "dialog": {"type": record.dialog_type, "message": record.message},
+                    }
+                    if ev_type == "keyDown":
+                        out["release_skipped"] = True
+                    return out
+                if fut.done():
+                    err = self._client.response_error(fut.result())
+                    if err is not None:
+                        raise err
+                    break
+                if time.monotonic() >= deadline:
+                    self._client.drop_pending(req_key)
+                    raise CdpTimeoutError(
+                        f"CDP command Input.dispatchKeyEvent timed out after {self.step_timeout}s"
+                    )
+                await asyncio.sleep(0.05)
+        return {"key": key_val}
+
+    async def screenshot(
+        self, target_id: str, path: str, *, full_page: bool = False
+    ) -> dict:
+        session_id = await self.attach(target_id)
+        params: dict[str, Any] = {
+            "format": "png",
+            "captureBeyondViewport": bool(full_page),
+        }
+        res = await self._client.send(
+            "Page.captureScreenshot",
+            params,
+            session_id=session_id,
+            timeout=self.step_timeout,
+        )
+        b64 = str(res.get("data") or "")
+        if not b64:
+            raise SessionError("cdp_error", "Page.captureScreenshot returned empty data")
+        png_bytes = base64.b64decode(b64)
+        dest = Path(path)
+        dest.parent.mkdir(parents=True, exist_ok=True)
+        dest.write_bytes(png_bytes)
+        return {"path": str(dest), "bytes": len(png_bytes)}
+
     async def navigate(self, target_id: str, url: str) -> dict:
         session_id = await self.attach(target_id)
         await self._client.send(
@@ -674,43 +789,6 @@ class ExecutorSession:
         answer: str | None = None,
         prompt_text: str | None = None,
     ) -> dict:
-        if target_id not in self._target_sessions:
-            # t031: a session attached AFTER a dialog opened cannot
-            # answer it (Chrome: "No dialog is showing"; Page.enable
-            # hangs behind the modal dialog). A dialog held by the
-            # resident attendant is answered on the attendant's own
-            # session instead; anything else falls through to the
-            # normal attach path below.
-            dialogs = await self._attendant_dialogs()
-            if dialogs:
-                for held in dialogs:
-                    if held.get("target_id") != target_id:
-                        continue
-                    if answer is not None and answer not in (
-                        "accept",
-                        "dismiss",
-                    ):
-                        raise SessionError(
-                            "invalid_program",
-                            f"invalid dialog answer: {answer!r}",
-                        )
-                    if answer is not None:
-                        accept = answer == "accept"
-                    else:
-                        # Conservative default, mirroring
-                        # dialogs.default_action.
-                        accept = held.get("type") == "alert"
-                    answered = await self._answer_attendant_dialog(
-                        target_id, accept, prompt_text
-                    )
-                    if answered is not None:
-                        return {
-                            "action": answered.get(
-                                "action",
-                                "accept" if accept else "dismiss",
-                            )
-                        }
-                    break
         session_id = await self.attach(target_id)
         try:
             action, text = self.dialogs.decide(target_id, answer, prompt_text)
@@ -733,21 +811,6 @@ class ExecutorSession:
         return {"action": action}
 
     async def dialog_wait(self, target_id: str, timeout_ms: int) -> dict:
-        if target_id not in self._target_sessions:
-            # t031: attaching first would hang Page.enable behind an
-            # already-open modal dialog, so a held dialog is observed
-            # through the attendant peek instead of the session path.
-            dialogs = await self._attendant_dialogs()
-            if dialogs:
-                for held in dialogs:
-                    if held.get("target_id") == target_id:
-                        return {
-                            "type": held.get("type", ""),
-                            "message": held.get("message", ""),
-                        }
-        # Attach first, like dialog_answer: without Page enabled on the
-        # target, opening events never reach the tracker and the wait
-        # would always time out even while a dialog is open.
         await self.attach(target_id)
         deadline = time.monotonic() + timeout_ms / 1000.0
         while True:
@@ -805,188 +868,6 @@ class ExecutorSession:
             session_id=self.session_id,
         )
 
-    # ---- t031 human-priority control (ADR 019) ----
-
-    @property
-    def control_api_base(self) -> str:
-        """API origin derived from the automation WS endpoint.
-
-        The CLI takes no separate API URL: the tunnel endpoint is
-        same-origin with the API, so ws(s)://host/path maps to
-        http(s)://host. The token is never logged (callers redact).
-        """
-        parts = urlsplit(self.endpoint)
-        scheme = "https" if parts.scheme == "wss" else "http"
-        return f"{scheme}://{parts.netloc}"
-
-    async def _control_post(self, action: str, payload: dict) -> dict:
-        url = (
-            f"{self.control_api_base}/api/v1/profiles/{self.profile_id}"
-            f"/control/{action}"
-        )
-        try:
-            async with httpx.AsyncClient(
-                timeout=self.step_timeout, trust_env=False
-            ) as client:
-                resp = await client.post(
-                    url,
-                    json=payload,
-                    headers={"Authorization": f"Bearer {self.token}"},
-                )
-        except Exception as exc:  # noqa: BLE001 - transport failure is a CLI error
-            raise SessionError(
-                "control_request_failed",
-                f"control {action} request failed: {type(exc).__name__}",
-            ) from None
-        if resp.status_code == 409:
-            # Unified ErrorResponse (t056 A15, strict since t069): the
-            # refusal code is the top-level `error`. Any other shape —
-            # a legacy `detail` body, missing fields, a non-JSON body —
-            # is a protocol error, never a parsed refusal and never a
-            # silently assumed `control_conflict`.
-            try:
-                body = resp.json()
-            except Exception:  # noqa: BLE001 - non-JSON body is non-conforming
-                body = None
-            parsed = parse_error_response(body)
-            if parsed is None:
-                raise SessionError(
-                    "control_protocol_error",
-                    f"control {action} refused with a non-conforming "
-                    "error response (HTTP 409)",
-                )
-            raise SessionError(
-                "control_conflict",
-                f"control {action} refused: {parsed.error}",
-            )
-        if resp.status_code != 200:
-            raise SessionError(
-                "control_request_failed",
-                f"control {action} failed: HTTP {resp.status_code}",
-            )
-        data = resp.json()
-        generation = data.get("generation")
-        if isinstance(generation, int):
-            # Stale-response fence (AC-005): never let an older control
-            # state overwrite a newer one this session already knows.
-            if (
-                self._control_generation is not None
-                and generation < self._control_generation
-            ):
-                raise SessionError(
-                    "control_stale_generation",
-                    f"control {action} response is stale "
-                    f"(generation {generation} < {self._control_generation})",
-                )
-            self._control_generation = generation
-        return data
-
-    async def control_claim(self) -> dict:
-        """Explicitly claim control for this session's identity."""
-        return await self._control_post(
-            "claim", {"agent_session_id": self.session_id}
-        )
-
-    async def _attendant_dialogs(self) -> list[dict] | None:
-        """Peek dialogs held by the resident attendant (t031).
-
-        Returns None when the endpoint is unreachable or malformed;
-        callers fall back to the normal session path in that case.
-        """
-        url = (
-            f"{self.control_api_base}/api/v1/profiles/{self.profile_id}"
-            "/control/dialogs"
-        )
-        try:
-            async with httpx.AsyncClient(
-                timeout=self.step_timeout, trust_env=False
-            ) as client:
-                resp = await client.get(
-                    url,
-                    headers={"Authorization": f"Bearer {self.token}"},
-                )
-        except Exception:  # noqa: BLE001 - peek failure degrades to normal path
-            return None
-        if resp.status_code != 200:
-            return None
-        try:
-            dialogs = resp.json().get("dialogs")
-        except ValueError:
-            return None
-        return dialogs if isinstance(dialogs, list) else None
-
-    async def _answer_attendant_dialog(
-        self,
-        target_id: str,
-        accept: bool,
-        prompt_text: str | None = None,
-    ) -> dict | None:
-        """Answer a held dialog on the attendant's session (t031)."""
-        url = (
-            f"{self.control_api_base}/api/v1/profiles/{self.profile_id}"
-            "/control/dialog-answer"
-        )
-        payload: dict[str, Any] = {"target_id": target_id, "accept": accept}
-        if prompt_text is not None:
-            payload["prompt_text"] = prompt_text
-        try:
-            async with httpx.AsyncClient(
-                timeout=self.step_timeout, trust_env=False
-            ) as client:
-                resp = await client.post(
-                    url,
-                    json=payload,
-                    headers={"Authorization": f"Bearer {self.token}"},
-                )
-        except Exception:  # noqa: BLE001 - answer failure degrades to normal path
-            return None
-        if resp.status_code != 200:
-            return None
-        try:
-            return resp.json()
-        except ValueError:
-            return None
-
-    async def control_handoff(
-        self, reason: str, detail: str | None = None
-    ) -> dict:
-        """Hand control back to the user (permission/captcha/2FA/handoff).
-
-        The harness pattern is: permission returns needs-human, then
-        the harness issues control_handoff. The session itself never
-        auto-hands-off on a permission probe: the harness decides.
-        """
-        if reason not in (
-            "cli_handoff",
-            "permission",
-            "captcha",
-            "two_fa",
-            "agent_finish",
-        ):
-            raise SessionError(
-                "invalid_program", f"unknown control handoff reason: {reason!r}"
-            )
-        payload: dict[str, Any] = {
-            "reason": reason,
-            "agent_session_id": self.session_id,
-        }
-        if detail:
-            payload["detail"] = detail
-        return await self._control_post("handoff", payload)
-
-    async def control_release(self) -> dict:
-        """Best-effort end-of-session release (reason agent_finish).
-
-        Never raises: cleanup paths must not fail on control release.
-        Control release is explicit: process exit alone does not
-        release control (the session persists via the state file), and
-        a human takeover always preempts regardless of release.
-        """
-        try:
-            return await self.control_handoff("agent_finish")
-        except Exception:  # noqa: BLE001 - best-effort release
-            return {"released": False}
-
     async def wait_for_target_count(self, count: int, timeout_ms: int) -> dict:
         """Wait until at least ``count`` live page targets exist."""
         deadline = time.monotonic() + timeout_ms / 1000.0
@@ -1012,5 +893,7 @@ class ExecutorSession:
                 timeout=self.step_timeout,
             )
             self.ledger.record_closed(target_id)
+            if self.active_target_id == target_id:
+                self.active_target_id = None
             closed.append(target_id)
         return {"closed": closed, "refused": refused}

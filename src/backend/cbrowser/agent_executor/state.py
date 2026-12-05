@@ -56,12 +56,16 @@ def load_state(path: Path) -> dict:
     ledger = data.get("ledger", {})
     if not isinstance(snapshots, dict) or not isinstance(ledger, dict):
         return {"snapshots": {}, "ledger": {}}
-    return {
+    out_state: dict = {
         "profile": data.get("profile"),
         "runtime_instance_id": data.get("runtime_instance_id"),
         "snapshots": snapshots,
         "ledger": ledger,
     }
+    active_tid = data.get("active_target_id")
+    if isinstance(active_tid, str) and active_tid:
+        out_state["active_target_id"] = active_tid
+    return out_state
 
 
 def bound_state(
@@ -82,6 +86,19 @@ def bound_state(
     return state.get("snapshots", {}), state.get("ledger", {})
 
 
+def bound_active_target(
+    state: dict, *, profile_id: str, runtime_instance_id: str
+) -> str | None:
+    """Return persisted active_target_id only when state binding matches."""
+    if (
+        state.get("profile") != profile_id
+        or state.get("runtime_instance_id") != runtime_instance_id
+    ):
+        return None
+    val = state.get("active_target_id")
+    return val if isinstance(val, str) and val else None
+
+
 def save_state(
     path: Path,
     snapshots: dict[str, dict[str, dict]],
@@ -89,17 +106,20 @@ def save_state(
     *,
     profile_id: str,
     runtime_instance_id: str,
+    active_target_id: str | None = None,
 ) -> None:
     """Atomically write state (tmp file + rename) with 0600 permissions."""
     path = Path(path)
     path.parent.mkdir(parents=True, exist_ok=True)
-    payload = {
+    payload: dict = {
         "version": STATE_VERSION,
         "profile": profile_id,
         "runtime_instance_id": runtime_instance_id,
         "snapshots": snapshots,
         "ledger": ledger,
     }
+    if active_target_id:
+        payload["active_target_id"] = active_target_id
     atomic_write_text(path, json.dumps(payload), mode=0o600)
 
 

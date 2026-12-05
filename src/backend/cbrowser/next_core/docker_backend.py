@@ -16,10 +16,12 @@ import json
 import os
 import socket
 import time
-from contextlib import suppress
+from collections.abc import AsyncIterator
+from contextlib import asynccontextmanager, suppress
 from dataclasses import dataclass, field
 from pathlib import Path
 from typing import Any
+import uuid
 
 from .guest_daemon import KIND_CBAU, KIND_CBSF, KIND_JSON, read_uds_frame, write_uds_frame
 from .linux_sandbox_driver import (
@@ -28,7 +30,7 @@ from .linux_sandbox_driver import (
     render_profile_fontconfig_xml,
 )
 from .proxy_url_parser import HOST_GATEWAY_HOSTNAME
-from .sandbox_zygote import GLOBAL_MANAGED_BRIDGE, EgressRuleSet, SandboxRuntimeSpec
+from .sandbox_zygote import GLOBAL_MANAGED_BRIDGE, CdpBackendBridge, EgressRuleSet, SandboxRuntimeSpec
 from .state_store import ProfileRecord
 from .surface_stream import InputEventFrame
 
@@ -47,6 +49,7 @@ class DockerSandboxHandle:
     write_lock: asyncio.Lock = field(default_factory=asyncio.Lock)
     next_req_id: int = 0
     pending_replies: dict[int, asyncio.Future[dict[str, Any]]] = field(default_factory=dict)
+    cdp_queues: dict[str, asyncio.Queue[dict[str, Any] | None]] = field(default_factory=dict)
 
 
 class DockerSandboxBackend:
@@ -421,10 +424,16 @@ class DockerSandboxBackend:
                 elif kind == KIND_JSON:
                     msg = json.loads(payload.decode("utf-8"))
                     req_id = msg.get("req_id")
+                    ev_kind = msg.get("event")
                     if isinstance(req_id, int) and req_id in handle.pending_replies:
                         fut = handle.pending_replies.pop(req_id)
                         if not fut.done():
                             fut.set_result(msg)
+                    elif ev_kind in {"cdp_message", "cdp_closed"}:
+                        conn_id = str(msg.get("conn_id", ""))
+                        q = handle.cdp_queues.get(conn_id)
+                        if q is not None:
+                            await q.put(msg)
                     else:
                         await handle.reply_queue.put(msg)
         finally:
@@ -432,6 +441,9 @@ class DockerSandboxBackend:
                 if not fut.done():
                     fut.set_exception(ConnectionError("UDS control channel closed"))
             handle.pending_replies.clear()
+            for q in list(handle.cdp_queues.values()):
+                with suppress(asyncio.QueueFull):
+                    q.put_nowait({"event": "cdp_closed", "reason": "sandbox_disconnected"})
 
     async def spawn(
         self,
@@ -572,7 +584,13 @@ class DockerSandboxBackend:
             await self._run_docker("stop", "-t", str(stop_timeout), container_name, check=False)
             await self._run_docker("rm", "-f", container_name, check=False)
 
-    async def _send_cmd(self, handle: DockerSandboxHandle, cmd: dict[str, Any]) -> dict[str, Any] | None:
+    async def _send_cmd(
+        self,
+        handle: DockerSandboxHandle,
+        cmd: dict[str, Any],
+        *,
+        timeout: float = 5.0,
+    ) -> dict[str, Any] | None:
         if handle.writer is None:
             return None
         loop = asyncio.get_running_loop()
@@ -584,9 +602,47 @@ class DockerSandboxBackend:
         try:
             async with handle.write_lock:
                 await write_uds_frame(handle.writer, KIND_JSON, wire_payload)
-            return await asyncio.wait_for(fut, timeout=5.0)
+            return await asyncio.wait_for(fut, timeout=timeout)
         finally:
             handle.pending_replies.pop(req_id, None)
+
+    @asynccontextmanager
+    async def open_cdp_tunnel(
+        self,
+        profile_id: str,
+        handle: DockerSandboxHandle,
+    ) -> AsyncIterator[CdpBackendBridge]:
+        conn_id = f"cdp_{uuid.uuid4().hex[:12]}"
+        incoming: asyncio.Queue[dict[str, Any] | None] = asyncio.Queue()
+        handle.cdp_queues[conn_id] = incoming
+        try:
+            resp = await self._send_cmd(
+                handle,
+                {"action": "cdp_open", "conn_id": conn_id},
+                timeout=12.0,
+            )
+            if not resp or not resp.get("ok"):
+                err_msg = str((resp or {}).get("error") or "cdp_open_failed")
+                raise RuntimeError(err_msg)
+
+            async def _send_text(raw_text: str) -> None:
+                send_resp = await self._send_cmd(
+                    handle,
+                    {"action": "cdp_send", "conn_id": conn_id, "data": raw_text},
+                    timeout=10.0,
+                )
+                if not send_resp or not send_resp.get("ok"):
+                    raise ConnectionError(str((send_resp or {}).get("error") or "cdp_send_failed"))
+
+            yield CdpBackendBridge(send_text=_send_text, incoming=incoming)
+        finally:
+            handle.cdp_queues.pop(conn_id, None)
+            with suppress(Exception):
+                await self._send_cmd(
+                    handle,
+                    {"action": "cdp_close", "conn_id": conn_id},
+                    timeout=3.0,
+                )
 
     async def refresh_egress(self, profile_id: str, handle: DockerSandboxHandle, rules: EgressRuleSet) -> None:
         await self._send_cmd(

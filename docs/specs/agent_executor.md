@@ -3,37 +3,48 @@ slug: agent_executor
 status: active
 tasks: [baseline]
 ---
-# 需求规范：Agent 执行器（`cbrowser-agent`）
+# 需求规范：Agent 执行器与控制面统一 CLI（`cbrowser-agent`）
 
-本规约定义宿主端受控浏览器执行器 CLI（版本 `v1`，命令入口 `cbrowser-agent`，实现位于 `src/backend/cbrowser/agent_executor/`，薄入口指令位于 `assets/skills/cbrowser-agent/SKILL.md`）的输入输出协议、跨调用状态持久化、页面所有权账本、`ref` 存活校验与弹窗处理契约。
+本规约定义宿主端统一 CLI `cbrowser-agent`（入口定义位于 `pyproject.toml` `[project.scripts]`，实现位于 `src/backend/cbrowser/agent_executor/`，操作指南位于 `assets/skills/cbrowser-agent/SKILL.md`）的控制面子命令、受控 CDP 自动化会话自举、动作程序协议、跨调用状态账本、`ref` 存活校验与隧道安全过滤契约。
 
-> **服务端对接范围说明**：`cbrowser-agent` 通过 `WS /api/v1/automation/profiles/{profileId}/cdp`（由 `src/backend/cbrowser/next_core/cdp_automation.py` 执行 `cbat_` Bearer 鉴权与 Host/Origin 围栏）接入目标环境。单核页面级 CDP 会话透传对接边界见 [受控 CDP 自动化蓝图](../blueprint/automation.md)。
+## 1. CLI 双面入口与凭据边界
 
-## 1. CLI 协议与凭据边界
+1. **控制面管理子命令（`control_client.py`）**：
+    - 提供 `skill`（输出内置自包含手册，别名 `schema`）、`status`、`profiles`（`list` / `get` / `create` / `update` / `start` / `stop` / `restart` / `delete` / `preview`）、`proxies`（`list` / `add` / `probe` / `delete`）、`tokens`（`list` / `issue` / `revoke`）与 `artifacts`（`list` / `push` / `pull` / `delete`）子命令，统一在 `stdout` 输出结构化 JSON。
+    - `<profile>` 选择器统一支持精确 `profile_id`（`prf_...`）、展示序号（`#1` 或纯数字）及唯一环境名称（重名时返回 `409 ambiguous_profile_name` 拒绝猜测）。
+    - 登录会话缓存在 `~/.cache/cbrowser/admin_session.json`（`0600` 原子写），写请求自动附带 `Cookie: cbrowser_session`、`X-CSRF-Token` 与同源 `Origin`，直连本机回环时强制关闭环境代理继承（`trust_env=False`）。
+    - `tokens issue --save-to <path>` 将新签发的 `cbat_` 明文令牌以 `0600` 原子写入目标文件，并从 `stdout` JSON 回执中剥离明文字段。
+    - `artifacts push` 上传宿主机文件后返回容器内对应的只读路径 `sandbox_path: "/exchange/uploads/<name>"`，供 `set_input_files` 直接引用。
+2. **受控浏览器动作执行（`run` 子命令及顶层兼容参数）**：
+    - 支持 `cbrowser-agent run --profile <selector>`（或顶层 `cbrowser-agent --profile <selector>`）从 `stdin` 或 `--program-file` 读取顶层含 `"version": 1` 的 JSON 动作程序，在 `stdout` 输出 JSON 执行回执。
+    - **免手填参数自动自举**：当未显式传入 `--endpoint` 或 `--runtime-instance` 时，CLI 携带 `Bearer <cbat_...>` 调用 `POST /api/v1/automation/profiles/{selector}/session`，自动唤醒未启动/休眠沙箱并获取实时 `profile_id`、`runtime_instance_id` 与受控 CDP WebSocket URL；显式传入 `--endpoint` 与 `--runtime-instance` 时直接连接目标 WebSocket。
+    - **凭据传入与脱敏**：仅支持 `--token-file <path>`（非 `0600` 时向 `stderr` 输出权限告警）、环境变量 `CBROWSER_AGENT_TOKEN` 或自动连接模式下的默认令牌文件（`$CBROWSER_TOKEN_FILE` 或 `~/.config/cbrowser/agent_token`），不设 `--token` 命令行参数；CLI 输出与错误统一脱敏令牌明文。
+3. **支持动作步骤与稳定错误码**：
+    - 支持步骤：`targets`、`new_page`、`adopt`、`navigate`、`snapshot`、`click`、`input`、`press_key`、`wait_for`、`extract`、`screenshot`、`set_input_files`、`dialog_wait`、`dialog_answer`、`permission`、`wait_for_target_count`、`cleanup`。
+    - 稳定错误码：`ref_stale`、`target_not_found`、`step_timeout`、`tunnel_rejected`、`cdp_error`、`invalid_program`、`connection_failed`、`control_revoked`、`dialog_not_open`、`dialog_timeout`、`cancelled`、`internal_error`。
 
-- **调用接口**：`cbrowser-agent` 从 `stdin` 读取顶层含 `"version": 1` 的 JSON 动作程序，在 `stdout` 输出结构化 JSON 执行回执；生产路径直接使用原始 CDP 协议（依赖 `targetId` 维护身份与账本），不依赖 Playwright 直连。
-- **凭据传入与脱敏**：仅支持通过 `--token-file <path>`（建议权限 `0600`，权限过宽时向 `stderr` 输出告警）或环境变量 `CBROWSER_AGENT_TOKEN` 传入 `cbat_` 令牌，不提供 `--token` 命令行参数（防止进程列表泄露）；CLI 输出、错误、日志与状态文件统一对令牌执行脱敏。`extract` 步骤主动返回的页面数据归调用方自行保管。
-- **支持步骤**：`targets`、`new_page`、`adopt`、`snapshot`、`click`、`input`、`navigate`、`wait_for`、`extract`、`dialog_answer`、`dialog_wait`、`set_input_files`、`permission`、`wait_for_target_count`、`cleanup`。
-- **稳定错误码**：`ref_stale`、`target_not_found`、`step_timeout`、`tunnel_rejected`、`cdp_error`、`invalid_program`、`connection_failed`、`dialog_not_open`、`dialog_timeout`、`cancelled`、`internal_error`。
-
-## 2. 跨调用状态文件与页面所有权账本
+## 2. 跨调用状态文件、激活页与页面所有权账本
 
 1. **状态文件绑定（`state.py`）**：
-    - 每次 CLI 调用为独立进程，通过 `--state-file`（默认 `<cache>/cbrowser/agent-executor/<profile>_<runtime>.json`，`0600` 原子写入）跨调用保存快照 `ref` 映射与页面账本元数据（不含凭据或 Cookie）。
-    - 状态文件显式绑定 `(profile_id, runtime_instance_id)`，加载时若绑定不符、版本不匹配或 JSON 损坏则整体丢弃重置，防止旧实例状态混入新会话。
-2. **页面来源、管理权与清理权三分离（`ledger.py`）**：
-    - 会话启动时先执行 `Target.getTargets` 记录基线页面（标记为 `user` / `unknown`），再开启 `Target.setDiscoverTargets` 并叠加存活的持久化账本。
-    - 仅本次会话经 `createTarget` 新建的页面（以及同时满足 `openerId` 为受管页、5 秒动作时序窗口与账本证据的新弹窗）具备 `cleanable=true` 清理权；`adopt` 仅授予管理权，绝不授予清理权。
-    - **最后一页保护与退出语义**：清理操作永不关闭浏览器最后一个剩余页面标签（全为可清理页时保留最新创建的一页并返回 `last_tab_protected`）；CLI 正常成功退出保留受管页供下一调用继续，失败或取消时自动执行安全清理，正常收尾通过显式 `cleanup` 步骤触发。
+    - 默认保存在 `~/.cache/cbrowser/agent-executor/<profile>_<runtime>.json`（`0600` 原子写），仅存储快照 `ref` 映射、页面账本元数据与 `active_target_id`，不含任何凭据或 Cookie。
+    - 严格绑定 `(profile_id, runtime_instance_id)`；跨实例、跨环境、版本不符或损坏的状态文件在加载时整体丢弃重置。
+2. **激活受管页解析（`@active`）**：
+    - `new_page` 与 `adopt` 成功后将该 `target_id` 记录为当前会话的 `active_target_id`（目标销毁或清理关闭时自动清除）。
+    - 页面级动作步骤显式传入 `targetId` 时按指定目标执行；传入 `"@active"` 或省略 `targetId` 时自动绑定当前存活的 `active_target_id`（若当前无激活页则报 `invalid_program`）。
+3. **页面来源、管理权与清理权三分离（`ledger.py`）**：
+    - 会话启动时先执行 `Target.getTargets` 建立基线（既有页记为 `user`），再叠加存活持久化账本，最后开启 `Target.setDiscoverTargets`。
+    - 仅本次会话经 `createTarget` 新建的页面（以及满足受管 `openerId` + 5 秒动作窗口 + 账本来源三方证据的弹窗页）拥有 `cleanable=true`；`adopt` 仅授予操作管理权，永不授予清理权。
+    - 正常成功退出保留受管页供后续调用续用，异常失败或取消时自动执行安全清理，任务收尾通过显式 `cleanup` 步骤关闭可清理页；清理操作永不关闭最后一个剩余页面标签（返回 `last_tab_protected`）。
 
-## 3. DOM/Accessibility 快照与 `ref` 严格校验
+## 3. DOM/无障碍快照、`ref` 严格校验与可信输入
 
-- **帧级编号与归属（`refs.py`）**：组合 `Page.getFrameTree`、`DOM.getDocument`（`depth=-1, pierce=True`）与 `Accessibility.getFullAXTree` 生成形如 `f<frame_index>e<seq>` 的元素引用；帧归属以 DOM 树映射为准（不依赖子帧中为空的 AX `frameId`），子帧无 AX 节点的交互元素一并纳入快照。
-- **动作前逐项存活校验**：消费 `ref` 时依次核对 `runtime_instance_id`、目标页面存活、目标 `frameId` 与 `loaderId` 未发生导航变更、`DOM.resolveNode`/`describeNode` 签名一致及 `isConnected === true`；任一失配立即返回 `ref_stale` 要求重新 `snapshot`，绝不静默重绑其他节点。
-- **文件选择步骤**：`set_input_files` 在当前会话内先请求 `DOM.getDocument` 再调用 `DOM.setFileInputFiles`，支持跨调用新连接独立完成文件注入。
+- **帧隔离快照（`refs.py`）**：组合 `Page.getFrameTree`、`DOM.getDocument`（`depth=-1, pierce=True`）与 `Accessibility.getFullAXTree` 生成 `f<frame_index>e<seq>` 引用；帧归属以穿透 DOM 树槽位映射为准，子帧中无 AX 节点的交互元素一并纳入快照。
+- **动作前逐项存活校验**：消费 `ref` 时逐项校验 `runtime_instance_id`、页面存活、`frameId` 与 `loaderId` 未发生导航变更、`DOM.resolveNode` / `describeNode` 签名一致及 `isConnected === true`；任一失配立即返回 `ref_stale` 要求重拍 `snapshot`。
+- **可信输入与截图**：`click`、`input`、`press_key` 统一走原始 CDP `Input` 域（不注入合成 DOM 事件或全局探测变量）；`set_input_files` 先在当前会话请求 `DOM.getDocument` 再推送节点绑定文件；`screenshot` 调用 `Page.captureScreenshot` 将 PNG 落盘至宿主机路径。
 
-## 4. JavaScript 弹窗、权限提示与控制调用错误解析
+## 4. 弹窗感知分发与服务端 CDP 安全过滤围栏
 
-- **Dialog 感知分发（`dialogs.py`）**：动作前挂载 `Page` 域弹窗监听；`click` 分发期间并发轮询弹窗状态，若 `mousePressed` 即触发模态弹窗阻塞渲染线程则提前返回弹窗信息并标注 `release_skipped: true`，由调用方通过 `dialog_answer`（仅允许 `accept` / `dismiss`，非法值报 `invalid_program`）显式应答，CLI 绝不自动确认弹窗。
-- **原生权限提示**：CDP 不提供原生浏览器权限弹窗事件，`permission` 步骤固定返回需真人介入结构化回执，绝不伪造自动授权。
-- **控制接口严格错误解析**：执行器发起控制面 HTTP 请求收到 `409` 时仅解析符合统一 `ErrorResponse` 契约的响应（映射为 `control_conflict`），非规范响应体一律判为 `control_protocol_error`。
+- **Dialog 感知分发（`dialogs.py`）**：`attach` 阶段提前启用 `Page` 域监听；`click` 与 `press_key` 分发期间并发轮询弹窗状态，若按键/按下即触发 JS 模态弹窗阻塞渲染线程则立即返回弹窗信息并标注 `release_skipped: true`，由调用方通过 `dialog_answer`（`accept` / `dismiss`）显式应答；`permission` 步骤固定返回需真人介入回执。
+- **服务端受控 CDP 过滤（`next_core/cdp_automation.py:CdpTunnelFilter`）**：
+    - 始终以稳定 CDP 错误（`-32000`，前缀 `cbrowser tunnel:`，客户端映射为 `tunnel_rejected`）拒绝 `Browser.close`、`Browser.setDownloadBehavior`、`Page.setDownloadBehavior`、`Emulation.set*` 全族、`Network.emulateNetworkConditions` 与 `Network.setUserAgentOverride`，保护沙箱生命周期、Artifact 下载对账与 CloakBrowser 内核级反指纹一致性。
+    - 在隧道层维护观测页面集合作为最后一页保护兜底（拒绝关闭唯一剩余页面的 `Target.closeTarget` / `Page.close`），并按连接登记 `Page.addScriptToEvaluateOnNewDocument`，在客户端断开时自动发送 `Page.removeScriptToEvaluateOnNewDocument` 清理残留脚本。

@@ -18,10 +18,10 @@ from contextlib import suppress
 from dataclasses import asdict
 from pathlib import Path
 from typing import Any
-from urllib.parse import parse_qs
+from urllib.parse import parse_qs, unquote
 
 from .artifacts_and_extensions import ManagedExtensionCatalog, ProfileArtifactCatalog
-from .cdp_automation import AutomationController
+from .cdp_automation import AutomationController, CdpTunnelFilter, resolve_profile_selector
 from .control_server import (
     SingleCoreControlHub,
     encode_audio_packet,
@@ -217,6 +217,11 @@ def create_asgi_app(
                 )
             )
 
+    async def _rearm_downloads_after_automation(pid: str) -> None:
+        _sync_profile_downloads(pid)
+
+    automation._rearm_downloads_cb = _rearm_downloads_after_automation
+
     async def _supervisor_loop(stop_event: asyncio.Event) -> None:
         while not stop_event.is_set():
             try:
@@ -340,10 +345,12 @@ def create_asgi_app(
                 if len(parts) != 6:
                     await send({"type": "websocket.close", "code": 4404})
                     return
-                profile_id = parts[4]
-                if profile_id not in store.profiles:
+                try:
+                    prof_rec = resolve_profile_selector(store, unquote(parts[4]))
+                except (KeyError, ValueError):
                     await send({"type": "websocket.close", "code": 4404})
                     return
+                profile_id = prof_rec.profile_id
                 auth_header = _extract_header(headers, "authorization")
                 host_header = _extract_header(headers, "host") or ""
                 try:
@@ -352,44 +359,132 @@ def create_asgi_app(
                         authorization=auth_header,
                         host_header=host_header,
                         origin_header=ws_origin,
-                    ) as cdp_endpoint:
-                        await send({"type": "websocket.accept"})
-                        await send(
-                            {
-                                "type": "websocket.send",
-                                "text": json.dumps(
-                                    {
-                                        "type": "cdp_ready",
-                                        "profile_id": profile_id,
-                                        "endpoint": cdp_endpoint,
-                                    }
-                                ),
-                            }
-                        )
-                        while True:
-                            ws_msg = await receive()
-                            if ws_msg["type"] == "websocket.disconnect":
-                                break
-                            if ws_msg["type"] == "websocket.receive" and ws_msg.get("text"):
+                    ):
+                        tunnel_filter = CdpTunnelFilter()
+                        if coordinator.has_cdp_tunnel(profile_id):
+                            try:
+                                tunnel_cm = coordinator.open_cdp_tunnel(profile_id)
+                                bridge = await tunnel_cm.__aenter__()
+                            except Exception:  # noqa: BLE001
+                                await send({"type": "websocket.close", "code": 1011})
+                                return
+                            try:
+                                await send({"type": "websocket.accept"})
+
+                                async def _client_to_browser() -> None:
+                                    while True:
+                                        ws_msg = await receive()
+                                        if ws_msg["type"] == "websocket.disconnect":
+                                            break
+                                        if ws_msg["type"] != "websocket.receive":
+                                            continue
+                                        raw_text = ws_msg.get("text")
+                                        if raw_text is None and ws_msg.get("bytes") is not None:
+                                            raw_text = bytes(ws_msg["bytes"]).decode("utf-8", errors="replace")
+                                        if not raw_text:
+                                            continue
+                                        try:
+                                            parsed = json.loads(raw_text)
+                                        except json.JSONDecodeError:
+                                            continue
+                                        if isinstance(parsed, dict):
+                                            decision, err_resp = tunnel_filter.filter_outgoing(parsed)
+                                            if decision == "reject":
+                                                if err_resp is not None:
+                                                    await send(
+                                                        {
+                                                            "type": "websocket.send",
+                                                            "text": json.dumps(err_resp),
+                                                        }
+                                                    )
+                                                continue
+                                        await bridge.send_text(raw_text)
+
+                                async def _browser_to_client() -> None:
+                                    while True:
+                                        ev = await bridge.incoming.get()
+                                        if ev is None or ev.get("event") == "cdp_closed":
+                                            with suppress(Exception):
+                                                await send({"type": "websocket.close", "code": 1001})
+                                            break
+                                        if ev.get("event") == "cdp_message":
+                                            data_text = str(ev.get("data") or "")
+                                            try:
+                                                parsed_in = json.loads(data_text)
+                                                if isinstance(parsed_in, dict):
+                                                    tunnel_filter.observe_incoming(parsed_in)
+                                            except json.JSONDecodeError:
+                                                pass
+                                            await send({"type": "websocket.send", "text": data_text})
+
+                                c2b = asyncio.create_task(_client_to_browser())
+                                b2c = asyncio.create_task(_browser_to_client())
                                 try:
-                                    req = json.loads(ws_msg["text"])
-                                except json.JSONDecodeError:
-                                    continue
-                                if isinstance(req, dict) and req.get("method") == "Browser.getVersion":
-                                    await send(
-                                        {
-                                            "type": "websocket.send",
-                                            "text": json.dumps(
-                                                {
-                                                    "id": req.get("id"),
-                                                    "result": {
-                                                        "protocolVersion": "1.3",
-                                                        "product": "CloakBrowser/next-core",
-                                                    },
-                                                }
-                                            ),
-                                        }
+                                    done, pending = await asyncio.wait(
+                                        {c2b, b2c},
+                                        return_when=asyncio.FIRST_COMPLETED,
                                     )
+                                    for p_task in pending:
+                                        p_task.cancel()
+                                        with suppress(asyncio.CancelledError, Exception):
+                                            await p_task
+                                    for d_task in done:
+                                        with suppress(asyncio.CancelledError, Exception):
+                                            await d_task
+                                finally:
+                                    for cleanup_cmd in tunnel_filter.disconnect_cleanup_commands():
+                                        with suppress(Exception):
+                                            await bridge.send_text(json.dumps(cleanup_cmd))
+                            finally:
+                                await tunnel_cm.__aexit__(None, None, None)
+                        else:
+                            await send({"type": "websocket.accept"})
+                            while True:
+                                ws_msg = await receive()
+                                if ws_msg["type"] == "websocket.disconnect":
+                                    break
+                                if ws_msg["type"] == "websocket.receive" and ws_msg.get("text"):
+                                    try:
+                                        req = json.loads(ws_msg["text"])
+                                    except json.JSONDecodeError:
+                                        continue
+                                    if not isinstance(req, dict):
+                                        continue
+                                    decision, err_resp = tunnel_filter.filter_outgoing(req)
+                                    if decision == "reject":
+                                        if err_resp is not None:
+                                            await send({"type": "websocket.send", "text": json.dumps(err_resp)})
+                                        continue
+                                    if req.get("method") == "Browser.getVersion":
+                                        await send(
+                                            {
+                                                "type": "websocket.send",
+                                                "text": json.dumps(
+                                                    {
+                                                        "id": req.get("id"),
+                                                        "result": {
+                                                            "protocolVersion": "1.3",
+                                                            "product": "CloakBrowser/next-core",
+                                                        },
+                                                    }
+                                                ),
+                                            }
+                                        )
+                                    elif "id" in req:
+                                        await send(
+                                            {
+                                                "type": "websocket.send",
+                                                "text": json.dumps(
+                                                    {
+                                                        "id": req["id"],
+                                                        "error": {
+                                                            "code": -32000,
+                                                            "message": "cbrowser: sandbox browser CDP backend is not attached",
+                                                        },
+                                                    }
+                                                ),
+                                            }
+                                        )
                 except PermissionError:
                     await send({"type": "websocket.close", "code": 4403})
                 return
@@ -887,6 +982,42 @@ def create_asgi_app(
                     status, payload = 200, {"deleted": aid}
                 except KeyError as exc:
                     status, payload = 404, format_error_response("not_found", str(exc))
+        elif (
+            len(parts) == 6
+            and parts[:4] == ["api", "v1", "automation", "profiles"]
+            and parts[5] == "session"
+            and method == "POST"
+        ):
+            auth_header = _extract_header(headers, "authorization")
+            host_header = _extract_header(headers, "host") or ""
+            try:
+                automation.authorize_cdp_handshake(
+                    authorization=auth_header,
+                    host_header=host_header,
+                    origin_header=req_origin,
+                )
+            except PermissionError as exc:
+                status, payload = 403, format_error_response("automation_forbidden", str(exc), retryable=False)
+            else:
+                try:
+                    prof_rec = resolve_profile_selector(store, unquote(parts[4]))
+                except KeyError as exc:
+                    status, payload = 404, format_error_response("not_found", str(exc), retryable=False)
+                except ValueError as exc:
+                    status, payload = 409, format_error_response("ambiguous_profile", str(exc), retryable=False)
+                else:
+                    try:
+                        spec = await coordinator.start_profile(prof_rec.profile_id)
+                        status, payload = 200, {
+                            "profile_id": prof_rec.profile_id,
+                            "name": prof_rec.name,
+                            "display_number": prof_rec.display_number,
+                            "cdp_ws_path": f"/api/v1/automation/profiles/{prof_rec.profile_id}/cdp",
+                            "runtime_instance_id": spec.runtime_instance_id,
+                            "runtime_observed_state": store.profiles[prof_rec.profile_id].runtime.observed_state,
+                        }
+                    except (KeyError, RuntimeError, ValueError) as exc:
+                        status, payload = 409, format_error_response("runtime_conflict", str(exc), retryable=False)
         else:
             status, payload = await hub.handle_request(
                 method,

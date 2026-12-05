@@ -26,7 +26,7 @@ cbrowser 是面向隐私浏览器与多身份隔离的单机 Docker 管理系统
 |`DESIGN.md`|UI 设计权威（google-labs-code/design.md alpha 格式，亮暗双模式 token）；唯一颜色 / 字体 / 间距 / 圆角 / 组件来源，经 `npm run design:tokens` 生成 `src/frontend/src/styles/design_tokens.css`|仅 UI task 按 spec 修改|
 |`.design_reference/`|设计参考原型（gitignore，只读）；与 plan / `DESIGN.md` 冲突时以后两者为准|不入库|
 |`compose.core.yaml` `config/docker/single_core/`|单核控制枢纽（`cbrowser-core`）与预热沙箱母体（`cbrowser-zygote`）容器编排及镜像构建定义|仅在 task 执行期按 spec 修改，或经授权由 `pending-fix` 在 main 直修|
-|`assets/skills/cbrowser-agent/SKILL.md`|宿主 `cbrowser-agent` CLI 受控浏览器执行器薄入口指令|随 `docs/specs/agent_executor.md` 与 CLI 契约同步更新|
+|`assets/skills/cbrowser-agent/SKILL.md`|宿主 `cbrowser-agent` 统一 CLI 控制面管理与隐私浏览器自动化操作指令|随 `docs/specs/agent_executor.md` 与 CLI 契约同步更新|
 
 <!-- repo-template:begin -->
 
