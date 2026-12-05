@@ -1,7 +1,7 @@
 ---
 slug: proxy_management
 status: active
-tasks: [t130, t128, t122, t118, baseline, t076, t077, t079, t082, t094, t095, t096, t105]
+tasks: [t131, t130, t128, t122, t118, baseline, t076, t077, t079, t082, t094, t095, t096, t105]
 ---
 # 需求规范：代理库管理、并发测速与回环改写 (proxy_management)
 
@@ -26,8 +26,9 @@ tasks: [t130, t128, t122, t118, baseline, t076, t077, t079, t082, t094, t095, t0
 1. **受配额并发作业（`POST /api/v1/proxies/probe-jobs`）**：
     - 单条测速与右上角批量闪电测速（`Zap` 按钮）统一提交服务端作业，入参为明确 `proxy_ids` 或当前工具栏全量 `filters`（含 `search`、`scheme`、`country_code`、`city`、`status`），提交时刻冻结目标 ID 集合并立即返回 `202` + `job_id`（分页仅作视图切片，不影响批量测速覆盖全量匹配项）。
     - `IntentEngine` 在共享并发信号量（默认并发上限 `8`）内并行执行进程内显式代理 HTTP 往返测量与本地 `GeoLite2-City.mmdb` 地理查询（禁止继承宿主环境代理，禁止失败回退直连）；运行中进度唯一取 `processed / total`（`processed = completed + failed`，失败项计入已处理数），通过 `GET /api/v1/proxies/probe-jobs/{jobId}` 与 SSE `probe_job_progress` 实时驱动进度汇总与行状态刷新。
-2. **无过期观测快照与错误分类**：
+2. **无过期观测快照、权威推导时区与错误分类**：
     - 观测快照（`ProxyObservation`）不设时间过期 TTL，成功测得的出口地理与延迟持续有效，仅在端点指纹或 `credential_revision` 变更或被新一次测速覆盖时更新。
+    - 代理列表、集合分页、详情、创建/编辑及探测接口统一返回后端权威计算的 `inferred_timezone: string | null`（由观测 `country_code` 或 `region_label` 经后端单一映射表推导，无法推导时为 `null`），供前端表单「跟随代理时区」直接消费而无需重复维护地区时区表。
     - 资源类故障（如 `geoip_db_missing`、`geoip2_missing`、`geoip_lookup_failed`）与网络不可达故障分别映射为独立的双语可读说明（机器码保留于悬停 `title` 供排障）；HTTP 200 返回的 `observation_status === "failed"` 严格呈现红色失败态与错误提示，绝不误报测速成功。
 
 ## 4. 代理列表 8 列视图、筛选排序与引用保护

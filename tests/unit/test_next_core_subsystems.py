@@ -222,7 +222,6 @@ class NextCoreSubsystemsTest(unittest.TestCase):
             proxy_id=prx.proxy_id,
             fingerprint_platform="macos",
             locale="en-US",
-            include_cjk_fonts=False,
             font_set_id=self.font_rec.asset_id,
         )
         prof = self.store.update_profile(prof.profile_id, color_scheme="dark", mute_audio=True)

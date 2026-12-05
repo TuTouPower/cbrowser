@@ -1,7 +1,7 @@
 ---
 slug: browser_isolation
 status: active
-tasks: [t129, baseline, t003, t041, t051, t075, t080, t097, t102, t104, t113]
+tasks: [t131, t129, baseline, t003, t041, t051, t075, t080, t097, t102, t104, t113]
 ---
 # 需求规范：浏览器沙箱与数据隔离 (browser_isolation)
 
@@ -22,7 +22,7 @@ tasks: [t129, baseline, t003, t041, t051, t075, t080, t097, t102, t104, t113]
 
 - **用户数据独占**：每个沙箱仅将 `<prefix>-storage` 命名卷下本环境专属目录挂载至容器 `/data/profile`；沙箱停止或销毁时用户数据完整保留，跨环境文件系统不可互访。
 - **交换文件隔离**：每个沙箱仅将 `<prefix>-artifacts` 下本环境的 `uploads/` 与 `downloads/` 子目录挂载至 `/exchange/uploads` 与 `/exchange/downloads`。
-- **封存字体白名单隔离**：每个环境绑定 `windows`（默认）或 `macos` 指纹平台及 `SealedAssetVault` 中同平台的只读字体集，挂载至 `/mnt/fonts:ro`。沙箱生成的专属 `FONTCONFIG_FILE` 仅声明该白名单目录，不加载 `/etc/fonts/fonts.conf` 系统配置，确保 Linux 特征字体零暴露且 Windows 与 macOS 专有字体互不串扰；当 `include_cjk_fonts=False` 时通过 `<rejectfont>` 排除中文覆盖字体。绑定字体集缺失或校验异常时启动失败封闭。
+- **封存字体白名单隔离**：每个环境绑定 `windows`（默认）或 `macos` 指纹平台及 `SealedAssetVault` 中同平台的只读字体集，挂载至 `/mnt/fonts:ro`。沙箱生成的专属 `FONTCONFIG_FILE` 仅声明该白名单目录，不加载 `/etc/fonts/fonts.conf` 系统配置，确保 Linux 特征字体零暴露且 Windows 与 macOS 专有字体互不串扰；当 `locale != "zh-CN"` 时通过 `<rejectfont>` 排除中文覆盖字体。绑定字体集缺失或校验异常时启动失败封闭。
 - **受管扩展精确挂载**：`allow_extensions=False`（默认）或自由模式（`extension_ids=[]`）下不挂载任何扩展资产目录；仅当 `allow_extensions=True` 且绑定非空有序 `extension_ids` 时，按资产精确只读挂载对应封存扩展子目录，各环境的扩展本地存储（`Local Extension Settings`、Vault 缓存）严格限制在各自 `/data/profile` 内。
 
 ### 2.3 表级 `nftables` 出站防火墙与嵌入式 DNS 保护
@@ -40,6 +40,6 @@ tasks: [t129, baseline, t003, t041, t051, t075, t080, t097, t102, t104, t113]
 
 - [x] AC-001：同时运行多个环境时，各自拥有独立沙箱容器与 `/data/profile` 目录，Cookie、本地存储与扩展状态互不污染。
 - [x] AC-002：沙箱容器内无法访问其他环境目录、控制面状态目录或 `/var/run/docker.sock`，宿主机无裸露浏览器 CDP 端口。
-- [x] AC-003：`windows` 与 `macos` 环境仅暴露绑定平台字体集，Linux 特征字体命中为 `0`，`include_cjk_fonts=False` 时不暴露中文字体。
+- [x] AC-003：`windows` 与 `macos` 环境仅暴露绑定平台字体集，Linux 特征字体命中为 `0`，`locale != "zh-CN"` 时不暴露中文字体。
 - [x] AC-004：沙箱 `nftables` 加载后完整保留 Docker `127.0.0.11` NAT 规则，直连环境正常解析外部域名，代理环境双栈阻断非代理直连与明文 DNS 旁路。
 - [x] AC-005：自动与手动时区均解析为确定性非空 IANA 时区并同步注入 `--timezone` 与 `TZ`。

@@ -116,4 +116,16 @@ describe("profile_field_diff (t058 A24)", () => {
       ),
     ).toBe(false);
   });
+
+  it("t131: classifies clipboard_sync as instant and excludes retired geoip and include_cjk_fonts", () => {
+    expect(classifyProfileField("clipboard_sync")).toBe("instant");
+    expect(classifyProfileField("geoip")).toBeNull();
+    expect(classifyProfileField("include_cjk_fonts")).toBeNull();
+    expect(
+      hasRuntimeConfigChange(
+        baseValues({ clipboard_sync: false }),
+        baseValues({ clipboard_sync: true }),
+      ),
+    ).toBe(false);
+  });
 });

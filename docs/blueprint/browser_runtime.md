@@ -34,7 +34,7 @@
 
 1. **平台与字体白名单隔离**：
     - 按环境 `fingerprint_platform`（`windows` / `macos`）与 `fingerprint_seed` 启动 CloakBrowser，关闭 Canvas / WebGL / Audio 额外随机噪声以保持同种子确定性信号。
-    - 为每个沙箱独立生成 `FONTCONFIG_FILE`：仅以 `<dir>` 白名单声明该环境挂载的平台字体目录，不引用 `/etc/fonts/fonts.conf` 系统配置，使 Linux 特征字体零暴露；当 `include_cjk_fonts=False` 时追加中文 `lang` 覆盖裁剪规则（`zh` / `zh-cn` / `zh-tw` / `zh-hk` / `zh-mo` / `zh-sg`）。
+    - 为每个沙箱独立生成 `FONTCONFIG_FILE`：仅以 `<dir>` 白名单声明该环境挂载的平台字体目录，不引用 `/etc/fonts/fonts.conf` 系统配置，使 Linux 特征字体零暴露；当环境 `locale != "zh-CN"` 时追加中文 `lang` 覆盖裁剪规则（`zh` / `zh-cn` / `zh-tw` / `zh-hk` / `zh-mo` / `zh-sg`）。
 2. **生效时区双通道注入与配色同步**：
     - 沙箱启动前使用 `resolve_effective_timezone` 解析出的非空 IANA 时区，同时传入浏览器启动参数 `--timezone=<effective_timezone>` 与子进程环境变量 `TZ=<effective_timezone>`。
     - 将环境 `color_scheme`（`light` / `dark`）同步写入 Chromium `Preferences`（`browser.theme.color_scheme2` 与 `extensions.theme.system_theme=0`），保持浏览器原生外壳与网页 `prefers-color-scheme` 一致。

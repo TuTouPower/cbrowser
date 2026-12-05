@@ -892,7 +892,6 @@ def write_profile_snapshot(
             "screen_height": height,
             "timezone": "UTC",
             "locale": "en-US",
-            "geoip": False,
             "set_google_default": False,
             "restore_session": False,
             "mute_audio": False,

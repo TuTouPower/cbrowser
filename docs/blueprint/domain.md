@@ -40,10 +40,10 @@
 
 1. **字段变更三分**：
     - **元数据字段**（`name`、`notes`、`sort_order`、`group_id`）：保存立即生效，不递增 `current_config_version`，不产生 `config_pending`。
-    - **即时策略字段**（`capture_preview`、`disable_idle_sleep`）：保存立即作用于运行中协调器并推进 `state_revision`，不递增 `current_config_version`，不产生 `config_pending`。
-    - **运行配置字段**（`proxy_id`、`fingerprint_platform`、`fingerprint_seed`、`font_set_id`、`include_cjk_fonts`、`color_scheme`、`locale`、`timezone`、`screen_width`、`screen_height`、`mute_audio`、`clipboard_mode`、`allow_extensions`、`extension_ids`、`restore_session`、`set_google_default`、`geoip`）：实际值发生变化时递增 `current_config_version`，若环境正在运行则标记 `config_pending=True`，重启沙箱后生效。
-2. **语言、字体、配色与扩展约束**：
-    - `locale` 为封闭枚举 `zh-CN` / `en-US`（新建默认 `en-US`）；前端切换语言时自动同步 `include_cjk_fonts`（`zh-CN` 为 `True`、`en-US` 为 `False`），且**不会**将自动时区（`timezone=None`）静默覆写为固定字符串。
+    - **即时策略字段**（`capture_preview`、`disable_idle_sleep`、`clipboard_mode` / 公开 API `clipboard_sync`）：保存立即作用于运行中协调器与表面流会话并推进 `state_revision`，不递增 `current_config_version`，不产生 `config_pending`。
+    - **运行配置字段**（`proxy_id`、`fingerprint_platform`、`fingerprint_seed`、`font_set_id`、`color_scheme`、`locale`、`timezone`、`screen_width`、`screen_height`、`mute_audio`、`allow_extensions`、`extension_ids`、`restore_session`、`set_google_default`）：实际值发生变化时递增 `current_config_version`，若环境正在运行则标记 `config_pending=True`，经原子 `POST /api/v1/profiles/{id}/restart` 重启沙箱后生效。
+2. **语言、时区、字体、配色与扩展约束**：
+    - `locale` 为封闭枚举 `zh-CN` / `en-US`（新建默认 `en-US`），与代理及 `timezone` 严格正交独立（互不隐式覆写）；沙箱启动时由后端按 `locale == "zh-CN"` 内部唯一派生中文字体可见性，不暴露独立的 `include_cjk_fonts` 或 `geoip` 字段。
     - `fingerprint_platform` 取 `windows`（默认）或 `macos`，字体集绑定由服务端默认关联对应平台的已封存字体集；`color_scheme` 仅取 `light`（默认）或 `dark`。
     - `allow_extensions` 默认 `False`；受管扩展资产被任一环境引用时，删除请求返回 `409 extension_in_use`。
     - 指纹种子 `fingerprint_seed` 统一取自闭区间 `100000..999999`；普通配置修改永不清空用户目录，仅显式 `reset` 重置用户目录并重摇种子（同时生成安全快照）。

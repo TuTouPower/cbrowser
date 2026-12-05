@@ -13,21 +13,18 @@ REPO_ROOT = Path(__file__).resolve().parents[2]
 UNIT_FILE = REPO_ROOT / "tests" / "unit" / "test_frontend_build_wiring.py"
 E2E_FILE = REPO_ROOT / "tests" / "e2e" / "test_frontend_build_wiring.py"
 
-EXPECTED_CASES = {
-    "test_package_build_runs_vendor_and_verification",
+EXPECTED_NATIVE_CASES = {
+    "test_package_build_eliminates_selkies_vendor_and_runs_dist_verification",
     "test_frontend_gate_checks_pinned_node_version",
-    "test_default_manifests_live_outside_tests",
-    "test_valid_dist_passes",
+    "test_retired_selkies_assets_scripts_and_dependencies_are_absent",
+    "test_valid_native_dist_passes",
+    "test_missing_index_html_fails",
+    "test_missing_module_script_in_index_fails",
+    "test_residual_selkies_directory_in_dist_fails",
     "test_missing_button_primary_class_fails",
     "test_default_palette_class_fails",
-    "test_missing_adapter_fails",
-    "test_module_adapter_fails",
-    "test_missing_adapter_tag_fails",
-    "test_adapter_must_load_before_module_bundle",
-    "test_manifest_mismatch_fails",
+    "test_stale_build_stamp_fails_freshness_check",
 }
-
-
 
 
 def test_build_wiring_lives_in_unit_suite() -> None:
@@ -35,18 +32,17 @@ def test_build_wiring_lives_in_unit_suite() -> None:
     assert not E2E_FILE.exists()
 
 
-def test_original_cases_preserved() -> None:
+# Retired in t131 (following t125 Selkies removal): removed `test_original_cases_preserved`
+# and `test_negative_cases_still_asserted` which asserted retired Selkies `adapter.js` /
+# manifest test names, replaced by `test_t131_native_build_wiring_cases_and_negatives_preserved`.
+def test_t131_native_build_wiring_cases_and_negatives_preserved() -> None:
     source = UNIT_FILE.read_text(encoding="utf-8")
     found = set(re.findall(r"^def (test_\w+)\(", source, re.MULTILINE))
-    assert found == EXPECTED_CASES
+    assert found == EXPECTED_NATIVE_CASES
+    assert source.count("pytest.raises(RuntimeError") == 6
 
 
 def test_no_e2e_prerequisites() -> None:
     source = UNIT_FILE.read_text(encoding="utf-8")
     for marker in ("require_e2e_env", "docker.from_env", "CBROWSER_", "HOST_CHROME"):
         assert marker not in source
-
-
-def test_negative_cases_still_asserted() -> None:
-    source = UNIT_FILE.read_text(encoding="utf-8")
-    assert source.count("pytest.raises(RuntimeError") == 7

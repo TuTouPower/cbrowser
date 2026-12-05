@@ -40,19 +40,16 @@ export function ProfileEditDialog({
   const [savedOverride, setSavedOverride] = useState<ProfileResponse | null>(
     null,
   );
-  const [pendingOverride, setPendingOverride] = useState(false);
 
   useEffect(() => {
     setSaveError(null);
     setSavedOverride(null);
-    setPendingOverride(false);
   }, [open, profile?.id]);
 
   const handleOpenChange = (nextOpen: boolean) => {
     setSaveError(null);
     if (!nextOpen) {
       setSavedOverride(null);
-      setPendingOverride(false);
     }
     onOpenChange(nextOpen);
   };
@@ -85,7 +82,6 @@ export function ProfileEditDialog({
           data: diff,
         });
         setSavedOverride(updated);
-        setPendingOverride(true);
       } catch (err) {
         const reason = err instanceof Error ? err.message : String(err);
         setSaveError(t("formSaveFailed", { error: reason }));
@@ -113,12 +109,6 @@ export function ProfileEditDialog({
     "stopped";
   const isRunning =
     observedState === "running" || observedState === "starting";
-  const configPending =
-    Boolean(
-      runtimeQuery.data?.config_pending ??
-        profile?.runtime?.config_pending ??
-        false,
-    ) || pendingOverride;
   const applyScope = profile ? applyRestart.scope(profile.id) : null;
   const effectiveInitial = savedOverride ?? profile;
 
@@ -144,9 +134,10 @@ export function ProfileEditDialog({
             onSubmit={handleSubmit}
             onSubmitAndRestart={handleSubmitAndRestart}
             submitLabel={t("formSave")}
-            submitAndRestartLabel={t("formSaveAndRestart")}
+            submitAndRestartLabel={
+              isRunning ? t("formSaveAndRestart") : t("formSaveAndStart")
+            }
             isRunning={isRunning}
-            configPending={configPending}
             isPending={updateMutation.isPending || Boolean(applyScope?.isPending)}
           />
         ) : null}

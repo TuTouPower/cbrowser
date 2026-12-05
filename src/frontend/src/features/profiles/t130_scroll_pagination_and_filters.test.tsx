@@ -60,8 +60,6 @@ function makeProfileItem(
     locale: "en-US",
     screen_width: 1920,
     screen_height: 1080,
-    include_cjk_fonts: false,
-    geoip: true,
     clipboard_sync: true,
     color_scheme: "light",
     fingerprint_platform: "windows",

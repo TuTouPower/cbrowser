@@ -524,7 +524,42 @@ describe("timeout policy wiring", () => {
     const file = new File(["x"], "x.txt", { type: "text/plain" });
     await client.artifacts.upload("p1", file, "key");
     await client.profiles.stop("p1", "key");
+    await client.profiles.restart("p1", "restart-key");
     expect(requestSpy.mock.calls[0]?.[2]).toBe(22);
     expect(requestSpy.mock.calls[1]?.[2]).toBe(33);
+    expect(requestSpy.mock.calls[2]?.[2]).toBe(33);
+  });
+
+  it("t131: profiles.restart posts to /api/v1/profiles/{id}/restart with Idempotency-Key and DEFAULT_PROFILE_CREATE_VALUES omits retired identity keys", async () => {
+    expect("geoip" in DEFAULT_PROFILE_CREATE_VALUES).toBe(false);
+    expect("include_cjk_fonts" in DEFAULT_PROFILE_CREATE_VALUES).toBe(false);
+    const seen: Array<{ url: string; init?: RequestInit }> = [];
+    const fetchSpy = vi
+      .spyOn(globalThis, "fetch")
+      .mockImplementation(async (input, init) => {
+        seen.push({ url: String(input), init });
+        return new Response(
+          JSON.stringify({
+            profile_id: "prf-9",
+            desired_state: "running",
+            observed_state: "running",
+          }),
+          { status: 200, headers: { "content-type": "application/json" } },
+        );
+      });
+    document.cookie = "cbrowser_csrf=csrf_restart_131; path=/";
+    const client = new ApiClient();
+    try {
+      const rt = await client.profiles.restart("prf-9", "idem-131");
+      expect(rt.observed_state).toBe("running");
+      expect(seen).toHaveLength(1);
+      expect(seen[0]?.url).toContain("/api/v1/profiles/prf-9/restart");
+      expect(seen[0]?.init?.method).toBe("POST");
+      const hdrs = new Headers(seen[0]?.init?.headers);
+      expect(hdrs.get("X-CSRF-Token")).toBe("csrf_restart_131");
+      expect(hdrs.get("Idempotency-Key")).toBe("idem-131");
+    } finally {
+      fetchSpy.mockRestore();
+    }
   });
 });

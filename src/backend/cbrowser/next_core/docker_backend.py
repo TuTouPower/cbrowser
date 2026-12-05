@@ -448,7 +448,10 @@ class DockerSandboxBackend:
         os.chmod(sock_dir, 0o777)
 
         (spec_dir / "fonts.conf").write_text(
-            render_profile_fontconfig_xml(Path("/mnt/fonts"), include_cjk_fonts=prof.include_cjk_fonts),
+            render_profile_fontconfig_xml(
+                Path("/mnt/fonts"),
+                include_cjk_fonts=(prof.locale == "zh-CN"),
+            ),
             encoding="utf-8",
         )
         (spec_dir / "egress.nft").write_text(

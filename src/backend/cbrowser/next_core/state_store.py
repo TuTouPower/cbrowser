@@ -12,17 +12,16 @@ import os
 import uuid
 import zlib
 from collections.abc import Callable
-from dataclasses import asdict, dataclass, field, replace
+from dataclasses import asdict, dataclass, field, fields, replace
 from pathlib import Path
 from typing import Any
 
 from .identity_guard import (
     CloneMode,
     HardwareProfile,
-    IdentityConsistencyReport,
-    check_identity_consistency,
     derive_hardware_profile,
     derive_seed_from_key,
+    infer_proxy_timezone,
     resolve_effective_timezone,
 )
 from .storage_cow import CowSnapshotStore, atomic_write_bytes, utc_now_iso
@@ -35,7 +34,6 @@ RUNTIME_CONFIG_FIELDS = frozenset(
         "fingerprint_seed",
         "fingerprint_platform",
         "font_set_id",
-        "include_cjk_fonts",
         "color_scheme",
         "locale",
         "timezone",
@@ -46,7 +44,6 @@ RUNTIME_CONFIG_FIELDS = frozenset(
         "set_google_default",
         "screen_width",
         "screen_height",
-        "geoip",
     }
 )
 
@@ -124,7 +121,6 @@ class ProfileRecord:
     fingerprint_seed: int = 123456
     fingerprint_platform: str = "windows"
     font_set_id: str = "default_windows"
-    include_cjk_fonts: bool = False
     color_scheme: str = "light"
     locale: str = "en-US"
     timezone: str | None = None
@@ -138,7 +134,6 @@ class ProfileRecord:
     set_google_default: bool = True
     screen_width: int = 1920
     screen_height: int = 1080
-    geoip: bool = True
     current_config_version: int = 1
     lineage_root_id: str | None = None
     created_at: str = "2026-01-01T00:00:00+00:00"
@@ -188,6 +183,29 @@ class ViewDeltaEvent:
     entity_id: str
     change_type: str
     payload: dict[str, Any] | None
+
+
+_GROUP_FIELD_NAMES = frozenset(f.name for f in fields(GroupRecord))
+_PROXY_OBS_FIELD_NAMES = frozenset(f.name for f in fields(ProxyObservation))
+_PROXY_FIELD_NAMES = frozenset(f.name for f in fields(ProxyRecord))
+_RUNTIME_FIELD_NAMES = frozenset(f.name for f in fields(RuntimeProjection))
+_PROFILE_FIELD_NAMES = frozenset(f.name for f in fields(ProfileRecord))
+_SETTINGS_FIELD_NAMES = frozenset(f.name for f in fields(UserSettingsRecord))
+_TOKEN_FIELD_NAMES = frozenset(f.name for f in fields(StoredAutomationToken))
+
+
+def _pick_fields(raw: dict[str, Any], allowed: frozenset[str]) -> dict[str, Any]:
+    return {k: v for k, v in raw.items() if k in allowed}
+
+
+def _deserialize_profile_record(raw: dict[str, Any]) -> ProfileRecord:
+    rt_raw = raw.get("runtime") or {}
+    rt = RuntimeProjection(**_pick_fields(rt_raw, _RUNTIME_FIELD_NAMES))
+    ext_ids = tuple(raw.get("extension_ids", ()))
+    cleaned = _pick_fields(raw, _PROFILE_FIELD_NAMES)
+    cleaned["runtime"] = rt
+    cleaned["extension_ids"] = ext_ids
+    return ProfileRecord(**cleaned)
 
 
 class AuthoritativeStateStore:
@@ -271,21 +289,27 @@ class AuthoritativeStateStore:
         data = json.loads(raw_bytes.decode("utf-8"))
         self.seq = int(data["seq"])
         self.next_display_number = int(data["next_display_number"])
-        self.settings = UserSettingsRecord(**data["settings"])
-        self.groups = {g["group_id"]: GroupRecord(**g) for g in data["groups"]}
+        self.settings = UserSettingsRecord(**_pick_fields(data["settings"], _SETTINGS_FIELD_NAMES))
+        self.groups = {
+            g["group_id"]: GroupRecord(**_pick_fields(g, _GROUP_FIELD_NAMES))
+            for g in data["groups"]
+        }
         self.proxies = {}
         for p in data["proxies"]:
-            obs = ProxyObservation(**p["observation"]) if p.get("observation") else None
-            self.proxies[p["proxy_id"]] = ProxyRecord(**{**p, "observation": obs})
-        self.profiles = {}
-        for pr in data["profiles"]:
-            rt = RuntimeProjection(**pr["runtime"])
-            ext_ids = tuple(pr.get("extension_ids", ()))
-            self.profiles[pr["profile_id"]] = ProfileRecord(
-                **{**pr, "runtime": rt, "extension_ids": ext_ids}
+            obs = (
+                ProxyObservation(**_pick_fields(p["observation"], _PROXY_OBS_FIELD_NAMES))
+                if p.get("observation")
+                else None
             )
+            p_clean = _pick_fields(p, _PROXY_FIELD_NAMES)
+            p_clean["observation"] = obs
+            self.proxies[p["proxy_id"]] = ProxyRecord(**p_clean)
+        self.profiles = {
+            pr["profile_id"]: _deserialize_profile_record(pr)
+            for pr in data["profiles"]
+        }
         self.automation_tokens = {
-            t["token_id"]: StoredAutomationToken(**t)
+            t["token_id"]: StoredAutomationToken(**_pick_fields(t, _TOKEN_FIELD_NAMES))
             for t in data.get("automation_tokens", [])
         }
 
@@ -321,7 +345,7 @@ class AuthoritativeStateStore:
         op = frame["op"]
         pl = frame["payload"]
         if op == "upsert_group":
-            self.groups[pl["group_id"]] = GroupRecord(**pl)
+            self.groups[pl["group_id"]] = GroupRecord(**_pick_fields(pl, _GROUP_FIELD_NAMES))
         elif op == "delete_group":
             gid = pl["group_id"]
             self.groups.pop(gid, None)
@@ -329,23 +353,25 @@ class AuthoritativeStateStore:
                 if prof.group_id == gid:
                     self.profiles[pid] = replace(prof, group_id=None)
         elif op == "upsert_proxy":
-            obs = ProxyObservation(**pl["observation"]) if pl.get("observation") else None
-            self.proxies[pl["proxy_id"]] = ProxyRecord(**{**pl, "observation": obs})
+            obs = (
+                ProxyObservation(**_pick_fields(pl["observation"], _PROXY_OBS_FIELD_NAMES))
+                if pl.get("observation")
+                else None
+            )
+            p_clean = _pick_fields(pl, _PROXY_FIELD_NAMES)
+            p_clean["observation"] = obs
+            self.proxies[pl["proxy_id"]] = ProxyRecord(**p_clean)
         elif op == "delete_proxy":
             self.proxies.pop(pl["proxy_id"], None)
         elif op == "upsert_profile":
-            rt = RuntimeProjection(**pl["runtime"])
-            ext_ids = tuple(pl.get("extension_ids", ()))
-            self.profiles[pl["profile_id"]] = ProfileRecord(
-                **{**pl, "runtime": rt, "extension_ids": ext_ids}
-            )
+            self.profiles[pl["profile_id"]] = _deserialize_profile_record(pl)
             self.next_display_number = max(self.next_display_number, int(pl["display_number"]) + 1)
         elif op == "delete_profile":
             self.profiles.pop(pl["profile_id"], None)
         elif op == "update_settings":
-            self.settings = UserSettingsRecord(**pl)
+            self.settings = UserSettingsRecord(**_pick_fields(pl, _SETTINGS_FIELD_NAMES))
         elif op == "upsert_automation_token":
-            self.automation_tokens[pl["token_id"]] = StoredAutomationToken(**pl)
+            self.automation_tokens[pl["token_id"]] = StoredAutomationToken(**_pick_fields(pl, _TOKEN_FIELD_NAMES))
         elif op == "delete_automation_token":
             self.automation_tokens.pop(pl["token_id"], None)
 
@@ -521,7 +547,6 @@ class AuthoritativeStateStore:
         fingerprint_seed: int | None = None,
         locale: str = "en-US",
         timezone: str | None = None,
-        include_cjk_fonts: bool | None = None,
         color_scheme: str = "light",
         mute_audio: bool = False,
         clipboard_mode: str = "paste_only",
@@ -533,7 +558,6 @@ class AuthoritativeStateStore:
         set_google_default: bool = True,
         screen_width: int = 1920,
         screen_height: int = 1080,
-        geoip: bool = True,
         font_set_id: str | None = None,
         lineage_root_id: str | None = None,
     ) -> ProfileRecord:
@@ -550,7 +574,6 @@ class AuthoritativeStateStore:
             raise ValueError(f"duplicate profile_id: {pid!r}")
         disp_num = display_number if display_number is not None else self.next_display_number
         seed = fingerprint_seed if fingerprint_seed is not None else derive_seed_from_key(pid)
-        cjk = (locale == "zh-CN") if include_cjk_fonts is None else include_cjk_fonts
         now = utc_now_iso()
         rec = ProfileRecord(
             profile_id=pid,
@@ -563,7 +586,6 @@ class AuthoritativeStateStore:
             fingerprint_seed=seed,
             fingerprint_platform=fingerprint_platform,
             font_set_id=font_set_id or f"default_{fingerprint_platform}",
-            include_cjk_fonts=cjk,
             color_scheme=color_scheme,
             locale=locale,
             timezone=timezone,
@@ -577,7 +599,6 @@ class AuthoritativeStateStore:
             set_google_default=set_google_default,
             screen_width=screen_width,
             screen_height=screen_height,
-            geoip=geoip,
             lineage_root_id=lineage_root_id or pid,
             created_at=now,
             updated_at=now,
@@ -668,7 +689,6 @@ class AuthoritativeStateStore:
                 fingerprint_seed=src.fingerprint_seed,
                 locale=src.locale,
                 timezone=src.timezone,
-                include_cjk_fonts=src.include_cjk_fonts,
                 clipboard_mode=src.clipboard_mode,
                 disable_idle_sleep=src.disable_idle_sleep,
                 font_set_id=src.font_set_id,
@@ -686,7 +706,6 @@ class AuthoritativeStateStore:
             fingerprint_seed=None,
             locale=src.locale,
             timezone=src.timezone,
-            include_cjk_fonts=src.include_cjk_fonts,
             clipboard_mode=src.clipboard_mode,
             disable_idle_sleep=src.disable_idle_sleep,
             font_set_id=src.font_set_id,
@@ -752,18 +771,14 @@ class AuthoritativeStateStore:
             host_timezone=host_timezone,
         )
 
-    def check_profile_identity_guard(self, profile_id: str) -> IdentityConsistencyReport:
-        prof = self.profiles[profile_id]
-        egress_cc: str | None = None
-        if prof.proxy_id and prof.proxy_id in self.proxies:
-            obs = self.proxies[prof.proxy_id].observation
-            if obs and obs.status == "ok":
-                egress_cc = obs.country_code
-        return check_identity_consistency(
-            egress_country_code=egress_cc,
-            timezone=prof.timezone,
-            locale=prof.locale,
-            include_cjk_fonts=prof.include_cjk_fonts,
+    def resolve_proxy_inferred_timezone(self, proxy_id: str) -> str | None:
+        prx = self.proxies[proxy_id]
+        obs = prx.observation
+        return infer_proxy_timezone(
+            country_code=obs.country_code if obs else None,
+            city=obs.city if obs else None,
+            region_label=prx.region_label,
+            name=prx.name,
         )
 
     def query_profiles(

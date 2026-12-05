@@ -1,55 +1,20 @@
 import { describe, expect, it } from "vitest";
 import {
-  CHINESE_REGION_TIMEZONES,
   COMMON_TIMEZONES,
   DEFAULT_LOCALE,
   SUPPORTED_LOCALES,
   filterTimezones,
   getTimezones,
-  localeForTimezone,
-  timezoneForProxy,
+  resolveClientEffectiveTimezone,
 } from "./profile_locale";
 
-describe("profile locale rules (t053)", () => {
+// Retired in t131: removed `localeForTimezone` and `timezoneForProxy` cases because
+// language (`zh-CN` / `en-US`) is strictly decoupled from timezone/proxy and proxy
+// timezone inference is owned solely by the backend (`ProxyResponse.inferred_timezone`).
+describe("profile locale & timezone utilities (t053 / t131)", () => {
   it("supports exactly zh-CN and en-US, defaulting to en-US", () => {
     expect(SUPPORTED_LOCALES).toEqual(["zh-CN", "en-US"]);
     expect(DEFAULT_LOCALE).toBe("en-US");
-  });
-
-  it("maps the Chinese-region timezone set to zh-CN", () => {
-    expect([...CHINESE_REGION_TIMEZONES].sort()).toEqual([
-      "Asia/Chongqing",
-      "Asia/Harbin",
-      "Asia/Hong_Kong",
-      "Asia/Macau",
-      "Asia/Shanghai",
-      "Asia/Taipei",
-      "Asia/Urumqi",
-    ]);
-    for (const zone of CHINESE_REGION_TIMEZONES) {
-      expect(localeForTimezone(zone)).toBe("zh-CN");
-    }
-  });
-
-  it("maps every other timezone to en-US", () => {
-    for (const zone of [
-      "America/New_York",
-      "America/Los_Angeles",
-      "Europe/London",
-      "Europe/Berlin",
-      "Asia/Tokyo",
-      "Asia/Seoul",
-      "Australia/Sydney",
-      "UTC",
-    ]) {
-      expect(localeForTimezone(zone)).toBe("en-US");
-    }
-  });
-
-  it("keeps the current language when the timezone is empty", () => {
-    expect(localeForTimezone(null)).toBeNull();
-    expect(localeForTimezone(undefined)).toBeNull();
-    expect(localeForTimezone("")).toBeNull();
   });
 
   it("lists all IANA timezones with the common ones pinned first", () => {
@@ -74,21 +39,37 @@ describe("profile locale rules (t053)", () => {
     expect(filterTimezones("europe/lond")).toEqual(["Europe/London"]);
   });
 
-  it("matches ASCII proxy region keywords on word boundaries without substring collisions (t090 AC-003)", () => {
+  it("resolves effective timezone from manual, backend proxy inferred_timezone, or host fallback (t131)", () => {
     expect(
-      timezoneForProxy({ name: "Tokyo Relay", region_label: "Relay", country_code: null }),
-    ).toBe("Asia/Tokyo");
+      resolveClientEffectiveTimezone({
+        timezone: "Europe/Paris",
+        proxy: { inferred_timezone: "Asia/Tokyo" },
+      }),
+    ).toEqual({ effectiveTimezone: "Europe/Paris", timezoneSource: "manual" });
+
     expect(
-      timezoneForProxy({ name: "Germany Node", region_label: "Germany", country_code: null }),
-    ).toBe("Europe/Berlin");
+      resolveClientEffectiveTimezone({
+        timezone: null,
+        proxy: { inferred_timezone: "Asia/Tokyo" },
+      }),
+    ).toEqual({ effectiveTimezone: "Asia/Tokyo", timezoneSource: "proxy" });
+
     expect(
-      timezoneForProxy({ name: "Malaysia Edge", region_label: null, country_code: "MY" }),
-    ).toBe("Asia/Kuala_Lumpur");
+      resolveClientEffectiveTimezone({
+        timezone: null,
+        proxy: { inferred_timezone: null },
+        serverEffectiveTimezone: "America/Chicago",
+        serverTimezoneSource: "proxy",
+      }),
+    ).toEqual({ effectiveTimezone: "America/Chicago", timezoneSource: "proxy" });
+
     expect(
-      timezoneForProxy({ name: "us-la-01", region_label: null, country_code: "US" }),
-    ).toBe("America/Los_Angeles");
-    expect(
-      timezoneForProxy({ name: "us_ny_edge", region_label: null, country_code: "US" }),
-    ).toBe("America/New_York");
+      resolveClientEffectiveTimezone({
+        timezone: null,
+        proxy: null,
+        serverEffectiveTimezone: "Asia/Shanghai",
+        serverTimezoneSource: "host",
+      }),
+    ).toEqual({ effectiveTimezone: "Asia/Shanghai", timezoneSource: "host" });
   });
 });

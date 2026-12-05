@@ -1,7 +1,7 @@
 ---
 slug: fingerprint_platform
 status: active
-tasks: [t124, baseline, t075, t080, t081, t087, t099, t100]
+tasks: [t131, t124, baseline, t075, t080, t081, t087, t099, t100]
 ---
 # 需求规范：指纹平台与平台字体集 (fingerprint_platform)
 
@@ -13,9 +13,9 @@ tasks: [t124, baseline, t075, t080, t081, t087, t099, t100]
 2. **后端托管字体集绑定（`font_set_id`）**：
     - 平台专有字体集按内容寻址封存于 `SealedAssetVault`（`/data/vault`），导入后不可修改，系统不提供字体集删除接口。
     - 环境创建与切换平台时由后端自动关联对应平台的默认已封存字体集（`GET /api/v1/font-sets` 返回 `items` 与 `default_font_set_id`），前端表单不暴露手动字体包选择器，仅在「设置 -> 平台字体包」与会话详情栏展示本地化可读名称与引用计数。
-3. **中文字体可见开关（`include_cjk_fonts`）与语言联动**：
-    - 后端保留显式布尔字段 `include_cjk_fonts`（未传入时按 `locale == "zh-CN"` 为 `true`、`"en-US"` 为 `false` 派生）。
-    - 前端新建与编辑表单不单独暴露手动「包含中文字体」复选框，随所选浏览器语言 `locale`（`zh-CN` / `en-US`）及代理地区对齐自动同步提交值。
+3. **中文字体按 `locale` 内部唯一派生**：
+    - 领域模型与公开 API 不暴露独立的 `include_cjk_fonts` 字段（旧检查点与 WAL 历史帧中的同名键在反序列化时无损忽略）。
+    - 沙箱启动与 `FONTCONFIG_FILE` 生成阶段由后端严格按 `locale == "zh-CN"` 内部唯一派生是否保留中文字体覆盖声明。
 4. **双态配色方案（`color_scheme`）与 GPU 自动派生**：
     - `color_scheme` 仅支持 `light`（默认）与 `dark`（与管理后台自身亮暗主题互不影响），启动沙箱时同时作用于网页 `prefers-color-scheme` 与 Chromium 原生窗口外壳主题（`Preferences.browser.theme.color_scheme2`）。
     - GPU 渲染器身份由引擎根据 `fingerprint_seed` 与 `fingerprint_platform` 确定性派生，不暴露手动 GPU 型号字段。
@@ -25,7 +25,7 @@ tasks: [t124, baseline, t075, t080, t081, t087, t099, t100]
 
 - **零 Linux 特征字体泄漏**：镜像内基础开源字体目录（`/opt/cbrowser-base-fonts`）位于 `fontconfig` 默认扫描路径之外且永不进入环境白名单；沙箱为每个环境独立生成 `FONTCONFIG_FILE`，仅以 `<dir>` 白名单声明挂载的平台字体集目录，不加载 `/etc/fonts/fonts.conf`（Liberation、Nimbus、文泉驿等 Linux 专属字体对网页不可见）。
 - **Windows 可变字体光学实例公开**：Windows 环境针对字体集中的 `SegUIVar.ttf` 公开 Text、Display、Small 光学命名实例，匹配真实 Windows 11 网页字体查询行为。
-- **中文语言覆盖裁剪**：当 `include_cjk_fonts=false` 时，`FONTCONFIG_FILE` 对 `zh`、`zh-cn`、`zh-tw`、`zh-hk`、`zh-mo`、`zh-sg` 追加 `<selectfont><rejectfont>` 规则，按字体 `lang` 覆盖声明隐藏中文字体面；开启时完整暴露绑定集内中文字体（如微软雅黑/宋体或苹方/冬青黑体）。
+- **中文语言覆盖裁剪**：当环境 `locale != "zh-CN"`（即 `en-US`）时，`FONTCONFIG_FILE` 对 `zh`、`zh-cn`、`zh-tw`、`zh-hk`、`zh-mo`、`zh-sg` 追加 `<selectfont><rejectfont>` 规则，按字体 `lang` 覆盖声明隐藏中文字体面；`locale == "zh-CN"` 时完整暴露绑定集内中文字体（如微软雅黑/宋体或苹方/冬青黑体）。
 - **失败封闭**：绑定字体集缺失、目录非法或 `FONTCONFIG_FILE` 生成失败时，沙箱拒绝以系统默认字体降级启动并报告 `font_set_unavailable`。
 
 ## 3. 平台信号一致性边界
@@ -36,5 +36,5 @@ tasks: [t124, baseline, t075, t080, t081, t087, t099, t100]
 
 - [x] AC-001：内容寻址字体集封存导入幂等，`GET /api/v1/font-sets` 需登录鉴权并返回各平台列表、完整性状态、引用数与默认集 ID。
 - [x] AC-002：创建、克隆与切换平台自动维护合法平台字体绑定，修改平台/语言/配色生成新配置版本且不破坏浏览器会话数据。
-- [x] AC-003：`windows` 与 `macos` 环境各自检出对应平台字体且互不串扰，Linux 特征字体不可见，`include_cjk_fonts` 随语言准确开闭中文覆盖字体。
+- [x] AC-003：`windows` 与 `macos` 环境各自检出对应平台字体且互不串扰，Linux 特征字体不可见，中文字体面严格按 `locale == "zh-CN"` 内部唯一派生开闭。
 - [x] AC-004：`color_scheme` 同时驱动网页媒体查询与浏览器原生外壳浅/深色主题。

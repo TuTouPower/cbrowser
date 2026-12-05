@@ -9,11 +9,9 @@
 import { useEffect, useMemo, useState, type FormEvent } from "react";
 import {
   DualModeCloneDialog,
-  IdentityGuardBanner,
   ProxyDiagnosticBadge,
   TimeMachineRestorePanel,
   UnifiedIntentProgressBar,
-  type IdentityGuardIssueItem,
 } from "./EnvironmentsAndProxiesView";
 import { WorkbenchSessionPage, type WorkbenchEnvironmentItem } from "./WorkbenchSessionPage";
 import { SingleCoreApiClient, type RestorePointSummary } from "./api_client";
@@ -50,7 +48,6 @@ export function CleanSlateApp({ apiClient, initialAuthenticated = false }: Clean
   const [newProfileName, setNewProfileName] = useState<string>("");
   const [newProxyUrl, setNewProxyUrl] = useState<string>("");
   const [cloneTarget, setCloneTarget] = useState<{ id: string; name: string } | null>(null);
-  const [guardIssues, setGuardIssues] = useState<{ profileId: string; issues: IdentityGuardIssueItem[] } | null>(null);
   const [openWorkbenchIds, setOpenWorkbenchIds] = useState<string[]>([]);
   const [statusNotice, setStatusNotice] = useState<string | null>(null);
   const [intentSummary, setIntentSummary] = useState<{ total: number; processed: number; failed: number }>({
@@ -152,12 +149,8 @@ export function CleanSlateApp({ apiClient, initialAuthenticated = false }: Clean
     if (!newProfileName.trim()) {
       return;
     }
-    const created = await client.createProfile({ name: newProfileName.trim() });
+    await client.createProfile({ name: newProfileName.trim() });
     setNewProfileName("");
-    const guard = created.identity_guard as { consistent?: boolean; issues?: IdentityGuardIssueItem[] } | undefined;
-    if (guard && guard.consistent === false && Array.isArray(guard.issues) && typeof created.profile_id === "string") {
-      setGuardIssues({ profileId: created.profile_id, issues: guard.issues });
-    }
     await refreshAll();
   };
 
@@ -337,19 +330,6 @@ export function CleanSlateApp({ apiClient, initialAuthenticated = false }: Clean
               failed={intentSummary.failed}
               locale={locale}
             />
-
-            {guardIssues && (
-              <IdentityGuardBanner
-                issues={guardIssues.issues}
-                locale={locale}
-                onAlignClick={() => {
-                  void client.alignProfileIdentity(guardIssues.profileId).then(async () => {
-                    setGuardIssues(null);
-                    await refreshAll();
-                  });
-                }}
-              />
-            )}
 
             <div className="flex flex-col gap-xs">
               {profiles.map((p) => {

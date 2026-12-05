@@ -3,7 +3,6 @@ import { describe, expect, it, vi } from "vitest";
 import { CleanSlateApp } from "./CleanSlateApp";
 import {
   DualModeCloneDialog,
-  IdentityGuardBanner,
   ProxyDiagnosticBadge,
   UnifiedIntentProgressBar,
 } from "./EnvironmentsAndProxiesView";
@@ -77,30 +76,19 @@ describe("clean-slate frontend API security, SSE stream, and UI guards", () => {
     }
   });
 
-  it("renders IdentityGuardBanner, DualModeCloneDialog, and 4-way ProxyDiagnosticBadge cleanly", () => {
-    const onAlign = vi.fn();
+  // Retired in t131: deleted old `IdentityGuardBanner` test as a whole because
+  // `IdentityGuardBanner` and `align-identity` were retired when `locale` was
+  // decoupled from proxy egress and `include_cjk_fonts` was derived solely from `locale`.
+  it("renders DualModeCloneDialog, 4-way ProxyDiagnosticBadge, and UnifiedIntentProgressBar cleanly", () => {
     const onClone = vi.fn();
 
     render(
       <div>
-        <IdentityGuardBanner
-          issues={[
-            {
-              code: "western_egress_exposes_cjk_fonts",
-              message_zh: "欧美代理暴露了中文字体",
-              message_en: "Western proxy exposes CJK fonts",
-            },
-          ]}
-          onAlignClick={onAlign}
-        />
         <DualModeCloneDialog sourceName="US-Account-1" onConfirm={onClone} />
         <ProxyDiagnosticBadge status="failed" failureKind="proxy_auth_rejected" />
         <UnifiedIntentProgressBar total={4} processed={2} failed={0} sleepDeferReason="active_download" />
       </div>,
     );
-
-    fireEvent.click(screen.getByTestId("env-identity-align-btn"));
-    expect(onAlign).toHaveBeenCalledTimes(1);
 
     fireEvent.click(screen.getByTestId("env-clone-mode-stateful_migration"));
     fireEvent.click(screen.getByTestId("env-clone-submit"));

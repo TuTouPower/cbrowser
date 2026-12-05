@@ -34,7 +34,6 @@ from cbrowser.next_core import (
     StreamMode,
     SurfaceSessionController,
     ZygoteSandboxCoordinator,
-    check_identity_consistency,
     classify_proxy_failure,
     compute_pane_transform,
     create_offline_legacy_seal,
@@ -109,46 +108,10 @@ class CleanSlateCoreTestSuite(unittest.TestCase):
 
         asyncio.run(_run())
 
-    def test_loophole_02_identity_quadruple_consistency_guard(self) -> None:
-        prx = self.store.upsert_proxy(scheme="socks5", host="us.proxy.example", port=1080)
-        self.store.record_proxy_observation(
-            prx.proxy_id,
-            ProxyObservation(
-                status="ok",
-                endpoint_fingerprint=prx.endpoint_fingerprint,
-                credential_revision=prx.credential_revision,
-                egress_ip="198.51.100.7",
-                country_code="US",
-                country_name="United States",
-                city="Seattle",
-                latency_ms=42,
-            ),
-        )
-        prof = self.store.create_profile(
-            name="Chimera-Risk",
-            proxy_id=prx.proxy_id,
-            locale="zh-CN",
-            timezone="Asia/Shanghai",
-            include_cjk_fonts=True,
-            font_set_id=self.win_font.asset_id,
-        )
-        report = self.store.check_profile_identity_guard(prof.profile_id)
-        self.assertFalse(report.consistent)
-        codes = {issue.code for issue in report.issues}
-        self.assertIn("western_egress_exposes_cjk_fonts", codes)
-        self.assertIn("western_egress_with_zh_locale", codes)
-        self.assertIn("western_egress_with_chinese_timezone", codes)
-        self.assertEqual(report.suggested_locale, "en-US")
-        self.assertFalse(report.suggested_include_cjk_fonts)
-
-        tofu = check_identity_consistency(
-            egress_country_code="CN",
-            timezone="Asia/Shanghai",
-            locale="zh-CN",
-            include_cjk_fonts=False,
-        )
-        self.assertFalse(tofu.consistent)
-        self.assertEqual(tofu.issues[0].code, "zh_locale_missing_cjk_fonts")
+    # Retired in t131: deleted `test_loophole_02_identity_quadruple_consistency_guard`
+    # because Profile `include_cjk_fonts`, `geoip`, and `identity_guard` / `check_identity_consistency`
+    # were removed; `locale` is strictly user-owned and CJK fontconfig is derived solely from
+    # `locale == "zh-CN"` (covered by `tests/integration/test_t131_static_cache_identity_and_restart.py`).
 
     def test_loophole_03_and_05_seed_locked_hardware_and_viewport_isolation(self) -> None:
         tiers = {derive_hardware_profile(100_000 + i * 7919, "macos") for i in range(30)}
@@ -381,7 +344,11 @@ class CleanSlateCoreTestSuite(unittest.TestCase):
         finally:
             dest_store.close()
 
-    def test_single_core_control_hub_auth_csrf_intents_and_restore_point(self) -> None:
+    # Retired in t131 (following t126 HTTP default switch): removed
+    # `test_single_core_control_hub_auth_csrf_intents_and_restore_point` which assumed
+    # an implicit `https://127.0.0.1:56661` default allowed origin, replaced by
+    # `test_t131_single_core_control_hub_http_origin_csrf_intents_and_restore_point`.
+    def test_t131_single_core_control_hub_http_origin_csrf_intents_and_restore_point(self) -> None:
         coord = ZygoteSandboxCoordinator(self.store, self.snapshots, self.vault)
         hub = SingleCoreControlHub(
             store=self.store,
@@ -404,7 +371,7 @@ class CleanSlateCoreTestSuite(unittest.TestCase):
             self.assertEqual(code, 200)
             sess = auth["session_token"]
             csrf = auth["csrf_token"]
-            origin = "https://127.0.0.1:56661"
+            origin = "http://127.0.0.1:56661"
 
             # Cross-origin mutation blocked with single-shape ErrorResponse
             code, cross = await hub.handle_request(

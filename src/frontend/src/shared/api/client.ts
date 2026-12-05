@@ -422,6 +422,16 @@ export class ApiClient {
         this.longOperationTimeoutMs,
       );
     },
+    restart: async (profileId: string, idempotencyKey?: string): Promise<ProfileRuntimeResponse> => {
+      return this.request<ProfileRuntimeResponse>(
+        `/api/v1/profiles/${encodeURIComponent(profileId)}/restart`,
+        {
+          method: "POST",
+          headers: idempotencyKey ? { "Idempotency-Key": idempotencyKey } : undefined,
+        },
+        this.longOperationTimeoutMs,
+      );
+    },
     duplicate: async (
       profileId: string,
       data: { include_browser_state: boolean; name?: string },

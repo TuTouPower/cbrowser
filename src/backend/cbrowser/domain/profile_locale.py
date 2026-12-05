@@ -1,13 +1,9 @@
-"""Profile locale and timezone rules (t053).
+"""Profile locale and IANA timezone validation rules.
 
-The Profile language converges to exactly two values, ``zh-CN`` and
-``en-US``.  A timezone maps to a language through the Chinese-region set
-below; an empty timezone means "follow the egress IP" and leaves the
-language at its current value (``en-US`` for a new Profile).
-
-The rule lives here, in the backend domain, so the API, the Runner and
-the frontend (which mirrors the same table, covered by its own tests)
-cannot drift apart.
+The Profile language is strictly an explicit user choice (``zh-CN`` or
+``en-US``) and never auto-mutates from timezone or proxy region (t131).
+An empty timezone (``None``) means dynamically following the bound proxy
+(or host timezone in direct mode).
 """
 
 from __future__ import annotations
@@ -17,30 +13,6 @@ from zoneinfo import ZoneInfo, ZoneInfoNotFoundError, available_timezones
 
 SUPPORTED_LOCALES: tuple[str, ...] = ("zh-CN", "en-US")
 DEFAULT_LOCALE = "en-US"
-
-CHINESE_REGION_TIMEZONES: frozenset[str] = frozenset(
-    {
-        "Asia/Shanghai",
-        "Asia/Chongqing",
-        "Asia/Urumqi",
-        "Asia/Harbin",
-        "Asia/Hong_Kong",
-        "Asia/Macau",
-        "Asia/Taipei",
-    }
-)
-
-
-def locale_for_timezone(timezone: str | None) -> str | None:
-    """Map a timezone to its language, or ``None`` when unset.
-
-    Chinese-region timezones select ``zh-CN``; every other valid IANA
-    timezone selects ``en-US``.  ``None`` (or empty) keeps the current
-    language: the caller must not overwrite it.
-    """
-    if timezone is None or timezone == "":
-        return None
-    return "zh-CN" if timezone in CHINESE_REGION_TIMEZONES else "en-US"
 
 
 @lru_cache(maxsize=1)
@@ -71,11 +43,8 @@ def is_valid_timezone(value: object) -> bool:
 def validate_timezone(value: str | None) -> str | None:
     """Pydantic validator: a legal IANA timezone, or ``None`` for auto.
 
-    ``""`` means the same as ``None`` ("follow the egress IP", per the
-    spec: timezone is a legal IANA timezone or empty), so it normalizes
-    to ``None`` instead of failing validation. This keeps validation and
-    the link rule in agreement — :func:`locale_for_timezone` already
-    treated ``""`` as unset — and lets rows that stored ``""`` load.
+    ``""`` means the same as ``None`` (follow proxy/host timezone) and
+    normalizes to ``None`` instead of failing validation.
     """
     if value is None or value == "":
         return None
@@ -94,14 +63,3 @@ def validate_locale(value: str | None) -> str | None:
             f"{value!r}; expected one of {', '.join(SUPPORTED_LOCALES)}"
         )
     return value
-
-
-def default_include_cjk_fonts(locale: str | None) -> bool:
-    """Creation default for the independent CJK switch (t075).
-
-    Chinese profiles include Chinese fonts by default; every other
-    locale (including an unset one, whose creation default is en-US)
-    starts without them.  The stored value is explicit either way: this
-    helper only resolves the default when the caller did not choose.
-    """
-    return locale == "zh-CN"

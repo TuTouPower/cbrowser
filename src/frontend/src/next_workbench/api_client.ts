@@ -231,10 +231,6 @@ export class SingleCoreApiClient {
     return httpUrl.toString();
   }
 
-  async alignProfileIdentity(profileId: string): Promise<Record<string, unknown>> {
-    return this.request("POST", `/api/v1/profiles/${encodeURIComponent(profileId)}/align-identity`);
-  }
-
   async cloneProfile(
     profileId: string,
     mode: "template_new_identity" | "stateful_migration",

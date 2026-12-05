@@ -19,49 +19,17 @@ from cbrowser.domain.models import (
     ProfileUpdateRequest,
 )
 from cbrowser.domain.profile_locale import (
-    CHINESE_REGION_TIMEZONES,
     DEFAULT_LOCALE,
     SUPPORTED_LOCALES,
     is_valid_timezone,
-    locale_for_timezone,
     validate_timezone,
 )
 
 
-def test_chinese_region_timezones_map_to_zh_cn() -> None:
-    assert CHINESE_REGION_TIMEZONES == frozenset(
-        {
-            "Asia/Shanghai",
-            "Asia/Chongqing",
-            "Asia/Urumqi",
-            "Asia/Harbin",
-            "Asia/Hong_Kong",
-            "Asia/Macau",
-            "Asia/Taipei",
-        }
-    )
-    for tz in sorted(CHINESE_REGION_TIMEZONES):
-        assert locale_for_timezone(tz) == "zh-CN"
-
-
-def test_other_timezones_map_to_en_us() -> None:
-    for tz in (
-        "America/New_York",
-        "America/Los_Angeles",
-        "Europe/London",
-        "Europe/Berlin",
-        "Asia/Tokyo",
-        "Asia/Seoul",
-        "Australia/Sydney",
-        "UTC",
-        "Etc/UTC",
-    ):
-        assert locale_for_timezone(tz) == "en-US"
-
-
-def test_empty_timezone_keeps_current_value() -> None:
-    assert locale_for_timezone(None) is None
-    assert locale_for_timezone("") is None
+# Retired in t131: removed `test_chinese_region_timezones_map_to_zh_cn`,
+# `test_other_timezones_map_to_en_us`, and `test_empty_timezone_keeps_current_value`
+# because `locale_for_timezone` cross-field auto-mutation was abolished (`locale`
+# is strictly an explicit user choice decoupled from timezone and proxy region).
 
 
 def test_supported_locales_are_exactly_zh_cn_and_en_us() -> None:
@@ -143,21 +111,15 @@ def test_domain_config_rejects_invalid_locale_and_timezone() -> None:
     assert ProfileConfig(name="Legacy", timezone=None).timezone is None
 
 
-def test_empty_timezone_means_unset_everywhere() -> None:
-    """t053_code_f002: "" is "unset" (follow the egress IP), not an error.
-
-    ``is_valid_timezone`` still answers the narrower "is this an IANA
-    name" question ("" is not a name), but validation and the link rule
-    both treat "" as unset: ``validate_timezone("")`` normalizes to
-    ``None`` and every DTO stores ``None`` for it.
-    """
+# Retired in t131: removed `test_empty_timezone_means_unset_everywhere` (which
+# asserted `locale_for_timezone("") is None`), replaced by
+# `test_t131_empty_timezone_normalizes_to_none_without_locale_coupling`.
+def test_t131_empty_timezone_normalizes_to_none_without_locale_coupling() -> None:
     assert validate_timezone("") is None
     assert validate_timezone(None) is None
     assert validate_timezone("Asia/Shanghai") == "Asia/Shanghai"
     assert ProfileCreateRequest(name="Empty", timezone="").timezone is None
     assert ProfileUpdateRequest(timezone="").timezone is None
     assert ProfileConfig(name="Empty", timezone="").timezone is None
-    # The link rule already agreed; keep it pinned alongside validation.
-    assert locale_for_timezone("") is None
 # Removed test_stored_empty_timezone_row_loads_as_unset: legacy SQLAlchemy
 # cbrowser.adapters.database ORM was retired in single-core cutover (1508ba8).

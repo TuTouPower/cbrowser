@@ -632,7 +632,7 @@
           "profiles"
         ],
         "summary": "Get Runtime Alerts",
-        "description": "t098: compact read model for the global coordinator-error\nbanner \u2014 only profiles with a live coordinator error are listed.\nRow runtime state itself travels with the bounded collection\n(t098); the former all-profiles runtime summary is gone.",
+        "description": "t098: compact read model for the global coordinator-error\nbanner — only profiles with a live coordinator error are listed.\nRow runtime state itself travels with the bounded collection\n(t098); the former all-profiles runtime summary is gone.",
         "operationId": "get_runtime_alerts_api_v1_profiles_runtime_alerts_get",
         "responses": {
           "200": {
@@ -7407,6 +7407,166 @@
           }
         ]
       }
+    },
+    "/api/v1/profiles/{profile_id}/restart": {
+      "post": {
+        "tags": [
+          "profiles"
+        ],
+        "summary": "Restart Profile",
+        "operationId": "restart_profile_api_v1_profiles__profile_id__restart_post",
+        "parameters": [
+          {
+            "name": "profile_id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "title": "Profile Id"
+            }
+          },
+          {
+            "name": "operation_id",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Operation Id"
+            }
+          },
+          {
+            "name": "Idempotency-Key",
+            "in": "header",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Idempotency-Key"
+            }
+          },
+          {
+            "name": "X-Operation-ID",
+            "in": "header",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "X-Operation-Id"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProfileRuntimeResponse"
+                }
+              }
+            },
+            "headers": {
+              "X-Cbrowser-Intent-Generation": {
+                "description": "Monotonic intent generation",
+                "schema": {
+                  "type": "integer"
+                }
+              },
+              "X-Cbrowser-Operation-Id": {
+                "description": "Idempotency key of the accepted intent",
+                "schema": {
+                  "type": "string"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "Profile not found",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          },
+          "409": {
+            "description": "Idempotency conflict",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          },
+          "503": {
+            "description": "Database busy (retryable)",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Validation Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ValidationErrorResponse"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Authentication required",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "Authorization or CSRF check failed",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "sessionCookie": [],
+            "csrfHeader": []
+          }
+        ]
+      }
     }
   },
   "components": {
@@ -8906,11 +9066,6 @@
             "title": "Screen Height",
             "default": 1080
           },
-          "geoip": {
-            "type": "boolean",
-            "title": "Geoip",
-            "default": true
-          },
           "clipboard_sync": {
             "type": "boolean",
             "title": "Clipboard Sync",
@@ -8935,11 +9090,6 @@
               }
             ],
             "title": "Font Set Id"
-          },
-          "include_cjk_fonts": {
-            "type": "boolean",
-            "title": "Include Cjk Fonts",
-            "default": true
           },
           "allow_extensions": {
             "type": "boolean",
@@ -9049,7 +9199,7 @@
           "runtime"
         ],
         "title": "ProfileCollectionItem",
-        "description": "One row of the bounded profile collection (t098): the config\nrow plus its runtime projection. ``runtime`` is required but\nnullable \u2014 ``None`` means the server holds no runtime fact for the\nrow, and consumers must present an explicit unknown instead of\nfilling in a guessed state."
+        "description": "One row of the bounded profile collection (t098): the config\nrow plus its runtime projection. ``runtime`` is required but\nnullable — ``None`` means the server holds no runtime fact for the\nrow, and consumers must present an explicit unknown instead of\nfilling in a guessed state."
       },
       "ProfileControlStateData": {
         "properties": {
@@ -9223,11 +9373,6 @@
             "title": "Screen Height",
             "default": 1080
           },
-          "geoip": {
-            "type": "boolean",
-            "title": "Geoip",
-            "default": true
-          },
           "clipboard_sync": {
             "type": "boolean",
             "title": "Clipboard Sync",
@@ -9249,17 +9394,6 @@
               "macos"
             ],
             "title": "Fingerprint Platform"
-          },
-          "include_cjk_fonts": {
-            "anyOf": [
-              {
-                "type": "boolean"
-              },
-              {
-                "type": "null"
-              }
-            ],
-            "title": "Include Cjk Fonts"
           },
           "allow_extensions": {
             "type": "boolean",
@@ -9595,11 +9729,6 @@
             "title": "Screen Height",
             "default": 1080
           },
-          "geoip": {
-            "type": "boolean",
-            "title": "Geoip",
-            "default": true
-          },
           "clipboard_sync": {
             "type": "boolean",
             "title": "Clipboard Sync",
@@ -9624,11 +9753,6 @@
               }
             ],
             "title": "Font Set Id"
-          },
-          "include_cjk_fonts": {
-            "type": "boolean",
-            "title": "Include Cjk Fonts",
-            "default": true
           },
           "allow_extensions": {
             "type": "boolean",
@@ -10353,17 +10477,6 @@
             ],
             "title": "Screen Height"
           },
-          "geoip": {
-            "anyOf": [
-              {
-                "type": "boolean"
-              },
-              {
-                "type": "null"
-              }
-            ],
-            "title": "Geoip"
-          },
           "clipboard_sync": {
             "anyOf": [
               {
@@ -10404,17 +10517,6 @@
               }
             ],
             "title": "Fingerprint Platform"
-          },
-          "include_cjk_fonts": {
-            "anyOf": [
-              {
-                "type": "boolean"
-              },
-              {
-                "type": "null"
-              }
-            ],
-            "title": "Include Cjk Fonts"
           },
           "allow_extensions": {
             "anyOf": [
@@ -10706,7 +10808,7 @@
           "processed": {
             "type": "integer",
             "title": "Processed",
-            "description": "\u5df2\u5904\u7406\u6570 = \u6210\u529f + \u5931\u8d25\uff1b\u8fd0\u884c\u4e2d\u8fdb\u5ea6\u4e0e\u7ec8\u6001\u6c47\u603b\u5171\u7528\u540c\u4e00\u8bed\u4e49\u3002",
+            "description": "已处理数 = 成功 + 失败；运行中进度与终态汇总共用同一语义。",
             "readOnly": true
           }
         },
@@ -10723,7 +10825,7 @@
           "processed"
         ],
         "title": "ProxyProbeJob",
-        "description": "Authoritative read model for one probe job (t094 AC-004).\n\n``completed``/``failed`` are the terminal result split; ``processed``\nis the progress magnitude (\u6210\u529f+\u5931\u8d25). Progress is never inferred from\nthe observation table \u2014 this read model is the sole authority (t095)."
+        "description": "Authoritative read model for one probe job (t094 AC-004).\n\n``completed``/``failed`` are the terminal result split; ``processed``\nis the progress magnitude (成功+失败). Progress is never inferred from\nthe observation table — this read model is the sole authority (t095)."
       },
       "ProxyProbeJobAccepted": {
         "properties": {
@@ -11090,6 +11192,17 @@
           "updated_at": {
             "type": "string",
             "title": "Updated At"
+          },
+          "inferred_timezone": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Inferred Timezone"
           }
         },
         "additionalProperties": false,

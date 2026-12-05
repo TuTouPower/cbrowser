@@ -60,7 +60,6 @@ export type ApiPaths = paths;
 export const DEFAULT_PROFILE_CREATE_VALUES: Omit<ProfileCreateRequest, "name"> = {
   screen_width: 1920,
   screen_height: 1080,
-  geoip: true,
   clipboard_sync: true,
   set_google_default: true,
   capture_preview: true,
@@ -75,7 +74,6 @@ export const DEFAULT_PROFILE_CREATE_VALUES: Omit<ProfileCreateRequest, "name"> =
   timezone: null,
   locale: "en-US",
   color_scheme: "light",
-  include_cjk_fonts: false,
   allow_extensions: false,
   extension_ids: [],
 };

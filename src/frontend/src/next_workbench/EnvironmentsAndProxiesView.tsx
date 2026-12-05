@@ -9,52 +9,6 @@ import { useState } from "react";
 import type { RestorePointSummary } from "./api_client";
 import { formatSleepDeferBadge, getCloneChoices, type UiLocale } from "./surface_canvas_decoder";
 
-export interface IdentityGuardIssueItem {
-  readonly code: string;
-  readonly message_zh: string;
-  readonly message_en: string;
-}
-
-export function IdentityGuardBanner({
-  issues,
-  locale = "zh",
-  onAlignClick,
-}: {
-  readonly issues: readonly IdentityGuardIssueItem[];
-  readonly locale?: UiLocale;
-  readonly onAlignClick: () => void;
-}) {
-  if (issues.length === 0) {
-    return null;
-  }
-  return (
-    <div
-      role="alert"
-      data-testid="env-identity-guard-banner"
-      className="flex items-center justify-between gap-md rounded-md border border-outline bg-surface-subtle px-md py-sm"
-    >
-      <div className="flex flex-col gap-xs">
-        <span className="font-medium text-warning">
-          {locale === "zh" ? "检测到跨区身份指纹矛盾" : "Identity Fingerprint Mismatch Detected"}
-        </span>
-        <ul className="list-disc pl-md text-on-surface-muted">
-          {issues.map((item) => (
-            <li key={item.code}>{locale === "zh" ? item.message_zh : item.message_en}</li>
-          ))}
-        </ul>
-      </div>
-      <button
-        type="button"
-        data-testid="env-identity-align-btn"
-        onClick={onAlignClick}
-        className="rounded-sm bg-primary px-md py-xs text-on-accent"
-      >
-        {locale === "zh" ? "一键对齐地区标准指纹" : "Align to Region Standard"}
-      </button>
-    </div>
-  );
-}
-
 export function DualModeCloneDialog({
   sourceName,
   locale = "zh",

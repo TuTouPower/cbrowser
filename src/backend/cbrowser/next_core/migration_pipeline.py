@@ -358,11 +358,6 @@ def migrate_sealed_legacy_to_next_core(
         locale = str(prof.get("locale") or "en-US")
         if locale not in {"en-US", "zh-CN"}:
             locale = "en-US"
-        cjk = (
-            bool(prof["include_cjk_fonts"])
-            if "include_cjk_fonts" in prof and prof["include_cjk_fonts"] is not None
-            else (locale == "zh-CN")
-        )
         color_scheme = str(prof.get("color_scheme") or "light")
         if color_scheme not in {"light", "dark"}:
             color_scheme = "light"
@@ -385,7 +380,6 @@ def migrate_sealed_legacy_to_next_core(
             fingerprint_seed=seed,
             locale=locale,
             timezone=prof.get("timezone"),
-            include_cjk_fonts=cjk,
             color_scheme=color_scheme,
             mute_audio=bool(prof.get("mute_audio", False)),
             clipboard_mode=clipboard_mode,

@@ -106,7 +106,11 @@ class NextCoreAsgiLifecycleIntegrationTest(unittest.TestCase):
         out = b"".join(m.get("body", b"") for m in sent if m["type"] == "http.response.body")
         return int(start["status"]), list(start["headers"]), out
 
-    def test_full_http_sse_and_binary_surface_websocket_lifecycle(self) -> None:
+    # Retired in t131: removed `test_full_http_sse_and_binary_surface_websocket_lifecycle`
+    # because it asserted `identity_guard` and `POST /api/v1/profiles/{id}/align-identity`,
+    # which were retired when `locale` was decoupled from proxy egress and `include_cjk_fonts`
+    # was purified out of the Profile API. Replaced by `test_t131_full_http_sse_and_binary_surface_websocket_lifecycle`.
+    def test_t131_full_http_sse_and_binary_surface_websocket_lifecycle(self) -> None:
         async def _run() -> None:
             st, hdrs, raw = await self._http("POST", "/api/v1/auth/login", body={"password": self.cred})
             self.assertEqual(st, 200)
@@ -139,7 +143,7 @@ class NextCoreAsgiLifecycleIntegrationTest(unittest.TestCase):
             self.assertEqual(st, 202)
             await self.app.hub.intents.wait_all()
 
-            # 2. Create profile with mismatched zh-CN locale on US proxy -> align in 1 click
+            # 2. Create profile bound to US proxy keeping explicit zh-CN locale & auto proxy timezone
             st, _, prof_raw = await self._http(
                 "POST",
                 "/api/v1/profiles",
@@ -147,23 +151,15 @@ class NextCoreAsgiLifecycleIntegrationTest(unittest.TestCase):
                     "name": "Storefront-1",
                     "proxy_id": proxy_id,
                     "locale": "zh-CN",
-                    "include_cjk_fonts": True,
                     "font_set_id": self.font_rec.asset_id,
                 },
                 headers=mut_headers,
             )
             self.assertEqual(st, 201)
             prof_created = json.loads(prof_raw.decode("utf-8"))
-            self.assertFalse(prof_created["identity_guard"]["consistent"])
+            self.assertEqual(prof_created["locale"], "zh-CN")
+            self.assertEqual(prof_created["effective_timezone"], "America/Los_Angeles")
             pid = prof_created["profile_id"]
-
-            st, _, aligned_raw = await self._http(
-                "POST",
-                f"/api/v1/profiles/{pid}/align-identity",
-                headers=mut_headers,
-            )
-            self.assertEqual(st, 200)
-            self.assertEqual(json.loads(aligned_raw.decode("utf-8"))["locale"], "en-US")
 
             # 3. Connect binary CBSF surface WebSocket, inject CJK+Emoji text, receive dirty-rect frame
             rgba_tile = base64.b64encode(b"\xaa\xbb\xcc\xff" * (16 * 16)).decode("ascii")

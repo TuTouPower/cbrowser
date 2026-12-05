@@ -74,8 +74,6 @@ function profile(overrides: Partial<ProfileResponse> = {}): ProfileResponse {
     locale: null,
     screen_width: 1920,
     screen_height: 1080,
-    include_cjk_fonts: false,
-    geoip: true,
     clipboard_sync: true,
     color_scheme: "light",
     fingerprint_platform: "windows",
@@ -218,6 +216,7 @@ interface StubOptions {
   updateImpl?: (id: string) => Promise<ProfileResponse>;
   setDesiredStateImpl?: (id: string) => Promise<ProfileRuntimeResponse>;
   stopImpl?: (id: string) => Promise<ProfileRuntimeResponse>;
+  restartImpl?: (id: string) => Promise<ProfileRuntimeResponse>;
 }
 
 function makeStub(options: StubOptions = {}) {
@@ -470,6 +469,11 @@ function makeStub(options: StubOptions = {}) {
       stop: mockFn(
         options.stopImpl ?? (async (id: string) => runtime(id, "stopped")),
       ),
+      restart: mockFn(
+        options.restartImpl ??
+          (async (id: string) =>
+            runtime(id, "running", { config_pending: false })),
+      ),
       retrySearchDefaults: mockFn(async () => runtime("p1", "running")),
       restoreControl: mockFn(() => undefined),
     },
@@ -593,7 +597,6 @@ function fixture() {
       display_number: 2,
       group_id: null,
       proxy_id: null,
-      geoip: false,
       fingerprint_platform: "macos",
       sort_order: 0,
       created_at: "2026-01-01T00:00:00Z",
@@ -1612,12 +1615,7 @@ describe("EnvironmentListPage t106 待应用读模型", () => {
       p1: runtime("p1", "running", { config_pending: true }),
       p2: runtime("p2", "running", { config_pending: false }),
     };
-    const stopImpl = async (id: string) => {
-      const next = runtime(id, "stopped", { config_pending: false });
-      stub.runtimes[id] = next;
-      return next;
-    };
-    const setDesiredStateImpl = async (id: string) => {
+    const restartImpl = async (id: string) => {
       const next = runtime(id, "running", { config_pending: false });
       stub.runtimes[id] = next;
       return next;
@@ -1627,12 +1625,15 @@ describe("EnvironmentListPage t106 待应用读模型", () => {
       groups: base.groups,
       proxies: base.proxies,
       runtimes,
-      stopImpl,
-      setDesiredStateImpl,
+      restartImpl,
     });
   }
 
-  it("表格只对 config_pending 为真的行显示待应用并可就地应用", async () => {
+  // Retired in t131: deleted old "表格只对 config_pending 为真的行显示待应用并可就地应用"
+  // test as a whole because it asserted `spies.profiles.stop` from the retired
+  // client-side stop -> poll -> setDesiredState workflow; replaced below by atomic
+  // `POST /api/v1/profiles/{id}/restart` (`spies.profiles.restart`) verification.
+  it("t131: 表格只对 config_pending 为真的行显示待应用并通过单次原子 restart 就地应用", async () => {
     pendingFixture();
     renderPage();
     await screen.findByTestId("env-table");
@@ -1644,7 +1645,7 @@ describe("EnvironmentListPage t106 待应用读模型", () => {
     fireEvent.click(screen.getByTestId("env-config-apply-p1"));
     await waitFor(
       () =>
-        expect(stub.spies.profiles.stop).toHaveBeenCalledWith(
+        expect(stub.spies.profiles.restart).toHaveBeenCalledWith(
           "p1",
           expect.any(String),
         ),
@@ -1655,7 +1656,8 @@ describe("EnvironmentListPage t106 待应用读模型", () => {
         expect(screen.queryByTestId("env-config-pending-p1")).toBeNull(),
       { timeout: 10000 },
     );
-    expect(stub.spies.profiles.stop).toHaveBeenCalledTimes(1);
+    expect(stub.spies.profiles.restart).toHaveBeenCalledTimes(1);
+    expect(stub.spies.profiles.stop).not.toHaveBeenCalled();
     expect(screen.getByTestId("env-row-p2")).toBeInTheDocument();
     expect(screen.queryByTestId("env-config-pending-p2")).toBeNull();
   });

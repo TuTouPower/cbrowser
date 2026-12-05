@@ -52,14 +52,14 @@ cbrowser-zygote 沙箱容器（按活跃 Profile 创建，接入单一受管网�
 
 |模块路径|核心类型|职责与安全边界|
 |---|---|---|
-|`next_core/asgi_app.py`|`create_asgi_app`|ASGI 3.0 组合根：静态前端托管、HTTP JSON/二进制上传下载、SSE 流、`/stream/{id}/surface` 表面流 WebSocket、受控 CDP WebSocket 与停机顺序回收钩子|
+|`next_core/asgi_app.py`|`create_asgi_app`|ASGI 3.0 组合根：静态前端托管（`/assets/*` `immutable` 与 SPA/HTML `no-cache` + `ETag`/`304`、`GET`/`HEAD`）、HTTP JSON/二进制上传下载、SSE 流、`/stream/{id}/surface` 表面流 WebSocket、受控 CDP WebSocket 与停机顺序回收钩子|
 |`next_core/control_server.py`|`SingleCoreControlHub`|零跨进程 RPC 的内存控制面门面：登录/CSRF/Origin 校验、集合筛选/排序/分页（上限 `200`）、`CBSF/CBAU` 编解码与 SSE 广播|
 |`next_core/state_store.py`|`AuthoritativeStateStore`|内存权威状态图，所有变更先追加带逐行 CRC32 的 `state_wal.jsonl` 并支持 `state_checkpoint.json` 快照截断与断电尾帧恢复|
 |`next_core/session_store.py`|`AdminSessionStore`|独立于业务状态与恢复点的管理员会话持久化（`0600`，仅存令牌 SHA-256 与配对 CSRF），重启容器免重新登录且登出不可复活|
 |`next_core/storage_cow.py`|`CowSnapshotStore` / `SealedAssetVault`|负责 Profile 用户目录克隆/重置、瞬时写时复制恢复点（含磁盘余量门禁）及内容寻址不可变字体集/扩展资产封存|
 |`next_core/sandbox_zygote.py` & `docker_backend.py`|`ZygoteSandboxCoordinator` / `DockerSandboxBackend`|负责容器沙箱创建/停止、回环代理 `host.docker.internal` 映射、表面帧/音频订阅扇出、实时 PNG 预览抓取与空闲自动休眠评估|
 |`next_core/guest_daemon.py` & `linux_sandbox_driver.py`|容器内守护与隔离驱动|沙箱内管理显示/音频/浏览器生命周期、生成隔离 `FONTCONFIG_FILE`、写入 GTK3 `Uploads` 书签，以及构建表级 `nftables` 出站规则|
-|`next_core/identity_guard.py` & `proxy_url_parser.py`|身份对齐与代理探测|四格式代理 URL 解析、回环改写、`httpx` 显式代理出口探测、GeoIP2 解析与 `manual -> proxy -> host` 生效时区推导|
+|`next_core/identity_guard.py` & `proxy_url_parser.py`|代理探测与生效时区推导|四格式代理 URL 解析、回环改写、`httpx` 显式代理出口探测、本地 GeoIP2 解析、代理权威 `inferred_timezone` 推导与 `manual -> proxy -> host` 生效时区解析|
 |`next_core/artifacts_and_extensions.py`|文件与扩展目录|Profile 上传/下载文件对账及配额管理，CRX2/CRX3/ZIP 扩展包校验、`_locales` 国际化回填与安全图标读取|
 |`next_core/cdp_automation.py`|`AutomationController`|`cbat_` 自动化令牌签发/吊销与 CDP WebSocket 握手的 Bearer 鉴权及防 DNS 重绑定 Host/Origin 围栏|
 
