@@ -8,6 +8,10 @@ services:
     image: ${CBROWSER_CORE_IMAGE:-cbrowser-core:2.0.0}
     container_name: ${CBROWSER_CONTAINER_NAME:-cbrowser-core}
     read_only: true
+    # Core stops sandboxes sequentially on SIGTERM. Docker's 10s default can
+    # SIGKILL it mid-shutdown, leaving orphaned sandbox containers and stale
+    # running states, so keep a wider grace window.
+    stop_grace_period: 60s
     group_add:
       - "0"
     tmpfs:
