@@ -46,6 +46,7 @@ const COLOR_VIOLATION_PATTERNS = [
   COLOR_LITERAL,
 ];
 
+const FLAG_EMOJI_FONT = '"Twemoji Country Flags"';
 const CJK_UI_FALLBACK =
   '"PingFang SC", "Microsoft YaHei", "Noto Sans CJK SC", sans-serif';
 const CJK_MONO_FALLBACK =
@@ -580,8 +581,8 @@ function generateCss(report, { light, containers, shadows, uiFont, monoFont, com
     lines.push(`  --color-${role}: ${state.colors.get(`light-${role}`).hex};`);
   }
 
-  lines.push(`  --font-ui: "${uiFont}", system-ui, ${CJK_UI_FALLBACK};`);
-  lines.push(`  --font-mono: "${monoFont}", ui-monospace, "SF Mono", Menlo, Consolas, ${CJK_MONO_FALLBACK};`);
+  lines.push(`  --font-ui: "${uiFont}", ${FLAG_EMOJI_FONT}, system-ui, ${CJK_UI_FALLBACK};`);
+  lines.push(`  --font-mono: "${monoFont}", ${FLAG_EMOJI_FONT}, ui-monospace, "SF Mono", Menlo, Consolas, ${CJK_MONO_FALLBACK};`);
 
   for (const [name, value] of state.typography) {
     const size = dimension(value.fontSize);

@@ -1,7 +1,7 @@
 ---
 slug: proxy_management
 status: active
-tasks: [t131, t130, t128, t122, t118, baseline, t076, t077, t079, t082, t094, t095, t096, t105]
+tasks: [t133, t131, t130, t128, t122, t118, baseline, t076, t077, t079, t082, t094, t095, t096, t105]
 ---
 # 需求规范：代理库管理、并发测速与回环改写 (proxy_management)
 
@@ -34,7 +34,7 @@ tasks: [t131, t130, t128, t122, t118, baseline, t076, t077, t079, t082, t094, t0
 ## 4. 代理列表 8 列视图、筛选排序与引用保护
 
 1. **工具栏筛选、多维排序与常驻分页**：
-    - `/proxies` 页面采用统一 `p-lg` 留白，工具栏提供搜索（名称/主机/国家/城市/地区标签）、协议筛选、联动去重的独立「国家筛选」「城市筛选」（`SearchableSelect` 客户端搜索过滤，国家候选源自 `GET /api/v1/proxies/countries` 并以 `RegionBadge` 展示国旗与名称）、状态筛选（`all | ok | failed | pending | unknown`）及多维排序（`default` 最新添加、`latency` 可用且延迟升序优先、`name` A–Z、`name_desc` Z–A、`used_by` 引用数降序、`status` 可用优先），同时支持点击「名称」「状态」「使用环境」列表头快捷排序；全部筛选与排序状态同步持久化至 URL SearchParams。
+    - `/proxies` 页面采用统一 `p-lg` 留白，工具栏提供搜索（名称/主机/国家/城市/地区标签）、协议筛选、联动去重的独立「国家筛选」「城市筛选」（`SearchableSelect` 客户端搜索过滤，国家候选源自 `GET /api/v1/proxies/countries` 并以 `RegionBadge` / 自托管国旗字体一致展示彩色国旗与名称，不受宿主系统 Emoji 字库地区限制影响）、状态筛选（`all | ok | failed | pending | unknown`）及多维排序（`default` 最新添加、`latency` 可用且延迟升序优先、`name` A–Z、`name_desc` Z–A、`used_by` 引用数降序、`status` 可用优先），同时支持点击「名称」「状态」「使用环境」列表头快捷排序；全部筛选与排序状态同步持久化至 URL SearchParams。
     - 列表底部粘性停靠栏在 `total > 0` 时常驻渲染 `CollectionPagination`（支持 `20 / 50 / 100 / 200` 条/页切换并记忆于 `cbrowser.proxies.page_size`、数字页码直达及 `keepPreviousData` 零闪烁翻页）。
 2. **8 列结构与引用环境并集保护**：
     - 表格与卡片统一呈现：名称（备注以感叹号 Tooltip 展示）、协议、地址（等宽 `host:port`）、国家、城市、状态（`ok` 绿色毫秒数、`failed` 红色本地化原因、`pending` 探测中、`unknown` 未测速）、使用环境、操作（无冗余认证列）。

@@ -1,7 +1,7 @@
 ---
 slug: ui_design_system
 status: active
-tasks: [t132, t130, t121, t119, t118, baseline, t075, t077, t078, t079, t099, t104, t108]
+tasks: [t133, t132, t130, t121, t119, t118, baseline, t075, t077, t078, t079, t099, t104, t108]
 ---
 # 需求规范：设计系统、视口滚动隔离与应用外壳 (ui_design_system)
 
@@ -14,7 +14,7 @@ tasks: [t132, t130, t121, t119, t118, baseline, t075, t077, t078, t079, t099, t1
     - `npm --prefix src/frontend run design:tokens` 调用 `@google/design.md@0.4.0` 的 `lint()` 生成 `src/frontend/src/styles/design_tokens.css`（Tailwind 4 `@theme` 重置默认调色板并导出语义变量，Radix 动态 `var()` 高度表达式直接内联防 `:root` 继承失效）与 `public/` 下 5 件品牌图标资产；生成产物入库，禁止手改。
 2. **源码与静态资源门禁（`design:lint` / `design:check`）**：
     - `design:lint` 同时校验 `DESIGN.md` 零 error / 零 warning、三类对比度达标（成对组件 >= 4.5:1、单文字角色对四底色 >= 4.5:1、声明图形对 >= 3.0:1）、圆角表一致性，并扫描 `src/` 业务代码拦截一切 Tailwind 默认调色板类、`white`/`black` 类、颜色字面量（hex/rgb/hsl/oklch）及数值型尺寸/间距类。
-    - Inter Variable 与 JetBrains Mono Variable 经 `@fontsource` 随构建产物自托管，`public/theme_boot.js` 首帧前同步 `<html>` 的 `dark` / `light` 类名与 `color-scheme`，零外部字体/图标 CDN、零内联脚本。
+    - Inter Variable、JetBrains Mono Variable 与通过 `unicode-range` 仅接管国旗区域指示符及标签序列码位（`U+1F1E6-1F1FF` 等）的 `Twemoji Country Flags` 彩色字体统一随构建产物自托管（置于 `--font-ui` / `--font-mono` 主西文字体之后、`system-ui` / `ui-monospace` 回退链之前），`public/theme_boot.js` 首帧前同步 `<html>` 的 `dark` / `light` 类名与 `color-scheme`，零外部字体/图标 CDN、零内联脚本。
 
 ## 2. 应用外壳、视口滚动隔离与共享列表交互组件
 
@@ -32,7 +32,7 @@ tasks: [t132, t130, t121, t119, t118, baseline, t075, t077, t078, t079, t099, t1
 
 ## 3. 统一业务呈现语义与双语对齐
 
-- 状态、测速故障原因与地区徽标唯一收敛于 `src/frontend/src/shared/presentation.ts`：环境六态（运行中/已停止/启动中/停止中/异常/未知）全界面统一文案，未加载状态显式呈「未知」而不伪装为「已停止」；国家/地区统一由 `RegionBadge` 展示国旗与本地化名称并按规范名称稳定排序。
+- 状态、测速故障原因与地区徽标唯一收敛于 `src/frontend/src/shared/presentation.ts`：环境六态（运行中/已停止/启动中/停止中/异常/未知）全界面统一文案，未加载状态显式呈「未知」而不伪装为「已停止」；国家/地区统一由 `RegionBadge` 展示国旗与本地化名称并按规范名称稳定排序，国旗字形统一由自托管 `Twemoji Country Flags` WebFont 跨平台渲染，消除宿主系统字库屏蔽（如 `zh_CN` macOS 屏蔽 `🇹🇼`）或缺失导致的缺字豆腐块与双字母退化。
 - 双语词典（`en` / `zh`）在编译期强制键集完全相等，界面严禁直接裸露后端英文机器枚举码。
 
 ## 4. 验收判据摘要

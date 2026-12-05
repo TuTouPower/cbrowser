@@ -112,7 +112,7 @@ export function RegionBadge({
   const displayName = name ?? code.toUpperCase();
   return (
     <span className="inline-flex items-center gap-xs rounded-sm bg-surface-subtle px-sm py-2xs font-ui text-label-sm text-on-surface">
-      <span role="img" aria-label={displayName} className="leading-none">
+      <span role="img" aria-label={displayName} className="inline-flex items-center">
         <span aria-hidden="true">{flag}</span>
       </span>
       <span>{displayName}</span>

@@ -187,7 +187,12 @@ describe("validateAndGenerate", () => {
     expect(darkSection).toContain("--shadow-xl: 0 20px 60px -12px rgba(0, 0, 0, 0.65);");
   });
 
-  it("deterministically generates Tailwind 4 @theme with light defaults and .dark overrides", () => {
+  // t133: removed superseded "deterministically generates Tailwind 4 @theme
+  // with light defaults and .dark overrides" case that asserted pre-t133
+  // --font-ui / --font-mono stacks without the self-hosted "Twemoji Country
+  // Flags" font family; replaced below with the t133 @theme + flag font-stack
+  // ordering contract test (per AGENTS.md TDD rule).
+  it("deterministically generates Tailwind 4 @theme with self-hosted country flag font before system fallbacks (t133)", () => {
     const css = validateAndGenerate(VALID_SOURCE);
     expect(css).toBe(validateAndGenerate(VALID_SOURCE));
     expect(css).toContain("@theme");
@@ -195,8 +200,12 @@ describe("validateAndGenerate", () => {
     expect(css).toContain("--color-background: #f0f5f1;");
     expect(css).toContain(".dark");
     expect(css).toContain("--color-background: #080e0a;");
-    expect(css).toContain('--font-ui: "Space Grotesk Variable", system-ui, "PingFang SC"');
-    expect(css).toContain('--font-mono: "IBM Plex Mono", ui-monospace, "SF Mono"');
+    expect(css).toContain(
+      '--font-ui: "Space Grotesk Variable", "Twemoji Country Flags", system-ui, "PingFang SC"',
+    );
+    expect(css).toContain(
+      '--font-mono: "IBM Plex Mono", "Twemoji Country Flags", ui-monospace, "SF Mono"',
+    );
     expect(css).toContain("--text-body-md: 13px;");
     expect(css).toContain("--radius-md: 7px;");
     expect(css).toContain("--spacing-md: 12px;");
