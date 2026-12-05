@@ -1,5 +1,7 @@
 # ADR 20261128：空闲实例资源生命周期与消费者感知根因重构
 
+> **治理状态（2026-12-05 核定）**：`Partially Superseded`（消费者感知空闲自动休眠与 `MALLOC_ARENA_MAX=2` 持续有效；多容器按需 Stream 编排已由 [ADR 053](20261205_single_core_cbsf_http_architecture.md) `ZygoteSandboxCoordinator` 收敛）
+
 - 日期：2026-11-28
 - 状态：accepted
 - 关联：t113、p173、p174

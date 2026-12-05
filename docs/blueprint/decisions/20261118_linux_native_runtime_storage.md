@@ -1,5 +1,7 @@
 # 029 Linux 原生运行存储：卷拓扑、typed mount 与可恢复迁移（2026-11-18，t080）
 
+> **治理状态（2026-12-05 核定）**：`Accepted`（正式运行数据全部存放于按前缀命名的 Linux named volumes 原则持续有效；单核卷集见 [ADR 053](20261205_single_core_cbsf_http_architecture.md)）
+
 - 背景：现场 4 个 Browser 的 Chromium userDataDir、预览、事件、引擎缓存与字体均经 macOS 宿主目录 bind mount 读写，宿主/VM 文件共享路径承载 SQLite/LevelDB 的锁与 mmap 语义；ADR 028 只把控制面 SQLite 迁入 named volume，未覆盖浏览器实际状态。挂载来源由 Supervisor 以自身容器内路径充当 daemon 宿主路径（同路径挂载技巧），数据归属与宿主目录布局强耦合，目录缺失时 daemon 还会隐式创建 root 属主的空宿主目录充当挂载源。
 - 选项：
     1. 保留宿主 bind mount，只调 VirtioFS/缓存参数或锁策略。

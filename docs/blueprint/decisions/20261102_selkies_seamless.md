@@ -1,5 +1,7 @@
 # 012 剪贴板开启时采用 Selkies seamless 双向自动同步（2026-11-02T20:09:33+08:00）
 
+> **治理状态（2026-12-05 核定）**：`Superseded`（已被 [ADR 053](20261205_single_core_cbsf_http_architecture.md) 原生 `onPaste` 三级剪贴板门控替代）
+
 - 背景：t014 为保护本机原剪贴板锁定 `clipboard_seamless=false|locked`，结果本机与远程浏览器之间不能直接 Cmd+C/V，只能经 Selkies 侧栏剪贴板框手动搬运。cbrowser 仅供单一用户在本机使用。
 - 选项：
     1. 保持 seamless 关闭，只经侧栏剪贴板框显式传输。

@@ -1,5 +1,7 @@
 # 038 统一 Profile 出站规划：SDK proxy= 集成、WebRTC/QUIC 加固与有代理净空 DROP 封闭（2026-11-15）
 
+> **治理状态（2026-12-05 核定）**：`Accepted`（规范化代理 URL、WebRTC/QUIC 加固参数与强制代理双栈 DROP 原则持续有效；单核表级 `nftables` 实现见 [ADR 053](20261205_single_core_cbsf_http_architecture.md)）
+
 - 背景：s022（`docs/findings/d046_sdk_proxy_http_auth_and_geoip_routing.md`、`docs/findings/d047_chromium_webrtc_quic_leak_requires_netns_drop.md`）在真实 Docker 隔离网络命名空间内实测证实 ADR 037 原手写 `--proxy-server=` 方案存在四项系统性缺陷：(1) 手写 `--proxy-server=` 被迫触发 `proxy_http_auth_unsupported` 拒绝带认证 HTTP/HTTPS 上游，而改传 CloakBrowser SDK `proxy=` 可原生统一支持 `http://`、`https://`（含 TLS-to-proxy）与 `socks5://` 认证（特殊字符口令经 `urllib.parse.quote(s, safe="")` 编码）；(2) 手写 `--proxy-server=` 下 `geoip=True` 的外部 IP 探测会绕过代理直连并暴露宿主出口；(3) 原 Browser 与出口探测 helper 网络策略在丢弃私有网段后以 `-A OUTPUT -j ACCEPT` 结尾，导致 WebRTC STUN（UDP/3478）、外部 UDP DNS、QUIC/SOCKS5 UDP ASSOCIATE 与探测 helper 均可绕过代理直连公网；(4) 无统一单一出站规划源导致 `Runner`、`start_browser_container`、`browser_policy_spec` 与探测 helper 规则存在漂移风险。
 - 裁决：
     - **单一权威出站规划**：在无状态中立包新增 `cbrowser/shared/egress_plan.py`（`ProfileEgressPlan`），作为运行期（`resolve_runtime_egress_plan`）、Supervisor 启动与巡检对账（`derive_supervisor_egress_plan`）及出口探测 helper（`probe_egress_plan`）的唯一出站规划权威；按纯配置与冻结快照判定 `proxy_enforced`，凭据文件缺失或损坏时失败封闭为 `proxy_enforced=True`。

@@ -1,51 +1,37 @@
-# Artifact 文件管理
+> 与代码冲突时以代码与生效 spec 为准，并须同步修正本文。
 
-Artifact 与浏览器用户数据严格分离：浏览器 Profile 目录只保存 Cookie、站点数据与浏览器状态；用户文件保存在数据库同级的 `artifacts/` 下（生产为 `/data/artifacts`），按 Profile 隔离。Supervisor 以 `--data-root/artifacts` 挂载同一目录，因此 API 与容器看到同一份文件。
+# Artifact 文件交换管理
 
-## 存储布局
+本文定义单核架构下浏览器环境与宿主机之间的文件上传、下载自动对账与存储隔离实现（`src/backend/cbrowser/next_core/artifacts_and_extensions.py:ProfileArtifactCatalog`）。完整需求契约见 [数据持久化与文件交换规约](../specs/storage_and_artifacts.md)。
+
+## 1. 存储布局与隔离边界
+
+Artifact 文件与浏览器 `user_data_dir` 物理分离，存放在 `<data_root>/artifacts`（容器内 `/data/artifacts`，对应命名卷 `<prefix>-artifacts`）下按 `profile_id` 隔离的子目录中：
 
 ```text
-artifacts/{profileId}/
-├── uploads/{artifactId}/{name}
-└── downloads/{artifactId}/{name}
+/data/artifacts/{profileId}/
+├── uploads/                 # 用户上传文件，沙箱内挂载为 /exchange/uploads
+└── downloads/               # 浏览器下载目录，沙箱内挂载为 /exchange/downloads
 ```
 
-- 上传与下载都先写入临时文件，成功后原子发布；失败或超限时删除临时文件，不留下半文件。
-- 发布后的目录与文件应用 Browser runtime UID/GID（默认 1000），目录 0750、文件 0640；chown 失败即报错，不存在 0755/0644 全局可写回退（ADR 014）。
-- 容器内路径固定为 `/exchange/uploads/{artifactId}/{name}` 与 `/exchange/downloads/{artifactId}/{name}`；API 响应不返回宿主路径。
-- 文件名经过单路径组件清洗（去掉目录、控制字符、Windows 保留名并截断到 255 字节）；Profile ID 限制为 `[A-Za-z0-9][A-Za-z0-9._-]{0,127}`，`..` 与路径分隔符拒绝。
-- 删除 Profile 时经 Artifact Service 删除数据库记录与该 Profile 的 Artifact 目录。
+- 文件名统一经单路径组件清洗（剥离目录分隔符、控制字符与非法前缀，限制长度），禁止 `..` 路径穿越或跨 Profile 访问；环境删除时同步清理所属 Artifact 目录与索引。
+- API 响应仅暴露容器内逻辑路径 `container_path`（`/exchange/uploads/<filename>` 或 `/exchange/downloads/<filename>`），不向前端返回宿主机物理路径。
+- 沙箱启动时自动在 GTK3 配置中写入指向 `/exchange/uploads` 的 `Uploads` 侧栏书签，方便网页文件选择框直接选取已上传文件。
 
-## 上传 API
+## 2. HTTP 接口契约
 
-`POST /api/v1/profiles/{profileId}/artifacts?filename={name}`，请求体为文件原始字节，`Content-Type` 为文件 MIME。
+- `GET /api/v1/profiles/{profileId}/artifacts`：需有效管理员会话；读取前自动触发一次该环境下载目录对账，返回按时间排序的 `Artifact` 列表（含 `id`、`name`、`size`、`kind`、`content_type`、`sha256`、`container_path`、`created_at`）。
+- `POST /api/v1/profiles/{profileId}/artifacts?filename={name}`：需有效会话与 `X-CSRF-Token` / `Origin` 校验；支持原始二进制流上传或 Base64 JSON 载荷，原子写入文件并校验单文件大小、单环境文件总数与总字节配额，超限返回 `409` / `422` `ErrorResponse` 且不残留半截文件。
+- `GET /api/v1/profiles/{profileId}/artifacts/{artifactId}`（兼容 `/download` 后缀）：需有效会话；固定以 `Content-Type: application/octet-stream` 与 `Content-Disposition: attachment` 附件方式返回原始字节。
+- `DELETE /api/v1/profiles/{profileId}/artifacts/{artifactId}`：需有效会话与 CSRF/Origin 校验；移除受管文件与索引记录，不存在时返回 `404`。
 
-- 需要登录会话与 CSRF/Origin 校验；跨 Profile 的读取、下载、删除返回 404。
-- 默认单文件上限 256 MiB、每 Profile 200 个、每 Profile 总量 2 GiB；磁盘保留 16 MiB。环境变量 `ARTIFACT_MAX_BYTES`、`ARTIFACT_MAX_COUNT`、`ARTIFACT_MAX_TOTAL_BYTES` 覆盖默认值；`create_app()` 参数可覆盖测试值。
-- 内容类型不做安全判定（t021，依用户决策 D2=A）：文件交换允许任意内容（含可执行文件），上传与下载入库共用同一规范化——去掉参数、转小写、缺省 `application/octet-stream`，仅拒绝非法 header 值（空/控制字符/非 `type/subtype` 形态）；声明类型只作元数据保存，不再按可执行类型拒绝或强制重标。`Content-Length` 超限直接 413。用户侧下载恒为附件传输（`application/octet-stream` + `nosniff`），与记录的声明类型无关。
-- 成功返回 `ArtifactResponse`，包含 `id`、`name`、`size`、`kind`、`state`、`sha256`、`container_path` 与创建时间。
-- `GET /api/v1/profiles/{profileId}/artifacts` 列表；`GET .../artifacts/{artifactId}` 下载（`application/octet-stream`、`nosniff`、`no-store`、`Content-Disposition: attachment`）；`DELETE ...` 删除需要 CSRF。
+## 3. 浏览器下载自动对账与空闲休眠联动
 
-## 下载捕获与对账
+- `cbrowser-core` 后台巡检循环（`_supervisor_loop`）与列表读取路径定期调用 `artifacts.reconcile_profile_downloads(profile_id)` 扫描 `/data/artifacts/{profileId}/downloads`：
+    - 对 `.crdownload`、`.part`、`.partial`、`.tmp` 等未完成临时后缀文件不予入库，但将其标记为 `active_downloads=True` 注入 `ZygoteSandboxCoordinator.activities`，防止环境在大文件下载途中触发空闲自动休眠。
+    - 对已完成且满足写入静默的新下载文件计算字节大小与 SHA-256 摘要，自动登记为 `direction="download"` 条目并经 SSE 推送 `artifacts_changed` 事件通知前端刷新文件列表。
 
-- CDP 下载完成事件记录 `size_bytes` 与 `sha256`；Supervisor 的 `DownloadArtifactForwarder` 将容器路径翻译为宿主路径，经内部 Supervisor RPC 提交 API。
-- `<path>.crdownload`、`.part`、`.partial`、`.download`、`.tmp`、`.incoming-*` 与 `.tmp-*` 永不入库。
-- Agent 启动、终端重放与 CDP 会话重建时扫描 `/exchange/downloads` 的直接子文件一次，为缺少完成事件的已完成文件生成补登事件；判断键为 `(resolved_path, sha256)`。Artifact 子目录不参与扫描。
-- API 侧按 `(profile, sha256, storage_path)` 去重；重复事件返回 `duplicate` 或不重复入库；同名不同路径视为新下载。
-- 入库时把下载文件移动到 `downloads/{artifactId}/`，数据库记录 `kind=download`、`sha256`、`storage_path`。
-- 报告实例必须可信（t021）：`runtime_instance_id` 须为该 Profile 当前绑定实例或出现在其 `runtime_events` 历史中的实例（迟到的合法报告接纳）；未知/伪造实例在触碰任何文件前以 `rejected` 拒绝。
+## 4. 前端与测试覆盖
 
-## 删除语义（t021）
-
-- Artifact 删除是可恢复的两阶段操作：先在数据库持久化删除意图（`artifacts.delete_requested_at`，迁移 0008），再删除受管文件、最后删除元数据行；任一步失败保留未完成意图与原文件，不吞错误。
-- 服务启动时（lifespan）自动续跑全部未完成意图；意图未完成期间的重复删除调用幂等收敛，删除完成后再次调用返回 404（已删的确定终态信号）。记录路径逃出 Profile 目录时拒绝执行并保留意图待处理，绝不对异常目录递归删除。
-
-## 前端
-
-`/profiles/:profileId/files` 页面调用上述 API 列出、上传、下载、删除当前 Profile 的 Artifact，并显示 `container_path`；上传按钮使用隐藏 file input，删除前确认。
-
-## 验证
-
-- 单元：原子上传、半文件清理、内容类型规范化/配额/磁盘空间、文件名清洗、路径穿越、下载去重、扫描补登、事件校验和、删除故障注入与跨重启续跑、未知实例拒绝与历史实例接纳。
-- 集成：真实 HTTP 上传/列表/下载/删除、跨 Profile 拒绝、内部 Supervisor ingest 鉴权与去重、可执行文件上传下载 round-trip、伪造实例报告拒绝。
-- 真实 E2E：真实 Chrome 容器下载后事件携带校验和；Agent 重启只补登缺少事件的文件，重复重启不重复补登。
+- 前端 `/profiles/:profileId/files` 标签页支持列表与卡片视图切换、多文件顺序上传（首个失败即停止并明确汇报已成功数、失败文件名与未处理数）、附件下载与确认删除。
+- 自动化覆盖见 `tests/unit/test_next_core_subsystems.py`、`tests/unit/test_p194_download_auto_sync.py` 与 `tests/integration/test_next_core_asgi_lifecycle.py`。

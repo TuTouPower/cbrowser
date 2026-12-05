@@ -1,5 +1,7 @@
 # 027 omni 视觉系统迁移采用 AA-safe 色板与 DESIGN.md 派生字体字重（2026-11-09T22:00:00+08:00，t047）
 
+> **治理状态（2026-12-05 核定）**：`Accepted`（AA-safe 冷灰色板与 Inter / JetBrains Mono 派生字体规范持续有效）
+
 - 背景：用户要求前端界面参考 omni_panel 的 `DESIGN.md` 改造视觉风格（冷灰主题、Inter 字体、高字重标题、大圆角与柔和阴影），且不动主要界面与交互。直接复制 omni 色值在现有 `design:lint` 门禁下有 4 处因 WCAG AA 对比度不足（< 4.5:1）而失败（亮色 accent、亮色 danger、暗色 on-accent、亮色 muted 在背景上）。同时 `@google/design.md` linter 将 front matter 中未知的 `shadows`/`motion` 视作 warning（阻断门禁），且原生成器硬编码 Space Grotesk 字体、未输出字重与行高变量。
 - 选项：
     1. 放宽门禁（忽略 contrast warning 或允许部分非 AA 颜色对），手写 Tailwind 阴影配置。

@@ -4,6 +4,25 @@ All notable changes to cbrowser are documented here.
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [Unreleased]
+
+### Added
+
+- **单核控制枢纽与预热沙箱架构（`next_core`）**：新增单进程 ASGI 控制服务（`cbrowser-core`）与预热隔离浏览器沙箱（`cbrowser-zygote`）双镜像容器栈（`compose.core.yaml`），内置内存权威状态图与 CRC32 追加写日志（WAL）、写时复制（CoW）瞬时恢复点、不可变资产封存库（`SealedAssetVault`）及存量 SQLite 无损封存迁移工具（`scripts/cutover_clean_slate.py`）。
+- **原生二进制表面流与 1–6 窗统一工作台**：新增同源 `/stream/{profileId}/surface` 二进制 `CBSF` 脏矩形画面流、`CBAU` PCM 音频流与 `NativeSurfaceCanvas` 原生渲染画布，单窗与多窗分屏统一收敛至 `UnifiedWorkbench`（支持拖拽换位、可拖动分隔线与零重挂载专注模式）。
+- **独立持久化管理员会话与受管扩展图标**：新增 `0600` 原子持久化的 `AdminSessionStore`（默认 30 天 TTL，与业务恢复点正交隔离）及 CRX2/CRX3/ZIP 受管扩展本地化元数据回填与安全图标端点（`/api/v1/extensions/{id}/icon`）。
+- **常驻分页容量切换与集合筛选排序增强**：新增常驻吸底 `CollectionPagination`（支持 `20 / 50 / 100 / 200` 条/页切换记忆与页码直达，与批量操作栏同栈无遮挡共存）、代理状态筛选与多维排序、环境运行状态与名称正倒序排序，以及代理选择框实时延迟与错误提示。
+
+### Changed
+
+- **默认明文 HTTP 本地部署与动态安全传输属性**：`cbrowser-core` 默认监听容器 `8080` 明文 HTTP 端口并映射宿主 `127.0.0.1:56661`（支持可选 `--tls-dir` 或外层反向代理 HTTPS），按真实请求协议动态设置 Cookie `Secure` 属性，前端一键复制按 `window.isSecureContext` 自动静默适配；容器停机宽限期扩展至 `60s` 以保障沙箱顺序优雅停机。
+- **表级 `nftables` 出站隔离与确定性生效时区**：沙箱防火墙改为原子替换自有 `table inet cbrowser_egress`，完整保留容器内 Docker `127.0.0.11:53` 嵌入式 DNS NAT；自动时区统一按「手动 -> 代理地区 -> 宿主机时区」解析并双通道注入 `--timezone` 与 `TZ`，切换语言不再静默覆写自动时区。
+- **视口滚动隔离与精确运行态过滤**：锁定根视口 `overflow: hidden` 并为生产组件 `.sr-only` 父容器补齐 `relative` 包含块，消除长列表下滑黑底错位；工作台入口页接入 `status=running_exact` 精确展示运行中环境。
+
+### Removed
+
+- 退役并清理历史多守护进程后端包（`cbrowser/api`、`cbrowser/supervisor`、`cbrowser/gateway`、`cbrowser/stream_agent`、SQLAlchemy/Alembic 迁移目录）、Selkies 2.2.1 Web 客户端静态资源与 wheel 补丁构建链，以及工作台左下角遗留 `ClipboardPermissionHint` 常驻浮层。
+
 ## [2.0.0] - 2026-11-03
 
 ### Added

@@ -1,5 +1,7 @@
 # 005 不在 Python API 中逐帧转发媒体数据（2026-10-26）
 
+> **治理状态（2026-12-05 核定）**：`Superseded`（已被 [ADR 053](20261205_single_core_cbsf_http_architecture.md) 替代：现行单核架构采用零 Base64 二进制 `CBSF/CBAU` 脏矩形表面流取代早期逐帧 RFB 与多容器 WebRTC）
+
 - 背景：旧架构通过 FastAPI WebSocket 逐帧处理 RFB 图像与剪贴板二进制，高并发时 CPU 负载极高。
 - 选项：
     1. 继续由 Python 后端代理媒体流。

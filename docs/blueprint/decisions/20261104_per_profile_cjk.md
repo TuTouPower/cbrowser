@@ -1,5 +1,7 @@
 # 015 默认无中文字体 + per-profile 可选开源 CJK 字体包（2026-11-04T01:04:09+08:00）
 
+> **治理状态（2026-12-05 核定）**：`Superseded`（已被 [ADR 024](20261106_profile.md) 与 [ADR 040](20261118_profile_identity_readiness.md) 平台不可变字体集 + `include_cjk_fonts` 替代）
+
 - 背景：历史提交 `0b4dc78` 曾 purge 全部 CJK 字体以降低中文字体指纹暴露，Browser 镜像因此对中文网页缺字或 fallback。用户要求改为按 Profile 配置：部分 Profile 保持无中文字体，部分可选不同中文字体包。2026-11-03 已在本地真实引擎验证：字体放在 fontconfig 默认扫描路径之外、按 Profile 生成 `FONTCONFIG_FILE`（include 系统配置并追加字体目录）可精确开关 Chrome 的中文字体可见性。
 - 选项：
     1. 镜像全局安装中文字体，所有 Profile 一律可见（回到指纹暴露且不可按 Profile 区分）。

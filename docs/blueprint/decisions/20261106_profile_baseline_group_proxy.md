@@ -1,5 +1,7 @@
 # 023 Profile 领域模型重建：单 baseline、Group/Proxy 引用与配置版本三分（2026-11-05，t035）
 
+> **治理状态（2026-12-05 核定）**：`Partially Superseded`（分组库/代理库外键引用、配置版本三分与认证 SOCKS5 支持持续有效；Alembic baseline 已由 [ADR 053](20261205_single_core_cbsf_http_architecture.md) 内存状态图 + WAL 替代）
+
 - 背景：`docs/plan_20261105_ui_redesign.md` WP06/WP07 要求 Profile 由「业务 Tag + 内嵌 proxy 字符串」改为「分组库 + 代理库引用」，代理密码需单一来源且不进快照/日志/SSE；同时迁移链 0001-0009 已累积 9 个修订，旧代 schema 与新模型不可增量兼容。AC-002 要求旧代 DB 失败封闭并输出重建指引。认证 SOCKS5 的引擎能力经正式 spike `s013_authenticated_socks5_engine_probe` 验证（finding `d031`）。
 - 选项：① 保留 0001-0009 链并新增增量迁移 + 兼容读取；② 折叠为单 baseline、旧代 DB 失败封闭；③ 代理密码随版本快照复制；④ 认证 SOCKS5 一律 422 拒绝。
 - 结论：

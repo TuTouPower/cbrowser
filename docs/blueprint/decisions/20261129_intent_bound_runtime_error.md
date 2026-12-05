@@ -1,5 +1,7 @@
 # ADR：协调错误绑定意图代际，无独立清除路径（t115）
 
+> **治理状态（2026-12-05 核定）**：`Accepted`（运行错误绑定当前状态并经 `runtime-alerts` / SSE 统一投影原则持续有效）
+
 - 日期：2026-11-29
 - 状态：accepted
 - 来源：p178（生产环境三个 idle_sleep 停止的 profile 永久显示「Runtime start failed; retry required」）

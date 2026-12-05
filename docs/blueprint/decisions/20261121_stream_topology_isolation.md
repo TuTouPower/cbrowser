@@ -1,5 +1,7 @@
 # 041 Stream 隔离收归媒体网络拓扑：Policy Agent 只服务 Browser（2026-11-21，t097）
 
+> **治理状态（2026-12-05 核定）**：`Superseded`（独立 Stream 容器与媒体网桥已被 [ADR 053](20261205_single_core_cbsf_http_architecture.md) 单核同源 `CBSF/CBAU` WebSocket 替代）
+
 - 背景：ADR 039 后 Browser 与 Stream 共用一个双角色策略模型，各启动一个常驻 Policy Agent 在目标 netns 内安装、巡检与修复规则。Stream 的可达范围其实只有三样：同 Profile 媒体通道、Gateway 固定端点信令、宿主回环 UDP 发布——这组范围恰好是一个 per-Profile 受管网络的成员关系本身。继续为 Stream 保留 Agent，等于为「本可由拓扑声明的事实」保留一套安装、漂移判定与失败处置面：启动被策略就绪 gate 阻塞、稳态每轮 verify、不可确认走替换、Agent 容器与 Browser 同量级 churn。Stream 规则中「允许链路本地媒体回包」一条还是拓扑等价性的未证项（见下「验证与回退」）。
 - 选项：
     1. 维持双角色 Agent，仅降低 Stream verify 频率：gate 阻塞、漂移处置与 churn 仍在，且低频 verify 拉长暴露窗口。

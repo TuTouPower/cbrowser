@@ -5,6 +5,8 @@ tasks: [baseline]
 ---
 # 需求规范：Chrome 外部标签页与会话租约 (chrome_external_tabs)
 
+> **状态说明（2026-12-05）**：本规约已退役（`status: retired`）。早期排他控制租约（`ControlSession`）与 `/manage`、`/browser/{profileId}` 路由已废弃；现行无租约多页面工作台与环境管理契约见 [Profile 管理规约](profile_management.md) 与 [远程画面流传输与多窗工作台规约](webrtc_remote_display.md)。
+
 ## 1. 业务目标与适用范围
 
 本文档定义以 Google Chrome 作为唯一官方外部客户端时的双层标签页行为契约与控制租约规范。

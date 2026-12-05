@@ -1,5 +1,7 @@
 # ADR 030：字体集不可变资源生命周期（t081）
 
+> **治理状态（2026-12-05 核定）**：`Partially Superseded`（内容寻址不可变字体集与零读路径重哈希原则持续有效；存储在单核架构下由 `SealedAssetVault` 承载，见 [ADR 053](20261205_single_core_cbsf_http_architecture.md)）
+
 日期：2026-11-18。状态：已采纳，随 t081 实施。
 
 ## 背景

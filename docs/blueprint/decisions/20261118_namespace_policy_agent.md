@@ -1,5 +1,7 @@
 # 039 网络策略收归常驻 Policy Agent：命名空间内受限执行与观测（2026-11-18，t082）
 
+> **治理状态（2026-12-05 核定）**：`Superseded`（独立常驻 Policy Agent 容器已被 [ADR 053](20261205_single_core_cbsf_http_architecture.md) 沙箱内表级 `table inet cbrowser_egress` 原子规则集替代）
+
 - 背景：网络策略的安装、校验与失败封闭长期由一次性 helper 承担——每轮
     verify 都在目标 netns 内创建短生命周期容器执行
     `cbrowser.supervisor.network_policy` CLI，巡检 DNS 解析靠

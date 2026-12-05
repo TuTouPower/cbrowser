@@ -1,9 +1,11 @@
 ---
 slug: runtime_persistence
-status: active
+status: retired
 tasks: [baseline, t076, t098]
 ---
 # 需求规范：运行时状态与持久化契约 (runtime_persistence)
+
+> **状态说明（2026-12-05）**：本规约已退役（`status: retired`）。本文保留历史多容器架构下 `cbrowser-api` + SQLite WAL + SQLAlchemy/Alembic 的阶段性持久化契约（对应后端模块已随单核切流清退）；现行 `AuthoritativeStateStore`（内存权威状态图 + CRC32 WAL）与写时复制恢复点契约见 [持久化架构](../blueprint/persistence.md) 与 [数据持久化与文件交换规约](storage_and_artifacts.md)。
 
 ## 1. 业务目标与适用范围
 

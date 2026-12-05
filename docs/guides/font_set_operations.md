@@ -1,50 +1,37 @@
-# 字体集运维指南：导入、接管、审计、修复与恢复（t081）
+# 字体集运维指南：准备、离线校验与单核封存导入
 
-字体集是发布后不可变的资源（ADR 030）。唯一正式来源是 t080 的 fonts
-卷；宿主目录只是导入源。验证结论由 API 持久化在资产目录
-（`font_set_assets`），普通读取永不哈希字体正文。
+平台专有字体集（`windows` / `macos`）属于发布后不可变的内容寻址只读资产，不进入 Git 仓库，运行时由 `SealedAssetVault`（容器内 `/data/vault`，命名卷 `<prefix>-vault`）只读挂载给绑定该字体集的浏览器沙箱。字段与隔离契约见 [指纹平台与平台字体集规约](../specs/fingerprint_platform.md)。
 
-## 导入（发布）
+## 1. 前置条件与合法字体来源
 
-1. 把来源字体放在宿主导入目录（按平台分开），运行
-    `scripts/import_font_set.py --platform windows|macos --source <dir> --source-version <版本>`
-    （在挂有 fonts 卷的环境执行）。导入会完整验证文件名安全/唯一性、
-    平台与逐文件摘要，计算内容寻址 set_id 后原子发布；相同内容重复
-    导入幂等，不改动已发布的完好集；同 ID 的损坏集会被受控修复替换。
-2. 导入成功只完成「发布」。新集成为可选择/可启动资源还需 API 接管
-    （下节）——在接管前绑定该集会被拒绝，这是预期行为。
+- **来源合规边界**：Windows 字体须取自微软官方 Windows 11 评估版/正版镜像 `Windows/Fonts` 目录；macOS 字体须取自本机系统字体目录（`Supplemental` 与苹方资产）；严禁使用来源不明的第三方字体打包站点。
+- **执行环境**：宿主机具备 Python 3.15+，若通过控制面接口在线导入，目标字体源目录须对 `cbrowser-core` 容器可读（如临时只读挂载进容器 `/mnt/import-fonts:ro`）。
 
-## 接管（adoption）
+## 2. 方式一：经单核控制面接口导入并封存（现行推荐）
 
-- API 每次启动自动接管：枚举卷上已发布集，对没有 verified 目录记录
-    的集做一次完整验证并记录。发布与接管之间中断（导入后 API 未启动、
-    启动中崩溃）靠接管收敛，不需要人工补录。
-- API 已在运行时导入了新集：调用
-    `POST /api/v1/font-sets/{platform}/{set_id}/audit` 触发该集的首次
-    验证（未记录集的审计即接管），返回 `scheduled` 后等待其完成，再查
-    列表确认 `state=verified`。
+在 `cbrowser-core` 运行状态下，已登录管理员可调用 `POST /api/v1/font-sets/import`（需携带有效 `cbrowser_session` Cookie、`X-CSRF-Token` 与允许的 `Origin` 头），请求体格式如下：
 
-## 审计
+```json
+{
+  "platform": "windows",
+  "source_dir": "/mnt/import-fonts/windows"
+}
+```
 
-- 对单个集显式审计：同上端点。同集已有审计在途时返回 `in_flight`
-    （去重，不重复排队）；全局并发上限 2，审计不阻塞普通状态查询。
-- 审计发现删除、额外文件、内容破坏或 manifest 异常时，集被标记
-    `failed`：新绑定被拒、新启动被 Supervisor 拒绝；已运行实例不受
-    影响，不删除、不重建任何浏览器用户数据。
-- 审计时间（`audited_at`）只表示「最近一次完整验证的时刻」，不构成
-    当前字形渲染证明；渲染 ready 由 t075 的消费端验证负责。
+- **执行结果与幂等性**：`SealedAssetVault.import_and_seal_directory` 校验 `platform`（仅允许 `windows` 或 `macos`）与目录内全部字体文件，计算确定性内容哈希生成 `asset_id` 并原子封存至 `/data/vault`；相同字体集合重复导入保持同一内容身份。
+- **验证步骤**：调用 `GET /api/v1/font-sets` 或打开前端「设置 -> 平台字体包」，确认返回列表中出现对应平台条目、`state` 为 `"verified"` 且 `default_font_set_id.<platform>` 已指向该资产 ID。
 
-## 修复
+## 3. 方式二：离线生成内容寻址字体集目录（供测试夹具或封存迁入）
 
-1. 定位损坏集的 set_id 与平台，回到可信来源目录。
-2. 重新运行导入（同内容 → 同 set_id，损坏集被原子替换修复）。
-3. 触发审计并确认 `state=verified`、`revision` 已递增。修复前的旧
-    审计回执即使迟到也会被围栏丢弃，不会把已修复的集重新标坏。
+在离线宿主机或准备 `CBROWSER_E2E_FONTS_DIR` 持久测试字体目录时，可使用 `scripts/import_font_set.py` 生成带 `manifest.json`（记录平台、来源版本与逐文件 SHA-256）的内容寻址目录：
 
-## 恢复
+```bash
+PYTHONPATH=src/backend CBROWSER_FONTS_DIR="<TARGET_FONTS_ROOT>" \
+  python3 scripts/import_font_set.py \
+  --platform windows \
+  --source "<SOURCE_WINDOWS_FONTS_DIR>" \
+  --source-version "win11-eval"
+```
 
-- 目录记录与卷内容不一致（例如恢复了旧 DB 备份）：重启 API，接管会
-    对缺记录或非 verified 的集重新验证；记录指向已不存在的集时，对该
-    集触发审计会将其标记 failed。
-- 整体回退按 release 回退 + DB/资源卷快照成对恢复（见 ADR 030 与
-    t080 迁移手册），不要只恢复 DB 不恢复 fonts 卷。
+- **校验命令**：运行 `PYTHONPATH=src/backend python3 scripts/check_font_sets.py "<TARGET_FONTS_ROOT>"` 可静态复核各集合的 `manifest.json` 与文件 SHA-256 一致性。
+- **失败与恢复**：若源目录为空、含非法路径组件或目标集被篡改，导入/校验命令非零退出；使用原始完好字体源重新执行导入即可原子替换修复损坏集合，不影响任何环境的用户浏览数据。

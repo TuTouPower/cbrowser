@@ -1,9 +1,11 @@
 ---
 slug: runtime_validation
-status: active
+status: retired
 tasks: [baseline]
 ---
 # 需求规范：运行时技术验证契约 (runtime_validation)
+
+> **状态说明（2026-12-05）**：本规约已退役（`status: retired`）。本文保留重构初期（`t001`）基于双容器、Selkies WebRTC 与 TURN 实验的技术可行性验证历史证据；现行单核双镜像架构与测试门禁见 [系统架构](../blueprint/architecture.md) 与 [测试门禁规范](../blueprint/testing.md)。
 
 ## 1. 业务目标与适用范围
 
@@ -102,7 +104,7 @@ tasks: [baseline]
 
 ### 3.1 用户环境豁免声明
 
-根据 2026-10-27 用户明确执行指示（“把这两个跳过”），本次重构对两项受限外部环境正式执行豁免：
+根据 2026-10-27 用户明确执行指示，本次重构对两项受限外部环境正式执行豁免：
 
 1. **公网候选地址与公网 TURN 穿透验证**：标记为 `NOT_RUN / USER_WAIVED`；
 2. **原生 Linux x86_64 环境运行验证**：标记为 `NOT_RUN / USER_WAIVED`。
@@ -124,7 +126,7 @@ tasks: [baseline]
 
 ## 4. 可复现归档证据与发现映射
 
-所有技术结论均基于真实环境实测产生，相关测试代码与报告已完整归档至 `docs/archive/spikes/`，技术发现沉淀至 `docs/findings/`：
+所有技术结论均基于真实环境实测产生，相关测试代码与报告已完整归档至 `docs/spikes/`，技术发现沉淀至 `docs/findings/`：
 
 |验证专题|对应归档目录|关联 Finding|验证结论与证据强度|
 |---|---|---|---|

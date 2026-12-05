@@ -1,5 +1,7 @@
 # 028 运行时与部署可靠性：控制面 DB 进 named volume、部署身份与发布原子性（2026-11-11，t051）
 
+> **治理状态（2026-12-05 核定）**：`Partially Superseded`（无产品代际自指与脱敏规则持续有效；SQLite named volume 与旧发布指针已由 [ADR 053](20261205_single_core_cbsf_http_architecture.md) `<prefix>-state` WAL 卷替代）
+
 - 背景：p068（2026-11-10 18:37–18:51 登录与 `/auth/session` 持续 500，日志 `disk I/O error`，自愈后 `integrity_check` 正常）根因高度疑似 WAL `-shm` wal-index 跨宿主/VM bind mount（macOS → OrbStack VM）的 mmap 与锁语义失稳；日志未记 SQLite 扩展错误码，无法区分 `SQLITE_IOERR_SHMMAP` 与 `SQLITE_IOERR_READ/WRITE`。同时应用层放大故障：`api/app.py` 的 `DBAPIError` 处理器把非 `IntegrityError` 一律映射为 500 `database_error` / `retryable=false`，`AuthService` 无重试，前端直接透传后端英文错误。review_20261110_200842 另指出：部署归属判定只凭可伪造标签（A59）、prefix 无校验且与派生命名空间重叠（A22）、发布指针两步写无 fsync（A43）、不可读库 fail-open（A44）、数据根仍带代际标识（A55）、证据与 Docker 错误脱敏规则分散（A58）。
 - 选项：
     1. 数据库留在宿主 bind mount，只加错误码日志与重试。

@@ -2,7 +2,7 @@
 
 cbrowser 是面向隐私浏览器与多身份隔离的单机 Docker 管理系统。系统以 Google Chrome 作为唯一官方支持的外部标签页客户端，通过同源二进制 `CBSF/CBAU` WebSocket 流与原生 Canvas 实现低延迟远程画面与音频传输，由独立的 Docker 容器沙箱（Zygote 预热）实现严格的 Profile 隔离与多页面连接管理。
 
-本项目基于上游仓库 [CloakHQ/CloakBrowser-Manager](https://github.com/CloakHQ/CloakBrowser-Manager) 衍生开发，并在架构上彻底重构为单核控制枢纽（`next_core`）+ 独立 Docker 容器沙箱与原生 `CBSF/CBAU` 表面流架构。底层核心依赖包括：
+本项目基于上游仓库 [CloakHQ/CloakBrowser-Manager](https://github.com/CloakHQ/CloakBrowser-Manager) 衍生开发，采用单核控制枢纽（`next_core`）+ 独立 Docker 容器沙箱与原生 `CBSF/CBAU` 表面流架构。底层核心依赖包括：
 
 - [PyPI: cloakbrowser](https://pypi.org/project/cloakbrowser/)（CloakBrowser 隐私指纹对抗引擎）
 
@@ -17,21 +17,16 @@ cbrowser 是面向隐私浏览器与多身份隔离的单机 Docker 管理系统
 - **拒绝妥协**：严禁使用临时补丁或局部修补来规避底层重构；发现设计缺陷时必须从根因修正，必要时彻底重构或重写。
 - **零兼容性负担**：直接执行破坏性变更，**完全不需要考虑前后兼容**。
 
-## 项目目录与读写规则
+## 项目特有目录补充
+
+通用目录与写权归属以模板托管区「目录与读写规则」表为唯一权威，以下仅列出 cbrowser 特有入口与编排文件：
 
 |路径|用途|写权归属|
 |---|---|---|
 |`DESIGN.md`|UI 设计权威（google-labs-code/design.md alpha 格式，亮暗双模式 token）；唯一颜色 / 字体 / 间距 / 圆角 / 组件来源，经 `npm run design:tokens` 生成 `src/frontend/src/styles/design_tokens.css`|仅 UI task 按 spec 修改|
 |`.design_reference/`|设计参考原型（gitignore，只读）；与 plan / `DESIGN.md` 冲突时以后两者为准|不入库|
-|`docs/blueprint/`|当前长期真相：架构、领域、约定、决策、测试|finalization 时更新；写代码或文档前读`conventions.md`，改跨模块行为前读 `architecture.md`，历史取舍读 `decisions/`。门禁命令在 `testing.md` 的 `## doctor_cmd` / `## test_cmd` / `## blackbox_verify` 章节|
-|`docs/guides/`|给人看的使用指南与历史演进设计|给人读，不写 agent 行为规则|
-|`schemas/`|跨服务接口契约（OpenAPI/信令契约）|改契约走 task 流程|
-|`config/` `compose.yaml`|配置（默认 + 环境覆盖 +`.env.example`）与服务编排|仅`.env.example` 入库；真值写本地 `.env`|
-|`src/` `tests/` `assets/`|业务源码（src/backend, src/frontend）、测试、静态资源|仅在 task 执行期按 spec 修改，或经授权由 `pending-fix` 在 main 直修；debug 复现不得写入|
-|`scripts/`|运维与项目工具脚本|仅在 task 执行期按 spec 修改，或经授权由 `pending-fix` 在 main 直修；debug 复现不得写入|
-|`tests/`|跨模块集成与端到端测试|仅在 task 执行期按 spec 修改，或经授权由 `pending-fix` 在 main 直修|
-|`.repo_template/docs/task_template/`|task 文件模板（非工作项）|只改模板本身|
-|`.repo_template/docs/review_prompts/`|review prompt 模板|改审查标准时更新|
+|`compose.core.yaml` `config/docker/single_core/`|单核控制枢纽（`cbrowser-core`）与预热沙箱母体（`cbrowser-zygote`）容器编排及镜像构建定义|仅在 task 执行期按 spec 修改，或经授权由 `pending-fix` 在 main 直修|
+|`assets/skills/cbrowser-agent/SKILL.md`|宿主 `cbrowser-agent` CLI 受控浏览器执行器薄入口指令|随 `docs/specs/agent_executor.md` 与 CLI 契约同步更新|
 
 <!-- repo-template:begin -->
 

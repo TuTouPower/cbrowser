@@ -1,5 +1,7 @@
 # 040 Supervisor 状态协调收归最小批量协议与缓存，健康责任迁入控制组件（2026-11-18，t083）
 
+> **治理状态（2026-12-05 核定）**：`Superseded`（跨容器 HTTP 状态同步缓存已被 [ADR 053](20261205_single_core_cbsf_http_architecture.md) 单进程内存权威状态图替代；`schemas/runtime/state_protocol.json` 仅保留协议契约校验）
+
 - 背景：Supervisor 的协调长期逐 Profile 复用 UI 聚合读：内部
     `GET /profiles`（富列表）+ 每 Profile `GET /profiles/{id}/runtime`
     （富 DTO，handler 内同步刷新 transport/search-defaults 并触发下游

@@ -1,5 +1,7 @@
 # 001 采用独立 Docker 容器实现多 Profile 强隔离（2026-10-26）
 
+> **治理状态（2026-12-05 核定）**：`Accepted`（独立 Docker 容器隔离原则持续有效；现行容器形态见 [ADR 053](20261205_single_core_cbsf_http_architecture.md)）
+
 - 背景：单进程或单容器共享 X 显示服务容易出现环境污染、端口竞争、指纹泄露及崩溃连锁反应。
 - 选项：
     1. 所有 Profile 跑在单 Manager 容器的不同虚拟显示上。

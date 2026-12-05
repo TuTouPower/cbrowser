@@ -1,5 +1,7 @@
 # 021 运行时底座目标版本、依赖单一来源与 cloakbrowser 锁定（2026-11-05，t034）
 
+> **治理状态（2026-12-05 核定）**：`Accepted`（Python 3.15、`uv.lock` 单一依赖源与 `cloakbrowser==0.6.4` 锁定持续有效；Caddy 与 SQLAlchemy 运行面已由 [ADR 053](20261205_single_core_cbsf_http_architecture.md) 精简）
+
 - 背景：D7/D10 要求运行时、基础镜像、依赖锁定与 Caddy 升到当前最新稳定版本；Selkies 升级拆到 t043 单独回退。2026-11-05 核实现状：全部 Python 镜像 `python:3.12-slim-bookworm`、辅助阶段 `debian:bookworm-slim`、无 `uv.lock`、依赖分散在 `requirements.in`/`requirements.txt` 与 `src/backend/requirements.txt`、SQLAlchemy 2.0.43 / Alembic 1.16.5 / aiosqlite 0.21.0、Caddy 2.8-alpine。
 - 选项：全升最新；或遇兼容问题时保留例外。
 - 结论：

@@ -1,12 +1,14 @@
 ---
 slug: human_agent_control
-status: active
+status: retired
 tasks: [baseline]
 ---
 # 真人优先的 Agent 控制权与安全交接（t031）
 
+> **状态说明（2026-12-05）**：本规约已退役（`status: retired`）。本文记录的历史多容器跨服务控制权状态表（`profile_controls`）、Stream 输入接管上报与常驻 Dialog attendant 已随旧运行时清退；现行单核受控 CDP 鉴权围栏与执行器边界见 [访问控制与自动化凭证规约](access_control.md) 与 [受控 CDP 自动化蓝图](../blueprint/automation.md)。
+
 来源：p029；承接 t030 AC-006 deferral 的常驻 Agent 分支与 setAutoAttach
-backstop 确认项。决策见 ADR 019（`docs/blueprint/decisions.md`）。
+backstop 确认项。决策见 ADR 019（[ADR 019](../blueprint/decisions/20261104_profile_agent.md)）。
 
 ## 控制模型
 

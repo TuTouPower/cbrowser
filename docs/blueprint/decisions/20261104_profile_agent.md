@@ -1,5 +1,7 @@
 # 019 Profile 人机控制权：真人优先、单 Agent 排他与代次围栏（2026-11-04，t031）
 
+> **治理状态（2026-12-05 核定）**：`Superseded`（历史多容器 `profile_controls` 跨服务隧道拆除机制已随旧运行时清退；现行单核 CDP 围栏见 [ADR 053](20261205_single_core_cbsf_http_architecture.md)）
+
 - 背景：t030 落下两项输入：其一，CLI 退出后无认领的 JS Dialog 由容器
     内常驻 Agent 分支维护（AC-006 否则分支未实现，打勾 + deferral 注）；
     其二，setAutoAttach 会话的隧道 backstop 漏判。p029 另要求真人输入可

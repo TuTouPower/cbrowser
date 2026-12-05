@@ -1,5 +1,7 @@
 # ADR: 消费者与资源状态单一所有者及收敛边界（t117）
 
+> **治理状态（2026-12-05 核定）**：`Partially Superseded`（消费者活动信号保护空闲休眠原则持续有效；Gateway/Supervisor 跨进程快照部分已由 [ADR 053](20261205_single_core_cbsf_http_architecture.md) 单核内存协调器替代）
+
 - 状态：已采纳（2026-11-30）
 - 背景：t112/t113 已把生命周期意图收敛到 Supervisor，但按需 Stream、Viewer 释放、预览投递与空闲休眠仍存在多套写入者/重试者：`ensure_stream_for_consumer` 绕过替换预算；Gateway `active=False` 不能在无 Agent/Stream 时清除 handshaking；预览策略/订阅兴趣为进程内存且无 Supervisor 侧租约；idle_sleep 可在缓存非权威时无代次写入。
 - 决策：
