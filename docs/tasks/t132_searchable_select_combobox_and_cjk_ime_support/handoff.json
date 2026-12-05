@@ -1,0 +1,15 @@
+{
+  "tid": "t132",
+  "attempt": 1,
+  "execution_id": "6f92f88f7cd443fdbd87876dfb89781d",
+  "status": "done",
+  "branch": "t132_searchable_select_combobox_and_cjk_ime_support",
+  "base_sha": "8d381e8586e3beb4b0eadd97c46227cac04bd9d7",
+  "spec_source_sha": "8d381e8586e3beb4b0eadd97c46227cac04bd9d7",
+  "tests": "`scripts/run_gates.sh` 全绿（`protocol_drift_check`、`requirements_check`、`contract` 394 条、`unit` 602 条、`integration` 10 条、`design:lint` 0 error / 0 warning、`design:check`、`frontend_test` 102 文件 812 条、`frontend_build` + `verify:dist` 全部通过）",
+  "blackbox": "真实单核 ASGI + 生产构建产物 `src/frontend/dist` + 真实无头 Chromium E2E（`tests/e2e/test_t132_real_browser_ime_e2e.py` 与 `tests/e2e/test_t131_real_browser_ui_e2e.py` 共 3 条全部通过，验证工具栏搜索框连续输入/插字/中文合成不抖动 URL，以及编辑环境代理下拉中文输入法全链路 `0` 次 `blur` 并成功选值保存）",
+  "review": "`single` 级独立通用评审（[`review_general.md`](review_general.md)）Round 1 检出 5 条 finding 全部修复闭环，Round 2 复审 0 新发现，`verdict: PASS`（`reviewed_scope: 668398e528f1a2df`，`coverage = 4 / 4`）",
+  "review_scope": "668398e528f1a2df",
+  "pending": [],
+  "findings": []
+}

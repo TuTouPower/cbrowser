@@ -1,6 +1,7 @@
 import { useRef, useState, type KeyboardEvent } from "react";
 import { useI18n } from "../../i18n";
 import { Button, Popover, SearchField } from "../../shared/ui";
+import { isImeComposing } from "../../shared/ui/Input";
 
 /**
  * Batch "move to group" menu (t077 AC-004/AC-005): the old fixed
@@ -46,6 +47,7 @@ export function MoveGroupMenu({
 
   // Enter in the search box picks the first visible target.
   function handleSearchKeyDown(event: KeyboardEvent<HTMLInputElement>) {
+    if (isImeComposing(event)) return;
     if (event.key !== "Enter") return;
     event.preventDefault();
     const first = filtered[0];
@@ -59,6 +61,7 @@ export function MoveGroupMenu({
   // menu root so arrows work from the search box too — except Home
   // and End there, which keep their caret meaning inside the input.
   function handleListKeyDown(event: KeyboardEvent<HTMLDivElement>) {
+    if (isImeComposing(event)) return;
     if (!["ArrowDown", "ArrowUp", "Home", "End"].includes(event.key)) return;
     if (
       (event.target as HTMLElement).tagName === "INPUT" &&

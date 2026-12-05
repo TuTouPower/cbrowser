@@ -8,6 +8,10 @@ import {
 } from "react";
 import * as PopoverPrimitive from "@radix-ui/react-popover";
 import { useI18n } from "../../i18n";
+import {
+  isImeComposing,
+  preventDismissWhileImeComposing,
+} from "../../shared/ui/Input";
 import { cn } from "../../shared/ui/cn";
 import { filterTimezones } from "./profile_locale";
 
@@ -111,7 +115,23 @@ export function TimezoneCombobox({
     setQuery(closedDisplay);
   };
 
+  const isComposingRef = useRef(false);
+  const [composing, setComposing] = useState(false);
+
   const handleKeyDown = (event: KeyboardEvent<HTMLInputElement>) => {
+    if (isComposingRef.current || isImeComposing(event)) {
+      if (
+        event.key === "Enter" ||
+        event.key === "Escape" ||
+        event.key === "ArrowDown" ||
+        event.key === "ArrowUp" ||
+        event.key === "Home" ||
+        event.key === "End"
+      ) {
+        event.stopPropagation();
+      }
+      return;
+    }
     if (event.key === "ArrowDown") {
       event.preventDefault();
       if (!open) {
@@ -161,6 +181,7 @@ export function TimezoneCombobox({
             }
             aria-autocomplete="list"
             autoComplete="off"
+            data-ime-composing={composing ? "true" : undefined}
             className="h-(--component-input-height) w-full rounded-md border border-outline bg-surface px-md font-ui text-body-md text-on-surface placeholder:text-on-surface-subtle focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-focus disabled:opacity-50"
             value={open ? query : closedDisplay}
             placeholder={t("formTimezoneAuto")}
@@ -171,6 +192,14 @@ export function TimezoneCombobox({
             onChange={(event) => {
               setQuery(event.target.value);
               setOpen(true);
+            }}
+            onCompositionStart={() => {
+              isComposingRef.current = true;
+              setComposing(true);
+            }}
+            onCompositionEnd={() => {
+              isComposingRef.current = false;
+              setComposing(false);
             }}
             onKeyDown={handleKeyDown}
             onBlur={(event) => {
@@ -200,10 +229,16 @@ export function TimezoneCombobox({
           // them), so outside pointerdowns inside the wrapper are
           // prevented here. Closing never moves focus: it stays in
           // the input, where the user's keyboard flow continues.
+          onEscapeKeyDown={preventDismissWhileImeComposing}
           onPointerDownOutside={(event) => {
-            if (wrapperRef.current?.contains(event.target as Node)) {
+            const outsideTarget = (event.detail?.originalEvent?.target ??
+              event.target) as Node | null;
+            if (outsideTarget && wrapperRef.current?.contains(outsideTarget)) {
               event.preventDefault();
             }
+          }}
+          onOpenAutoFocus={(event) => {
+            event.preventDefault();
           }}
           onCloseAutoFocus={(event) => {
             event.preventDefault();

@@ -1,6 +1,7 @@
 import type { ReactNode } from "react";
 import * as DialogPrimitive from "@radix-ui/react-dialog";
 import { X } from "lucide-react";
+import { preventDismissWhileImeComposing } from "./Input";
 import { cn } from "./cn";
 
 export type DialogSize = "sm" | "md" | "lg" | "xl";
@@ -39,6 +40,7 @@ export function Dialog({
         <DialogPrimitive.Content
           aria-modal="true"
           aria-describedby={undefined}
+          onEscapeKeyDown={preventDismissWhileImeComposing}
           className={cn(
             "fixed left-1/2 top-1/2 z-50 flex max-h-dialog-height w-dialog-width -translate-x-1/2 -translate-y-1/2 flex-col overflow-hidden rounded-xl border border-outline bg-surface-raised p-lg text-on-surface shadow-xl focus:outline-none",
             DIALOG_SIZES[size],
