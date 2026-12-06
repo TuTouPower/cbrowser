@@ -30,7 +30,7 @@ from urllib.parse import parse_qs, urlparse
 
 import pytest
 import uvicorn
-from playwright.async_api import Browser, BrowserContext, Page, async_playwright
+from playwright.async_api import Browser, BrowserContext, Page, async_playwright, expect
 
 from cbrowser.next_core import (
     DirtyRect,
@@ -302,7 +302,11 @@ async def test_p192_real_chromium_login_canvas_input_audio_and_downloads_e2e() -
             await page.keyboard.press("KeyA")
 
             inp_deadline = time.monotonic() + 5.0
-            while len(sim_backend.received_inputs) < 4 and time.monotonic() < inp_deadline:
+            expected_kinds = {"pointer_down", "pointer_up", "key_down", "key_up"}
+            while (
+                not expected_kinds.issubset({ev.kind.value for ev in sim_backend.received_inputs})
+                and time.monotonic() < inp_deadline
+            ):
                 await asyncio.sleep(0.05)
 
             kinds = [ev.kind.value for ev in sim_backend.received_inputs]
@@ -312,13 +316,18 @@ async def test_p192_real_chromium_login_canvas_input_audio_and_downloads_e2e() -
             p_down = next(ev for ev in sim_backend.received_inputs if ev.kind.value == "pointer_down")
             assert abs(p_down.x - 640) <= 5 and abs(p_down.y - 360) <= 5, (p_down.x, p_down.y)
 
-            # Toggle per-tab audio mute button & diagnostics overlay
+            # Toggle per-tab audio mute button & diagnostics overlay (t134 / p207:
+            # immediate get_attribute verifies synchronous commit-phase update;
+            # Playwright expect verifies accessible state contract).
             audio_btn = page.locator('[data-testid="sess-audio-toggle"]')
             assert await audio_btn.get_attribute("aria-pressed") == "false"
+            await expect(audio_btn).to_have_attribute("aria-pressed", "false")
             await audio_btn.click()
             assert await audio_btn.get_attribute("aria-pressed") == "true"
+            await expect(audio_btn).to_have_attribute("aria-pressed", "true")
             await audio_btn.click()
             assert await audio_btn.get_attribute("aria-pressed") == "false"
+            await expect(audio_btn).to_have_attribute("aria-pressed", "false")
 
             await page.click('[data-testid="sess-diag-toggle"]')
             await page.wait_for_selector('[data-testid="sess-diag-overlay"]', timeout=5000)

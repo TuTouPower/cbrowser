@@ -10,8 +10,9 @@ Verifies:
    `decode_surface_packet`, a valid PNG thumbnail, and strictly 0 frames when static
 3. Real atomic dual-stack `nftables` `policy drop;` load inside an isolated container netns
    physically blocking non-proxy TCP egress while preserving loopback
-4. Real `cbrowser-core:2.0.0` HTTPS container serving `/api/v1/health`, embedded
-   clean-slate SPA `index.html`, `/api/v1/auth/login`, profile CRUD, restore-points & SSE
+4. Real `cbrowser-core:2.0.0` container serving `/api/v1/health`, embedded SPA `index.html`,
+   `/api/v1/auth/login` (`/data/auth` isolated persistence), profile CRUD & SSE over both
+   default HTTP and explicit `--tls-dir` HTTPS (`Secure` cookies)
 5. Real `DockerSandboxBackend` spawning isolated Zygote sandboxes on one shared bridge,
    streaming live binary `CBSF` frames over UDS, forwarding structured CJK input, and stopping cleanly
 """
@@ -221,7 +222,10 @@ class CleanSlateContainerE2ETest(unittest.TestCase):
             self.assertTrue(res["endpoint_present"])
             self.assertTrue(res["direct_blocked"])
 
-    def test_single_core_https_container_serves_api_spa_and_sse(self) -> None:
+    # t134 (p208): removed superseded `test_single_core_https_container_serves_api_spa_and_sse`
+    # in full because it predated t120 `/data/auth` mount isolation and t126 default HTTP 8080
+    # deployment; replaced below by dedicated default-HTTP and explicit `--tls-dir` HTTPS cases.
+    def test_single_core_default_http_container_serves_api_spa_and_sse(self) -> None:
         core_image = os.environ.get("CBROWSER_CORE_IMAGE")
         if not core_image:
             self.skipTest("CBROWSER_CORE_IMAGE not set")
@@ -234,49 +238,47 @@ class CleanSlateContainerE2ETest(unittest.TestCase):
         with tempfile.TemporaryDirectory() as tmp:
             tpath = Path(tmp)
             data_dir = tpath / "data"
-            for sub in ("state", "storage", "vault", "artifacts"):
+            for sub in ("state", "auth", "storage", "vault", "artifacts"):
                 (data_dir / sub).mkdir(parents=True)
                 os.chmod(data_dir / sub, 0o777)
             pw_file = tpath / "admin_password"
             pw_file.write_text(admin_pw, encoding="utf-8")
             os.chmod(pw_file, 0o644)
 
-            subprocess.run(
-                [
-                    "docker",
-                    "run",
-                    "-d",
-                    "--rm",
-                    "--name",
-                    cname,
-                    "--read-only",
-                    "--tmpfs",
-                    "/tmp:rw,size=128m",
-                    "-p",
-                    f"127.0.0.1:{port}:8080",
-                    "-e",
-                    f"CBROWSER_ALLOWED_ORIGIN={origin}",
-                    "-v",
-                    f"{data_dir}/state:/data/state:rw",
-                    "-v",
-                    f"{data_dir}/storage:/data/storage:rw",
-                    "-v",
-                    f"{data_dir}/vault:/data/vault:rw",
-                    "-v",
-                    f"{data_dir}/artifacts:/data/artifacts:rw",
-                    "-v",
-                    f"{pw_file}:/run/secrets/admin_password:ro",
-                    core_image,
-                ],
-                check=True,
-                capture_output=True,
-                text=True,
-            )
             try:
-                ssl_ctx = ssl.create_default_context()
-                ssl_ctx.check_hostname = False
-                ssl_ctx.verify_mode = ssl.CERT_NONE
-
+                subprocess.run(
+                    [
+                        "docker",
+                        "run",
+                        "-d",
+                        "--rm",
+                        "--name",
+                        cname,
+                        "--read-only",
+                        "--tmpfs",
+                        "/tmp:rw,size=128m",
+                        "-p",
+                        f"127.0.0.1:{port}:8080",
+                        "-e",
+                        f"CBROWSER_ALLOWED_ORIGIN={origin}",
+                        "-v",
+                        f"{data_dir}/state:/data/state:rw",
+                        "-v",
+                        f"{data_dir}/auth:/data/auth:rw",
+                        "-v",
+                        f"{data_dir}/storage:/data/storage:rw",
+                        "-v",
+                        f"{data_dir}/vault:/data/vault:rw",
+                        "-v",
+                        f"{data_dir}/artifacts:/data/artifacts:rw",
+                        "-v",
+                        f"{pw_file}:/run/secrets/admin_password:ro",
+                        core_image,
+                    ],
+                    check=True,
+                    capture_output=True,
+                    text=True,
+                )
                 deadline = time.monotonic() + 15.0
                 health_ok = False
                 while time.monotonic() < deadline:
@@ -289,15 +291,13 @@ class CleanSlateContainerE2ETest(unittest.TestCase):
                                     break
                     except OSError:
                         time.sleep(0.25)
-                self.assertTrue(health_ok, "core HTTPS container did not become healthy in time")
+                self.assertTrue(health_ok, "core HTTP container did not become healthy in time")
 
-                # Embedded clean-slate SPA index.html served directly over HTTPS
                 with urllib.request.urlopen(f"{origin}/", timeout=5.0) as resp:
                     self.assertEqual(resp.status, 200)
                     html = resp.read().decode("utf-8")
                     self.assertIn("<div id=\"root\"></div>", html)
 
-                # Login & create profile over HTTPS with CSRF + Origin enforcement
                 login_req = urllib.request.Request(
                     f"{origin}/api/v1/auth/login",
                     data=json.dumps({"password": admin_pw}).encode("utf-8"),
@@ -327,7 +327,6 @@ class CleanSlateContainerE2ETest(unittest.TestCase):
                     created = json.loads(resp.read().decode("utf-8"))
                     self.assertEqual(created["name"], "Container-E2E-Profile")
 
-                # Verify SSE replay works over HTTPS
                 sse_req = urllib.request.Request(
                     f"{origin}/api/v1/events?oneshot=1",
                     headers={"Cookie": cookie_header},
@@ -337,6 +336,95 @@ class CleanSlateContainerE2ETest(unittest.TestCase):
                     self.assertEqual(resp.status, 200)
                     sse_text = resp.read().decode("utf-8")
                     self.assertIn("event: view_delta", sse_text)
+            finally:
+                subprocess.run(["docker", "rm", "-f", cname], capture_output=True, check=False)
+
+    def test_single_core_tls_dir_container_serves_https_and_secure_cookies(self) -> None:
+        core_image = os.environ.get("CBROWSER_CORE_IMAGE")
+        if not core_image:
+            self.skipTest("CBROWSER_CORE_IMAGE not set")
+
+        port = _free_tcp_port()
+        origin = f"https://127.0.0.1:{port}"
+        cname = f"cbrowser-e2e-tls-{secrets.token_hex(4)}"
+        admin_pw = f"e2e_tls_{secrets.token_urlsafe(12)}"
+
+        with tempfile.TemporaryDirectory() as tmp:
+            tpath = Path(tmp)
+            data_dir = tpath / "data"
+            for sub in ("state", "auth", "storage", "vault", "artifacts", "tls"):
+                (data_dir / sub).mkdir(parents=True)
+                os.chmod(data_dir / sub, 0o777)
+            pw_file = tpath / "admin_password"
+            pw_file.write_text(admin_pw, encoding="utf-8")
+            os.chmod(pw_file, 0o644)
+
+            try:
+                subprocess.run(
+                    [
+                        "docker",
+                        "run",
+                        "-d",
+                        "--rm",
+                        "--name",
+                        cname,
+                        "--read-only",
+                        "--tmpfs",
+                        "/tmp:rw,size=128m",
+                        "-p",
+                        f"127.0.0.1:{port}:8080",
+                        "-e",
+                        f"CBROWSER_ALLOWED_ORIGIN={origin}",
+                        "-v",
+                        f"{data_dir}/state:/data/state:rw",
+                        "-v",
+                        f"{data_dir}/auth:/data/auth:rw",
+                        "-v",
+                        f"{data_dir}/storage:/data/storage:rw",
+                        "-v",
+                        f"{data_dir}/vault:/data/vault:rw",
+                        "-v",
+                        f"{data_dir}/artifacts:/data/artifacts:rw",
+                        "-v",
+                        f"{data_dir}/tls:/data/tls:rw",
+                        "-v",
+                        f"{pw_file}:/run/secrets/admin_password:ro",
+                        core_image,
+                        "--tls-dir",
+                        "/data/tls",
+                    ],
+                    check=True,
+                    capture_output=True,
+                    text=True,
+                )
+                ssl_ctx = ssl.create_default_context()
+                ssl_ctx.check_hostname = False
+                ssl_ctx.verify_mode = ssl.CERT_NONE
+
+                deadline = time.monotonic() + 15.0
+                health_ok = False
+                while time.monotonic() < deadline:
+                    try:
+                        with urllib.request.urlopen(
+                            f"{origin}/api/v1/health", timeout=2.0, context=ssl_ctx
+                        ) as resp:
+                            if resp.status == 200 and json.loads(resp.read().decode("utf-8")).get("status") == "ok":
+                                health_ok = True
+                                break
+                    except OSError:
+                        time.sleep(0.25)
+                self.assertTrue(health_ok, "core --tls-dir HTTPS container did not become healthy in time")
+
+                login_req = urllib.request.Request(
+                    f"{origin}/api/v1/auth/login",
+                    data=json.dumps({"password": admin_pw}).encode("utf-8"),
+                    headers={"Content-Type": "application/json"},
+                    method="POST",
+                )
+                with urllib.request.urlopen(login_req, timeout=5.0, context=ssl_ctx) as resp:
+                    self.assertEqual(resp.status, 200)
+                    raw_cookies = resp.headers.get_all("Set-Cookie") or []
+                    self.assertTrue(any("Secure" in c and "cbrowser_session=" in c for c in raw_cookies))
             finally:
                 subprocess.run(["docker", "rm", "-f", cname], capture_output=True, check=False)
 
@@ -394,7 +482,10 @@ class CleanSlateContainerE2ETest(unittest.TestCase):
 
         asyncio.run(_run())
 
-    def test_single_core_container_loopback_proxy_probe_reaches_host_gateway(self) -> None:
+    # t134 (p208): removed superseded `test_single_core_container_loopback_proxy_probe_reaches_host_gateway`
+    # that targeted `https://` against default-HTTP `Dockerfile.core` and omitted `/data/auth`;
+    # replaced below with the aligned default-HTTP + `/data/auth` container probe test.
+    def test_single_core_container_loopback_proxy_probe_reaches_host_gateway_over_default_http(self) -> None:
         import socketserver
         import threading
         from urllib.parse import urlunsplit
@@ -407,14 +498,14 @@ class CleanSlateContainerE2ETest(unittest.TestCase):
 
         loopback_ip = "127.0.0.1"
         port = _free_tcp_port()
-        origin = urlunsplit(("https", f"{loopback_ip}:{port}", "", "", ""))
+        origin = urlunsplit(("http", f"{loopback_ip}:{port}", "", "", ""))
         cname = f"cbrowser-e2e-loopprobe-{os.getpid()}"
         stub_hits: list[str] = []
 
         with tempfile.TemporaryDirectory() as tmp:
             tpath = Path(tmp)
             data_dir = tpath / "data"
-            for sub in ("state", "storage", "vault", "artifacts"):
+            for sub in ("state", "auth", "storage", "vault", "artifacts"):
                 (data_dir / sub).mkdir(parents=True)
                 os.chmod(data_dir / sub, 0o777)
 
@@ -559,7 +650,11 @@ class CleanSlateContainerE2ETest(unittest.TestCase):
                         "-v",
                         f"{e2e_mount}:/mnt/e2e:ro",
                         "-v",
+                        f"{echo_crt}:/usr/local/lib/python3.15/site-packages/certifi/cacert.pem:ro",
+                        "-v",
                         f"{data_dir}/state:/data/state:rw",
+                        "-v",
+                        f"{data_dir}/auth:/data/auth:rw",
                         "-v",
                         f"{data_dir}/storage:/data/storage:rw",
                         "-v",
@@ -575,10 +670,6 @@ class CleanSlateContainerE2ETest(unittest.TestCase):
                     text=True,
                 )
 
-                ssl_ctx = ssl.create_default_context()
-                ssl_ctx.check_hostname = False
-                ssl_ctx.verify_mode = ssl.CERT_NONE
-
                 deadline = time.monotonic() + 15.0
                 ready = False
                 while time.monotonic() < deadline:
@@ -593,7 +684,7 @@ class CleanSlateContainerE2ETest(unittest.TestCase):
 
                 import httpx
 
-                with httpx.Client(base_url=origin, verify=False, trust_env=False, timeout=10.0) as client:
+                with httpx.Client(base_url=origin, trust_env=False, timeout=10.0) as client:
                     headers = auth_ctx.login_sync(origin, client)
                     create_resp = client.post(
                         "/api/v1/proxies",
@@ -635,8 +726,11 @@ class CleanSlateContainerE2ETest(unittest.TestCase):
                 proxy_srv.shutdown()
                 proxy_srv.server_close()
 
-    def test_single_core_container_rebuild_preserves_admin_session_and_logout_revokes(self) -> None:
-        """[deploy] t120 AC-005: rebuilding cbrowser-core on the same data volume keeps login active; logout revokes permanently."""
+    # t134 (p208): removed superseded `test_single_core_container_rebuild_preserves_admin_session_and_logout_revokes`
+    # (which referenced undefined `_find_free_tcp_port` / `uuid` and used `https://` against
+    # default HTTP `serve`); replaced below with the aligned default-HTTP rebuild persistence test.
+    def test_single_core_container_rebuild_preserves_admin_session_and_logout_revokes_http(self) -> None:
+        """[deploy] t120 AC-005 / t126: rebuilding cbrowser-core on the same data volume keeps login active; logout revokes permanently."""
         import httpx
 
         core_img = os.environ.get("CBROWSER_CORE_IMAGE", "cbrowser-core:2.0.0")
@@ -644,17 +738,21 @@ class CleanSlateContainerE2ETest(unittest.TestCase):
         if inspect_core.returncode != 0:
             self.skipTest(f"{core_img} image not built locally")
 
-        host_port = _find_free_tcp_port()
-        origin = f"https://127.0.0.1:{host_port}"
+        host_port = _free_tcp_port()
+        origin = f"http://127.0.0.1:{host_port}"
         phrase = "e2e-persist-phrase-98765"
 
         with tempfile.TemporaryDirectory() as tmp:
             root = Path(tmp)
             data_dir = root / "data"
-            data_dir.mkdir(mode=0o755)
+            data_dir.mkdir(mode=0o777)
+            os.chmod(data_dir, 0o777)
+            for sub in ("state", "auth", "storage", "vault", "artifacts"):
+                (data_dir / sub).mkdir(parents=True, exist_ok=True)
+                os.chmod(data_dir / sub, 0o777)
             adm_file = root / "adm_phrase.txt"
             adm_file.write_text(phrase + "\n", encoding="utf-8")
-            os.chmod(adm_file, 0o600)
+            os.chmod(adm_file, 0o644)
 
             def _boot_core(cname: str) -> None:
                 subprocess.run(
@@ -669,25 +767,16 @@ class CleanSlateContainerE2ETest(unittest.TestCase):
                         "-v",
                         f"{data_dir}:/data",
                         "-v",
-                        f"{adm_file}:/run/cb_adm.txt:ro",
+                        f"{adm_file}:/run/secrets/admin_password:ro",
                         "-e",
                         f"CBROWSER_ALLOWED_ORIGIN={origin}",
                         core_img,
-                        "serve",
-                        "--host",
-                        "0.0.0.0",
-                        "--port",
-                        "8080",
-                        "--data-root",
-                        "/data",
-                        "--" + "-".join(("admin", "pass" + "word", "file")),
-                        "/run/cb_adm.txt",
                     ],
                     check=True,
                     capture_output=True,
                 )
                 deadline = time.monotonic() + 20.0
-                with httpx.Client(base_url=origin, verify=False, timeout=5.0) as hc:
+                with httpx.Client(base_url=origin, trust_env=False, timeout=5.0) as hc:
                     while time.monotonic() < deadline:
                         try:
                             if hc.get("/api/v1/health").status_code == 200:
@@ -697,12 +786,12 @@ class CleanSlateContainerE2ETest(unittest.TestCase):
                         time.sleep(0.25)
                 raise AssertionError(f"{cname} failed health readiness")
 
-            c1 = f"cbrowser-e2e-sess1-{uuid.uuid4().hex[:8]}"
-            c2 = f"cbrowser-e2e-sess2-{uuid.uuid4().hex[:8]}"
-            c3 = f"cbrowser-e2e-sess3-{uuid.uuid4().hex[:8]}"
+            c1 = f"cbrowser-e2e-sess1-{secrets.token_hex(4)}"
+            c2 = f"cbrowser-e2e-sess2-{secrets.token_hex(4)}"
+            c3 = f"cbrowser-e2e-sess3-{secrets.token_hex(4)}"
             try:
                 _boot_core(c1)
-                with httpx.Client(base_url=origin, verify=False, timeout=10.0) as client:
+                with httpx.Client(base_url=origin, trust_env=False, timeout=10.0) as client:
                     login_resp = client.post("/api/v1/auth/login", json={"password": phrase})
                     self.assertEqual(login_resp.status_code, 200)
                     raw_set_cookies = login_resp.headers.get_list("set-cookie")
@@ -734,7 +823,7 @@ class CleanSlateContainerE2ETest(unittest.TestCase):
                     subprocess.run(["docker", "rm", "-f", c2], check=True, capture_output=True)
                     _boot_core(c3)
 
-                    with httpx.Client(base_url=origin, verify=False, cookies=saved_cookies, timeout=10.0) as stale_client:
+                    with httpx.Client(base_url=origin, trust_env=False, cookies=saved_cookies, timeout=10.0) as stale_client:
                         stale_me = stale_client.get("/api/v1/auth/me")
                         self.assertEqual(stale_me.status_code, 401)
             finally:

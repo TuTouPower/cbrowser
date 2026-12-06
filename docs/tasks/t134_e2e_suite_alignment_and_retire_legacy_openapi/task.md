@@ -34,9 +34,9 @@
 
 <!-- /规范 -->
 
-- [ ] AC-001：在工作台会话页点击顶栏音频静音切换按钮时，`aria-pressed` 状态在同一渲染提交周期内同步切换为 `"true"` / `"false"` 无跨帧旧值残留，`tests/e2e/test_p192_real_browser_ui_e2e.py` 真实 Chromium 端到端全链路稳定通过。
-- [ ] AC-002：在开启 `CBROWSER_RUN_E2E=1` 与真实 `cbrowser-core` / `cbrowser-zygote` 镜像下，`tests/e2e/test_clean_slate_container_e2e.py` 全部容器端到端用例（含只读容器默认 HTTP 服务与 `/data/auth` 登录写盘、显式 `--tls-dir` HTTPS 服务、容器内回环代理改写探测、跨容器重建管理员会话保持与登出吊销、Zygote 字体隔离/X11 `CBSF` 抓帧、`nftables` 双栈阻断及 `DockerSandboxBackend` 实时流）全部通过且零残留容器或测试网桥。
-- [ ] AC-003：已退役的内部 OpenAPI 契约与旧版导出脚本已从仓库移除并由自动化单测守护不回流，公开 OpenAPI 生成类型一致性检查（`check:api`）、全量单元/集成/前端测试、设计系统门禁与全部 `tests/e2e/` 套件均零失败通过。
+- [x] AC-001：在工作台会话页点击顶栏音频静音切换按钮时，`aria-pressed` 状态在同一渲染提交周期内同步切换为 `"true"` / `"false"` 无跨帧旧值残留，`tests/e2e/test_p192_real_browser_ui_e2e.py` 真实 Chromium 端到端全链路稳定通过。
+- [x] AC-002：在开启 `CBROWSER_RUN_E2E=1` 与真实 `cbrowser-core` / `cbrowser-zygote` 镜像下，`tests/e2e/test_clean_slate_container_e2e.py` 全部容器端到端用例（含只读容器默认 HTTP 服务与 `/data/auth` 登录写盘、显式 `--tls-dir` HTTPS 服务、容器内回环代理改写探测、跨容器重建管理员会话保持与登出吊销、Zygote 字体隔离/X11 `CBSF` 抓帧、`nftables` 双栈阻断及 `DockerSandboxBackend` 实时流）全部通过且零残留容器或测试网桥。
+- [x] AC-003：已退役的内部 OpenAPI 契约与旧版导出脚本已从仓库移除并由自动化单测守护不回流，公开 OpenAPI 生成类型一致性检查（`check:api`）、全量单元/集成/前端测试、设计系统门禁与全部 `tests/e2e/` 套件均零失败通过。
 
 ### 可测试性声明
 
