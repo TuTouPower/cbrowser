@@ -17,6 +17,7 @@ EXPECTED_NATIVE_CASES = {
     "test_package_build_eliminates_selkies_vendor_and_runs_dist_verification",
     "test_frontend_gate_checks_pinned_node_version",
     "test_retired_selkies_assets_scripts_and_dependencies_are_absent",
+    "test_retired_internal_openapi_and_legacy_export_script_are_absent",
     "test_valid_native_dist_passes",
     "test_missing_index_html_fails",
     "test_missing_module_script_in_index_fails",
@@ -32,10 +33,10 @@ def test_build_wiring_lives_in_unit_suite() -> None:
     assert not E2E_FILE.exists()
 
 
-# Retired in t131 (following t125 Selkies removal): removed `test_original_cases_preserved`
-# and `test_negative_cases_still_asserted` which asserted retired Selkies `adapter.js` /
-# manifest test names, replaced by `test_t131_native_build_wiring_cases_and_negatives_preserved`.
-def test_t131_native_build_wiring_cases_and_negatives_preserved() -> None:
+# Retired in t134 (following p209 removal of cbrowser_internal.json / export_openapi.py):
+# removed `test_t131_native_build_wiring_cases_and_negatives_preserved` which asserted the
+# 10-case pre-t134 set, replaced by `test_t134_native_build_wiring_cases_and_negatives_preserved`.
+def test_t134_native_build_wiring_cases_and_negatives_preserved() -> None:
     source = UNIT_FILE.read_text(encoding="utf-8")
     found = set(re.findall(r"^def (test_\w+)\(", source, re.MULTILINE))
     assert found == EXPECTED_NATIVE_CASES

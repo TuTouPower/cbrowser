@@ -95,6 +95,13 @@ def test_retired_selkies_assets_scripts_and_dependencies_are_absent() -> None:
     assert "selkies" not in locked_names
 
 
+def test_retired_internal_openapi_and_legacy_export_script_are_absent() -> None:
+    """t134 / p209: single-core retains only schemas/openapi/cbrowser_v1.json."""
+    assert (REPO_ROOT / "schemas" / "openapi" / "cbrowser_v1.json").is_file()
+    assert not (REPO_ROOT / "schemas" / "openapi" / "cbrowser_internal.json").exists()
+    assert not (REPO_ROOT / "scripts" / "export_openapi.py").exists()
+
+
 def test_valid_native_dist_passes(tmp_path: Path) -> None:
     dist = _write_native_dist(tmp_path)
     verify_frontend_dist(dist)

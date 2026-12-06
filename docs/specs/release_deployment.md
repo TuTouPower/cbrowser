@@ -1,7 +1,7 @@
 ---
 slug: release_deployment
 status: active
-tasks: [t131, t126, t119, t118, baseline, t075, t080, t097, t100, t102, t103, t104]
+tasks: [t134, t131, t126, t119, t118, baseline, t075, t080, t097, t100, t102, t103, t104]
 ---
 # 需求规范：容器栈编排、默认 HTTP 发布与恢复点契约 (release_deployment)
 

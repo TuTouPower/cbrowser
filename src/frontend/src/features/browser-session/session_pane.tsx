@@ -1,4 +1,12 @@
-import { useCallback, useEffect, useRef, useState, type DragEvent, type JSX } from "react";
+import {
+  useCallback,
+  useEffect,
+  useLayoutEffect,
+  useRef,
+  useState,
+  type DragEvent,
+  type JSX,
+} from "react";
 import { useNavigate } from "react-router";
 import {
   Ellipsis,
@@ -213,7 +221,9 @@ export function SessionPane({
   const snapshotCbRef = useRef(onSnapshotChange);
   snapshotCbRef.current = onSnapshotChange;
 
-  useEffect(() => {
+  // t134 (p207): commit-phase sync ensures parent SessionHeader reflects
+  // audioMuted / pending state in the same frame before browser paint.
+  useLayoutEffect(() => {
     snapshotCbRef.current({
       id,
       ready,
