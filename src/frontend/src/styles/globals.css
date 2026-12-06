@@ -3,6 +3,19 @@
 @import "@fontsource-variable/jetbrains-mono/wght.css";
 @import "./design_tokens.css";
 
+/*!
+ * Twemoji Country Flags (country-flag-emoji-polyfill 0.1.10, MIT License;
+ * flag graphics from Twemoji by Twitter/Contributors, licensed under CC-BY-4.0:
+ * https://creativecommons.org/licenses/by/4.0/)
+ */
+@font-face {
+  font-family: "Twemoji Country Flags";
+  unicode-range: U+1F1E6-1F1FF, U+1F3F4, U+E0062-E0063, U+E0065, U+E0067,
+    U+E006C, U+E006E, U+E0073-E0074, U+E0077, U+E007F;
+  src: url("country-flag-emoji-polyfill/dist/TwemojiCountryFlags.woff2") format("woff2");
+  font-display: swap;
+}
+
 @layer base {
   * {
     box-sizing: border-box;

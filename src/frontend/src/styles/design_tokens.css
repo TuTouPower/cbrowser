@@ -36,8 +36,8 @@
   --color-surface-subtle: #f1f4f9;
   --color-warning: #8d5f15;
   --color-warning-soft: #fdf1dc;
-  --font-ui: "Inter Variable", system-ui, "PingFang SC", "Microsoft YaHei", "Noto Sans CJK SC", sans-serif;
-  --font-mono: "JetBrains Mono Variable", ui-monospace, "SF Mono", Menlo, Consolas, "PingFang SC", "Microsoft YaHei", "Noto Sans CJK SC", monospace;
+  --font-ui: "Inter Variable", "Twemoji Country Flags", system-ui, "PingFang SC", "Microsoft YaHei", "Noto Sans CJK SC", sans-serif;
+  --font-mono: "JetBrains Mono Variable", "Twemoji Country Flags", ui-monospace, "SF Mono", Menlo, Consolas, "PingFang SC", "Microsoft YaHei", "Noto Sans CJK SC", monospace;
   --text-headline-lg: 21px;
   --text-headline-lg--line-height: 1.3;
   --text-headline-lg--font-weight: 600;
