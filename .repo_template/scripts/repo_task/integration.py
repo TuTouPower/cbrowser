@@ -46,6 +46,7 @@ from .handoff import validate_handoff
 from .ledger import _ledger_append_safely, ledger_read
 from .monitoring import (
     git_tree_entries,
+    is_task_core_asset_name,
     validate_task_core_asset_changes,
     verify_integrate_ready,
 )
@@ -56,7 +57,7 @@ from .store import (
     discover_effective_tasks,
     git_text_at_ref,
     load_task_at_ref,
-    load_task_backlog_baseline,
+    load_task_todo_baseline,
     require_status,
 )
 from .worktrees import (
@@ -184,11 +185,11 @@ def _load_validated_start_task(
     tid: str, base_sha: str, effective: dict[str, dict], *, auto_selected: bool = False,
     repo: ctx.RepoContext,
 ) -> tuple[dict, dict, str, str]:
-    """加载并校验待启动 backlog task 的权威定义 (task, fm, body, source_ref)。
+    """加载并校验待启动 todo task 的权威定义 (task, fm, body, source_ref)。
 
-    分离代码基座 (base_sha) 与 backlog 定义权威 (default_branch)：
-    1. base_sha 中若已存在 tid，其状态必须仍为 backlog（拒绝重入已执行 task）；
-    2. 通过 load_task_backlog_baseline 解析初始 backlog 定义（主干领先于分叉点时以主干为准）；
+    分离代码基座 (base_sha) 与 todo 定义权威 (default_branch)：
+    1. base_sha 中若已存在 tid，其状态必须仍为 todo（拒绝重入已执行 task）；
+    2. 通过 load_task_todo_baseline 解析初始 todo 定义（主干领先于分叉点时以主干为准）；
     3. 校验 task.md 与 progress.md 文档结构，并拦截主仓工作区未提交的图变更。
     """
     try:
@@ -196,17 +197,17 @@ def _load_validated_start_task(
     except ctx.TaskNotFoundError:
         base_fm = None
     if base_fm is not None:
-        require_status(base_fm, "backlog")
+        require_status(base_fm, "todo")
 
     try:
-        task, ref_fm, ref_task_body, source_ref = load_task_backlog_baseline(
+        task, ref_fm, ref_task_body, source_ref = load_task_todo_baseline(
             tid, repo=repo
         )
     except ctx.TaskNotFoundError:
         if tid in effective:
             sys.exit(f"start=FAIL：{tid} 在主干尚未提交；请先提交创建与调度变更后再 start")
         raise
-    require_status(ref_fm, "backlog")
+    require_status(ref_fm, "todo")
     dirty_in_task = [
         p for p in porcelain_entries(include_rename_sources=True, repo=repo)
         if p == task["dir"] or p.startswith(task["dir"] + "/")
@@ -241,7 +242,7 @@ def _load_validated_start_task(
 def _materialize_task_dir_from_ref(
     ref: str, task_rel: str, worktree: Path, *, repo: ctx.RepoContext,
 ) -> None:
-    """将主干 backlog 权威 ref 中的 task 目录完整物化到新创建的 worktree（A09）。"""
+    """将主干 todo 权威 ref 中的 task 目录完整物化到新创建的 worktree（A09）。"""
     entries = _validate_task_dir_tree_modes(ref, task_rel, repo=repo)
     oids = [oid for _, _, oid in entries]
     contents = batch_cat_file(oids, repo=repo)
@@ -369,8 +370,8 @@ def cmd_start(args):
         _materialize_task_dir_from_ref(source_ref, task["dir"], worktree, repo=repo)
         task_path = worktree / task["dir"] / ctx.PROGRESS_FILE
         fm, body = parse_front_matter(task_path)
-        if fm.get("status") != "backlog":
-            raise ctx.TaskDataError(f"{task['dir']}/{ctx.PROGRESS_FILE} status={fm.get('status')!r}，需要 backlog")
+        if fm.get("status") != "todo":
+            raise ctx.TaskDataError(f"{task['dir']}/{ctx.PROGRESS_FILE} status={fm.get('status')!r}，需要 todo")
         fm["status"] = "active"
         fm["branch"] = branch
         fm["worktree"] = worktree_rel
@@ -793,10 +794,10 @@ def _normalize_spec_checkboxes(text: str) -> str:
     return re.sub(r"^(\s*-\s*)\[[xX]\]", r"\1[ ]", text, flags=re.MULTILINE)
 
 
-def _is_pure_backlog_to_done_member_conflict(
+def _is_pure_todo_to_done_member_conflict(
     branch: str, names: list[str], path: str, *, repo: ctx.RepoContext,
 ) -> bool:
-    """三方比较判断 merge 冲突是否仅源于「主干保留 backlog 初态，分支合法演进为 done 终态」（A06）。
+    """三方比较判断 merge 冲突是否仅源于「主干保留 todo 初态，分支合法演进为 done 终态」（A06）。
 
     保护规则：
     1. 存在任何未知 front matter 字段时拒绝自动消解；
@@ -830,7 +831,7 @@ def _is_pure_backlog_to_done_member_conflict(
         )
     except ctx.TaskDataError:
         return False
-    if head_fm.get("status") != "backlog" or branch_fm.get("status") not in ctx.TERMINAL_STATUSES:
+    if head_fm.get("status") != "todo" or branch_fm.get("status") not in ctx.TERMINAL_STATUSES:
         return False
     if (set(head_fm.keys()) | set(branch_fm.keys())) - set(ctx.FRONT_MATTER_KEYS):
         return False
@@ -955,17 +956,17 @@ def _main_rewrite_command(path: str, ref: str, *, repo: ctx.RepoContext) -> str:
     return f"git rm -f -- {shlex.quote(path)}"
 
 
-def _resolve_backlog_member_conflicts(
+def _resolve_todo_member_conflicts(
     branch: str, names: list[str], conflicts: list[str], *, repo: ctx.RepoContext,
 ) -> tuple[list[str], list[str]]:
-    """收敛成员 task 目录内 backlog -> done 伪冲突，返回 (原生冲突, 主干独立改写待确认路径)。
+    """收敛成员 task 目录内 todo -> done 伪冲突，返回 (原生冲突, 主干独立改写待确认路径)。
 
     原生冲突：Git 仍标记 unmerged、需人工解决行级冲突的路径。
     主干独立改写：主干 HEAD 相对 merge-base 改写了成员目录但 Git 可干净合并（无 unmerged
     条目），A06 保护规则不允许自动取分支内容，须人工确认后显式取成员 tip（L219）。
     """
     for path in conflicts:
-        if not _is_pure_backlog_to_done_member_conflict(branch, names, path, repo=repo):
+        if not _is_pure_todo_to_done_member_conflict(branch, names, path, repo=repo):
             continue
         checkout = _git(["checkout", "--theirs", "--", path], repo=repo)
         if checkout.returncode == 0:
@@ -975,7 +976,7 @@ def _resolve_backlog_member_conflicts(
     for path in _main_touched_member_paths(branch, names, repo=repo):
         if path in native:
             continue
-        if _is_pure_backlog_to_done_member_conflict(branch, names, path, repo=repo):
+        if _is_pure_todo_to_done_member_conflict(branch, names, path, repo=repo):
             checkout = _git(["checkout", "--theirs", "--", path], repo=repo)
             if checkout.returncode == 0:
                 _git(["add", "--", path], repo=repo)
@@ -1000,7 +1001,7 @@ def _prepare_native_merge(
             sys.exit(f"merge 未完成：{result.stderr.strip()}；修复后 --continue，或 git merge --abort")
         sys.exit(f"merge 失败：{result.stderr.strip()}")
     try:
-        native, main_rewrites = _resolve_backlog_member_conflicts(
+        native, main_rewrites = _resolve_todo_member_conflicts(
             branch, names, initial_conflicts, repo=repo
         )
     except ctx.TaskDataError as error:
@@ -1054,25 +1055,7 @@ def _validate_core_assets(
     认领路径不得用第一层误报合法合并（改用 _validate_member_core_from_tips 只做第二层）。
     """
     validate_task_core_asset_changes(head_entries, after_entries, set(names))
-    for name in names:
-        tip_sha = tips.get(name)
-        if not tip_sha:
-            continue
-        member_tip_entries = git_tree_entries(tip_sha, repo=repo)
-        prefix = f"docs/tasks/{name}/"
-        core_paths = {
-            p for p in set(member_tip_entries) | set(after_entries)
-            if p.startswith(prefix) and (
-                p.split("/")[-1] in (ctx.PROGRESS_FILE, "task.md", "handoff.json")
-                or (p.split("/")[-1].startswith("review_") and p.split("/")[-1].endswith(".md"))
-            )
-        }
-        for p in sorted(core_paths):
-            if member_tip_entries.get(p) != after_entries.get(p):
-                raise ctx.TaskDataError(
-                    f"成员 {name} 核心资产与已验证实现 tip 不一致：{p}；"
-                    "成员核心资产只能在所属实现提交中变更，不得在 merge 期间修改或覆盖"
-                )
+    _validate_member_core_from_tips(after_entries, names, tips, repo=repo)
 
 
 def _validate_member_core_from_tips(
@@ -1081,11 +1064,11 @@ def _validate_member_core_from_tips(
     tips: dict[str, str],
     *, repo: ctx.RepoContext,
 ) -> None:
-    """认领路径专用：只做核心资产第二层（成员核心资产必须等于已验证 tip）。
+    """核心资产第二层（成员核心资产必须等于已验证 tip），预检与认领共用。
 
     链恢复时部分成员分支已清理，owner 集合不完整，第一层（非成员不变）会把
     已清理成员的合法核心资产误报为「夹带」。篡改拦截由自动合并一致性承担
-    （非冲突路径必须等于 merge-tree 重算结果），此处不再做第一层。
+    （非冲突路径必须等于 merge-tree 重算结果），认领路径单独调用本层。
     """
     for name in names:
         tip_sha = tips.get(name)
@@ -1095,10 +1078,7 @@ def _validate_member_core_from_tips(
         prefix = f"docs/tasks/{name}/"
         core_paths = {
             p for p in set(member_tip_entries) | set(after_entries)
-            if p.startswith(prefix) and (
-                p.split("/")[-1] in (ctx.PROGRESS_FILE, "task.md", "handoff.json")
-                or (p.split("/")[-1].startswith("review_") and p.split("/")[-1].endswith(".md"))
-            )
+            if p.startswith(prefix) and is_task_core_asset_name(p.split("/")[-1])
         }
         for p in sorted(core_paths):
             if member_tip_entries.get(p) != after_entries.get(p):

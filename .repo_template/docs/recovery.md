@@ -13,7 +13,7 @@
 `attempt reserve/claim/terminal/report`、`cleanup-worktree` 是恢复用低层接口，只在 recovery 判定后使用：
 
 - `--attempt/--execution-id` 可省略，主仓从 ledger 当前 attempt 解析；两者须同时提供或同时省略，显式提供只用于 recovery 指定 exact identity，且必须与解析结果一致。
-- `run-begin` 中途失败：`started_without_attempt` 只 `attempt reserve`；`executing` 且 owner_id 为空表示尚未 claim，按原 identity `attempt claim`，两者都不重复 start。
+- `run-begin` 中途失败：`started_without_attempt` 只 `attempt reserve`；`executing` 且 owner_id 为空表示尚未 claim，按原 identity `attempt claim`，两者都不重复 start。`attempt claim` 同样支持 `--session-id`、宿主环境变量或宿主 PID 映射自动重绑状态行。
 - `blocked` 之后恢复：phase 为 `retry_ready`，`attempt reserve` 新 identity 后再 `attempt claim` 继续，不用 `run-begin`。
 - `run-close` 中途失败：已写事件不回滚，重跑同一 `run-close` 即可（重入安全，不重复写 terminal/report）。
 
@@ -45,7 +45,7 @@
 
 ## 状态恢复与升级
 
-升级到单块门禁策略前，须人工收敛 `docs/blueprint/testing.md` 中各门禁章节的 bash/sh 块，步骤见[同步规程](sync.md)「testing.md 单块门禁迁移」。该文件由消费仓维护，同步不自动覆盖。若 start、preflight、finish 或 apply 报多块错误，先按迁移步骤修正文档；同步失败还须核对持久事务和实际 diff，必要时按同步恢复流程 rollback。`--skip-tests` 不绕过策略校验。
+升级到单块门禁策略前，须人工收敛 `docs/blueprint/testing.md` 中各门禁章节的 bash/sh 块，步骤见[同步规程](sync.md)「testing.md 单块门禁迁移」。该文件由消费仓维护，同步不自动覆盖。若 start、preflight、finish 或 apply 报多块错误，先按迁移步骤修正文档；同步失败还须核对持久事务和实际 diff，若 `transaction status` 显示未提交 `applied` 事务或半写入现场，先按同步恢复流程 rollback。`--skip-tests` 不绕过策略校验。
 
 各 task worktree 私有 Git 目录的 `repo-task-execution.json` 留存原 reserve identity，ledger 丢失时用于 fail-closed 诊断，不代替 ledger、不入库。
 

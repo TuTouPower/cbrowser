@@ -50,7 +50,7 @@ python3 "$product/.repo_template/scripts/repo_sync.py" --consumer "$consumer" --
 
 ## 其它内置迁移
 
-workflow 将 `spec.md` + `task.md` 或 `task.md` + `note.md` 转为 `task.md` + `progress.md`，保留实施记录与 review 处置，更新模板规范块、旧 `status: blocked` 与轮次上限字段。`note.md` 与 `progress.md` 并存时阻断，不猜测合并。预检按转换后的 progress 验证实体，避免依赖顺序误报。
+workflow 将 `spec.md` + `task.md` 或 `task.md` + `note.md` 转为 `task.md` + `progress.md`，保留实施记录与 review 处置，更新模板规范块、旧 `status: blocked` / `status: backlog` 与轮次上限字段。`note.md` 与 `progress.md` 并存时阻断，不猜测合并。预检按转换后的 progress 验证实体，避免依赖顺序误报。
 
 `agents-zones` 按历史模板基线拆分 AGENTS；`specs-layout` 把 archive specs 迁回 `docs/specs`、补 front matter 并删除 `docs/specs_index.md`，预检全部 slug、front matter 与目标冲突；`reviews` 合并 archive 后只保留最近 5 个，超额目录一律删除（含 `_meta/`、被引用或忽略附件），在 plan 与执行报告逐目录展示。
 
@@ -114,7 +114,7 @@ agent 报告来源完整 SHA、全部变更路径、迁移报告、校验结果�
 
 `repo_sync.py apply` 机械追加到消费仓 `.prettierignore`（消费独有规则保留，去重），`status` / `plan` 展示缺失项；豁免路径以根锚定 `/.repo_template/` 整目录为边界，清单见 `usage.md`「命名与格式」。apply 在提交前用 git 的真实 gitignore 引擎校验模板自有 JSON 全部被有效忽略（保留规则顺序、否定、目录与根锚定语义，不复刻语法）：必需规则缺失、被消费仓否定规则抵消、或根锚定失效导致嵌套同名目录被误豁免，均整体回滚（此时尚未提交，可回滚）。模板自有资产不受消费仓 prettier 重排，审批 diff 与提交内容一致。
 
-**边界与责任**：上述校验只覆盖 `.repo_template/` 内模板自有资产，且用消费仓实际 `.prettierignore` 原文核验嵌套同名目录仍受检查；0b112d0 写入的未锚定 `.repo_template/` 会在合并时回收。目录外的同步写入（`.mcp.json`、`.cursor/mcp.json`、`.vscode/mcp.json`、`.claude/settings.json`、Markdown）仍受消费仓自身 formatter 管理；模板沿用消费仓原缩进，但不宣称其字节与消费仓 formatter 输出逐字节一致。同步契约要求提交阶段不改写受管文件（审批内容即提交内容，`transaction accept` 校验指纹）。apply 在冻结指纹前以真实工作区为准统一收集本轮写入集（含迁移器写入），检查其中的目录外配置：若它们未被消费仓 `.prettierignore` 豁免，即提交前整体回滚并明确报错，不返回成功再留下提交后死锁。受支持流程由消费仓承担：把这些路径纳入自己的 `.prettierignore`；配置后同步可完成，且能用真实 ignore 引擎复验（脚本只核验豁免，不读取 hook 模式；提交 hook 是否只读不在本检查范围内）。模板仓不代管消费仓 hook，也不为此执行消费仓 formatter。模板不分发 `.github/workflows/repo-template-ci.yml`；残留时 `status` / `plan` / `apply` 警告，确认无消费定制后手动删除。
+**边界与责任**：上述校验只覆盖 `.repo_template/` 内模板自有资产，且用消费仓实际 `.prettierignore` 原文核验嵌套同名目录仍受检查；历史版本写入的未锚定 `.repo_template/` 会在合并时回收。目录外的同步写入（`.mcp.json`、`.cursor/mcp.json`、`.vscode/mcp.json`、`.claude/settings.json`、Markdown）仍受消费仓自身 formatter 管理；模板沿用消费仓原缩进，但不宣称其字节与消费仓 formatter 输出逐字节一致。同步契约要求提交阶段不改写受管文件（审批内容即提交内容，`transaction accept` 校验指纹）。apply 在冻结指纹前以真实工作区为准统一收集本轮写入集（含迁移器写入），检查其中的目录外配置：若它们未被消费仓 `.prettierignore` 豁免，即提交前整体回滚并明确报错，不返回成功再留下提交后死锁。受支持流程由消费仓承担：把这些路径纳入自己的 `.prettierignore`；配置后同步可完成，且能用真实 ignore 引擎复验（脚本只核验豁免，不读取 hook 模式；提交 hook 是否只读不在本检查范围内）。模板仓不代管消费仓 hook，也不为此执行消费仓 formatter。模板不分发 `.github/workflows/repo-template-ci.yml`；残留时 `status` / `plan` / `apply` 警告，确认无消费定制后手动删除。
 
 ## 实体协议切换验收
 

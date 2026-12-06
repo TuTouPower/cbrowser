@@ -63,6 +63,14 @@ REVIEW_PROCESS_FILES = (
 TASK_CORE_ASSET_NAMES = {ctx.PROGRESS_FILE, "task.md", "handoff.json"}
 
 
+def is_task_core_asset_name(filename: str) -> bool:
+    """判定文件名是否属于 task 受保护核心资产（单一真相源）。"""
+    return (
+        filename in TASK_CORE_ASSET_NAMES
+        or (filename.startswith("review_") and filename.endswith(".md"))
+    )
+
+
 def validate_task_core_asset_changes(
     before_entries: Mapping[str, tuple[str, str]],
     after_entries: Mapping[str, tuple[str, str]],
@@ -109,11 +117,7 @@ def validate_task_core_asset_changes(
             )
 
         filename = parts[-1]
-        is_core = (
-            filename in TASK_CORE_ASSET_NAMES
-            or (filename.startswith("review_") and filename.endswith(".md"))
-        )
-        if not is_core:
+        if not is_task_core_asset_name(filename):
             continue
 
         if b_entry is None:
@@ -666,9 +670,9 @@ def verify_integrate_ready(
         _, source_fm, _ = load_task_at_ref(tid, source_sha, repo=repo)
     except ctx.TaskDataError as error:
         return "contract", "provenance", f"spec_source_sha {source_sha[:12]} 处 task 无法读取或损坏：{error}"
-    if source_fm.get("status") != "backlog":
+    if source_fm.get("status") != "todo":
         return "contract", "provenance", (
-            f"spec_source_sha {source_sha[:12]} 处 task status={source_fm.get('status')!r} 非 backlog"
+            f"spec_source_sha {source_sha[:12]} 处 task status={source_fm.get('status')!r} 非 todo"
         )
     base_level = source_fm.get("review_level")
     if base_level not in ctx.REVIEW_LEVELS:

@@ -15,7 +15,7 @@ reviewer 不再自行去读 task：契约区与上下文区正文直接注入 pr
   python3 .repo_template/scripts/render_review_prompts.py --tid t001 --root /path/to/repo
 
 准入：active（执行期）或 done（review_repair 补审）且存在登记 worktree。
-backlog 主仓副本是滞后快照，明确拒绝。
+todo 主仓副本是滞后快照，明确拒绝。
 --out-dir 必须在仓库内且不得落在 docs/tasks/ 下（prompt 内含 task_dir/repo_root
 绝对路径，落进 task 目录会被一并提交；请用 .scratch/review_prompts）
 """
@@ -31,9 +31,10 @@ import subprocess
 import sys
 from pathlib import Path
 
-from repo_task.context import FenceState, PROGRESS_FILE, RepoContext, TaskDataError
+from repo_task.context import PROGRESS_FILE, RepoContext, TaskDataError
 from repo_task.documents import (
     atomic_write_text,
+    extract_h2_section_lines,
     parse_front_matter as _parse_front_matter,
 )
 from repo_task.git_ops import _git
@@ -54,7 +55,6 @@ PLACEHOLDER_RE = re.compile(
 CONTRACT_HEADING = "## 契约区"
 CONTEXT_HEADING = "## 上下文区"
 VALID_REVIEW_LEVELS = {"full", "single"}
-H2_RE = re.compile(r"^##[ \t]+(.+?)[ \t]*$")
 
 
 def parse_front_matter(task_path: Path) -> dict:
@@ -67,28 +67,10 @@ def parse_front_matter(task_path: Path) -> dict:
 
 
 def extract_section(spec_text: str, heading: str) -> str:
-    """抽取精确二级小节正文，忽略 fenced code 内的伪标题（fence 规则委托 ctx.FenceState）。"""
-    wanted = heading.removeprefix("## ").strip()
-    section = []
-    collecting = False
-    fence = FenceState()
-
-    for line in spec_text.splitlines():
-        if fence.feed(line):
-            # 围栏行本身仍属章节正文，只是其中的伪标题不参与小节切换。
-            if collecting:
-                section.append(line)
-            continue
-        match = H2_RE.fullmatch(line)
-        if match:
-            if collecting:
-                break
-            collecting = match.group(1).strip() == wanted
-            continue
-        if collecting:
-            section.append(line)
-
-    return "\n".join(section).strip()
+    """抽取精确二级小节正文，忽略 fenced code 内的伪标题（委托 documents.extract_h2_section_lines）。"""
+    return "\n".join(
+        extract_h2_section_lines(spec_text, heading, keep_code_and_quotes=True)
+    ).strip()
 
 
 def resolve_repo_path(path: Path, *, repo: RepoContext, label: str, require_file: bool = False) -> tuple[Path, str]:

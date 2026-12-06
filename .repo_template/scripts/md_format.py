@@ -25,31 +25,18 @@ import sys
 from pathlib import Path
 
 from repo_task.context import RepoContext
+from repo_task.git_ops import controlled_git_env
 
-# 黑名单：不格式化的已跟踪 md（方案 B）。判定按路径段 casefold 比较，
-# macOS/NTFS 大小写不敏感文件系统上 Docs/ARCHIVE 不得绕过。
-BLACKLIST_PREFIXES = ("docs/archive/", ".scratch/")
-
-_GIT_REDIRECT_VARS = (
-    "GIT_DIR",
-    "GIT_WORK_TREE",
-    "GIT_INDEX_FILE",
-    "GIT_OBJECT_DIRECTORY",
-    "GIT_ALTERNATE_OBJECT_DIRECTORIES",
-    "GIT_COMMON_DIR",
-    "GIT_CONFIG_PARAMETERS",
-    "GIT_CONFIG_COUNT",
-    "GIT_CEILING_DIRECTORIES",
+# 黑名单：不格式化的已跟踪历史证据目录与草稿目录（方案 B）。判定按路径段 casefold 比较，
+# macOS/NTFS 大小写不敏感文件系统上 Docs/ARCHIVE 等变体不得绕过。
+BLACKLIST_PREFIXES = (
+    "docs/archive/",
+    ".scratch/",
+    "factory_docs/archive/",
+    "factory_docs/reviews/",
+    "factory_docs/reflections/",
+    "factory_docs/audits/",
 )
-
-
-def _controlled_git_env() -> dict[str, str]:
-    env = dict(os.environ)
-    for key in list(env.keys()):
-        if key in _GIT_REDIRECT_VARS or key.startswith("GIT_CONFIG_KEY_") or key.startswith("GIT_CONFIG_VALUE_"):
-            env.pop(key, None)
-    env["GIT_TERMINAL_PROMPT"] = "0"
-    return env
 
 
 class MdFormatError(Exception):
@@ -83,12 +70,8 @@ def _canonical_rel(rel: str, *, repo: RepoContext) -> str:
 
 def _is_blacklisted(rel: str, *, repo: RepoContext) -> bool:
     canon = _canonical_rel(rel, repo=repo)
-    parts = [segment.casefold() for segment in canon.split("/")]
-    if len(parts) >= 2 and parts[0] == "docs" and parts[1] == "archive":
-        return True
-    if parts and parts[0] == ".scratch":
-        return True
-    return canon.startswith(BLACKLIST_PREFIXES)
+    folded = "/".join(segment.casefold() for segment in canon.split("/")) + "/"
+    return any(folded.startswith(prefix) for prefix in BLACKLIST_PREFIXES)
 
 
 def _is_staging_tmp(rel: str) -> bool:
@@ -102,7 +85,7 @@ def _git(*args: str, repo: RepoContext) -> subprocess.CompletedProcess:
             ["git", "-C", str(repo.root), *args],
             capture_output=True, text=True, encoding="utf-8", errors="replace",
             timeout=30,
-            env=_controlled_git_env(),
+            env=controlled_git_env(),
         )
     except subprocess.TimeoutExpired as error:
         raise MdFormatError(f"git {' '.join(args)} 超时（30s）") from error
