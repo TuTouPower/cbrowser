@@ -1,23 +1,25 @@
 # cbrowser
 
-cbrowser 是面向隐私浏览器与多身份隔离的单机 Docker 管理系统。系统采用单核控制枢纽（`next_core`）加预热容器沙箱（`cbrowser-zygote`）的双镜像架构，以 Google Chrome 作为官方管理端，通过同源二进制 `CBSF/CBAU` WebSocket 流与原生 Canvas 实现低延迟远程画面与音频传输，并为每个环境提供独立的容器网络、字体白名单与存储隔离。
+English | [简体中文](README_cn.md)
 
-## 1. 架构概览
+cbrowser is a self-hosted, single-machine Docker system for privacy browsing and multi-identity isolation. It pairs a single core control hub (`next_core`) with pre-warmed container sandboxes (`cbrowser-zygote`). Google Chrome is the only officially supported external client: remote video and audio travel over the same-origin binary `CBSF/CBAU` WebSocket stream and render through native Canvas with low latency, and every environment gets its own container network, font whitelist, and storage isolation.
 
-- **`cbrowser-core`（单核控制枢纽）**：单进程 ASGI 服务，统一承载前端静态资源、`/api/v1/*` 控制接口、`/api/v1/events` 增量 SSE、`/stream/{profileId}/surface` 二进制 `CBSF/CBAU` 表面流及 `/api/v1/automation/profiles/{profileId}/cdp` 受控自动化围栏；状态由内存权威状态图与 CRC32 追加写日志（WAL）持久化。
-- **`cbrowser-zygote`（隔离浏览器沙箱）**：每个运行环境独立启动非 root、只读根文件系统的容器沙箱，内置 CloakBrowser 隐私指纹引擎、Xvfb/Openbox、PulseAudio、`guest_daemon` 脏矩形采集与表级 `nftables`（`inet cbrowser_egress`）双栈出站防火墙。
-- **详细设计与契约**：完整拓扑与模块边界见 [系统架构](docs/blueprint/architecture.md)，领域术语见 [领域模型](docs/blueprint/domain.md)。
+## 1. Architecture
 
-## 2. 核心界面特性
+- **`cbrowser-core` (single core control hub)**: a single-process ASGI service that serves the frontend static assets, the `/api/v1/*` control API, incremental SSE at `/api/v1/events`, the binary `CBSF/CBAU` surface stream at `/stream/{profileId}/surface`, and the fenced automation endpoint `/api/v1/automation/profiles/{profileId}/cdp`. State lives in an in-memory authoritative state graph persisted to an append-only CRC32 write-ahead log (WAL).
+- **`cbrowser-zygote` (isolated browser sandbox)**: each running environment boots its own non-root container with a read-only root filesystem, bundling the CloakBrowser privacy fingerprint engine, Xvfb/Openbox, PulseAudio, the `guest_daemon` dirty-rectangle capture pipeline, and a table-level `nftables` (`inet cbrowser_egress`) dual-stack egress firewall.
+- **Detailed design and contracts**: full topology and module boundaries in [System architecture](docs/blueprint/architecture.md); domain glossary in [Domain model](docs/blueprint/domain.md).
 
-- **极简导航外壳**：左侧栏固定提供「环境管理 / 代理管理 / 工作台」主导航与左下角「设置」弹窗入口（支持亮暗双模式、中英文切换、空闲自动休眠、平台字体包与受管扩展库），支持 200–360px 拖宽与 72px 图标栏折叠。
-- **环境管理与身份对齐**：支持按状态、分组、系统平台（Windows / macOS）、代理筛选与多维排序（默认、运行状态、最近活跃、名称正倒序、创建时间），常驻底部分页器支持 `20 / 50 / 100 / 200` 条切换；自动解析生效时区（手动 -> 代理地区 -> 宿主机时区）并在代理下拉框实时显示测速延迟与故障原因。
-- **代理库与并发测速**：支持四格式代理链接一键录入、协议/国家/城市/状态四维筛选与多维排序，通过服务端异步作业并发探测真实出口 IP、地理位置与毫秒延迟。
-- **1–6 窗统一工作台**：单窗（`/session/:profileId`）与多窗分屏（`/session?view=split`）共用同一原生 `NativeSurfaceCanvas` 舞台，支持拖拽换位、分隔线调比例、按需粘贴门控与零重挂载全屏专注模式。
+## 2. Core UI features
 
-## 3. 快速部署
+- **Minimal navigation shell**: the left rail permanently exposes Profiles / Proxies / Workbench plus a Settings dialog docked at the bottom (light and dark modes, Chinese and English, idle auto-sleep, platform font packs, and a managed extension library), with 200–360px drag resizing and a 72px icon-rail collapse.
+- **Profile management and identity alignment**: filter by state, group, platform (Windows / macOS), and proxy, with multi-dimensional sorting (default, running state, last active, name ascending/descending, creation time) and a persistent pager for 20 / 50 / 100 / 200 rows. The effective timezone resolves automatically (manual → proxy region → host timezone), while the proxy dropdown shows live latency and failure reasons.
+- **Proxy library with concurrent probing**: import proxies from four link formats in one step, filter by protocol, country, city, and status, and sort across dimensions while a server-side async job concurrently probes real egress IP, geolocation, and millisecond latency.
+- **Unified 1–6 window workbench**: single-window (`/session/:profileId`) and split view (`/session?view=split`) share one native `NativeSurfaceCanvas` stage, supporting drag-to-swap panes, a draggable splitter, gated paste, and a full-screen focus mode with zero remounts.
 
-前置条件：运行中的 Linux Docker Engine（macOS 推荐使用 OrbStack）、Docker Compose v2 与 Node.js 26 LTS。先按 [部署手册](DOCKER_DEPLOYMENT.md) 准备仅属主可读（`0600`）的管理员口令文件，再从仓库根目录执行构建与启动：
+## 3. Quick start
+
+Prerequisites: a running Linux Docker Engine (OrbStack recommended on macOS), Docker Compose v2, and Node.js 26 LTS. Prepare the owner-only (`0600`) admin password file as described in the [deployment guide](DOCKER_DEPLOYMENT.md), then build and start from the repository root:
 
 ```bash
 npm --prefix src/frontend run build
@@ -27,9 +29,9 @@ docker build -f config/docker/single_core/Dockerfile.zygote -t cbrowser-zygote:2
 docker compose -f compose.core.yaml up -d
 ```
 
-确认 `docker compose -f compose.core.yaml ps` 中 `cbrowser-core` 处于 `Up` 状态且健康端点 `GET /api/v1/health` 返回 `"status": "ok"` 后，在同一台机器的 Google Chrome 中访问本机默认入口端口 `56661`（明文 HTTP 回环地址）登录管理界面。
+Once `cbrowser-core` reports `Up` in `docker compose -f compose.core.yaml ps` and `GET /api/v1/health` returns `"status": "ok"`, open the default local port `56661` (plain HTTP on loopback) in Google Chrome on the same machine and sign in.
 
-## 4. 运维与研发导航
+## 4. Operations and development
 
-- **部署与运维**：卷布局、环境变量、可选 TLS/反向代理、多实例隔离、写时复制恢复点与故障排查见 [容器化部署与运维手册](DOCKER_DEPLOYMENT.md) 与 [单核架构交付与独立验收手册](docs/guides/clean_slate_verification_handover.md)。
-- **研发与门禁**：代码与文档约定见 [项目约定](docs/blueprint/conventions.md)，全量质量门禁入口为 `scripts/run_gates.sh`（契约定义见 [测试门禁规范](docs/blueprint/testing.md)），任务记录位于 `docs/tasks/`。
+- **Deployment and operations**: volume layout, environment variables, optional TLS / reverse proxy, multi-instance isolation, copy-on-write restore points, and troubleshooting are covered in the [containerized deployment and operations manual](DOCKER_DEPLOYMENT.md) and the [single-core delivery and acceptance handover guide](docs/guides/clean_slate_verification_handover.md).
+- **Development and gates**: code and documentation conventions live in [Project conventions](docs/blueprint/conventions.md); the full quality gate entry point is `scripts/run_gates.sh` (contract defined in [Testing gates](docs/blueprint/testing.md)); task records are kept under `docs/tasks/`.
