@@ -4,9 +4,9 @@ slug: "desktop_app_oms_gui_e2e_retake"
 title: "桌面应用 OMS 真机 GUI 端到端功能与回退验收（承接 t0351）"
 kind: "entry"
 created_at: "2026-12-09T06:35:04+08:00"
-status: "todo"
+status: "dropped"
 delivery_mode: ""
-resolution: ""
+resolution: "combined"
 branch: ""
 worktree: ""
 review_level: "full"
@@ -16,7 +16,7 @@ diff_anchor: ""
 spec_source_sha: ""
 depends_on: ""
 conflicts_with: ""
-note: "承接 t0351：t0351 基座缺 t0356/t0357，按当前 main 重建现场后重跑真机验收"
+note: "承接 t0351：t0351 基座缺 t0356/t0357，按当前 main 重建现场后重跑真机验收; dropped(combined): 基座 9d95ff16 缺 t0356/t0357 代码；前序已合入 main，改由 t0359 承接"
 ---
 
 # Task 进展
@@ -29,7 +29,7 @@ front matter 只经 `task.py` 修改；reviewer 只写对应 `review_*.md`。
 
 创建期不预测实施步骤。只记有追溯价值的内容；无事项时写“无”。
 
-无
+- 2026-12-09T07:14:07+08:00 | dropped (combined): 基座 9d95ff16 缺 t0356/t0357 代码；前序已合入 main，改由 t0359 承接
 
 ## Review 处置
 
