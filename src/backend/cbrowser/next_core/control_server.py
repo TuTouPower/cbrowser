@@ -696,6 +696,18 @@ class SingleCoreControlHub:
                     {"event": "proxies_changed", "entity_id": delta.entity_id},
                 )
             )
+        elif delta.entity_kind == "import_binding":
+            self._emit_sse(
+                format_sse_frame(
+                    "import_bindings_changed",
+                    f"{self.epoch}:imp:{delta.seq}",
+                    {
+                        "event": "import_bindings_changed",
+                        "profile_id": delta.entity_id,
+                        "change_type": delta.change_type,
+                    },
+                )
+            )
 
     def _on_job_progress(self, job: IntentJob) -> None:
         frame = format_sse_frame(
@@ -845,6 +857,7 @@ class SingleCoreControlHub:
             "window_activation_supported": window_activation_supported,
             "runnable_platforms": runnable_platforms,
             "ip_protection_level": ip_protection_level,
+            "import_port": self.import_port,
         }
 
     def _serialize_profile(self, prof: ProfileRecord) -> dict[str, Any]:

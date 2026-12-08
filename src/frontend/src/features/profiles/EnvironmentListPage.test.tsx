@@ -1771,3 +1771,12 @@ describe("EnvironmentListPage t106 待应用读模型", () => {
     expect(screen.queryByTestId("env-action-preview-p1")).toBeNull();
   });
 });
+
+describe("EnvironmentListPage Chrome import entry (t0353)", () => {
+  it("opens the Chrome import dialog from the toolbar", async () => {
+    renderPage();
+    await screen.findByTestId("env-table");
+    fireEvent.click(screen.getByTestId("env-import-chrome"));
+    expect(await screen.findByTestId("chrome-import-dialog")).toBeInTheDocument();
+  });
+});

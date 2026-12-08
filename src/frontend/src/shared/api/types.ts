@@ -59,6 +59,10 @@ export type ExtensionUsedByEntry = Schemas["ExtensionUsedByEntry"];
 export type ExtensionUsedByResponse = Schemas["ExtensionUsedByResponse"];
 export type UserSettingsResponse = Schemas["UserSettingsResponse"];
 export type UserSettingsUpdateRequest = Schemas["UserSettingsUpdateRequest"];
+export type ImportTokenCreateRequest = Schemas["ImportTokenCreateRequest"];
+export type ImportTokenResponse = Schemas["ImportTokenResponse"];
+export type ImportBindingResponse = Schemas["ImportBindingResponse"];
+export type ImportBindingDeleteResponse = Schemas["ImportBindingDeleteResponse"];
 
 export type ApiPaths = paths;
 

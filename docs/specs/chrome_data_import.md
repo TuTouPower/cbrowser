@@ -113,3 +113,10 @@ passkey、Chrome 扩展及存储、打开的标签页与标签组、Chrome 同�
     - PBKDF2-HMAC-SHA1 派生与 AES-128-CBC 解密严格在进程内执行（`cryptography.hazmat` / macOS `libSystem.dylib` `CCCrypt`），Keychain 原密钥缓冲读取后立即置零；`v11` / `v20` 返回 `unsupported_type`，域摘要不匹配或解密失败返回 `decrypt_failed`，远高于已验证 schema 的库返回 `schema_newer`。
 - **回环投递与无残留**：
     - 仅允许向回环 `127.0.0.1` / `localhost` / `::1` 地址发送 `ImportBundle` v1 NDJSON（`X-Import-Token` 文件或管理员口令文件登录），工作区 `0700`/`0600` 在退出及 `SIGINT` / `SIGTERM` 时彻底清理。
+
+## 13. t0353 落地闭环（管理界面与真机验收）
+
+- 管理界面（`t0353`）已提供一次性导入命令/令牌入口、安全上下文复制门控、`ImportSource` 来源与各类型计数展示、跨平台/出口风险提示、重新导入与解绑；解绑保留环境与数据。
+- `import_bindings_changed` SSE 事件驱动绑定详情与列表刷新；OpenAPI 中 `ImportBindingResponse.type_counts` 明确为 `ImportJobTypeOutcome` 映射，前后端类型零漂移。
+- 真实 macOS Chrome `158.0.8127.108` 测试 profile 对 Docker 单核栈完成新建环境与写入已有环境导入，回环站点断言 Cookie 请求头、Domain/Path/过期语义、`localStorage`、`IndexedDB`、书签、历史与密码，源 Chrome 零修改、另一环境不可见，重复导入/冲突拒绝/改绑/解绑按契约生效；证据见 `docs/tasks/t0353_chrome_import_ui_and_real_chrome_e2e/evidence/verification.txt`。
+- Docker 部署补 `<prefix>-imports`（`/data/imports`）可写卷，修复只读根文件系统下导入上传暂存创建失败。

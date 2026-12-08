@@ -75,3 +75,7 @@ CBROWSER_RUN_E2E=1 scripts/run_gates.sh
     - 前端 API 类型由 `npm --prefix src/frontend run generate:api` 从 `schemas/openapi/cbrowser_v1.json` 生成，并由 `npm --prefix src/frontend run check:api` 在 `protocol_drift_check` 中逐字节比对；变更公开接口形状时须同步更新 `schemas/openapi/cbrowser_v1.json` 并重新执行 `generate:api`。
 
 详细门禁行为契约见 [门禁与验证体系规约](../specs/gate_verification.md)，单核交付独立验收步骤见 [单核架构交付与独立验收手册](../guides/clean_slate_verification_handover.md)。
+
+4. **Chrome 导入 UI 与真机回归（t0353）**：
+    - 前端 Vitest 覆盖一次性令牌/命令生成、非安全上下文复制门控、绑定来源与按类型计数、跨平台风险提示、解绑确认与 SSE 缓存刷新；`design:lint`、`design:check`、`check:api` 零告警。
+    - 黑盒回归使用真实 macOS Chrome 158 测试 profile 与真实引擎完成新建/写入已有环境导入，断言 Cookie 请求头、Domain/Path/过期语义、`localStorage`、`IndexedDB`、书签、历史与密码存在，源 Chrome 零修改、另一环境不可见，且状态库/日志/临时目录/Artifact 无明文凭据；证据见 `docs/tasks/t0353_chrome_import_ui_and_real_chrome_e2e/evidence/verification.txt`。

@@ -53,6 +53,7 @@ services:
       - storage:/data/storage
       - vault:/data/vault
       - artifacts:/data/artifacts
+      - imports:/data/imports
       - runtime:/run/cbrowser
       - type: volume
         source: engine_cache
@@ -82,6 +83,8 @@ volumes:
     name: ${CBROWSER_PREFIX:-cbrowser-core}-vault
   artifacts:
     name: ${CBROWSER_PREFIX:-cbrowser-core}-artifacts
+  imports:
+    name: ${CBROWSER_PREFIX:-cbrowser-core}-imports
   runtime:
     name: ${CBROWSER_PREFIX:-cbrowser-core}-runtime
   engine_cache:

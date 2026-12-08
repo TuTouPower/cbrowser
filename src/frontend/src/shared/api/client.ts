@@ -39,6 +39,10 @@ import type {
   ExtensionUsedByResponse,
   UserSettingsResponse,
   UserSettingsUpdateRequest,
+  ImportTokenCreateRequest,
+  ImportTokenResponse,
+  ImportBindingResponse,
+  ImportBindingDeleteResponse,
 } from "./types";
 import { resolveSameOriginUrl } from "./same_origin";
 
@@ -821,6 +825,38 @@ export class ApiClient {
   readonly health = {
     check: async (): Promise<void> => {
       await this.request<void>("/api/v1/health");
+    },
+  };
+
+  /** t0353: Chrome data import token issuance and source-binding management. */
+  readonly chromeImport = {
+    issueToken: async (
+      input: ImportTokenCreateRequest = {},
+    ): Promise<ImportTokenResponse> => {
+      return this.request<ImportTokenResponse>("/api/v1/import-tokens", {
+        method: "POST",
+        body: JSON.stringify(input),
+      });
+    },
+    getBinding: async (profileId: string): Promise<ImportBindingResponse | null> => {
+      try {
+        return await this.request<ImportBindingResponse>(
+          `/api/v1/profiles/${encodeURIComponent(profileId)}/import-binding`,
+        );
+      } catch (err: unknown) {
+        if (err instanceof ApiError && err.status === 404) {
+          return null;
+        }
+        throw err;
+      }
+    },
+    deleteBinding: async (
+      profileId: string,
+    ): Promise<ImportBindingDeleteResponse> => {
+      return this.request<ImportBindingDeleteResponse>(
+        `/api/v1/profiles/${encodeURIComponent(profileId)}/import-binding`,
+        { method: "DELETE" },
+      );
     },
   };
 }

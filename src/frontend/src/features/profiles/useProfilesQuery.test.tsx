@@ -17,6 +17,7 @@ import {
   probeJobKeys,
   proxyKeys,
   extensionKeys,
+  importBindingKeys,
 } from "./useProfilesQuery";
 import { ApiClient } from "../../shared/api/client";
 import {
@@ -30,6 +31,7 @@ import {
   ProfileEventsClient,
   type ProfileRuntimeEvent,
   type ReferenceChangedEvent,
+  type ImportBindingsChangedEvent,
 } from "../../shared/api/sse";
 
 describe("useProfilesQuery & SSE Sync", () => {
@@ -1031,6 +1033,37 @@ describe("useProfilesQuery & SSE Sync", () => {
     });
     expect(invalidateSpy).not.toHaveBeenCalledWith({
       queryKey: groupKeys.lists(),
+    });
+  });
+
+  it("invalidates import bindings and profile lists on an import_bindings_changed event (t0353)", () => {
+    let importCallback: ((event: ImportBindingsChangedEvent) => void) | null =
+      null;
+    mockSseClient.onImportBindingsEvent = (cb) => {
+      importCallback = cb;
+      return () => {
+        importCallback = null;
+      };
+    };
+    renderHook(() => useProfileEventsSync(mockSseClient), {
+      wrapper: createWrapper(),
+    });
+    const invalidateSpy = vi.spyOn(queryClient, "invalidateQueries");
+    act(() => {
+      importCallback?.({
+        event: "import_bindings_changed",
+        profile_id: "p1",
+        change_type: "binding_delete",
+      });
+    });
+    expect(invalidateSpy).toHaveBeenCalledWith({
+      queryKey: importBindingKeys.all,
+    });
+    expect(invalidateSpy).toHaveBeenCalledWith({
+      queryKey: importBindingKeys.detail("p1"),
+    });
+    expect(invalidateSpy).toHaveBeenCalledWith({
+      queryKey: profileKeys.lists(),
     });
   });
 

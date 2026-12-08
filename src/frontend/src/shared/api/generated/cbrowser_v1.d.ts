@@ -1136,6 +1136,109 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/v1/import-tokens": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** Issue Single-Use Chrome Import Token */
+        post: operations["issue_import_token_api_v1_import_tokens_post"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/import-jobs": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** List Chrome Import Jobs */
+        get: operations["list_import_jobs_api_v1_import_jobs_get"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/import-jobs/{job_id}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** Get Chrome Import Job */
+        get: operations["get_import_job_api_v1_import_jobs__job_id__get"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/import-jobs/{job_id}/cancel": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** Cancel Chrome Import Job */
+        post: operations["cancel_import_job_api_v1_import_jobs__job_id__cancel_post"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/import-bindings": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** List Chrome Import Source Bindings */
+        get: operations["list_import_bindings_api_v1_import_bindings_get"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/profiles/{profile_id}/import-binding": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** Get Profile Chrome Import Source Binding */
+        get: operations["get_profile_import_binding_api_v1_profiles__profile_id__import_binding_get"];
+        put?: never;
+        post?: never;
+        /** Unbind Profile Chrome Import Source */
+        delete: operations["delete_profile_import_binding_api_v1_profiles__profile_id__import_binding_delete"];
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
 }
 export type webhooks = Record<string, never>;
 export interface components {
@@ -2797,6 +2900,127 @@ export interface components {
             runnable_platforms: string[];
             /** Ip Protection Level */
             ip_protection_level: string;
+            /** Import Port */
+            import_port?: number | null;
+        };
+        /** ImportTokenCreateRequest */
+        ImportTokenCreateRequest: {
+            /** Ttl Seconds */
+            ttl_seconds?: number | null;
+        };
+        /** ImportTokenResponse */
+        ImportTokenResponse: {
+            /** Token */
+            token: string;
+            /** Expires At */
+            expires_at: string;
+            /** Scope */
+            scope: string;
+        };
+        /** ImportJobTypeOutcome */
+        ImportJobTypeOutcome: {
+            /** Imported */
+            imported: number;
+            /** Skipped */
+            skipped: number;
+            /** Failed */
+            failed: number;
+            /** Reasons */
+            reasons?: {
+                [key: string]: number;
+            };
+        };
+        /** ImportJobReport */
+        ImportJobReport: {
+            /** Target Mode */
+            target_mode: string;
+            /** Source */
+            source: {
+                [key: string]: unknown;
+            };
+            /** Profile Id */
+            profile_id?: string | null;
+            /** Platform */
+            platform?: string | null;
+            /** Restore Point Id */
+            restore_point_id?: string | null;
+            /** Risk */
+            risk: string[];
+            /** Types */
+            types: {
+                [key: string]: components["schemas"]["ImportJobTypeOutcome"];
+            };
+            /** Overall */
+            overall: string;
+            /** Error */
+            error?: string | null;
+        };
+        /** ImportJobResponse */
+        ImportJobResponse: {
+            /** Job Id */
+            job_id: string;
+            /** Target Mode */
+            target_mode: string;
+            /** Idempotency Key */
+            idempotency_key?: string | null;
+            /** Profile Id */
+            profile_id?: string | null;
+            /** Status */
+            status: string;
+            /** Error */
+            error?: string | null;
+            /** Created At */
+            created_at: string;
+            /** Updated At */
+            updated_at: string;
+            report?: components["schemas"]["ImportJobReport"] | null;
+        };
+        /** ImportJobListResponse */
+        ImportJobListResponse: {
+            /** Items */
+            items: components["schemas"]["ImportJobResponse"][];
+        };
+        /** ImportJobCancelResponse */
+        ImportJobCancelResponse: {
+            /** Job Id */
+            job_id: string;
+            /** Cancelled */
+            cancelled: boolean;
+        };
+        /** ImportBindingResponse */
+        ImportBindingResponse: {
+            /** Profile Id */
+            profile_id: string;
+            /** Browser */
+            browser: string;
+            /** Profile Identifier */
+            profile_identifier: string;
+            /** Source Platform */
+            source_platform: string;
+            /** Chrome Version */
+            chrome_version: string;
+            /** Last Imported At */
+            last_imported_at: string;
+            /** Type Counts */
+            type_counts: {
+                [key: string]: components["schemas"]["ImportJobTypeOutcome"];
+            };
+            /** Created At */
+            created_at: string;
+            /** Updated At */
+            updated_at: string;
+        };
+        /** ImportBindingListResponse */
+        ImportBindingListResponse: {
+            /** Items */
+            items: components["schemas"]["ImportBindingResponse"][];
+        };
+        /** ImportBindingDeleteResponse */
+        ImportBindingDeleteResponse: {
+            /** Profile Id */
+            profile_id: string;
+            /** Unbound */
+            unbound: boolean;
         };
     };
     responses: never;
@@ -8068,6 +8292,284 @@ export interface operations {
             };
             /** @description Authentication required */
             401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+        };
+    };
+    issue_import_token_api_v1_import_tokens_post: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: {
+            content: {
+                "application/json": components["schemas"]["ImportTokenCreateRequest"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            201: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ImportTokenResponse"];
+                };
+            };
+            /** @description Authentication required */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            /** @description Authorization or CSRF check failed */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+        };
+    };
+    list_import_jobs_api_v1_import_jobs_get: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ImportJobListResponse"];
+                };
+            };
+            /** @description Authentication required */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+        };
+    };
+    get_import_job_api_v1_import_jobs__job_id__get: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                job_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ImportJobResponse"];
+                };
+            };
+            /** @description Authentication required */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            /** @description Import job not found */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+        };
+    };
+    cancel_import_job_api_v1_import_jobs__job_id__cancel_post: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                job_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ImportJobCancelResponse"];
+                };
+            };
+            /** @description Authentication required */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            /** @description Authorization or CSRF check failed */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            /** @description Job not cancellable */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+        };
+    };
+    list_import_bindings_api_v1_import_bindings_get: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ImportBindingListResponse"];
+                };
+            };
+            /** @description Authentication required */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+        };
+    };
+    get_profile_import_binding_api_v1_profiles__profile_id__import_binding_get: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                profile_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ImportBindingResponse"];
+                };
+            };
+            /** @description Authentication required */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            /** @description Import binding not found */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+        };
+    };
+    delete_profile_import_binding_api_v1_profiles__profile_id__import_binding_delete: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                profile_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ImportBindingDeleteResponse"];
+                };
+            };
+            /** @description Authentication required */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            /** @description Authorization or CSRF check failed */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            /** @description Import binding not found */
+            404: {
                 headers: {
                     [name: string]: unknown;
                 };

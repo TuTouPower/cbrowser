@@ -1,0 +1,28 @@
+# t0353 blackbox E2E (real macOS Chrome -> Docker cbrowser)
+
+Scope: host exporter runs in-process with the non-interactive test mock keychain
+provider against a profile created by the real Google Chrome binary; the target
+is the Docker single-core stack running the t0353 worktree source, with the
+real Chromium 146 engine cache. The test site is bound on the host loopback and
+reached as `host.docker.internal` (source Chrome maps that name to 127.0.0.1;
+the sandbox resolves it to the host gateway), so cookie domain/path semantics
+are exercised end to end. Plaintext scans exclude the target engine profile
+store, which is the intended sandbox cookie/login store; the password row is
+separately asserted to be v10-encrypted with no plaintext canary.
+
+REAL_CHROME=Google Chrome 158.0.8127.108
+TEST_SITE_PORT=52018 COOKIE_PATH=/t0353
+SOURCE_READONLY_BASELINE files=270
+IMPORT_NEW status=complete overall=complete types={"bookmarks": {"failed": 0, "imported": 1, "reasons": {}, "skipped": 0}, "cookies": {"failed": 0, "imported": 1, "reasons": {}, "skipped": 0}, "history": {"failed": 0, "imported": 1, "reasons": {}, "skipped": 0}, "indexed_db": {"failed": 0, "imported": 1, "reasons": {}, "skipped": 0}, "local_storage": {"failed": 0, "imported": 1, "reasons": {}, "skipped": 0}, "passwords": {"failed": 0, "imported": 1, "reasons": {}, "skipped": 0}}
+IMPORT_EXISTING_REPEAT status=complete overall=complete
+IMPORT_CONFLICT status=failed error=binding_conflict
+ISOLATION other_cookie_header_sent=False other_ls=None other_idb_rows=0
+IMPORT_REBIND status=complete overall=complete types={"bookmarks": {"failed": 0, "imported": 1, "reasons": {}, "skipped": 0}, "cookies": {"failed": 0, "imported": 1, "reasons": {}, "skipped": 0}, "history": {"failed": 0, "imported": 1, "reasons": {}, "skipped": 0}, "indexed_db": {"failed": 0, "imported": 1, "reasons": {}, "skipped": 0}, "local_storage": {"failed": 0, "imported": 1, "reasons": {}, "skipped": 0}, "passwords": {"failed": 0, "imported": 1, "reasons": {}, "skipped": 0}}
+UNBIND unbound=True binding_gone=True profile_retained=True
+LIVE_COOKIE_HEADER_SENT=True COOKIE_VALUE_OK=True PATH_SCOPED=True
+LIVE_LOCAL_STORAGE=True LIVE_INDEXED_DB=True
+LIVE_COOKIE_METADATA domain=host.docker.internal path=/t0353 expires=1796770283.313874
+TARGET_COOKIES count=1 host=host.docker.internal path=/t0353 persistent=1 has_expires=1 secure=0 httponly=0
+TARGET_BOOKMARKS=True TARGET_HISTORY=True TARGET_PASSWORD_ROWS=1 PASSWORD_ENCRYPTED=True
+SOURCE_UNCHANGED=True files=270
+PLAINTEXT_SCAN control_plane_hits=0 container_log_hits=0 host_temp_hits=0 leftover_bundle=0

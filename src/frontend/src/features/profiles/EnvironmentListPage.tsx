@@ -33,6 +33,7 @@ import { GroupManagerDialog } from "./GroupManagerDialog";
 import { MoveGroupMenu } from "./MoveGroupMenu";
 import { ProfileCreateDialog } from "./ProfileCreateDialog";
 import { ProfileEditDialog } from "./ProfileEditDialog";
+import { ChromeImportDialog } from "./ChromeImportDialog";
 import { useBatchActions } from "./useBatchActions";
 import {
   isFiltered,
@@ -112,6 +113,7 @@ export function EnvironmentListPage() {
     pageSize,
   ]);
   const [createOpen, setCreateOpen] = useState(false);
+  const [importOpen, setImportOpen] = useState(false);
   const [editingRow, setEditingRow] = useState<EnvironmentRow | null>(null);
   const [groupsOpen, setGroupsOpen] = useState(false);
   // t078: single/batch deletion share one centered modal; the target
@@ -410,6 +412,7 @@ export function EnvironmentListPage() {
         layout={layout}
         setLayout={setLayout}
         onNew={() => setCreateOpen(true)}
+        onImport={() => setImportOpen(true)}
         onManageGroups={() => setGroupsOpen(true)}
         groups={groups}
         proxies={proxies}
@@ -629,6 +632,11 @@ export function EnvironmentListPage() {
       )}
 
       <ProfileCreateDialog open={createOpen} onOpenChange={setCreateOpen} />
+      <ChromeImportDialog
+        open={importOpen}
+        onOpenChange={setImportOpen}
+        importPort={capabilities.import_port ?? null}
+      />
       <ProfileEditDialog
         open={editingRow !== null}
         profile={editingRow?.profile ?? null}

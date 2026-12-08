@@ -1,0 +1,16 @@
+{
+  "tid": "t0353",
+  "attempt": 1,
+  "execution_id": "f9ca2f7686a74cd5abd28518e1641cef",
+  "status": "done",
+  "delivery_mode": "standard",
+  "branch": "t0353_chrome_import_ui_and_real_chrome_e2e",
+  "base_sha": "cf224a48c314546d1453acb11cdca5b6ae7dc1b1",
+  "spec_source_sha": "6a68ae5c4a8de726a7de934af82c4130136d7f62",
+  "tests": "`bash scripts/run_gates.sh` 全绿（`contract` 408 passed / 1 skipped；`unit` 750 passed + 34 subtests；serial 1 passed；`integration` 30 passed；`frontend_test` 110 files / 853 passed；`design:lint` 0 error / 0 warning；`design:check`、`check:api`、`frontend:build`、`verify:dist` 通过）",
+  "blackbox": "见 [`evidence/verification.txt`](evidence/verification.txt)（真实 Chrome 158 profile → Docker 单核 + Chromium 146：新建/重复/冲突/改绑/解绑、Cookie 请求头与 Domain/Path/过期语义、localStorage/IndexedDB/书签/历史/密码、隔离、源零修改、明文扫描均通过）",
+  "review": "`full` 级独立双路评审 Round 3 通过（[`review_code.md`](review_code.md) 与 [`review_test.md`](review_test.md) 均 `PASS`，`reviewed_scope: d5a6aed1c2a766f8`，AC 复验 coverage 3/4，AC-0004 为真机证据 trust_prior）",
+  "review_scope": "d5a6aed1c2a766f8",
+  "follow_up_tasks": [],
+  "findings": []
+}

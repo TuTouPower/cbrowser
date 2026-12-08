@@ -86,6 +86,82 @@ describe("ApiClient", () => {
     expect(lastRequest?.url).toBe("/api/v1/profiles");
   });
 
+  it("issues a one-time import token with a POST", async () => {
+    const client = new ApiClient();
+    mockHandler = (_req, res) => {
+      res.writeHead(201, { "Content-Type": "application/json" });
+      res.end(
+        JSON.stringify({
+          token: "cimp_test",
+          expires_at: "2026-12-09T06:10:00+08:00",
+          scope: "import",
+        }),
+      );
+    };
+
+    const issued = await client.chromeImport.issueToken({});
+    expect(issued.token).toBe("cimp_test");
+    expect(lastRequest?.method).toBe("POST");
+    expect(lastRequest?.url).toBe("/api/v1/import-tokens");
+    expect(lastRequest?.body).toBe("{}");
+  });
+
+  it("reads an import binding and maps 404 to null", async () => {
+    const client = new ApiClient();
+    mockHandler = (_req, res) => {
+      res.writeHead(200, { "Content-Type": "application/json" });
+      res.end(
+        JSON.stringify({
+          profile_id: "p1",
+          browser: "chrome",
+          profile_identifier: "Default",
+        }),
+      );
+    };
+    const binding = await client.chromeImport.getBinding("p1");
+    expect(binding?.profile_identifier).toBe("Default");
+    expect(lastRequest?.method).toBe("GET");
+    expect(lastRequest?.url).toBe("/api/v1/profiles/p1/import-binding");
+
+    mockHandler = (_req, res) => {
+      res.writeHead(404, { "Content-Type": "application/json" });
+      res.end(
+        JSON.stringify({
+          error: "not_found",
+          message: "no binding",
+          retryable: false,
+        }),
+      );
+    };
+    expect(await client.chromeImport.getBinding("p1")).toBeNull();
+
+    mockHandler = (_req, res) => {
+      res.writeHead(500, { "Content-Type": "application/json" });
+      res.end(
+        JSON.stringify({
+          error: "internal",
+          message: "boom",
+          retryable: true,
+        }),
+      );
+    };
+    await expect(client.chromeImport.getBinding("p1")).rejects.toBeInstanceOf(
+      ApiError,
+    );
+  });
+
+  it("deletes an import binding with DELETE on the profile path", async () => {
+    const client = new ApiClient();
+    mockHandler = (_req, res) => {
+      res.writeHead(200, { "Content-Type": "application/json" });
+      res.end(JSON.stringify({ profile_id: "p1", unbound: true }));
+    };
+    const result = await client.chromeImport.deleteBinding("p1");
+    expect(result.unbound).toBe(true);
+    expect(lastRequest?.method).toBe("DELETE");
+    expect(lastRequest?.url).toBe("/api/v1/profiles/p1/import-binding");
+  });
+
   it("passes credentials: 'include' to fetch", async () => {
     // The credentials mode is a fetch-init property; it cannot be observed
     // at the HTTP server, so assert it on the fetch call itself.

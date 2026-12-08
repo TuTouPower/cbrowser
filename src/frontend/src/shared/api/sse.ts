@@ -34,6 +34,12 @@ export interface ArtifactsChangedEvent {
   count?: number;
 }
 
+export interface ImportBindingsChangedEvent {
+  event: "import_bindings_changed";
+  profile_id: string;
+  change_type?: string;
+}
+
 export type ProbeJobProgressEvent = ProxyProbeJob & {
   event: "probe_job_progress";
 };
@@ -43,7 +49,8 @@ export type ProfileSseEvent =
   | ProfilePreviewEvent
   | ReferenceChangedEvent
   | ProbeJobProgressEvent
-  | ArtifactsChangedEvent;
+  | ArtifactsChangedEvent
+  | ImportBindingsChangedEvent;
 
 export type ProfileEventListener = (event: ProfileRuntimeEvent) => void;
 export type ProfilePreviewEventListener = (event: ProfilePreviewEvent) => void;
@@ -52,7 +59,16 @@ export type ReferenceChangedEventListener = (
 ) => void;
 export type ProbeJobProgressListener = (event: ProbeJobProgressEvent) => void;
 export type ArtifactsChangedListener = (event: ArtifactsChangedEvent) => void;
+export type ImportBindingsChangedListener = (
+  event: ImportBindingsChangedEvent,
+) => void;
 export type ProfileErrorListener = (error: unknown) => void;
+
+export function isImportBindingsChangedEvent(
+  event: ProfileSseEvent,
+): event is ImportBindingsChangedEvent {
+  return "event" in event && event.event === "import_bindings_changed";
+}
 
 export function isArtifactsChangedEvent(
   event: ProfileSseEvent,
@@ -251,6 +267,16 @@ export function parseArtifactsChangedEvent(
   return raw as ArtifactsChangedEvent;
 }
 
+export function parseImportBindingsChangedEvent(
+  raw: unknown,
+): ImportBindingsChangedEvent | null {
+  if (!raw || typeof raw !== "object" || Array.isArray(raw)) return null;
+  const e = raw as Record<string, unknown>;
+  if (e.event !== "import_bindings_changed") return null;
+  if (typeof e.profile_id !== "string" || e.profile_id.length === 0) return null;
+  return raw as ImportBindingsChangedEvent;
+}
+
 const PROBE_JOB_STATES = new Set(["running", "done"]);
 const PROBE_MEMBER_STATES = new Set(["pending", "ok", "failed"]);
 
@@ -326,6 +352,7 @@ export class ProfileEventsClient {
   private referenceListeners: Set<ReferenceChangedEventListener> = new Set();
   private probeJobProgressListeners: Set<ProbeJobProgressListener> = new Set();
   private artifactsListeners: Set<ArtifactsChangedListener> = new Set();
+  private importBindingsListeners: Set<ImportBindingsChangedListener> = new Set();
   private errorListeners: Set<ProfileErrorListener> = new Set();
 
   constructor(options: ProfileEventsClientOptions = {}) {
@@ -360,6 +387,11 @@ export class ProfileEventsClient {
   onArtifactsEvent(listener: ArtifactsChangedListener): () => void {
     this.artifactsListeners.add(listener);
     return () => this.artifactsListeners.delete(listener);
+  }
+
+  onImportBindingsEvent(listener: ImportBindingsChangedListener): () => void {
+    this.importBindingsListeners.add(listener);
+    return () => this.importBindingsListeners.delete(listener);
   }
 
   setOnUnauthorized(callback?: () => void): void {
@@ -525,6 +557,14 @@ export class ProfileEventsClient {
             );
             return;
           }
+        } else if (eventName === "import_bindings_changed") {
+          event = parseImportBindingsChangedEvent(parsed);
+          if (!event) {
+            this.dispatchError(
+              new Error("Malformed import_bindings_changed event payload"),
+            );
+            return;
+          }
         } else {
           return;
         }
@@ -585,6 +625,16 @@ export class ProfileEventsClient {
   }
 
   private dispatchEvent(event: ProfileSseEvent): void {
+    if (isImportBindingsChangedEvent(event)) {
+      for (const listener of this.importBindingsListeners) {
+        try {
+          listener(event);
+        } catch (err) {
+          console.error("Error in SSE import bindings listener:", err);
+        }
+      }
+      return;
+    }
     if (isArtifactsChangedEvent(event)) {
       for (const listener of this.artifactsListeners) {
         try {

@@ -42,6 +42,10 @@ import type {
   ExtensionAssetListResponse,
   ExtensionAssetResponse,
   ExtensionUsedByResponse,
+  ImportBindingDeleteResponse,
+  ImportBindingResponse,
+  ImportTokenCreateRequest,
+  ImportTokenResponse,
 } from "../../shared/api/types";
 import { ProfileEventsClient } from "../../shared/api/sse";
 import { artifactKeys } from "../artifacts/useArtifacts";
@@ -63,6 +67,12 @@ export const profileKeys = {
 export const probeJobKeys = {
   all: ["probeJobs"] as const,
   detail: (jobId: string) => [...probeJobKeys.all, "detail", jobId] as const,
+};
+
+export const importBindingKeys = {
+  all: ["importBindings"] as const,
+  detail: (profileId: string) =>
+    [...importBindingKeys.all, "detail", profileId] as const,
 };
 
 /** t076 review f003: collection pages live under a separate key
@@ -1244,6 +1254,15 @@ export function useProfileEventsSync(sseClient: ProfileEventsClient): void {
         });
       });
 
+    const unsubscribeImportBindings: (() => void) | undefined =
+      sseClient.onImportBindingsEvent?.((event) => {
+        queryClient.invalidateQueries({ queryKey: importBindingKeys.all });
+        queryClient.invalidateQueries({
+          queryKey: importBindingKeys.detail(event.profile_id),
+        });
+        invalidateProfileLists(queryClient);
+      });
+
     sseClient.start();
 
     return () => {
@@ -1252,6 +1271,7 @@ export function useProfileEventsSync(sseClient: ProfileEventsClient): void {
       unsubscribeReference?.();
       unsubscribeProbeJob?.();
       unsubscribeArtifacts?.();
+      unsubscribeImportBindings?.();
       sseClient.stop();
     };
   }, [sseClient, queryClient]);
@@ -1574,5 +1594,43 @@ export function useProfileBatchJobQuery(
     queryFn: () => client.profileBatchJobs.get(jobId!),
     enabled: Boolean(jobId),
     staleTime: 30_000,
+  });
+}
+
+export function useProfileImportBindingQuery(
+  profileId: string | null | undefined,
+  client: ApiClient = defaultApiClient,
+): UseQueryResult<ImportBindingResponse | null, Error> {
+  return useQuery({
+    queryKey: importBindingKeys.detail(profileId || ""),
+    queryFn: () => client.chromeImport.getBinding(profileId!),
+    enabled: Boolean(profileId) && Boolean(client?.chromeImport),
+  });
+}
+
+export function useIssueImportTokenMutation(
+  client: ApiClient = defaultApiClient,
+): UseMutationResult<ImportTokenResponse, Error, ImportTokenCreateRequest | void> {
+  return useMutation({
+    mutationFn: (input) => client.chromeImport.issueToken(input ?? {}),
+  });
+}
+
+export function useDeleteImportBindingMutation(
+  client: ApiClient = defaultApiClient,
+): UseMutationResult<ImportBindingDeleteResponse, Error, string> {
+  const queryClient = useQueryClient();
+  return useMutation({
+    mutationFn: (profileId) => client.chromeImport.deleteBinding(profileId),
+    onSuccess: (_data, profileId) => {
+      queryClient.invalidateQueries({ queryKey: importBindingKeys.all });
+      queryClient.invalidateQueries({
+        queryKey: importBindingKeys.detail(profileId),
+      });
+      queryClient.invalidateQueries({
+        queryKey: profileKeys.detail(profileId),
+      });
+      invalidateProfileLists(queryClient);
+    },
   });
 }
