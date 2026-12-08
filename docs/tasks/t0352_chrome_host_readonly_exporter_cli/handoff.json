@@ -1,0 +1,16 @@
+{
+  "tid": "t0352",
+  "attempt": 1,
+  "execution_id": "ef534b88e41b4e50886b2bd629614148",
+  "status": "done",
+  "delivery_mode": "standard",
+  "branch": "t0352_chrome_host_readonly_exporter_cli",
+  "base_sha": "6a68ae5c4a8de726a7de934af82c4130136d7f62",
+  "spec_source_sha": "6a68ae5c4a8de726a7de934af82c4130136d7f62",
+  "tests": "`bash scripts/run_gates.sh` 全部退出码 0（`contract` 408 passed / 1 skipped；`unit` 748 parallel + 1 serial passed；`integration` 30 passed；`design:lint` / `design:check` / `check:api` / `frontend_test` 107 files 830 passed / `frontend:build` / `verify:dist` 通过）",
+  "blackbox": "见 [`evidence/verification.txt`](evidence/verification.txt)（隔离 Chrome `158.0.8127.108` `chmod 0555/0444` 源目录 270 文件零修改，非加密导出零读取 Keychain，`cbrowser-agent chrome-import export` 成功回环投递且 `local_storage` / `indexed_db` 载荷精确一致，非回环 URL 显式拒绝 `invalid_source`）",
+  "review": "`full` 级独立双路评审 Round 3 通过（[`review_code.md`](review_code.md) 与 [`review_test.md`](review_test.md) 均为 `PASS`，`reviewed_scope: acb0fe2f547da542`）",
+  "review_scope": "acb0fe2f547da542",
+  "follow_up_tasks": [],
+  "findings": []
+}
