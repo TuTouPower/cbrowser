@@ -50,6 +50,7 @@ from .docker_desktop_staging import (
     validate_profile_id,
     verify_vault_and_artifacts,
 )
+from .migrated_profile_repair import ProfileSanitizeError, sanitize_migrated_profile_tree
 from .state_store import (
     AuthoritativeStateStore,
     GroupRecord,
@@ -289,6 +290,12 @@ def _merge_state_and_profiles(
             cow_clone_tree(src_pdir, dst_pdir)
         else:
             dst_pdir.mkdir(parents=True, exist_ok=True)
+        try:
+            sanitize_migrated_profile_tree(dst_pdir)
+        except ProfileSanitizeError as exc:
+            raise MigrationIntegrityError(
+                f"cannot sanitize migrated profile {norm.profile_id}: {exc}"
+            ) from exc
 
         if norm.profile_id in source_store.import_bindings:
             target_store.import_bindings[norm.profile_id] = ImportSourceBinding(

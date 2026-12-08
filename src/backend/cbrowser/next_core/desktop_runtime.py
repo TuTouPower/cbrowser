@@ -366,6 +366,19 @@ def bootstrap_desktop(
     """One call that prepares the data root, credential and loopback ports."""
     resolved_root = root or desktop_data_root()
     ensure_desktop_layout(resolved_root)
+    try:
+        from .migrated_profile_repair import repair_migrated_profiles
+
+        report = repair_migrated_profiles(resolved_root)
+        if report.repaired:
+            logger.info("repaired migrated profiles: %s", ", ".join(report.repaired))
+        if report.failed:
+            logger.warning(
+                "migrated profile repair failed: %s",
+                ", ".join(f"{pid} ({reason})" for pid, reason in report.failed),
+            )
+    except Exception:  # noqa: BLE001 - repair must never block desktop startup
+        logger.exception("migrated profile repair failed for %s", resolved_root)
     credential = resolve_admin_credential(resolved_root, password_file=password_file)
     ports = choose_desktop_ports(
         preferred_port=preferred_port,
