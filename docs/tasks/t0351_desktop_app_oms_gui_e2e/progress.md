@@ -4,9 +4,9 @@ slug: "desktop_app_oms_gui_e2e"
 title: "桌面应用 OMS 真机 GUI 端到端功能与回退验收"
 kind: "entry"
 created_at: "2026-12-08T13:55:38+08:00"
-status: "todo"
+status: "dropped"
 delivery_mode: ""
-resolution: ""
+resolution: "combined"
 branch: ""
 worktree: ""
 review_level: "single"
@@ -16,7 +16,7 @@ diff_anchor: ""
 spec_source_sha: ""
 depends_on: "t0350"
 conflicts_with: ""
-note: "从 t0175 拆出：OMS 操控技能端到端桌面 GUI 验收与并存/回退实测"
+note: "从 t0175 拆出：OMS 操控技能端到端桌面 GUI 验收与并存/回退实测; rewound: effective=active -> todo（main 记录为 todo）; Round 1 review t0351_gen_f0001：基座 b39910c7 不含已合入 main 的 t0356/t0357，需按当前 main 重建 task 现场后重跑真机验收; dropped(combined): 基座 b39910c7 缺 t0356/t0357，无法满足 AC-0001/0002；由 t0358 在含前序修复的 main 上承接"
 ---
 
 # Task 进展
@@ -29,7 +29,8 @@ front matter 只经 `task.py` 修改；reviewer 只写对应 `review_*.md`。
 
 创建期不预测实施步骤。只记有追溯价值的内容；无事项时写“无”。
 
-无
+- 2026-12-09T06:34:23+08:00 | rewound: effective=active -> todo（main 记录为 todo）; Round 1 review t0351_gen_f0001：基座 b39910c7 不含已合入 main 的 t0356/t0357，需按当前 main 重建 task 现场后重跑真机验收
+- 2026-12-09T06:35:21+08:00 | dropped (combined): 基座 b39910c7 缺 t0356/t0357，无法满足 AC-0001/0002；由 t0358 在含前序修复的 main 上承接
 
 ## Review 处置
 
