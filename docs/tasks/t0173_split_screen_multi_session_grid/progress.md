@@ -5,9 +5,9 @@ title: "同窗口分屏查看多个浏览器会话（网格布局、可自定义
 kind: "entry"
 created_at: "2026-12-08T10:25:32+08:00"
 created_at_source: "fs-mtime"
-status: "parked"
+status: "dropped"
 delivery_mode: ""
-resolution: ""
+resolution: "combined"
 branch: ""
 worktree: ""
 review_level: ""
@@ -17,7 +17,7 @@ diff_anchor: ""
 spec_source_sha: ""
 depends_on: ""
 conflicts_with: ""
-note: "用户要求暂搁"
+note: "用户要求暂搁; dropped(combined): 已由 t0108 工作台 1–6 窗分屏与自定义布局、t0121 统一分屏外壳交付；用户 2026-12-08 确认关闭"
 ---
 
 # Task 进展
@@ -33,6 +33,7 @@ front matter 只经 `task.py` 修改；reviewer 只写对应 `review_*.md`。
 - 处理：不办
 - 暂搁：用户要求暂搁
 - 迁移来源：原 p039
+- 2026-12-08T13:20:05+08:00 | dropped (combined): 已由 t0108 工作台 1–6 窗分屏与自定义布局、t0121 统一分屏外壳交付；用户 2026-12-08 确认关闭
 
 ## Review 处置
 

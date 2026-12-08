@@ -5,9 +5,9 @@ title: "代理连通性与出口 IP 检测"
 kind: "entry"
 created_at: "2026-11-05T02:35:27+08:00"
 created_at_source: "git-backfill"
-status: "parked"
+status: "dropped"
 delivery_mode: ""
-resolution: ""
+resolution: "combined"
 branch: ""
 worktree: ""
 review_level: ""
@@ -17,7 +17,7 @@ diff_anchor: ""
 spec_source_sha: ""
 depends_on: ""
 conflicts_with: ""
-note: "用户要求暂搁，代理库落地后再评估"
+note: "用户要求暂搁，代理库落地后再评估; dropped(combined): 出口 IP/国家城市已由 t0052 交付，连接延迟与失败诊断已由 t0094/t0095 交付；用户 2026-12-08 确认关闭"
 ---
 
 # Task 进展
@@ -33,6 +33,7 @@ front matter 只经 `task.py` 修改；reviewer 只写对应 `review_*.md`。
 - 处理：不办
 - 暂搁：用户要求暂搁，代理库落地后再评估
 - 迁移来源：原 p040
+- 2026-12-08T13:20:09+08:00 | dropped (combined): 出口 IP/国家城市已由 t0052 交付，连接延迟与失败诊断已由 t0094/t0095 交付；用户 2026-12-08 确认关闭
 
 ## Review 处置
 
