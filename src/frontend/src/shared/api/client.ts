@@ -11,6 +11,8 @@ import type {
   ProfileDeletionOperation,
   ProfileUpdateRequest,
   ProfileRuntimeResponse,
+  ProfileActivateResponse,
+  RuntimeCapabilitiesResponse,
   LoginRequest,
   LoginResponse,
   SessionResponse,
@@ -412,6 +414,13 @@ export class ApiClient {
         },
       );
     },
+    activate: async (profileId: string): Promise<ProfileActivateResponse> => {
+      // Desktop mode only: bring the hosted native browser window forward.
+      return this.request<ProfileActivateResponse>(
+        `/api/v1/profiles/${encodeURIComponent(profileId)}/activate`,
+        { method: "POST" },
+      );
+    },
     stop: async (profileId: string, idempotencyKey?: string): Promise<ProfileRuntimeResponse> => {
       return this.request<ProfileRuntimeResponse>(
         `/api/v1/profiles/${encodeURIComponent(profileId)}/stop`,
@@ -787,6 +796,14 @@ export class ApiClient {
           method: "DELETE",
           headers: idempotencyKey ? { "Idempotency-Key": idempotencyKey } : undefined,
         },
+      );
+    },
+  };
+
+  readonly system = {
+    capabilities: async (): Promise<RuntimeCapabilitiesResponse> => {
+      return this.request<RuntimeCapabilitiesResponse>(
+        "/api/v1/system/capabilities",
       );
     },
   };

@@ -4,6 +4,7 @@ import { AppLayout } from "./AppLayout";
 import { RouteErrorBoundary } from "./ErrorBoundary";
 import { RequireAuth } from "./RequireAuth";
 import { SessionPage } from "../features/browser-session/SessionPage";
+import { DesktopSessionGuard } from "../features/desktop/DesktopSessionGuard";
 import { EnvironmentListPage } from "../features/profiles/EnvironmentListPage";
 import { ProfileDetailPage } from "../features/profiles/ProfileDetailPage";
 import { ProxyListPage } from "../features/proxies/ProxyListPage";
@@ -42,7 +43,9 @@ export const routes: RouteObject[] = [
         path: "session/:profileId?",
         element: (
           <RouteErrorBoundary>
-            <SessionPage />
+            <DesktopSessionGuard>
+              <SessionPage />
+            </DesktopSessionGuard>
           </RouteErrorBoundary>
         ),
       },

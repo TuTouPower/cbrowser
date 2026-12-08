@@ -34,6 +34,15 @@
 5. **表级 `nftables` 出站隔离与确定性生效时区**：
     - 沙箱防火墙仅原子替换自有 `table inet cbrowser_egress`，完整保留容器内 Docker `127.0.0.11:53` 嵌入式 DNS NAT；自动时区按「手动 -> 代理地区 -> 宿主机时区」确定性解析并双通道注入 `--timezone` 与 `TZ`。
 
+## 并存形态补充：macOS 独立桌面运行时（2026-12-08，t0349）
+
+本 ADR 的双镜像容器拓扑仍是 Docker 部署形态；同一净室单核控制枢纽还以独立 macOS 桌面应用形态运行，两者长期并存：
+
+1. **同一控制面、不同宿主**：桌面 `.app` 内置可重定位 Python 运行时、`cbrowser` 包与 `src/frontend/dist`，由 `AppKit+WKWebView` 窗口壳启动 `cbrowser.next_core.cli serve --desktop`；不加载 Docker 模块、不访问 Docker socket，也不需要 `cbrowser-zygote`。
+2. **沙箱后端切换**：桌面形态固定使用 `HostMacosSandboxBackend`，直接在宿主机启动受 Chromium 沙箱保护的 `darwin-arm64`/`darwin-x64` CloakBrowser，`runnable_platforms=["macos"]`、`remote_display_supported=false`、`ip_protection_level="browser_args_only"`；容器形态保留 `DockerSandboxBackend` 与 `CBSF/CBAU` 远程表面流。
+3. **数据与鉴权隔离**：桌面临界数据位于 `~/Library/Application Support/cbrowser`（目录 `0700`、凭据/会话 `0600`），与 Docker 命名卷互不共享；管理接口只绑定 `127.0.0.1`，默认端口被 Docker 占用时动态回退并同步 `allowed_origins`，鉴权、Origin 与 CSRF 语义不变。
+4. **前端同源契约不变**：两种形态共享同一 React 前端、同一 `/api/v1/*` 契约与能力标志；桌面模式按 `GET /api/v1/system/capabilities` 隐藏远程观景入口并切换「打开」为本机窗口前置。
+
 ## 替代关系（Supersedes）
 
 本 ADR 正式替代以下面向多容器 RPC、Selkies WebRTC、Caddy 强制 HTTPS 及 SQLite/Alembic 的历史决策（原文件保留历史决策背景与证据）：

@@ -14,6 +14,7 @@ export function EnvironmentCardGrid({
   onApplyConfig,
   applyPendingId,
   deletionStatusById,
+  runnablePlatforms,
 }: {
   rows: EnvironmentRow[];
   selected: Set<string>;
@@ -23,6 +24,7 @@ export function EnvironmentCardGrid({
   onApplyConfig: (id: string) => void;
   applyPendingId?: string | null;
   deletionStatusById?: Map<string, DeletionRowStatus>;
+  runnablePlatforms?: readonly string[];
 }) {
   return (
     <div
@@ -42,6 +44,12 @@ export function EnvironmentCardGrid({
           onApplyConfig={onApplyConfig}
           applyPending={applyPendingId === row.profile.id}
           deletionStatus={deletionStatusById?.get(row.profile.id)}
+          runnable={
+            runnablePlatforms === undefined ||
+            runnablePlatforms.includes(
+              row.profile.fingerprint_platform ?? "windows",
+            )
+          }
         />
       ))}
     </div>

@@ -50,7 +50,9 @@ import {
   useProxyQuery,
   useSetDesiredStateMutation,
   useStopProfileMutation,
+  useActivateProfileMutation,
 } from "./useProfilesQuery";
+import { useDesktopCapabilities } from "../desktop/useDesktopCapabilities";
 
 /** t098: build the row runtime view from the collection row's own
  * runtime projection — the list never issues a per-profile runtime
@@ -260,6 +262,8 @@ export function EnvironmentListPage() {
   const startMutation = useSetDesiredStateMutation(client);
   const stopMutation = useStopProfileMutation(client);
   const duplicateMutation = useDuplicateProfileMutation(client);
+  const capabilities = useDesktopCapabilities();
+  const activateMutation = useActivateProfileMutation(client);
   const apply = useApplyConfigRestart(client);
   const applyPendingId =
     visibleRows.find((row) => apply.scope(row.profile.id).isPending)?.profile
@@ -315,6 +319,16 @@ export function EnvironmentListPage() {
       const onError = (error: Error) => toast.show(error.message);
       switch (action) {
         case "open":
+          if (
+            !capabilities.remote_display_supported &&
+            capabilities.window_activation_supported
+          ) {
+            activateMutation.mutate(id, {
+              onSuccess: () => toast.show(t("desktopWindowActivated")),
+              onError,
+            });
+            break;
+          }
           navigate(`/session/${id}`);
           break;
         case "start":
@@ -348,6 +362,10 @@ export function EnvironmentListPage() {
       stopMutation,
       duplicateMutation,
       openDeleteDialog,
+      capabilities.remote_display_supported,
+      capabilities.window_activation_supported,
+      activateMutation,
+      t,
     ],
   );
 
@@ -418,6 +436,7 @@ export function EnvironmentListPage() {
           deletionStatusById={deletionStatusById}
           sort={filters.sort}
           onSortChange={(next) => setFilter("sort", next)}
+          runnablePlatforms={capabilities.runnable_platforms}
         />
       ) : (
         <EnvironmentCardGrid
@@ -425,6 +444,7 @@ export function EnvironmentListPage() {
           selected={selected}
           onToggle={toggle}
           onAction={handleAction}
+          runnablePlatforms={capabilities.runnable_platforms}
           previewCapturedAtById={previewCapturedAtById}
           onApplyConfig={(id) => apply.apply(id)}
           applyPendingId={applyPendingId}

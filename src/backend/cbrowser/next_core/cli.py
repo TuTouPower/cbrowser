@@ -13,10 +13,21 @@ import subprocess
 from pathlib import Path
 
 from ..network_config import DEFAULT_HTTPS_PORT
+from . import desktop_runtime
 from .asgi_app import create_asgi_app
 from .cdp_automation import DEFAULT_IMPORT_PORT
 
 logger = logging.getLogger("cbrowser.next_core.cli")
+
+
+def _read_admin_secret(path: Path) -> str:
+    try:
+        value = path.read_text(encoding="utf-8").strip()
+    except OSError:
+        raise SystemExit(f"cannot read administrator password file: {path}") from None
+    if not value:
+        raise SystemExit("administrator password file is empty")
+    return value
 
 
 def ensure_loopback_tls_cert(tls_dir: Path) -> tuple[Path, Path]:
@@ -186,8 +197,13 @@ def main(argv: list[str] | None = None) -> int:
     p_serve.add_argument("--host", default="127.0.0.1")
     p_serve.add_argument("--port", type=int, default=DEFAULT_HTTPS_PORT)
     p_serve.add_argument("--import-port", type=int, default=None)
-    p_serve.add_argument("--data-root", type=Path, required=True)
-    p_serve.add_argument("--admin-password-file", type=Path, required=True)
+    p_serve.add_argument("--data-root", type=Path, default=None)
+    p_serve.add_argument("--admin-password-file", type=Path, default=None)
+    p_serve.add_argument(
+        "--desktop",
+        action="store_true",
+        help="Run as the macOS desktop bundle: user data root, bootstrap credential, loopback dynamic port",
+    )
     p_serve.add_argument("--allowed-origin", default=None)
     p_serve.add_argument("--session-ttl-seconds", default=None)
     p_serve.add_argument("--geoip-db", type=Path, default=None)
@@ -211,9 +227,11 @@ def main(argv: list[str] | None = None) -> int:
     p_tok.add_argument("--name", default="cli")
 
     args = parser.parse_args(argv)
-    secret = args.admin_password_file.read_text(encoding="utf-8").strip()
 
     if args.command == "issue-automation-token":
+        if args.admin_password_file is None:
+            raise SystemExit("--admin-password-file is required")
+        secret = _read_admin_secret(args.admin_password_file)
         app = create_asgi_app(data_root=args.data_root, admin_credential=secret)
         try:
             plaintext, record = app.automation.issue_token(name=args.name)
@@ -235,6 +253,48 @@ def main(argv: list[str] | None = None) -> int:
 
     if args.command == "serve":
         import uvicorn
+
+        if args.desktop:
+            if args.docker_backend:
+                raise SystemExit("desktop mode does not support --docker-backend")
+            try:
+                args.host = desktop_runtime.ensure_loopback_host(args.host)
+                bootstrap = desktop_runtime.bootstrap_desktop(
+                    args.data_root,
+                    preferred_port=args.port,
+                    preferred_import_port=args.import_port or desktop_runtime.DEFAULT_IMPORT_PORT,
+                    password_file=args.admin_password_file,
+                )
+            except (RuntimeError, ValueError) as exc:
+                raise SystemExit(str(exc)) from None
+            args.data_root = bootstrap.root
+            args.port = bootstrap.ports.port
+            args.import_port = bootstrap.ports.import_port
+            args.macos_backend = True
+            secret = bootstrap.credential.secret
+            if args.allowed_origin is None:
+                args.allowed_origin = bootstrap.allowed_origins
+            desktop_runtime.configure_desktop_logging(bootstrap.root)
+            desktop_runtime.write_runtime_descriptor(
+                bootstrap.root,
+                app_version=os.environ.get("CBROWSER_APP_VERSION", "dev"),
+                port=bootstrap.ports.port,
+                import_port=bootstrap.ports.import_port,
+                allowed_origins=args.allowed_origin,
+            )
+            logger.info(
+                "desktop runtime: data=%s port=%d import_port=%d credential=%s",
+                bootstrap.root,
+                bootstrap.ports.port,
+                bootstrap.ports.import_port,
+                bootstrap.credential.source,
+            )
+        else:
+            if args.data_root is None:
+                raise SystemExit("--data-root is required")
+            if args.admin_password_file is None:
+                raise SystemExit("--admin-password-file is required")
+            secret = _read_admin_secret(args.admin_password_file)
 
         backend, use_macos = _build_serve_backend(args)
         use_tls = bool(args.tls_dir) and not getattr(args, "insecure_http", False)
@@ -267,6 +327,9 @@ def main(argv: list[str] | None = None) -> int:
             cert_path, key_path = ensure_loopback_tls_cert(args.tls_dir)
             tls_kwargs["ssl_certfile"] = str(cert_path)
             tls_kwargs["ssl_keyfile"] = str(key_path)
+        if args.desktop:
+            # The native window shell blocks on this line to learn the port.
+            print(desktop_runtime.DESKTOP_READY_PREFIX + str(args.port), flush=True)
         if import_port and import_port != args.port:
             main_server = uvicorn.Server(
                 uvicorn.Config(app, host=args.host, port=args.port, **tls_kwargs)

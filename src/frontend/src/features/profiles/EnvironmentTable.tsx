@@ -121,9 +121,11 @@ export function formatEffectiveTimezoneLabel(
 export function EnvironmentRowActions({
   row,
   onAction,
+  runnable = true,
 }: {
   row: EnvironmentRow;
   onAction: (action: EnvironmentAction, row: EnvironmentRow) => void;
+  runnable?: boolean;
 }) {
   const { t } = useI18n();
   const observed = row.runtime?.observed_state ?? "stopped";
@@ -141,6 +143,8 @@ export function EnvironmentRowActions({
         <Button
           size="sm"
           variant="primary"
+          disabled={!runnable}
+          title={!runnable ? t("desktopPlatformNotRunnableReason") : undefined}
           data-testid={`env-action-open-${id}`}
           onClick={() => onAction("open", row)}
         >
@@ -151,7 +155,8 @@ export function EnvironmentRowActions({
         <Button
           size="sm"
           variant="secondary"
-          disabled={transitional}
+          disabled={transitional || !runnable}
+          title={!runnable ? t("desktopPlatformNotRunnableReason") : undefined}
           data-testid={`env-action-start-${id}`}
           onClick={() => onAction("start", row)}
         >
@@ -245,6 +250,7 @@ export function EnvironmentTable({
   deletionStatusById,
   sort,
   onSortChange,
+  runnablePlatforms,
 }: {
   rows: EnvironmentRow[];
   selected: Set<string>;
@@ -253,6 +259,8 @@ export function EnvironmentTable({
   onAction: (action: EnvironmentAction, row: EnvironmentRow) => void;
   onApplyConfig: (id: string) => void;
   applyPendingId?: string | null;
+  /** t0349 AC-0004: platforms the current runtime can actually launch. */
+  runnablePlatforms?: readonly string[];
   deletionStatusById?: Map<string, DeletionRowStatus>;
   sort?: EnvironmentSort;
   onSortChange?: (next: EnvironmentSort) => void;
@@ -371,6 +379,9 @@ export function EnvironmentTable({
               t,
             );
             const tzLabel = formatEffectiveTimezoneLabel(row.profile, t);
+            const runnable =
+              runnablePlatforms === undefined ||
+              runnablePlatforms.includes(row.profile.fingerprint_platform ?? "windows");
             return (
               <TableRow
                 key={id}
@@ -434,6 +445,15 @@ export function EnvironmentTable({
                         · {tzLabel}
                       </span>
                     )}
+                    {!runnable && (
+                      <span
+                        data-testid={`env-platform-unrunnable-${id}`}
+                        title={t("desktopPlatformNotRunnableReason")}
+                        className="rounded-sm bg-warning-soft px-xs py-2xs font-ui text-label-sm text-warning"
+                      >
+                        {t("desktopPlatformNotRunnable", { platform: platformLabel })}
+                      </span>
+                    )}
                   </div>
                 </TableCell>
                 <TableCell>
@@ -493,7 +513,7 @@ export function EnvironmentTable({
                   </div>
                 </TableCell>
                 <TableCell>
-                  <EnvironmentRowActions row={row} onAction={onAction} />
+                  <EnvironmentRowActions row={row} onAction={onAction} runnable={runnable} />
                 </TableCell>
               </TableRow>
             );

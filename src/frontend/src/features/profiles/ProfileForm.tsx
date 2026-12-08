@@ -49,6 +49,8 @@ export interface ProfileFormProps {
   submitAndRestartLabel?: string;
   isRunning?: boolean;
   isPending?: boolean;
+  /** t0349 AC-0004: the runtime's runnable platforms; one platform locks create mode. */
+  runnablePlatforms?: readonly string[];
 }
 
 const EMPTY_GROUPS: GroupResponse[] = [];
@@ -68,12 +70,19 @@ function randomValidSeed(): number {
   return Math.floor(100000 + Math.random() * 900000);
 }
 
-function toFormValues(initial?: ProfileResponse): ProfileFormValues {
+function toFormValues(
+  initial?: ProfileResponse,
+  defaultPlatform?: "windows" | "macos" | null,
+): ProfileFormValues {
   if (!initial) {
     const initialLocale = DEFAULT_PROFILE_CREATE_VALUES.locale ?? "en-US";
+    const platform = defaultPlatform ?? "windows";
     return {
       name: "",
       ...DEFAULT_PROFILE_CREATE_VALUES,
+      fingerprint_platform: platform,
+      screen_width: platform === "macos" ? 1440 : DEFAULT_PROFILE_CREATE_VALUES.screen_width,
+      screen_height: platform === "macos" ? 900 : DEFAULT_PROFILE_CREATE_VALUES.screen_height,
       locale: initialLocale,
       fingerprint_seed:
         DEFAULT_PROFILE_CREATE_VALUES.fingerprint_seed ?? randomValidSeed(),
@@ -230,6 +239,7 @@ export function ProfileForm({
   submitAndRestartLabel,
   isRunning = false,
   isPending = false,
+  runnablePlatforms,
 }: ProfileFormProps) {
   const { t } = useI18n();
   const client = useApiClient();
@@ -240,12 +250,43 @@ export function ProfileForm({
   const groups = groupsData ?? EMPTY_GROUPS;
   const proxies = proxiesData ?? EMPTY_PROXIES;
 
+  // Only create mode locks the platform: a migrated windows environment
+  // must stay on windows so the user can see why it cannot run here.
+  const lockedCreatePlatform =
+    mode === "create" &&
+    runnablePlatforms !== undefined &&
+    runnablePlatforms.length === 1 &&
+    (runnablePlatforms[0] === "macos" || runnablePlatforms[0] === "windows")
+      ? runnablePlatforms[0]
+      : null;
+
+  const platformTouched = useRef(false);
   const [values, setValues] = useState<ProfileFormValues>(() =>
-    toFormValues(initial),
+    toFormValues(initial, lockedCreatePlatform),
   );
-  const baselineRef = useRef<ProfileFormValues>(toFormValues(initial));
+  // Capabilities arrive after the first render. If the user has not touched
+  // the platform yet, apply the single runnable platform without discarding
+  // any other edits.
   useEffect(() => {
-    baselineRef.current = toFormValues(initial);
+    if (mode !== "create" || lockedCreatePlatform === null || platformTouched.current) {
+      return;
+    }
+    setValues((prev) =>
+      prev.fingerprint_platform === lockedCreatePlatform
+        ? prev
+        : ({
+            ...prev,
+            fingerprint_platform: lockedCreatePlatform,
+            screen_width: lockedCreatePlatform === "macos" ? 1440 : prev.screen_width,
+            screen_height: lockedCreatePlatform === "macos" ? 900 : prev.screen_height,
+          } as ProfileFormValues),
+    );
+  }, [lockedCreatePlatform, mode]);
+  const baselineRef = useRef<ProfileFormValues>(
+    toFormValues(initial, lockedCreatePlatform),
+  );
+  useEffect(() => {
+    baselineRef.current = toFormValues(initial, lockedCreatePlatform);
   }, [initial?.id, initial?.current_config_version, initial?.updated_at]);
 
   const intentRef = useRef<"create" | "create-start" | "save" | "save-restart">(
@@ -432,6 +473,7 @@ export function ProfileForm({
             <Select
               value={platform}
               onValueChange={(value) => {
+                platformTouched.current = true;
                 const nextPlatform = normalizePlatform(value);
                 setValues((prev) => {
                   const isDefaultResolution =
@@ -456,8 +498,17 @@ export function ProfileForm({
               options={platformOptions}
               ariaLabel={t("formPlatform")}
               className="w-full"
+              disabled={lockedCreatePlatform !== null}
             />
           </div>
+          {lockedCreatePlatform !== null && (
+            <p
+              data-testid="profile-form-platform-locked"
+              className="font-ui text-label-sm text-on-surface-muted"
+            >
+              {t("desktopPlatformLocked")}
+            </p>
+          )}
         </Row>
         <Row
           label={t("formSeed")}

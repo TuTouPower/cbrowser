@@ -23,16 +23,36 @@ export interface FrontendLogEntry {
 export const FRONTEND_LOG_EVENT = "cbrowser:frontend-log";
 
 const MAX_ENTRIES = 100;
+const REDACTED = "<redacted>";
+
+const URL_USERINFO = /([a-z][a-z0-9+.-]*:\/\/)[^/@\s:]+(?::[^/@\s]*)?@/gi;
+const BEARER = /\b(Bearer\s+)[A-Za-z0-9._~+/=-]+/gi;
+const SESSION_COOKIE = /\b(cbrowser_(?:session|csrf)=)[^;\s"',]+/gi;
+const SENSITIVE_PAIR =
+  /\b(token|password|passwd|secret|api[_-]?key|authorization)\s*[:=]\s*("[^"]*"|'[^']*'|[^\s,;"'}]+)/gi;
+
+/** t0349 AC-0005: keep credentials and cookies out of the frontend log ring. */
+export function redactLogText(text: string): string {
+  return text
+    .replace(URL_USERINFO, `$1${REDACTED}@`)
+    .replace(BEARER, `$1${REDACTED}`)
+    .replace(SESSION_COOKIE, `$1${REDACTED}`)
+    .replace(SENSITIVE_PAIR, `$1=${REDACTED}`);
+}
 
 const entries: FrontendLogEntry[] = [];
 
 function toMessage(error: unknown): string {
-  if (error instanceof Error) return error.message;
-  return String(error);
+  if (error instanceof Error) return redactLogText(error.message);
+  return redactLogText(String(error));
 }
 
 function toStack(error: unknown): string | undefined {
-  return error instanceof Error ? error.stack : undefined;
+  return error instanceof Error
+    ? error.stack
+      ? redactLogText(error.stack)
+      : undefined
+    : undefined;
 }
 
 export const frontendLog = {

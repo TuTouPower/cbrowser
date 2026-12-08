@@ -1,16 +1,25 @@
 import { useState } from "react";
 import { Link, useLocation, useParams } from "react-router";
 import { AlertCircle } from "lucide-react";
-import { Banner, Button, GroupChip, StatusBadge, Tooltip } from "../../shared/ui";
+import {
+  Banner,
+  Button,
+  GroupChip,
+  StatusBadge,
+  Tooltip,
+  useToast,
+} from "../../shared/ui";
 import { useI18n, type TranslationKey } from "../../i18n";
 import { useApiClient } from "../../shared/api/client_context";
 import {
+  useActivateProfileMutation,
   useGroupsQuery,
   useProfileQuery,
   useProfileRuntimeQuery,
   useSetDesiredStateMutation,
   useStopProfileMutation,
 } from "./useProfilesQuery";
+import { useDesktopCapabilities } from "../desktop/useDesktopCapabilities";
 import { ConfigTab } from "./ConfigTab";
 import { ProfileEditDialog } from "./ProfileEditDialog";
 import { SharedProfileBanners } from "./SharedProfileBanners";
@@ -42,6 +51,12 @@ export function ProfileDetailPage() {
   const [editOpen, setEditOpen] = useState(false);
   const startMutation = useSetDesiredStateMutation(client);
   const stopMutation = useStopProfileMutation(client);
+  const capabilities = useDesktopCapabilities();
+  const activateMutation = useActivateProfileMutation(client);
+  const toast = useToast();
+  const platformRunnable = capabilities.runnable_platforms.includes(
+    profile?.fingerprint_platform ?? "windows",
+  );
 
   const activeTab: TabKey = pathname.endsWith("/files")
     ? "files"
@@ -122,17 +137,44 @@ export function ProfileDetailPage() {
             <GroupChip label={group.name} hue={group.color} />
           </div>
         )}
-        <Link
-          data-testid="profile-detail-open-session"
-          to={`/session/${profileId}`}
-          className="rounded-md border border-outline px-md py-sm font-ui text-label-md text-on-surface hover:bg-surface-hover"
-        >
-          {t("detailOpenSession")}
-        </Link>
+        {!capabilities.remote_display_supported &&
+        capabilities.window_activation_supported ? (
+          <Button
+            data-testid="profile-detail-activate"
+            variant="secondary"
+            disabled={!platformRunnable}
+            title={
+              platformRunnable
+                ? undefined
+                : t("desktopPlatformNotRunnableReason")
+            }
+            onClick={() =>
+              activateMutation.mutate(profileId, {
+                onSuccess: () => toast.show(t("desktopWindowActivated")),
+                onError: (error) => toast.show(error.message),
+              })
+            }
+          >
+            {t("desktopOpenWindow")}
+          </Button>
+        ) : (
+          <Link
+            data-testid="profile-detail-open-session"
+            to={`/session/${profileId}`}
+            className="rounded-md border border-outline px-md py-sm font-ui text-label-md text-on-surface hover:bg-surface-hover"
+          >
+            {t("detailOpenSession")}
+          </Link>
+        )}
         <Button
           data-testid="profile-detail-start"
           variant="primary"
-          disabled={controlPending}
+          disabled={controlPending || !platformRunnable}
+          title={
+            platformRunnable
+              ? undefined
+              : t("desktopPlatformNotRunnableReason")
+          }
           onClick={() =>
             startMutation.mutate({ id: profileId, state: "running" })
           }

@@ -10,7 +10,7 @@ import {
   ShieldCheck,
   Type,
 } from "lucide-react";
-import { useI18n } from "../../i18n";
+import { useI18n, type TranslationKey } from "../../i18n";
 import { useTheme, type ThemePreference } from "../../theme";
 import { useAuth } from "../auth/useAuth";
 import { useApiClient } from "../../shared/api/client_context";
@@ -19,6 +19,20 @@ import { ExtensionLibrarySection } from "../extensions/ExtensionLibrarySection";
 import { useFontSetsQuery } from "../profiles/useProfilesQuery";
 import { IdleSleepSettingsSection } from "./IdleSleepSettingsSection";
 import { formatFontSetDisplayName } from "./SettingsPage";
+import { useDesktopCapabilities } from "../desktop/useDesktopCapabilities";
+
+const IP_PROTECTION_KEYS: Record<string, TranslationKey> = {
+  browser_args_only: "ipProtectionBrowserArgsOnly",
+  container_netns: "ipProtectionContainerNetns",
+};
+
+function ipProtectionLabel(
+  level: string,
+  t: (key: TranslationKey) => string,
+): string {
+  const key = IP_PROTECTION_KEYS[level];
+  return key ? t(key) : level || t("ipProtectionBrowserArgsOnly");
+}
 
 function Block({
   icon,
@@ -52,6 +66,7 @@ export function SettingsDialog({
   const { logout } = useAuth();
   const navigate = useNavigate();
   const client = useApiClient();
+  const capabilities = useDesktopCapabilities();
   const fontSetsQuery = useFontSetsQuery(client);
   const fontSets = fontSetsQuery.data?.items ?? null;
   const fontSetsError = fontSetsQuery.isError;
@@ -197,9 +212,29 @@ export function SettingsDialog({
                 </span>
               </div>
             </div>
-            <p className="font-ui text-body-sm text-on-surface-muted">
-              {t("networkDeployTimeNote")}
-            </p>
+            {capabilities.isDesktop ? (
+              <>
+                <div
+                  data-testid="settings-ip-protection"
+                  className="flex flex-wrap items-center justify-between gap-sm rounded-md border border-outline bg-surface p-md"
+                >
+                  <span className="font-ui text-label-md text-on-surface-muted">
+                    {t("ipProtectionLevel")}
+                  </span>
+                  <StatusBadge
+                    tone="transition"
+                    label={ipProtectionLabel(capabilities.ip_protection_level, t)}
+                  />
+                </div>
+                <p className="font-ui text-body-sm text-on-surface-muted">
+                  {t("desktopNetworkNote")}
+                </p>
+              </>
+            ) : (
+              <p className="font-ui text-body-sm text-on-surface-muted">
+                {t("networkDeployTimeNote")}
+              </p>
+            )}
           </div>
         </Block>
 

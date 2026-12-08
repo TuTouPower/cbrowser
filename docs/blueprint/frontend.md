@@ -35,7 +35,15 @@
 - **输入与按需粘贴门控**：直接采集鼠标、滚轮、键盘与原生 IME 组合完成文本提交远端；剪贴板仅通过浏览器标准 `onPaste` 事件按环境 `clipboard_mode` 按需向远端发送文本，不后台读取 `navigator.clipboard.readText()`。
 - **单一统一工作台（`UnifiedWorkbench`）**：单窗（`/session/:profileId`）与多窗（`/session?view=split`，保存在本标签页 `sessionStorage` 的 `cbrowser.workbench`）共用同一顶栏 `SessionHeader`、动态舞台（`1–6` 格）与右侧 300px 可折叠 `SessionDetailsPanel`；单多窗切换、拖拽标题栏换位/停靠、分隔线调比例、临时放大与全屏专注模式（顶部边缘悬停呼出退出条，不响应 `Esc` 退出）全程保持画布组件零重挂载。
 
-## 4. 构建与前端验证入口
+## 4. 能力驱动的桌面模式外壳
+
+- **单一能力源**：`features/desktop/useDesktopCapabilities.ts` 读取 `GET /api/v1/system/capabilities`，TanStack Query 以 `system-capabilities` 键共享缓存；请求失败或返回前一律回退 `CONTAINER_CAPABILITIES`，因此 Docker 模式与旧后端保持现有行为。
+- **会话入口切换**：`remote_display_supported=false` 时 `AppLayout` 不渲染工作台导航；`DesktopSessionGuard` 把 `/session` 深链重定向回环境列表。`remote_display_supported=true` 时行为与容器模式完全一致。
+- **打开语义**：列表与详情页的「打开」在 `window_activation_supported=true` 且无远程显示时调用 `POST /api/v1/profiles/{profileId}/activate` 前置本机浏览器窗口；否则继续跳转 `/session/{profileId}`。
+- **平台边界**：`runnable_platforms` 只含单一平台时，新建环境表单默认并锁定该平台；不在列表内的已迁移环境显示不可运行标记与原因，启停入口禁用。桌面模式下设置页以本机回环说明替换 Docker 部署端口说明，并如实展示 `ip_protection_level`。
+- **日志脱敏**：`shared/logging.ts` 的 `redactLogText` 在前端日志环形缓冲写入前屏蔽 Cookie、`Bearer` 令牌与 `password`/`token`/`secret` 键值。
+
+## 5. 构建与前端验证入口
 
 - `npm --prefix src/frontend test`：依次执行 `check:node`（Node 26 LTS 校验）、`test:types`（`tsconfig.test.json` 严格类型检查，含 `noUncheckedIndexedAccess`）与 Vitest 5 组件/状态套件。
 - `npm --prefix src/frontend run build`：纯离线构建单页生产包，`postbuild` 自动生成 `build-stamp.json` 并调用 `scripts/verify_frontend_dist.py --check-freshness` 校验入口模块、设计系统语义类与构建戳新鲜度。

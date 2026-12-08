@@ -21,6 +21,7 @@ import { runtimeErrorBanner, useRuntimeSnapshot } from "./useRuntimeSnapshot";
 import { lastSessionPath } from "../features/browser-session/workbench_state";
 import { useSessionFocus } from "../features/browser-session/session_focus";
 import { SettingsDialog } from "../features/settings/SettingsDialog";
+import { useDesktopCapabilities } from "../features/desktop/useDesktopCapabilities";
 
 const MIN_WIDTH = 200;
 const MAX_WIDTH = 360;
@@ -80,6 +81,7 @@ export function AppLayout() {
   const location = useLocation();
   const narrow = useNarrowLayout();
   const { focusMode } = useSessionFocus();
+  const capabilities = useDesktopCapabilities();
   const isSessionPage = /^\/session(\/[^/]+)?$/.test(location.pathname);
 
   const [collapsed, setCollapsed] = useState(readCollapsed);
@@ -136,10 +138,21 @@ export function AppLayout() {
 
   const sessionPath = isSessionPage ? location.pathname + location.search : lastSessionPath();
 
+  // t0349 AC-0004: desktop runtimes have no remote display, so the
+  // workbench entry is not rendered at all (no dead navigation target).
   const navItems = [
     { to: "/", label: t("navEnvironments"), icon: Layers, key: "navEnvironments" },
     { to: "/proxies", label: t("navProxies"), icon: Globe2, key: "navProxies" },
-    { to: sessionPath, label: t("navSessions"), icon: MonitorPlay, key: "navSessions" },
+    ...(capabilities.remote_display_supported
+      ? [
+          {
+            to: sessionPath,
+            label: t("navSessions"),
+            icon: MonitorPlay,
+            key: "navSessions",
+          },
+        ]
+      : []),
   ];
 
   const [settingsOpen, setSettingsOpen] = useState(false);

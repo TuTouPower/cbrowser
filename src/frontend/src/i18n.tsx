@@ -81,7 +81,7 @@ export const en = {
   errorBoundaryBack: "Back to environments",
 
   // Auth / login
-  enterAccessToken: "Enter your access token",
+  enterAccessToken: "Enter the administrator password",
   accessToken: "Access token",
   authenticating: "Authenticating...",
   unlock: "Unlock",
@@ -686,6 +686,17 @@ export const en = {
   httpsPort: "HTTPS Port",
   networkDeployTimeNote:
     "The HTTPS port is fixed at deploy time (CBROWSER_HTTPS_PORT). To change it, re-deploy; it cannot be changed here.",
+  desktopNetworkNote:
+    "Local desktop mode binds the management API to loopback only, so there is no LAN access. Remote viewing is unavailable; IP protection covers browser launch arguments only.",
+  ipProtectionLevel: "IP protection level",
+  ipProtectionBrowserArgsOnly: "Browser arguments only",
+  ipProtectionContainerNetns: "Container network namespace",
+  desktopPlatformLocked: "The macOS desktop app only creates macOS environments.",
+  desktopPlatformNotRunnable: "Not runnable ({platform})",
+  desktopPlatformNotRunnableReason:
+    "This environment targets a platform the current runtime cannot launch. Its data and settings are preserved.",
+  desktopOpenWindow: "Open window",
+  desktopWindowActivated: "Browser window brought to the front",
 };
 
 export const zh = {
@@ -751,7 +762,7 @@ export const zh = {
   errorBoundaryReload: "重新加载",
   errorBoundaryBack: "返回环境列表",
 
-  enterAccessToken: "请输入访问令牌",
+  enterAccessToken: "请输入管理员口令",
   accessToken: "访问令牌",
   authenticating: "验证中...",
   unlock: "解锁",
@@ -1342,6 +1353,17 @@ export const zh = {
   httpsPort: "HTTPS 端口",
   networkDeployTimeNote:
     "HTTPS 端口在部署时固定（CBROWSER_HTTPS_PORT）。改端口请重新部署，无法在此处修改。",
+  desktopNetworkNote:
+    "本机桌面版管理接口仅绑定回环地址，不提供局域网访问。远程观景不可用；IP 防护仅覆盖浏览器启动参数层。",
+  ipProtectionLevel: "IP 防护等级",
+  ipProtectionBrowserArgsOnly: "仅浏览器参数层",
+  ipProtectionContainerNetns: "容器网络命名空间",
+  desktopPlatformLocked: "macOS 桌面版仅创建 macOS 环境。",
+  desktopPlatformNotRunnable: "不可运行（{platform}）",
+  desktopPlatformNotRunnableReason:
+    "该环境的目标平台无法在当前运行形态下启动；其数据与配置会完整保留。",
+  desktopOpenWindow: "打开窗口",
+  desktopWindowActivated: "已将浏览器窗口置于前台",
 } satisfies Record<TranslationKey, string>;
 
 export type TranslationKey = keyof typeof en;

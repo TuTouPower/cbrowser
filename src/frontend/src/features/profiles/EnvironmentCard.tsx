@@ -25,6 +25,7 @@ export function EnvironmentCard({
   onApplyConfig,
   applyPending,
   deletionStatus,
+  runnable = true,
 }: {
   row: EnvironmentRow;
   selected: boolean;
@@ -34,6 +35,7 @@ export function EnvironmentCard({
   onApplyConfig: (id: string) => void;
   applyPending?: boolean;
   deletionStatus?: DeletionRowStatus;
+  runnable?: boolean;
 }) {
   const { t } = useI18n();
   const id = row.profile.id;
@@ -147,6 +149,15 @@ export function EnvironmentCard({
             · {tzLabel}
           </span>
         )}
+        {!runnable && (
+          <span
+            data-testid={`env-platform-unrunnable-${id}`}
+            title={t("desktopPlatformNotRunnableReason")}
+            className="rounded-sm bg-warning-soft px-xs py-2xs font-ui text-label-sm text-warning"
+          >
+            {t("desktopPlatformNotRunnable", { platform: platformLabel })}
+          </span>
+        )}
       </div>
       <span className="font-ui text-label-sm text-on-surface-muted">
         {running
@@ -157,7 +168,7 @@ export function EnvironmentCard({
               time: formatRelativeTime(row.runtime?.last_stopped_at),
             })}
       </span>
-      <EnvironmentRowActions row={row} onAction={onAction} />
+      <EnvironmentRowActions row={row} onAction={onAction} runnable={runnable} />
     </div>
   );
 }

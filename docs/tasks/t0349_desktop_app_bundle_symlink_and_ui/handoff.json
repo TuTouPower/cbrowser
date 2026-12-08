@@ -1,0 +1,16 @@
+{
+  "tid": "t0349",
+  "attempt": 1,
+  "execution_id": "26f32444bdac40d696947fe19865e7aa",
+  "status": "done",
+  "delivery_mode": "standard",
+  "branch": "t0349_desktop_app_bundle_symlink_and_ui",
+  "base_sha": "1c480c909f96df546e0c523538824a1fe137451b",
+  "spec_source_sha": "54c01c8846bc1d45421914bffe27d9276835fa85",
+  "tests": "`scripts/run_gates.sh` 全量门禁通过（`contract` 408 passed / 1 skipped，`unit` 705 cases = 704 parallel + 1 serial / 34 subtests，`integration` 23 passed，`frontend_test` 106 files / 825 passed，`design:lint` 0 告警，`design:check` / `check:api` / `requirements_check` / `frontend_build` 全绿）；`pytest -k t0349` 37 passed；`swiftc -O -warnings-as-errors` 与 `cbrowser.app` `codesign --verify --deep --strict` 通过；`CBROWSER_DESKTOP_DATA_ROOT` 实启日志隔离与 `CbrowserDesktop` 实启健康检查 200 通过；`md_format.py --check` 与 `git diff --check` 通过。",
+  "blackbox": "GUI 端到端（`open` 符号链接启动、窗口前置、设置/创建页交互）属 `[deploy]` 人工/GUI 自动化范围，本会话未执行；后端黑盒以打包产物及原生窗口壳真实启动与 HTTP 健康检查替代。",
+  "review": "Round 1 代码 7 minor + 测试 2 important/3 minor 已修复；Round 2 测试 PASS（5/5）、代码 FAIL（2 important + 2 minor）已修复；Round 3 代码与测试独立复审均 PASS（`reviewed_scope: 48e5e7c2bcdbb07d`，coverage 5/5，0 新增 finding）。",
+  "review_scope": "48e5e7c2bcdbb07d",
+  "follow_up_tasks": [],
+  "findings": []
+}
