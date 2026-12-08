@@ -23,7 +23,7 @@ Google Chrome Stable（宿主机客户端，默认访问本机回环 56661 端�
 │
 ├── / 、/proxies 、/profiles/:id/*      # 环境管理、代理库与详情 SPA 路由
 ├── /session 、/session/:id 、?view=split # 1–6 窗统一工作台（NativeSurfaceCanvas）
-├── GET  /api/v1/events                 # 增量 SSE（view_delta / runtime_state / probe_job_progress / artifacts_changed）
+├── GET  /api/v1/events                 # 增量 SSE（view_delta / runtime_state / probe_job_progress / artifacts_changed / import_bindings_changed）
 ├── WS   /stream/{profileId}/surface    # 同源二进制 CBSF 脏矩形画面流 + CBAU PCM 音频流 + 输入控制帧
 ├── WS   /api/v1/automation/.../cdp     # Bearer cbat_ 鉴权与 Host/Origin 围栏保护的受控 CDP 入口
 └── REST /api/v1/*                      # 环境、分组、代理、设置、字体集、扩展、Artifact 与恢复点 CRUD

@@ -16,6 +16,7 @@
     - `<prefix>-storage`（`/data/storage`）：各 Profile 浏览器 `user_data_dir` 与写时复制（CoW）恢复点快照。
     - `<prefix>-vault`（`/data/vault`）：不可变内容寻址字体集与受管扩展包封存库。
     - `<prefix>-artifacts`（`/data/artifacts`）：按 Profile 隔离的上传/下载交换文件。
+    - `<prefix>-imports`（`/data/imports`）：宿主 Chrome 导入包的可写暂存目录（`0700`，作业结束清理；只读根文件系统下必须单独成卷）。
     - `<prefix>-runtime`（`/run/cbrowser`）：容器间 `guest.sock` 等运行期控制套接字。
     - `cbrowser-data`（外部只读卷，挂载子路径 `engine-cache` 至 `/data/engine-cache:ro`）：CloakBrowser Linux 引擎二进制与 `GeoLite2-City.mmdb` 缓存。
 
@@ -71,7 +72,7 @@ docker compose -f compose.core.yaml up -d
 |---|---|---|
 |`CBROWSER_COMPOSE_PROJECT`|`cbrowser`|Docker Compose 项目名|
 |`CBROWSER_CONTAINER_NAME`|`cbrowser-core`|常驻单核容器名称|
-|`CBROWSER_PREFIX`|`cbrowser-core`|6 个命名卷（`state`/`auth`/`storage`/`vault`/`artifacts`/`runtime`）名称前缀|
+|`CBROWSER_PREFIX`|`cbrowser-core`|7 个命名卷（`state`/`auth`/`storage`/`vault`/`artifacts`/`imports`/`runtime`）名称前缀|
 |`CBROWSER_CORE_IMAGE`|`cbrowser-core:2.0.0`|单核控制枢纽镜像引用（生产可固定为 `@sha256:...`）|
 |`CBROWSER_ZYGOTE_IMAGE`|`cbrowser-zygote:2.0.0`|浏览器沙箱母体镜像引用|
 |`CBROWSER_HTTPS_PORT`|`56661`|宿主机映射端口（默认承载容器 `8080` HTTP 入口）|

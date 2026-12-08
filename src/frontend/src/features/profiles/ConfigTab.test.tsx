@@ -380,4 +380,19 @@ describe('ConfigTab', () => {
       }),
     ).toBeChecked();
   });
+  it('renders the Chrome import source section for the current profile (t0353)', async () => {
+    const stub = makeStub(vi.fn(async () => profile()));
+    const getBinding = vi.fn(async () => null);
+    (stub as unknown as { chromeImport: unknown }).chromeImport = {
+      getBinding,
+      deleteBinding: vi.fn(),
+    };
+    renderTab(stub);
+    expect(await screen.findByTestId('profile-import-binding')).toBeInTheDocument();
+    expect(
+      await screen.findByTestId('profile-import-binding-empty'),
+    ).toBeInTheDocument();
+    await waitFor(() => expect(getBinding).toHaveBeenCalledWith('p1'));
+  });
+
 });

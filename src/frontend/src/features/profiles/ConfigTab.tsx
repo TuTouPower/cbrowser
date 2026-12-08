@@ -12,6 +12,7 @@ import {
   useUpdateProfileMutation,
 } from "./useProfilesQuery";
 import { ProfileForm } from "./ProfileForm";
+import { ProfileImportBindingSection } from "./ProfileImportBindingSection";
 import { SharedProfileBanners } from "./SharedProfileBanners";
 
 export function ConfigTab({ profileId }: { profileId: string }) {
@@ -67,6 +68,10 @@ export function ConfigTab({ profileId }: { profileId: string }) {
           {t("profileUpdatedSuccessfully")}
         </div>
       ) : null}
+      <ProfileImportBindingSection
+        profileId={profileId}
+        platform={profile?.fingerprint_platform}
+      />
       {profile && (
         <ProfileForm
           key={formKey}

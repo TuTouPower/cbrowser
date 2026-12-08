@@ -27,6 +27,7 @@ const REDACTED = "<redacted>";
 
 const URL_USERINFO = /([a-z][a-z0-9+.-]*:\/\/)[^/@\s:]+(?::[^/@\s]*)?@/gi;
 const BEARER = /\b(Bearer\s+)[A-Za-z0-9._~+/=-]+/gi;
+const OPAQUE_TOKEN = /\bc(?:imp|bat)_[A-Za-z0-9._~+/=-]+/g;
 const SESSION_COOKIE = /\b(cbrowser_(?:session|csrf)=)[^;\s"',]+/gi;
 const SENSITIVE_PAIR =
   /\b(token|password|passwd|secret|api[_-]?key|authorization)\s*[:=]\s*("[^"]*"|'[^']*'|[^\s,;"'}]+)/gi;
@@ -36,6 +37,7 @@ export function redactLogText(text: string): string {
   return text
     .replace(URL_USERINFO, `$1${REDACTED}@`)
     .replace(BEARER, `$1${REDACTED}`)
+    .replace(OPAQUE_TOKEN, REDACTED)
     .replace(SESSION_COOKIE, `$1${REDACTED}`)
     .replace(SENSITIVE_PAIR, `$1=${REDACTED}`);
 }

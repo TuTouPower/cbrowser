@@ -54,6 +54,16 @@ cbrowser-agent chrome-import export \
 - `--import-url`（默认 `http://127.0.0.1:56662/api/v1/import-jobs`）与 `--control-url`（默认 `http://127.0.0.1:56661`）强校验仅允许本机回环地址，拒绝任意非回环目标。
 - 快照目录权限固定 `0700`，所有中间文件与 `ImportBundle` NDJSON 固定 `0600`，退出及 `SIGINT` / `SIGTERM` 时自动清理。
 
+### 3.1 从管理界面生成一次性命令（t0353）
+
+1. 环境列表点击「从 Chrome 导入」，或环境详情「Chrome 导入来源」中的「重新导入」。
+2. 选择新建环境或写入已停止环境，填写 Chrome 配置标识与数据类型（历史、密码需显式勾选；密码还需第二次 Keychain 确认）。
+3. 点击「生成命令」：界面签发一次性令牌并生成宿主终端命令。命令用引号 heredoc 将令牌写入 `$HOME/.config/cbrowser/import_token`（`0600`），不会把令牌放进命令行参数或 shell 历史。
+4. 在本机终端运行该命令。HTTPS/回环等安全上下文可直接「复制命令」；局域网 HTTP 页面按安全策略隐藏复制按钮，但命令文本始终可手动选择。
+5. 导入完成后，环境详情展示来源、Chrome 版本、最后导入时间与各类型 imported/skipped/failed 计数；「解绑来源」只删除绑定，环境与数据完整保留。同一 Chrome 配置默认只绑定一个环境，改绑需显式使用 `--binding-policy rebind` 或先解绑。
+
+运维提示：Docker 部署下 `/data/imports` 是独立可写卷（`<prefix>-imports`）；只读根文件系统未挂载该卷时，导入提交会在上传暂存阶段返回 500，请按 `DOCKER_DEPLOYMENT.md` 的命名卷清单补齐。
+
 ## 4. Chrome 158 兼容性与故障排查
 
 已在 macOS Google Chrome `158.0.8127.108` 验证：

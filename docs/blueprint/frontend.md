@@ -15,7 +15,7 @@
     - 出站三通道（HTTP 请求、SSE 连接、Artifact 下载链接）均按最终解析 URL 强制执行同源判定，跨源目标在附带 Cookie 或 `X-CSRF-Token` 前直接拒绝；客户端不提供跨源 `baseUrl` 配置，测试通过 `ApiClientContext` 注入独立同源桩。
     - 写请求自动携带幂等键 `Idempotency-Key`（同一次逻辑动作自动重试复用同一键；新建环境弹窗打开期间固定复用同一键防连击重复创建）。错误统一解析为携带 `errorCode`、`retryable` 与 `details` 的 `ApiError`。
 3. **TanStack Query 5 与 SSE 围栏同步（`shared/api/sse.ts`）**：
-    - 订阅 `GET /api/v1/events`（携带 `Last-Event-ID: <epoch>:<seq>` 支持断线续传），按 `event:` 类型分发 `runtime_state`、`profile_preview`、`groups_changed`、`proxies_changed`、`probe_job_progress` 与 `artifacts_changed`。
+    - 订阅 `GET /api/v1/events`（携带 `Last-Event-ID: <epoch>:<seq>` 支持断线续传），按 `event:` 类型分发 `runtime_state`、`profile_preview`、`groups_changed`、`proxies_changed`、`probe_job_progress`、`artifacts_changed` 与 `import_bindings_changed`。
     - 运行状态按每环境单调递增的 `state_revision` 水位去重防倒退：迟到修订与同修订重复帧无副作用跳过，有效变更原地更新运行缓存与集合行投影；SSE 返回 401 时立即停止重连并清理本地登录态。
 
 ## 2. 视口滚动隔离、常驻分页与设计系统约束
@@ -47,3 +47,9 @@
 
 - `npm --prefix src/frontend test`：依次执行 `check:node`（Node 26 LTS 校验）、`test:types`（`tsconfig.test.json` 严格类型检查，含 `noUncheckedIndexedAccess`）与 Vitest 5 组件/状态套件。
 - `npm --prefix src/frontend run build`：纯离线构建单页生产包，`postbuild` 自动生成 `build-stamp.json` 并调用 `scripts/verify_frontend_dist.py --check-freshness` 校验入口模块、设计系统语义类与构建戳新鲜度。
+
+## Chrome 导入入口与来源展示（t0353）
+
+- 环境列表工具栏提供「从 Chrome 导入」入口：签发一次性 `cimp_` 令牌并生成宿主终端命令，命令以引号 heredoc 将令牌写入 `0600` 文件，令牌不进入命令行参数；`canWriteClipboard` 安全上下文门控复制按钮，非安全上下文仍展示可选中的命令文本。
+- 环境详情配置页展示 `ImportSource` 绑定（浏览器、profile 标识、Chrome 版本、源平台、最后导入时间与各类型 imported/skipped/failed 计数），并提供显式解绑（仅删除绑定，保留环境与数据）与重新导入入口；跨平台与出口变化风险以 warning banner 提示。
+- `import_bindings_changed` SSE 事件触发绑定详情与列表缓存刷新；API 类型由 OpenAPI 生成类型派生，禁止手写重复响应结构。

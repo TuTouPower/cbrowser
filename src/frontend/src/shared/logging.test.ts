@@ -2,6 +2,7 @@ import { afterEach, describe, expect, it, vi } from "vitest";
 import {
   FRONTEND_LOG_EVENT,
   frontendLog,
+  redactLogText,
 } from "./logging";
 
 // t058 A27: the frontend log channel ErrorBoundary reports to. It is an
@@ -54,6 +55,12 @@ describe("frontendLog", () => {
     expect(entries).toHaveLength(100);
     expect(entries[0]!.message).toBe("error 5");
     expect(entries[99]!.message).toBe("error 104");
+  });
+
+  it("redacts one-time import and automation token prefixes", () => {
+    expect(
+      redactLogText("cimp_abc.def ghi cbat_xyz-123 keep-me"),
+    ).toBe("<redacted> ghi <redacted> keep-me");
   });
 
   it("never writes to the console", () => {

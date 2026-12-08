@@ -1,4 +1,4 @@
-import { FolderCog, LayoutGrid, List, Plus } from "lucide-react";
+import { Download, FolderCog, LayoutGrid, List, Plus } from "lucide-react";
 import { useI18n } from "../../i18n";
 import {
   Button,
@@ -23,6 +23,7 @@ export interface EnvironmentListToolbarProps {
   layout: EnvironmentLayout;
   setLayout: (layout: EnvironmentLayout) => void;
   onNew: () => void;
+  onImport: () => void;
   onManageGroups: () => void;
   /** t076 review f006: filter options come from the bounded candidate
    * endpoints — only id and name are needed here. */
@@ -39,6 +40,7 @@ export function EnvironmentListToolbar({
   layout,
   setLayout,
   onNew,
+  onImport,
   onManageGroups,
   groups,
   proxies,
@@ -150,6 +152,14 @@ export function EnvironmentListToolbar({
       </div>
 
       <div className="ml-auto flex items-center gap-sm">
+        <Button
+          data-testid="env-import-chrome"
+          variant="secondary"
+          onClick={onImport}
+        >
+          <Download aria-hidden="true" className="size-(--component-icon-md-size)" />
+          <span>{t("envImportChrome")}</span>
+        </Button>
         <Button
           data-testid="env-manage-groups"
           variant="secondary"

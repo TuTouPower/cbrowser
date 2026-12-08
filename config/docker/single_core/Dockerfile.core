@@ -27,7 +27,7 @@ COPY src/frontend/dist /app/static
 
 # Pre-create the named-volume mount points with the runtime user's ownership so
 # Docker initializes fresh empty volumes as writable instead of root-owned.
-RUN mkdir -p /data/state /data/auth /data/storage /data/vault /data/artifacts /run/cbrowser \
+RUN mkdir -p /data/state /data/auth /data/storage /data/vault /data/artifacts /data/imports /run/cbrowser \
     && chown -R 1000:1000 /data /run/cbrowser
 
 USER 1000:1000
