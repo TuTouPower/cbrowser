@@ -166,6 +166,7 @@ class ZygoteSandboxCoordinator:
 
         self.zygote_ready = True
         self.zygote_generation = f"zyg_{uuid.uuid4().hex[:8]}"
+        self.import_fence_checker: Callable[[str], bool] | None = None
         self.active_sandboxes: dict[str, SandboxRuntimeSpec] = {}
         self.active_handles: dict[str, Any] = {}
         self.activities: dict[str, ActiveActivitySignals] = {}
@@ -340,12 +341,36 @@ class ZygoteSandboxCoordinator:
     def _profile_lock(self, profile_id: str) -> asyncio.Lock:
         return self._lifecycle_locks.setdefault(profile_id, asyncio.Lock())
 
-    async def start_profile(self, profile_id: str, *, allow_lineage_collision: bool = False) -> SandboxRuntimeSpec:
+    def profile_lifecycle_lock(self, profile_id: str) -> asyncio.Lock:
+        """Public accessor so import jobs serialize against start/stop on the same Profile."""
+        return self._profile_lock(profile_id)
+
+    def set_import_fence_checker(self, checker: Callable[[str], bool] | None) -> None:
+        self.import_fence_checker = checker
+
+    def _raise_if_import_fenced(self, profile_id: str, *, bypass: bool) -> None:
+        if bypass or self.import_fence_checker is None:
+            return
+        if self.import_fence_checker(profile_id):
+            raise RuntimeError(f"profile_import_locked:{profile_id}")
+
+    async def start_profile(
+        self,
+        profile_id: str,
+        *,
+        allow_lineage_collision: bool = False,
+        _bypass_import_fence: bool = False,
+    ) -> SandboxRuntimeSpec:
         async with self._profile_lock(profile_id):
+            self._raise_if_import_fenced(profile_id, bypass=_bypass_import_fence)
             return await self._start_profile_unlocked(
                 profile_id,
                 allow_lineage_collision=allow_lineage_collision,
             )
+
+    async def start_profile_for_import(self, profile_id: str) -> SandboxRuntimeSpec:
+        """Trusted import path: caller is the active import fence holder."""
+        return await self.start_profile(profile_id, _bypass_import_fence=True)
 
     def _resolve_profile_mounts(self, prof: ProfileRecord) -> tuple[Path, tuple[Path, ...]]:
         try:
@@ -447,9 +472,20 @@ class ZygoteSandboxCoordinator:
         )
         return spec
 
-    async def stop_profile(self, profile_id: str, *, for_idle_sleep: bool = False) -> None:
+    async def stop_profile(
+        self,
+        profile_id: str,
+        *,
+        for_idle_sleep: bool = False,
+        _bypass_import_fence: bool = False,
+    ) -> None:
         async with self._profile_lock(profile_id):
+            self._raise_if_import_fenced(profile_id, bypass=_bypass_import_fence)
             await self._stop_profile_unlocked(profile_id, for_idle_sleep=for_idle_sleep)
+
+    async def stop_profile_for_import(self, profile_id: str) -> None:
+        """Trusted import path: caller is the active import fence holder."""
+        await self.stop_profile(profile_id, for_idle_sleep=False, _bypass_import_fence=True)
 
     async def _stop_profile_unlocked(self, profile_id: str, *, for_idle_sleep: bool = False) -> None:
         """Write-quiescence adaptive graceful stop (#14)."""
@@ -500,6 +536,7 @@ class ZygoteSandboxCoordinator:
     async def apply_config_and_restart(self, profile_id: str) -> SandboxRuntimeSpec:
         """Server-owned atomic stop -> re-fork with latest config version (#08)."""
         async with self._profile_lock(profile_id):
+            self._raise_if_import_fenced(profile_id, bypass=False)
             if profile_id in self.active_sandboxes or profile_id in self.active_handles:
                 await self._stop_profile_unlocked(profile_id, for_idle_sleep=False)
             return await self._start_profile_unlocked(profile_id)
@@ -626,13 +663,18 @@ class ZygoteSandboxCoordinator:
                 gid = params.get("group_id")
                 self.store.update_profile(target_id, group_id=str(gid) if gid is not None else None)
             elif action == IntentAction.DELETE_PROFILE:
+                if self.import_fence_checker is not None and self.import_fence_checker(target_id):
+                    raise RuntimeError(f"profile_import_locked:{target_id}")
                 await self.stop_profile(target_id, for_idle_sleep=False)
-                pdir = self.snapshots.profile_dir(target_id)
-                if pdir.exists():
-                    import shutil
+                async with self._profile_lock(target_id):
+                    if self.import_fence_checker is not None and self.import_fence_checker(target_id):
+                        raise RuntimeError(f"profile_import_locked:{target_id}")
+                    pdir = self.snapshots.profile_dir(target_id)
+                    if pdir.exists():
+                        import shutil
 
-                    shutil.rmtree(pdir)
-                self.store.remove_profile_record(target_id)
+                        shutil.rmtree(pdir)
+                    self.store.remove_profile_record(target_id)
             elif action == IntentAction.PROXY_PROBE:
                 if probe_fn is not None:
                     await probe_fn(target_id)

@@ -17,7 +17,7 @@ import secrets
 from collections.abc import Awaitable, Callable
 from contextlib import asynccontextmanager
 from dataclasses import dataclass
-from typing import AsyncIterator
+from typing import Any, AsyncIterator
 
 from .sandbox_zygote import ZygoteSandboxCoordinator
 from .state_store import AuthoritativeStateStore, ProfileRecord, StoredAutomationToken
@@ -254,6 +254,19 @@ class AutomationCredentialRecord:
     name: str = "default"
 
 
+def is_loopback_address(host: str | None) -> bool:
+    """Return True for localhost / loopback IP literals (no DNS resolution)."""
+    if not host:
+        return False
+    text = host.strip().strip("[]")
+    if text == "localhost":
+        return True
+    try:
+        return ipaddress.ip_address(text).is_loopback
+    except ValueError:
+        return False
+
+
 def is_loopback_host_header(host_header: str) -> bool:
     """Reject DNS-rebinding domain Host headers targeting loopback CDP."""
     raw = host_header.strip()
@@ -273,6 +286,24 @@ def is_loopback_host_header(host_header: str) -> bool:
         ip = ipaddress.ip_address(host_part)
         return ip.is_loopback
     except ValueError:
+        return False
+
+
+# Dedicated import listener. Docker publishes this port on the host loopback
+# only (``127.0.0.1:${CBROWSER_IMPORT_PORT}:...``), so a LAN client cannot reach
+# the import surface at the network layer regardless of the Host header.
+DEFAULT_IMPORT_PORT = 56662
+
+
+def is_import_local_port(server: Any, import_port: int | None) -> bool:
+    """Return True only when the request arrived on the dedicated import port."""
+    if import_port is None:
+        return False
+    if not isinstance(server, (tuple, list)) or len(server) < 2:
+        return False
+    try:
+        return int(server[1]) == int(import_port)
+    except (TypeError, ValueError):
         return False
 
 

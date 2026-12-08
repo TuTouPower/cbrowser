@@ -19,11 +19,22 @@ import struct
 import sys
 import uuid
 import zlib
+from collections.abc import Callable
 from dataclasses import asdict, dataclass
 from pathlib import Path
 from typing import Any
 
-from .cdp_automation import AutomationController
+from .cdp_automation import (
+    AutomationController,
+    is_import_local_port,
+    is_loopback_host_header,
+)
+from .chrome_import import (
+    ChromeImportEngine,
+    ChromeImportError,
+    ImportJobRequest,
+)
+from .chrome_import_bundle import DEFAULT_IMPORT_TOKEN_TTL_SECONDS
 from .identity_guard import CloneMode, classify_proxy_failure
 from .intent_engine import IntentAction, IntentEngine, IntentJob
 from .proxy_url_parser import (
@@ -35,7 +46,6 @@ from .proxy_url_parser import (
     make_geoip2_resolver,
     parse_proxy_url,
 )
-from collections.abc import Callable
 from .sandbox_zygote import UnsupportedPlatformError, ZygoteSandboxCoordinator
 from .session_store import AdminSessionRecord, AdminSessionStore
 from .state_store import (
@@ -53,7 +63,13 @@ from .state_store import (
 _ALLOWED_PROFILE_WRITE_FIELDS = (
     METADATA_FIELDS | INSTANT_FIELDS | RUNTIME_CONFIG_FIELDS | frozenset({"clipboard_sync"})
 )
-from .storage_cow import CowSnapshotStore, InsufficientDiskHeadroomError, SealedAssetRecord, SealedAssetVault, utc_now_iso
+from .storage_cow import (
+    CowSnapshotStore,
+    InsufficientDiskHeadroomError,
+    SealedAssetRecord,
+    SealedAssetVault,
+    utc_now_iso,
+)
 from .surface_stream import StreamMode, SurfaceFramePacket
 
 SURFACE_MAGIC = b"CBSF"
@@ -497,6 +513,20 @@ def _default_allowed_origin() -> str:
     return f"http://127.0.0.1:{DEFAULT_HTTPS_PORT},http://localhost:{DEFAULT_HTTPS_PORT}"
 
 
+def _serialize_import_binding(binding: Any) -> dict[str, Any]:
+    return {
+        "profile_id": binding.profile_id,
+        "browser": binding.browser,
+        "profile_identifier": binding.profile_identifier,
+        "source_platform": binding.source_platform,
+        "chrome_version": binding.chrome_version,
+        "last_imported_at": binding.last_imported_at,
+        "type_counts": binding.type_counts,
+        "created_at": binding.created_at,
+        "updated_at": binding.updated_at,
+    }
+
+
 class SingleCoreControlHub:
     """In-memory single-core application facade uniting auth, state, intents, and snapshots."""
 
@@ -513,10 +543,12 @@ class SingleCoreControlHub:
         transport_fetch: TransportFetcher | None = None,
         geo_resolve: GeoResolver | None = None,
         automation: AutomationController | None = None,
+        import_engine: ChromeImportEngine | None = None,
         container_mode: bool | None = None,
         session_store_path: Path | None = None,
         session_ttl_seconds: int | str | None = None,
         session_clock: Callable[[], float] | None = None,
+        import_port: int | None = None,
     ) -> None:
         if len(admin_password) < 8:
             raise ValueError("admin_password must be at least 8 characters")
@@ -527,6 +559,7 @@ class SingleCoreControlHub:
         self.container_mode = (
             bool(coordinator.container_mode) if container_mode is None else bool(container_mode)
         )
+        self.import_port = import_port
         resolved_origin = allowed_origin if allowed_origin is not None else _default_allowed_origin()
         parsed_origins = [o.strip() for o in resolved_origin.split(",") if o.strip()]
         self.allowed_origin = parsed_origins[0] if parsed_origins else ""
@@ -538,6 +571,14 @@ class SingleCoreControlHub:
             coordinator,
             store=store,
             allowed_origins=self.allowed_origins,
+        )
+        self.import_engine = import_engine or ChromeImportEngine(
+            store,
+            snapshots,
+            coordinator,
+            vault=vault,
+            container_mode=self.container_mode,
+            workspace_root=snapshots.root / "import_jobs",
         )
 
         self._password_salt = secrets.token_bytes(16)
@@ -948,13 +989,34 @@ class SingleCoreControlHub:
         op["stage"] = "stopping"
         op["updated_at"] = utc_now_iso()
         try:
+            if self.import_engine.is_fenced(pid):
+                op["stage"] = "postponed"
+                op["error"] = "import_in_progress"
+                op["updated_at"] = utc_now_iso()
+                return op
             if pid in self.coordinator.active_sandboxes:
-                await self.coordinator.stop_profile(pid, for_idle_sleep=False)
+                try:
+                    await self.coordinator.stop_profile(pid, for_idle_sleep=False)
+                except RuntimeError as exc:
+                    if "profile_import_locked" in str(exc):
+                        op["stage"] = "postponed"
+                        op["error"] = "import_in_progress"
+                        op["updated_at"] = utc_now_iso()
+                        return op
+                    raise
             op["stage"] = "cleaning"
             op["updated_at"] = utc_now_iso()
-            if pid in self.store.profiles:
-                self.store.remove_profile_record(pid)
-            self.snapshots.purge_profile_state(pid)
+            async with self.coordinator.profile_lifecycle_lock(pid):
+                # Re-check under the same lock the import fence uses; a fence may
+                # have been registered after the request was accepted (f0016).
+                if self.import_engine.is_fenced(pid):
+                    op["stage"] = "postponed"
+                    op["error"] = "import_in_progress"
+                    op["updated_at"] = utc_now_iso()
+                    return op
+                if pid in self.store.profiles:
+                    self.store.remove_profile_record(pid)
+                self.snapshots.purge_profile_state(pid)
             op["stage"] = "done"
             op["failed_stage"] = None
             op["error"] = None
@@ -966,6 +1028,279 @@ class SingleCoreControlHub:
             op["updated_at"] = utc_now_iso()
         return op
 
+    def _import_admin_guard(
+        self,
+        *,
+        session_token: str | None,
+        csrf_token: str | None,
+        origin: str | None,
+        mutate: bool,
+    ) -> tuple[int, Any] | None:
+        """Admin-origin import control plane (token mint, job/binding views).
+
+        These routes live on the main admin API (same origin as the web UI), so
+        admin session + CSRF/Origin is the whole gate; no import-port or Host
+        requirement applies (f0020).
+        """
+        if mutate:
+            return self.authorize_mutation(
+                session_token=session_token, csrf_token=csrf_token, origin=origin
+            )
+        return self.authorize_read(session_token)
+
+    def _import_submit_guard(
+        self,
+        *,
+        session_token: str | None,
+        csrf_token: str | None,
+        origin: str | None,
+        import_token: str | None,
+        host_header: str | None,
+        local_port: int | None,
+        allow_token: bool,
+    ) -> tuple[tuple[int, Any] | None, bool]:
+        """Bundle submission gate: dedicated import port + loopback Host.
+
+        Reachability is enforced by the loopback-only published port and the
+        mandatory loopback ``Host``; peer IP is deliberately not consulted
+        because Docker bridge peers are the gateway even for host-loopback
+        clients (f0021).
+        """
+        if not is_import_local_port((None, local_port), self.import_port):
+            return (
+                403,
+                format_error_response(
+                    "import_listener_required", "导入接口仅接受专用导入端口", retryable=False
+                ),
+            ), False
+        # A missing Host is not a pass: HTTP/1.0 clients could otherwise bypass
+        # the loopback gate entirely (f0015).
+        if host_header is None or not is_loopback_host_header(host_header):
+            return (
+                403,
+                format_error_response(
+                    "import_loopback_required", "导入接口仅接受回环 Host", retryable=False
+                ),
+            ), False
+        if allow_token:
+            if import_token:
+                if not self.import_engine.tokens.is_valid(import_token):
+                    return (
+                        403,
+                        format_error_response(
+                            "import_token_invalid", "一次性导入令牌无效或已过期", retryable=False
+                        ),
+                    ), False
+                return None, True
+            admin_err = self.authorize_mutation(
+                session_token=session_token, csrf_token=csrf_token, origin=origin
+            )
+            return admin_err, False
+        admin_err = self.authorize_mutation(
+            session_token=session_token, csrf_token=csrf_token, origin=origin
+        )
+        return admin_err, False
+
+    async def _import_token_route(
+        self,
+        method: str,
+        body: dict[str, Any],
+        *,
+        session_token: str | None,
+        csrf_token: str | None,
+        origin: str | None,
+    ) -> tuple[int, Any]:
+        err = self._import_admin_guard(
+            session_token=session_token,
+            csrf_token=csrf_token,
+            origin=origin,
+            mutate=True,
+        )
+        if err is not None:
+            return err
+        raw_ttl = body.get("ttl_seconds")
+        try:
+            ttl_seconds = int(raw_ttl) if raw_ttl is not None else DEFAULT_IMPORT_TOKEN_TTL_SECONDS
+        except (TypeError, ValueError):
+            return 400, format_error_response(
+                "invalid_request", "ttl_seconds 必须为整数", retryable=False
+            )
+        if ttl_seconds <= 0:
+            return 400, format_error_response(
+                "invalid_request", "ttl_seconds 必须为正整数", retryable=False
+            )
+        plaintext, expires_at = self.import_engine.issue_import_token(ttl_seconds=ttl_seconds)
+        return 201, {"token": plaintext, "expires_at": expires_at, "scope": "import"}
+
+    async def _import_job_routes(
+        self,
+        method: str,
+        path: str,
+        body: dict[str, Any],
+        *,
+        session_token: str | None,
+        csrf_token: str | None,
+        origin: str | None,
+        import_token: str | None,
+        host_header: str | None,
+        local_port: int | None,
+        bundle_path: Path | None,
+    ) -> tuple[int, Any]:
+        parts = path.strip("/").split("/")
+        is_submit = method == "POST" and len(parts) == 3
+        if is_submit:
+            err, used_token = self._import_submit_guard(
+                session_token=session_token,
+                csrf_token=csrf_token,
+                origin=origin,
+                import_token=import_token,
+                host_header=host_header,
+                local_port=local_port,
+                allow_token=True,
+            )
+            if err is not None:
+                return err
+            if used_token and not self.import_engine.tokens.consume(import_token):
+                return 403, format_error_response(
+                    "import_token_invalid", "一次性导入令牌无效或已过期", retryable=False
+                )
+            if bundle_path is None:
+                return 400, format_error_response(
+                    "invalid_request", "缺少导入包请求体", retryable=False
+                )
+            try:
+                request = ImportJobRequest.from_body(body)
+                job = await self.import_engine.create_job(request, bundle_path)
+            except ChromeImportError as exc:
+                code = 409 if exc.reason in {
+                    "target_not_stopped",
+                    "binding_conflict",
+                    "idempotency_key_conflict",
+                    "import_in_progress",
+                } else 422
+                return code, format_error_response(exc.reason, str(exc), retryable=False)
+            return 201, job.to_dict()
+
+        err = self._import_admin_guard(
+            session_token=session_token,
+            csrf_token=csrf_token,
+            origin=origin,
+            mutate=method == "POST",
+        )
+        if err is not None:
+            return err
+        if method == "GET" and len(parts) == 4:
+            job = self.import_engine.get_job(parts[3])
+            if job is None:
+                return 404, format_error_response("not_found", "未找到导入作业", retryable=False)
+            return 200, job.to_dict()
+        if method == "GET" and len(parts) == 3:
+            jobs = list(self.import_engine._jobs.values())
+            return 200, {"items": [j.to_dict() for j in jobs[-100:]]}
+        if method == "POST" and len(parts) == 5 and parts[4] == "cancel":
+            cancelled = self.import_engine.cancel(parts[3])
+            if not cancelled:
+                return 409, format_error_response(
+                    "job_not_cancellable", "作业不存在或已结束", retryable=False
+                )
+            return 200, {"job_id": parts[3], "cancelled": True}
+        return 404, format_error_response(
+            "not_found", f"未找到路由 {method} {path}", retryable=False
+        )
+
+    async def _import_binding_routes(
+        self,
+        method: str,
+        path: str,
+        *,
+        session_token: str | None,
+        csrf_token: str | None,
+        origin: str | None,
+    ) -> tuple[int, Any]:
+        parts = path.strip("/").split("/")
+        err = self._import_admin_guard(
+            session_token=session_token,
+            csrf_token=csrf_token,
+            origin=origin,
+            mutate=method == "DELETE",
+        )
+        if err is not None:
+            return err
+        if len(parts) == 3 and method == "GET":
+            return 200, {
+                "items": [_serialize_import_binding(b) for b in self.store.list_import_bindings()]
+            }
+        if len(parts) == 5 and method == "GET":
+            binding = self.store.get_import_binding(parts[3])
+            if binding is None:
+                return 404, format_error_response(
+                    "not_found", "该环境没有导入来源绑定", retryable=False
+                )
+            return 200, _serialize_import_binding(binding)
+        if len(parts) == 5 and method == "DELETE":
+            if self.store.get_import_binding(parts[3]) is None:
+                return 404, format_error_response(
+                    "not_found", "该环境没有导入来源绑定", retryable=False
+                )
+            self.store.delete_import_binding(parts[3])
+            return 200, {"profile_id": parts[3], "unbound": True}
+        return 404, format_error_response(
+            "not_found", f"未找到路由 {method} {path}", retryable=False
+        )
+
+    async def _handle_import_routes(
+        self,
+        method: str,
+        path: str,
+        *,
+        body: dict[str, Any],
+        query: dict[str, Any],
+        session_token: str | None,
+        csrf_token: str | None,
+        origin: str | None,
+        import_token: str | None,
+        host_header: str | None,
+        local_port: int | None,
+        bundle_path: Path | None,
+    ) -> tuple[int, Any] | None:
+        if path == "/api/v1/import-tokens":
+            if method != "POST":
+                return 405, format_error_response(
+                    "method_not_allowed", "导入令牌仅支持 POST", retryable=False
+                )
+            return await self._import_token_route(
+                method,
+                body,
+                session_token=session_token,
+                csrf_token=csrf_token,
+                origin=origin,
+            )
+        parts = path.strip("/").split("/")
+        if parts[:3] == ["api", "v1", "import-jobs"]:
+            return await self._import_job_routes(
+                method,
+                path,
+                body,
+                session_token=session_token,
+                csrf_token=csrf_token,
+                origin=origin,
+                import_token=import_token,
+                host_header=host_header,
+                local_port=local_port,
+                bundle_path=bundle_path,
+            )
+        if (len(parts) == 3 and parts == ["api", "v1", "import-bindings"]) or (
+            len(parts) == 5 and parts[:3] == ["api", "v1", "profiles"] and parts[4] == "import-binding"
+        ):
+            return await self._import_binding_routes(
+                method,
+                path,
+                session_token=session_token,
+                csrf_token=csrf_token,
+                origin=origin,
+            )
+        return None
+
     async def handle_request(
         self,
         method: str,
@@ -976,9 +1311,29 @@ class SingleCoreControlHub:
         origin: str | None = None,
         query: dict[str, Any] | None = None,
         body: dict[str, Any] | None = None,
+        import_bundle_path: Path | None = None,
+        import_token: str | None = None,
+        host_header: str | None = None,
+        local_port: int | None = None,
     ) -> tuple[int, Any]:
         query = query or {}
         body = body or {}
+
+        import_result = await self._handle_import_routes(
+            method,
+            path,
+            body=body,
+            query=query,
+            session_token=session_token,
+            csrf_token=csrf_token,
+            origin=origin,
+            import_token=import_token,
+            host_header=host_header,
+            local_port=local_port,
+            bundle_path=import_bundle_path,
+        )
+        if import_result is not None:
+            return import_result
 
         if path == "/api/v1/health" and method == "GET":
             return 200, {
@@ -1080,6 +1435,14 @@ class SingleCoreControlHub:
             # --- Profile Deletions (t078 batch API) ---
             if path == "/api/v1/profile-deletions" and method == "POST":
                 pids = [str(x) for x in body.get("profile_ids", [])]
+                fenced = [pid for pid in pids if self.import_engine.is_fenced(pid)]
+                if fenced:
+                    return 409, format_error_response(
+                        "import_in_progress",
+                        "环境正在导入，暂不能删除",
+                        retryable=True,
+                        details={"profile_ids": fenced},
+                    )
                 batch_id = f"delb_{uuid.uuid4().hex[:12]}"
                 now = utc_now_iso()
                 op_ids: list[str] = []
@@ -1160,6 +1523,10 @@ class SingleCoreControlHub:
                 if method == "DELETE":
                     if pid not in self.store.profiles:
                         return 404, format_error_response("not_found", f"未找到环境 {pid}")
+                    if self.import_engine.is_fenced(pid):
+                        return 409, format_error_response(
+                            "import_in_progress", "环境正在导入，暂不能删除", retryable=True
+                        )
                     job = self.intents.submit(action=IntentAction.DELETE_PROFILE, target_ids=[pid])
                     return 202, _serialize_job(job)
 
@@ -1205,7 +1572,12 @@ class SingleCoreControlHub:
                         "mode": mode.value,
                     }
                 if action_seg == "reset" and method == "POST":
-                    updated, safety_id = self.store.reset_profile(pid, snapshot_store=self.snapshots)
+                    async with self.coordinator.profile_lifecycle_lock(pid):
+                        if self.import_engine.is_fenced(pid):
+                            return 409, format_error_response(
+                                "import_in_progress", "环境正在导入，暂不能重置", retryable=True
+                            )
+                        updated, safety_id = self.store.reset_profile(pid, snapshot_store=self.snapshots)
                     return 200, {
                         **_serialize_profile_detail(updated, self.store),
                         "safety_snapshot_id": safety_id,

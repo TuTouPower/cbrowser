@@ -63,6 +63,7 @@ cbrowser-zygote 沙箱容器（按活跃 Profile 创建，接入单一受管网�
 |`next_core/identity_guard.py` & `proxy_url_parser.py`|代理探测与生效时区推导|四格式代理 URL 解析、回环改写、`httpx` 显式代理出口探测、本地 GeoIP2 解析、代理权威 `inferred_timezone` 推导与 `manual -> proxy -> host` 生效时区解析|
 |`next_core/artifacts_and_extensions.py`|文件与扩展目录|Profile 上传/下载文件对账及配额管理，CRX2/CRX3/ZIP 扩展包校验、`_locales` 国际化回填与安全图标读取|
 |`next_core/cdp_automation.py`|`AutomationController`|`cbat_` 自动化令牌签发/吊销与 CDP WebSocket 握手的 Bearer 鉴权及防 DNS 重绑定 Host/Origin 围栏|
+|`next_core/chrome_import*.py`|`ChromeImportEngine` / `ImportJobRequest` / `ImportSourceBinding`|版本化 `ImportBundle` 校验、按环境围栏的 staging 原子切换与 profile 级回滚、`new`/`existing` 类型语义、逐类型报告、持久幂等与一次性作用域导入令牌；拆分为 bundle（模型/校验）、offline（离线写入）、cdp（注入/令牌）、engine（作业）；导入包提交端点只接受专用导入监听端口 + 回环 Host + 管理员/令牌鉴权，令牌签发与作业/绑定视图留在主同源管理 API；明文 Cookie/密码/密钥不进入状态与响应|
 
 ## 4. 关键运行机制
 
@@ -70,7 +71,7 @@ cbrowser-zygote 沙箱容器（按活跃 Profile 创建，接入单一受管网�
     - `Profile`、`ZygoteSandbox` 与前端查看器连接完全解耦；同一环境支持多个标签页或 `1–6` 窗分屏同时接入，所有连接均为可交互控制端，关闭或刷新页面绝不停止底层沙箱。
     - `SurfaceSessionController` 按画面变化在静止零帧（`STATIC_ZERO_FRAME`）、无损脏矩形（`LOSSLESS_DIRTY_TILES`）与区域运动（`REGIONAL_MOTION`）三态间切换，音频经 `CBAU` 帧独立传输并附带可听能量位。
 2. **默认明文 HTTP 与动态安全传输适配**：
-    - `cbrowser-core` 默认在容器 `8080` 端口提供 HTTP 服务并绑定宿主回环 `56661` 端口，同时支持 `--tls-dir` 内置 TLS 或外层反向代理 HTTPS（`X-Forwarded-Proto`）。
+    - `cbrowser-core` 默认在容器 `8080` 端口提供 HTTP 服务并绑定宿主回环 `56661` 端口，同时支持 `--tls-dir` 内置 TLS 或外层反向代理 HTTPS（`X-Forwarded-Proto`）。导入面另起专用监听端口 `56662`，仅以 `127.0.0.1:${CBROWSER_IMPORT_PORT}:${CBROWSER_IMPORT_PORT}` 发布到宿主回环，局域网在 Docker 网络层不可达。
     - 会话与防跨站 Cookie 按当前请求真实协议动态附带 `Secure` 标记，前端一键复制按 `window.isSecureContext` 自动开闭。
 3. **表级出站隔离、回环代理映射与确定性时区**：
     - 沙箱 `nftables` 规则仅幂等管理 `table inet cbrowser_egress`，保留容器内 Docker 原生 `table ip nat`（`127.0.0.11:53` 嵌入式 DNS）；直连模式放行 `127.0.0.11` DNS 与公网访问，代理模式执行双栈 `policy drop` 仅放行目标代理端点。
@@ -79,6 +80,11 @@ cbrowser-zygote 沙箱容器（按活跃 Profile 创建，接入单一受管网�
 4. **消费者感知空闲自动休眠与优雅停机**：
     - 全局开关 `idle_sleep_enabled`（默认 `true`）与阈值 `idle_sleep_minutes`（默认 `15`，范围 `1..1440`）持久化于控制面设置，单环境可通过即时字段 `disable_idle_sleep` 豁免；存在活跃查看器、音频输出、自动化会话或活跃下载时自动推迟休眠。
     - `compose.core.yaml` 配置 `stop_grace_period: 60s`，确保 `cbrowser-core` 收到 `SIGTERM` 时顺序停止全部活跃沙箱并落盘检查点。
+5. **导入作业信任边界与回环围栏**：
+    - 只有导入包提交端点（`POST /api/v1/import-jobs`）接受到达专用导入端口（`scope["server"]` 本地端口）的请求，并强制回环 `Host`（缺失即拒绝）；鉴权接受已登录管理员会话 + CSRF，或管理员签发的一次性作用域导入令牌（仅存 SHA-256、单次消费）。可达性由专用端口只发布到宿主 `127.0.0.1` 与回环 `Host` 保证，不校验容器观测到的客户端 IP（Docker 网桥对端恒为网关，校验会误杀本机合法请求）。
+    - 令牌签发、作业列表/详情、绑定查询与解绑属于主管理 API（同源 `56661` 或反代 `8080`），只要求管理员会话与写操作 CSRF/Origin，不经导入端口。导入包由宿主侧原生导出器（`t0352`）提交；浏览器前端（`t0353`）只签发一次性命令并展示作业/绑定，不直接 POST 导入包（跨源、回环端口与混合内容约束）。
+    - 导入包按块直写 `0700` 临时目录后逐行解析，作业内按类型落盘 spool，避免大体积 `IndexedDB` 整包入内存；`existing` 目标在 profile 生命周期锁内注册围栏并复验运行态，staging 采用真拷贝（物理 inode）并做磁盘余量预检，失败只还原目标目录；`new` 失败删除记录与目录，取消释放环境围栏与 staging。
+    - Cookie 经 browser 级 `Storage.setCookies` 写入，localStorage/IndexedDB 先 `Target.attachToTarget` 取得 page session 并导航到 origin 后用 `Runtime.evaluate` 写入；`History` 新库直接写完整 v70 schema 并标记 `meta.version=70`，避免引擎 0→70 迁移清空 `urls`。
 
 ## 5. 目标运行环境基准与验证范围声明
 

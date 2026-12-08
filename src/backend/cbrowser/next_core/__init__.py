@@ -26,7 +26,16 @@ from .asgi_app import create_asgi_app
 from .cdp_automation import (
     AutomationController,
     AutomationCredentialRecord,
+    is_loopback_address,
     is_loopback_host_header,
+)
+from .chrome_import import (
+    ChromeImportEngine,
+    ImportJob,
+    ImportJobRequest,
+    ImportReport,
+    encode_bundle,
+    read_bundle_header,
 )
 from .control_server import (
     AUDIO_MAGIC,
@@ -95,13 +104,6 @@ from .proxy_url_parser import (
     resolve_proxy_target_host,
     validate_public_egress_ip,
 )
-from .session_store import (
-    DEFAULT_SESSION_TTL_SECONDS,
-    SESSION_TTL_ENV_VAR,
-    AdminSessionRecord,
-    AdminSessionStore,
-    resolve_session_ttl_seconds,
-)
 from .sandbox_zygote import (
     ActiveActivitySignals,
     EgressRuleSet,
@@ -110,9 +112,17 @@ from .sandbox_zygote import (
     UnsupportedPlatformError,
     ZygoteSandboxCoordinator,
 )
+from .session_store import (
+    DEFAULT_SESSION_TTL_SECONDS,
+    SESSION_TTL_ENV_VAR,
+    AdminSessionRecord,
+    AdminSessionStore,
+    resolve_session_ttl_seconds,
+)
 from .state_store import (
     AuthoritativeStateStore,
     GroupRecord,
+    ImportSourceBinding,
     ProfileRecord,
     ProxyObservation,
     ProxyRecord,
@@ -156,6 +166,7 @@ __all__ = [
     "AutomationController",
     "AutomationCredentialRecord",
     "CdpInputCommand",
+    "ChromeImportEngine",
     "ClipboardMode",
     "CloneMode",
     "CowSnapshotStore",
@@ -170,6 +181,10 @@ __all__ = [
     "InputEventFrame",
     "InputKind",
     "InsufficientDiskHeadroomError",
+    "ImportJob",
+    "ImportJobRequest",
+    "ImportReport",
+    "ImportSourceBinding",
     "IntentAction",
     "IntentEngine",
     "IntentJob",
@@ -218,6 +233,7 @@ __all__ = [
     "derive_hardware_profile",
     "detect_host_timezone",
     "encode_audio_packet",
+    "encode_bundle",
     "encode_rgba_to_png",
     "encode_surface_packet",
     "execute_proxy_probe",
@@ -226,9 +242,11 @@ __all__ = [
     "format_sse_frame",
     "httpx_proxy_transport_fetch",
     "import_legacy_sqlite_db",
-    "infer_proxy_timezone",
+    "is_loopback_address",
     "is_loopback_host_header",
     "is_loopback_proxy_host",
+    "read_bundle_header",
+    "infer_proxy_timezone",
     "make_geoip2_resolver",
     "migrate_sealed_legacy_to_next_core",
     "parse_proxy_url",

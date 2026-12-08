@@ -177,6 +177,38 @@ class UserSettingsRecord:
 
 
 @dataclass(frozen=True)
+class ImportSourceBinding:
+    """Persistent provenance record linking a Profile to a Chrome import source."""
+
+    profile_id: str
+    browser: str
+    profile_identifier: str
+    source_platform: str
+    chrome_version: str = ""
+    source_path: str | None = None
+    last_imported_at: str = "2026-01-01T00:00:00+00:00"
+    type_counts: dict[str, dict[str, int]] = field(default_factory=dict)
+    created_at: str = "2026-01-01T00:00:00+00:00"
+    updated_at: str = "2026-01-01T00:00:00+00:00"
+
+
+@dataclass(frozen=True)
+class ImportIdempotencyRecord:
+    """Durable idempotency mapping for a Chrome import submission."""
+
+    key: str
+    job_id: str
+    target_mode: str
+    profile_id: str | None
+    fingerprint: str
+    status: str = "running"
+    result_json: str = ""
+    writer_epoch: str = ""
+    created_at: str = "2026-01-01T00:00:00+00:00"
+    updated_at: str = "2026-01-01T00:00:00+00:00"
+
+
+@dataclass(frozen=True)
 class ViewDeltaEvent:
     seq: int
     entity_kind: str
@@ -192,6 +224,8 @@ _RUNTIME_FIELD_NAMES = frozenset(f.name for f in fields(RuntimeProjection))
 _PROFILE_FIELD_NAMES = frozenset(f.name for f in fields(ProfileRecord))
 _SETTINGS_FIELD_NAMES = frozenset(f.name for f in fields(UserSettingsRecord))
 _TOKEN_FIELD_NAMES = frozenset(f.name for f in fields(StoredAutomationToken))
+_IMPORT_BINDING_FIELD_NAMES = frozenset(f.name for f in fields(ImportSourceBinding))
+_IMPORT_IDEMPOTENCY_FIELD_NAMES = frozenset(f.name for f in fields(ImportIdempotencyRecord))
 
 
 def _pick_fields(raw: dict[str, Any], allowed: frozenset[str]) -> dict[str, Any]:
@@ -225,6 +259,8 @@ class AuthoritativeStateStore:
         self.proxies: dict[str, ProxyRecord] = {}
         self.profiles: dict[str, ProfileRecord] = {}
         self.automation_tokens: dict[str, StoredAutomationToken] = {}
+        self.import_bindings: dict[str, ImportSourceBinding] = {}
+        self.import_idempotency: dict[str, ImportIdempotencyRecord] = {}
         self._subscribers: list[Callable[[ViewDeltaEvent], None]] = []
         self._wal_fd: int | None = None
         self._uncheckpointed_ops = 0
@@ -252,6 +288,8 @@ class AuthoritativeStateStore:
                 for p in self.profiles.values()
             ],
             "automation_tokens": [asdict(t) for t in self.automation_tokens.values()],
+            "import_bindings": [asdict(b) for b in self.import_bindings.values()],
+            "import_idempotency": [asdict(r) for r in self.import_idempotency.values()],
         }
         return json.dumps(snapshot, ensure_ascii=False, sort_keys=True).encode("utf-8")
 
@@ -312,6 +350,16 @@ class AuthoritativeStateStore:
             t["token_id"]: StoredAutomationToken(**_pick_fields(t, _TOKEN_FIELD_NAMES))
             for t in data.get("automation_tokens", [])
         }
+        self.import_bindings = {
+            b["profile_id"]: ImportSourceBinding(**_pick_fields(b, _IMPORT_BINDING_FIELD_NAMES))
+            for b in data.get("import_bindings", [])
+            if b.get("profile_id")
+        }
+        self.import_idempotency = {
+            r["key"]: ImportIdempotencyRecord(**_pick_fields(r, _IMPORT_IDEMPOTENCY_FIELD_NAMES))
+            for r in data.get("import_idempotency", [])
+            if r.get("key")
+        }
 
     def _commit_frame(self, op: str, payload: dict[str, Any], delta: ViewDeltaEvent) -> None:
         self.seq += 1
@@ -368,12 +416,25 @@ class AuthoritativeStateStore:
             self.next_display_number = max(self.next_display_number, int(pl["display_number"]) + 1)
         elif op == "delete_profile":
             self.profiles.pop(pl["profile_id"], None)
+            self.import_bindings.pop(pl["profile_id"], None)
         elif op == "update_settings":
             self.settings = UserSettingsRecord(**_pick_fields(pl, _SETTINGS_FIELD_NAMES))
         elif op == "upsert_automation_token":
             self.automation_tokens[pl["token_id"]] = StoredAutomationToken(**_pick_fields(pl, _TOKEN_FIELD_NAMES))
         elif op == "delete_automation_token":
             self.automation_tokens.pop(pl["token_id"], None)
+        elif op == "upsert_import_binding":
+            self.import_bindings[pl["profile_id"]] = ImportSourceBinding(
+                **_pick_fields(pl, _IMPORT_BINDING_FIELD_NAMES)
+            )
+        elif op == "delete_import_binding":
+            self.import_bindings.pop(pl["profile_id"], None)
+        elif op == "upsert_import_idempotency":
+            self.import_idempotency[pl["key"]] = ImportIdempotencyRecord(
+                **_pick_fields(pl, _IMPORT_IDEMPOTENCY_FIELD_NAMES)
+            )
+        elif op == "delete_import_idempotency":
+            self.import_idempotency.pop(pl["key"], None)
 
     def create_group(self, *, name: str, color: str, group_id: str | None = None, sort_order: int | None = None) -> GroupRecord:
         if any(g.name == name for g in self.groups.values()):
@@ -446,6 +507,79 @@ class AuthoritativeStateStore:
             "delete_automation_token",
             {"token_id": token_id},
             ViewDeltaEvent(0, "automation_token", token_id, "deleted", None),
+        )
+
+    def upsert_import_binding(self, record: ImportSourceBinding) -> ImportSourceBinding:
+        if record.profile_id not in self.profiles:
+            raise ValueError(f"unknown profile_id: {record.profile_id!r}")
+        data = asdict(record)
+        self._commit_frame(
+            "upsert_import_binding",
+            data,
+            ViewDeltaEvent(0, "import_binding", record.profile_id, "upserted", data),
+        )
+        return record
+
+    def delete_import_binding(self, profile_id: str) -> None:
+        if profile_id not in self.import_bindings:
+            raise KeyError(f"unknown import binding for profile: {profile_id}")
+        self._commit_frame(
+            "delete_import_binding",
+            {"profile_id": profile_id},
+            ViewDeltaEvent(0, "import_binding", profile_id, "deleted", None),
+        )
+
+    def get_import_binding(self, profile_id: str) -> ImportSourceBinding | None:
+        return self.import_bindings.get(profile_id)
+
+    def find_binding_by_source(
+        self, browser: str, profile_identifier: str
+    ) -> ImportSourceBinding | None:
+        browser_l = browser.strip().lower()
+        for binding in self.import_bindings.values():
+            if (
+                binding.browser.lower() == browser_l
+                and binding.profile_identifier == profile_identifier
+            ):
+                return binding
+        return None
+
+    def list_import_bindings(self) -> list[ImportSourceBinding]:
+        return sorted(self.import_bindings.values(), key=lambda b: b.profile_id)
+
+    def upsert_import_idempotency(
+        self, record: ImportIdempotencyRecord, *, retention: int = 200
+    ) -> ImportIdempotencyRecord:
+        data = asdict(record)
+        self._commit_frame(
+            "upsert_import_idempotency",
+            data,
+            ViewDeltaEvent(0, "import_idempotency", record.key, "upserted", {"key": record.key}),
+        )
+        overflow = len(self.import_idempotency) - max(1, retention)
+        if overflow > 0:
+            victims = sorted(
+                (r for r in self.import_idempotency.values() if r.key != record.key),
+                key=lambda r: (r.updated_at, r.created_at),
+            )[:overflow]
+            for victim in victims:
+                self._commit_frame(
+                    "delete_import_idempotency",
+                    {"key": victim.key},
+                    ViewDeltaEvent(0, "import_idempotency", victim.key, "deleted", None),
+                )
+        return record
+
+    def get_import_idempotency(self, key: str) -> ImportIdempotencyRecord | None:
+        return self.import_idempotency.get(key)
+
+    def delete_import_idempotency(self, key: str) -> None:
+        if key not in self.import_idempotency:
+            return
+        self._commit_frame(
+            "delete_import_idempotency",
+            {"key": key},
+            ViewDeltaEvent(0, "import_idempotency", key, "deleted", None),
         )
 
     def upsert_proxy(

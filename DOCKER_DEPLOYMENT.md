@@ -75,7 +75,8 @@ docker compose -f compose.core.yaml up -d
 |`CBROWSER_CORE_IMAGE`|`cbrowser-core:2.0.0`|单核控制枢纽镜像引用（生产可固定为 `@sha256:...`）|
 |`CBROWSER_ZYGOTE_IMAGE`|`cbrowser-zygote:2.0.0`|浏览器沙箱母体镜像引用|
 |`CBROWSER_HTTPS_PORT`|`56661`|宿主机映射端口（默认承载容器 `8080` HTTP 入口）|
-|`CBROWSER_BIND_ADDR`|`0.0.0.0`|宿主机端口绑定地址；`0.0.0.0` 开放局域网，`127.0.0.1` 仅本机|
+|`CBROWSER_BIND_ADDR`|`0.0.0.0`|宿主机主端口绑定地址；`0.0.0.0` 开放局域网，`127.0.0.1` 仅本机|
+|`CBROWSER_IMPORT_PORT`|`56662`|Chrome 导入包提交专用宿主端口；始终只发布到 `127.0.0.1`，与 `CBROWSER_BIND_ADDR` 无关|
 |`CBROWSER_ALLOWED_ORIGIN`|本机回环 `56661` 双源（IP 与 `localhost`）|写操作 CSRF/Origin 与表面流 WebSocket 允许源白名单（逗号分隔）|
 |`CBROWSER_SECRETS_DIR`|`./config/deploy/secrets`|宿主机口令文件所在目录|
 |`CBROWSER_ENGINE_CACHE_VOLUME`|`cbrowser-data`|只读引擎与 GeoIP 缓存外部卷名称|
@@ -96,6 +97,12 @@ docker compose -f compose.core.yaml up -d
 ### 3.4 同机隔离第二实例
 
 在同一 Docker daemon 启动隔离测试实例时，必须同时指定不冲突的 `CBROWSER_COMPOSE_PROJECT`、`CBROWSER_CONTAINER_NAME`、`CBROWSER_PREFIX`、`CBROWSER_HTTPS_PORT`、`CBROWSER_ALLOWED_ORIGIN` 与独立 `CBROWSER_SECRETS_DIR`（禁止两个实例共用同一 `CBROWSER_PREFIX` 读写同一组状态卷）。
+
+### 3.5 Chrome 数据导入接入
+
+- 导入包提交端点固定在专用端口 `CBROWSER_IMPORT_PORT`（默认 `56662`），Docker 只以 `127.0.0.1:${CBROWSER_IMPORT_PORT}` 发布，局域网在 Docker 层不可达；提交还要求回环 `Host` 以及管理员会话/一次性导入令牌。可达性不依赖 `CBROWSER_BIND_ADDR`，把主入口收回 `127.0.0.1` 不会使导入失效。
+- 导入包的提交方是宿主侧原生导出器（`t0352`）；浏览器前端（`t0353`）只在主管理同源 API 上签发一次性命令/令牌并查看导入作业与来源绑定，不直接跨源 POST 导入包。
+- 修改导入端口时，`CBROWSER_IMPORT_PORT` 同时改变容器监听与宿主发布端口，两端保持一致即可；无需同步 `CBROWSER_ALLOWED_ORIGIN`（导入提交不使用浏览器 Origin）。
 
 ## 4. 备份与恢复
 

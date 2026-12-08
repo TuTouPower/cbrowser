@@ -13,16 +13,24 @@ import hashlib
 import json
 import mimetypes
 import os
+import tempfile
 import time
 from collections.abc import Callable
 from contextlib import suppress
-from dataclasses import asdict
 from pathlib import Path
 from typing import Any
 from urllib.parse import parse_qs, unquote
 
 from .artifacts_and_extensions import ManagedExtensionCatalog, ProfileArtifactCatalog
-from .cdp_automation import AutomationController, CdpTunnelFilter, resolve_profile_selector
+from .cdp_automation import (
+    DEFAULT_IMPORT_PORT,
+    AutomationController,
+    CdpTunnelFilter,
+    is_import_local_port,
+    is_loopback_host_header,
+    resolve_profile_selector,
+)
+from .chrome_import_bundle import DEFAULT_MAX_BUNDLE_BYTES, IMPORT_TOKEN_PREFIX
 from .control_server import (
     SingleCoreControlHub,
     encode_audio_packet,
@@ -34,7 +42,13 @@ from .proxy_url_parser import GeoResolver, TransportFetcher
 from .sandbox_zygote import SandboxBackend, ZygoteSandboxCoordinator
 from .state_store import AuthoritativeStateStore
 from .storage_cow import CowSnapshotStore, SealedAssetVault
-from .surface_stream import ClipboardMode, DirtyRect, InputEventFrame, InputKind, SurfaceSessionController
+from .surface_stream import (
+    ClipboardMode,
+    DirtyRect,
+    InputEventFrame,
+    InputKind,
+    SurfaceSessionController,
+)
 
 
 def _extract_cookie(headers: list[tuple[bytes, bytes]], target_name: str) -> str | None:
@@ -106,7 +120,84 @@ def _parse_multipart_upload(raw_body: bytes, content_type: str) -> tuple[bytes, 
     raise ValueError("multipart/form-data missing file field")
 
 
+async def _stream_request_to_tempfile(
+    receive: Any,
+    directory: Path,
+    max_bytes: int,
+) -> tuple[Path, int]:
+    """Consume an HTTP body straight to a private temp file without buffering it all."""
+    directory.mkdir(parents=True, exist_ok=True)
+    os.chmod(directory, 0o700)
+    fd, name = tempfile.mkstemp(prefix="bundle_", suffix=".ndjson", dir=str(directory))
+    os.chmod(name, 0o600)
+    path = Path(name)
+    total = 0
+    try:
+        with os.fdopen(fd, "wb") as fp:
+            while True:
+                ev = await receive()
+                if ev["type"] == "http.disconnect":
+                    raise ConnectionError("client disconnected during import upload")
+                if ev["type"] != "http.request":
+                    continue
+                chunk = ev.get("body", b"")
+                total += len(chunk)
+                if total > max_bytes:
+                    raise ValueError("import bundle exceeds size limit")
+                fp.write(chunk)
+                if not ev.get("more_body", False):
+                    break
+    except BaseException:
+        path.unlink(missing_ok=True)
+        raise
+    return path, total
+
+
+def _collect_import_metadata(
+    query: dict[str, Any], headers: list[tuple[bytes, bytes]]
+) -> dict[str, Any]:
+    def _hdr(name: str) -> str | None:
+        return _extract_header(headers, name)
+
+    def _bool(value: Any) -> bool:
+        if isinstance(value, bool):
+            return value
+        return str(value or "").strip().lower() in {"1", "true", "yes", "on"}
+
+    meta: dict[str, Any] = {}
+    mapping = {
+        "target": ("x-import-target", None),
+        "profile_id": ("x-import-profile-id", None),
+        "name": ("x-import-name", None),
+        "group_id": ("x-import-group-id", None),
+        "proxy_id": ("x-import-proxy-id", None),
+        "platform": ("x-import-platform", None),
+        "font_set_id": ("x-import-font-set-id", None),
+        "binding_policy": ("x-import-binding-policy", None),
+        "idempotency_key": ("idempotency-key", None),
+    }
+    for key, (header, _) in mapping.items():
+        value = query.get(key)
+        if value is None:
+            value = _hdr(header)
+        if value is not None:
+            meta[key] = str(value)
+    for key, header in (
+        ("direct_egress_confirmed", "x-import-direct-egress"),
+        ("include_history", "x-import-include-history"),
+        ("include_passwords", "x-import-include-passwords"),
+        ("include_preferences", "x-import-include-preferences"),
+    ):
+        value = query.get(key)
+        if value is None:
+            value = _hdr(header)
+        if value is not None:
+            meta[key] = _bool(value)
+    return meta
+
+
 def _if_none_match_satisfied(header_val: str | None, etag: str) -> bool:
+
     if not header_val:
         return False
     stripped = header_val.strip()
@@ -227,6 +318,8 @@ def create_asgi_app(
     hub_phrase: str | None = None,
     session_ttl_seconds: int | str | None = None,
     session_clock: Callable[[], float] | None = None,
+    import_injector: Any = None,
+    import_port: int | None = None,
 ) -> Any:
     """Construct the unified single-core ASGI 3.0 application."""
     root = data_root or Path(os.environ.get("CBROWSER_DATA_ROOT", "/data"))
@@ -250,6 +343,12 @@ def create_asgi_app(
         default_static = Path("/app/static")
         if default_static.is_dir():
             resolved_static = default_static
+    resolved_import_port = import_port
+    if resolved_import_port is None:
+        try:
+            resolved_import_port = int(os.environ.get("CBROWSER_IMPORT_PORT") or DEFAULT_IMPORT_PORT)
+        except ValueError:
+            resolved_import_port = DEFAULT_IMPORT_PORT
 
     store = AuthoritativeStateStore(root / "state")
     snapshots = CowSnapshotStore(root / "storage")
@@ -281,7 +380,15 @@ def create_asgi_app(
         session_store_path=root / "auth" / "admin_sessions.json",
         session_ttl_seconds=session_ttl_seconds,
         session_clock=session_clock,
+        import_port=resolved_import_port,
     )
+    if import_injector is not None:
+        hub.import_engine.injector = import_injector
+    try:
+        import_max_bytes = int(os.environ.get("CBROWSER_IMPORT_MAX_BUNDLE_BYTES") or DEFAULT_MAX_BUNDLE_BYTES)
+    except ValueError:
+        import_max_bytes = DEFAULT_MAX_BUNDLE_BYTES
+    import_upload_dir = root / "imports" / "uploads"
 
     def _get_surface(profile_id: str) -> SurfaceSessionController:
         prof = store.profiles[profile_id]
@@ -745,6 +852,21 @@ def create_asgi_app(
         sess = _extract_cookie(headers, "cbrowser_session")
         csrf = _extract_header(headers, "x-csrf-token")
         req_origin = _extract_header(headers, "origin")
+        host_header = _extract_header(headers, "host")
+        scope_server = scope.get("server")
+        local_port: int | None = None
+        if isinstance(scope_server, (tuple, list)) and len(scope_server) >= 2:
+            try:
+                local_port = int(scope_server[1])
+            except (TypeError, ValueError):
+                local_port = None
+        import_token = _extract_header(headers, "x-import-token")
+        if import_token is None:
+            auth_header = _extract_header(headers, "authorization") or ""
+            if auth_header.startswith("Bearer "):
+                candidate = auth_header[len("Bearer ") :].strip()
+                if candidate.startswith(IMPORT_TOKEN_PREFIX):
+                    import_token = candidate
 
         # --- Static Frontend Hosting (when configured & not API/stream) ---
         if (
@@ -938,6 +1060,70 @@ def create_asgi_app(
             await send({"type": "http.response.body", "body": icon_bytes, "more_body": False})
             return
 
+        # --- Streamed Chrome ImportBundle submission (never buffered in memory) ---
+        if method == "POST" and path == "/api/v1/import-jobs":
+            if (
+                host_header is None
+                or not is_loopback_host_header(host_header)
+                or not is_import_local_port(scope_server, hub.import_port)
+            ):
+                await _send_json(
+                    send,
+                    403,
+                    format_error_response(
+                        "import_loopback_required", "导入接口仅接受回环来源请求", retryable=False
+                    ),
+                )
+                return
+            token_ok = bool(import_token) and hub.import_engine.tokens.is_valid(import_token)
+            if not token_ok and hub.authorize_mutation(
+                session_token=sess, csrf_token=csrf, origin=req_origin
+            ) is not None:
+                await _send_json(
+                    send,
+                    403,
+                    format_error_response(
+                        "import_auth_required", "需要管理员会话或一次性导入令牌", retryable=False
+                    ),
+                )
+                return
+            try:
+                temp_bundle, _size = await _stream_request_to_tempfile(
+                    receive, import_upload_dir, import_max_bytes
+                )
+            except ValueError:
+                await _send_json(
+                    send,
+                    413,
+                    format_error_response("bundle_too_large", "导入包超过大小上限", retryable=False),
+                )
+                return
+            except ConnectionError:
+                await _send_json(
+                    send,
+                    400,
+                    format_error_response("upload_interrupted", "导入包上传中断", retryable=False),
+                )
+                return
+            try:
+                status, payload = await hub.handle_request(
+                    "POST",
+                    path,
+                    session_token=sess,
+                    csrf_token=csrf,
+                    origin=req_origin,
+                    query=query,
+                    body=_collect_import_metadata(query, headers),
+                    import_bundle_path=temp_bundle,
+                    import_token=import_token,
+                    host_header=host_header,
+                    local_port=local_port,
+                )
+            finally:
+                temp_bundle.unlink(missing_ok=True)
+            await _send_json(send, status, payload)
+            return
+
         # --- Read Request Body (allow raw binary uploads for extensions & artifacts) ---
         chunks: list[bytes] = []
         while True:
@@ -1129,6 +1315,9 @@ def create_asgi_app(
                 origin=req_origin,
                 query=query,
                 body=parsed_body,
+                import_token=import_token,
+                host_header=host_header,
+                local_port=local_port,
             )
 
         extra_headers: list[tuple[bytes, bytes]] = []

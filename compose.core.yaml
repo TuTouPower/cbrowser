@@ -26,6 +26,11 @@ services:
       CBROWSER_ALLOWED_ORIGIN: "${CBROWSER_ALLOWED_ORIGIN:-http://127.0.0.1:56661,http://localhost:56661}"
       CBROWSER_ADMIN_PASSWORD_FILE: /run/secrets/admin_password
       CBROWSER_DOCKER_BACKEND: "1"
+      # Loopback invariant (t0177 f0015/f0021): the import surface lives on a
+      # dedicated listener published only on the host loopback. Reachability is
+      # enforced by that published port plus the mandatory loopback Host, not by
+      # the container-observed peer IP (bridge peers are the gateway).
+      CBROWSER_IMPORT_PORT: "${CBROWSER_IMPORT_PORT:-56662}"
       CBROWSER_ZYGOTE_IMAGE: ${CBROWSER_ZYGOTE_IMAGE:-cbrowser-zygote:2.0.0}
       CBROWSER_STORAGE_VOLUME: ${CBROWSER_PREFIX:-cbrowser-core}-storage
       CBROWSER_VAULT_VOLUME: ${CBROWSER_PREFIX:-cbrowser-core}-vault
@@ -39,6 +44,9 @@ services:
       # entry to the LAN (0.0.0.0). Set CBROWSER_BIND_ADDR=127.0.0.1 to keep
       # it loopback-only. CBROWSER_ALLOWED_ORIGIN must include the LAN origin.
       - "${CBROWSER_BIND_ADDR:-0.0.0.0}:${CBROWSER_HTTPS_PORT:-56661}:8080"
+      # t0177 f0015: the import listener is published on host loopback only, so
+      # a LAN client cannot reach it at the Docker network layer.
+      - "127.0.0.1:${CBROWSER_IMPORT_PORT:-56662}:${CBROWSER_IMPORT_PORT:-56662}"
     volumes:
       - state:/data/state
       - auth:/data/auth

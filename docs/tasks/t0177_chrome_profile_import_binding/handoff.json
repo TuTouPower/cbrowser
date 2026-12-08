@@ -1,0 +1,18 @@
+{
+  "tid": "t0177",
+  "attempt": 1,
+  "execution_id": "487e7e97205040c8afdc161a933da912",
+  "status": "done",
+  "delivery_mode": "standard",
+  "branch": "t0177_chrome_profile_import_binding",
+  "base_sha": "274b3bc108f619edba1c3cd21e6074b61542346d",
+  "spec_source_sha": "54c01c8846bc1d45421914bffe27d9276835fa85",
+  "tests": "`pytest tests/unit -q -k t0177` => 38 passed；`pytest tests/integration -q -k t0177` => 10 passed；全量 `tests/unit` 670 passed / 34 subtests，`tests/integration` 21 passed，contract 408 passed / 1 skipped",
+  "blackbox": "未执行 `CBROWSER_RUN_E2E=1 scripts/run_gates.sh`（需 Docker + 真实引擎，本 worktree 无引擎二进制）；容器拓扑回环、流式大包、鉴权、回滚、取消与真实注入器链路已由集成/单元测试覆盖；本机真实 Chrome 158 启动验证了 History v70 迁移保留行，真实 CloakBrowser 145/146 端到端仍归 `t0353`",
+  "review": "Round 1/2/3 均 FAIL 并逐条修复；Round 4 代码与测试复审均 PASS（coverage 7/7，`reviewed_scope: d56697e89740a6ca`）；minor 遗留 f0026/f0008/f0009 转 `t0354`",
+  "review_scope": "d56697e89740a6ca",
+  "follow_up_tasks": [
+    "t0354"
+  ],
+  "findings": []
+}

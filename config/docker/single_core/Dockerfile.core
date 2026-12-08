@@ -31,6 +31,6 @@ RUN mkdir -p /data/state /data/auth /data/storage /data/vault /data/artifacts /r
     && chown -R 1000:1000 /data /run/cbrowser
 
 USER 1000:1000
-EXPOSE 8080
+EXPOSE 8080 56662
 
 ENTRYPOINT ["python3", "-m", "cbrowser.next_core.cli", "serve", "--host", "0.0.0.0", "--port", "8080", "--data-root", "/data", "--admin-password-file", "/run/secrets/admin_password", "--static-dir", "/app/static"]

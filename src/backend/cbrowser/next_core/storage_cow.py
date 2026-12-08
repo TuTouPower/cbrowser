@@ -117,6 +117,23 @@ def cow_clone_tree(src: Path, dst: Path) -> str:
     return "hardlink_tree"
 
 
+def physical_copy_tree(src: Path, dst: Path) -> str:
+    """Copy a directory tree into fresh inodes.
+
+    Import staging must never share inodes with the live profile or a restore point
+    (hardlink clones would make in-place SQLite writes mutate the snapshot).
+    """
+    if not src.exists():
+        dst.mkdir(parents=True, exist_ok=True)
+        return "empty"
+    if dst.exists():
+        raise FileExistsError(f"destination already exists: {dst}")
+    dst.parent.mkdir(parents=True, exist_ok=True)
+    shutil.copytree(src, dst, copy_function=shutil.copy2, symlinks=True)
+    _fsync_dir(dst.parent)
+    return "physical_copy"
+
+
 def directory_logical_bytes(root: Path) -> int:
     if not root.exists():
         return 0

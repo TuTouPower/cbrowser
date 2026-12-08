@@ -12,8 +12,8 @@ from unittest.mock import patch
 from urllib.parse import urlunsplit
 
 from cbrowser.network_config import DEFAULT_HTTPS_PORT
-from cbrowser.next_core import create_asgi_app
 from cbrowser.next_core import cli as next_cli
+from cbrowser.next_core import create_asgi_app
 
 REPO_ROOT = Path(__file__).resolve().parents[2]
 
@@ -86,14 +86,24 @@ class SingleCoreHttpDeployAndCookieTests(unittest.TestCase):
             adm_file = root / "adm.txt"
             adm_file.write_text("unit-hub-phrase-12345", encoding="utf-8")
 
-            captured_calls: list[tuple[Any, dict[str, Any]]] = []
+            captured_calls: list[dict[str, Any]] = []
 
-            def fake_uvicorn_run(app: Any, **kwargs: Any) -> None:
-                captured_calls.append((app, kwargs))
-                app.hub.store.close()
+            async def fake_serve_dual(main_server: Any, import_server: Any) -> None:
+                config = main_server.config
+                captured_calls.append(
+                    {
+                        "app": config.app,
+                        "port": config.port,
+                        "ssl_certfile": config.ssl_certfile,
+                        "ssl_keyfile": config.ssl_keyfile,
+                        "import_port": import_server.config.port,
+                    }
+                )
+                config.app.hub.store.close()
+                return 0
 
             with (
-                patch("uvicorn.run", side_effect=fake_uvicorn_run),
+                patch.object(next_cli, "_serve_dual", side_effect=fake_serve_dual),
                 patch.object(next_cli, "ensure_loopback_tls_cert") as tls_mock,
                 patch.dict("os.environ", {}, clear=False),
             ):
@@ -108,17 +118,18 @@ class SingleCoreHttpDeployAndCookieTests(unittest.TestCase):
                 )
                 self.assertEqual(rc, 0)
                 tls_mock.assert_not_called()
-                app1, kwargs1 = captured_calls[-1]
-                self.assertNotIn("ssl_certfile", kwargs1)
-                self.assertNotIn("ssl_keyfile", kwargs1)
-                self.assertEqual(kwargs1["port"], DEFAULT_HTTPS_PORT)
+                call1 = captured_calls[-1]
+                self.assertIsNone(call1["ssl_certfile"])
+                self.assertIsNone(call1["ssl_keyfile"])
+                self.assertEqual(call1["port"], DEFAULT_HTTPS_PORT)
+                self.assertEqual(call1["import_port"], next_cli.DEFAULT_IMPORT_PORT)
                 self.assertIn(
                     urlunsplit(("http", f"127.0.0.1:{DEFAULT_HTTPS_PORT}", "", "", "")),
-                    app1.hub.allowed_origins,
+                    call1["app"].hub.allowed_origins,
                 )
                 self.assertIn(
                     urlunsplit(("http", f"localhost:{DEFAULT_HTTPS_PORT}", "", "", "")),
-                    app1.hub.allowed_origins,
+                    call1["app"].hub.allowed_origins,
                 )
 
                 tls_mock.return_value = (root / "c.crt", root / "c.key")
@@ -137,12 +148,12 @@ class SingleCoreHttpDeployAndCookieTests(unittest.TestCase):
                 )
                 self.assertEqual(rc_tls, 0)
                 tls_mock.assert_called_once()
-                app2, kwargs2 = captured_calls[-1]
-                self.assertEqual(kwargs2["ssl_certfile"], str(root / "c.crt"))
-                self.assertEqual(kwargs2["ssl_keyfile"], str(root / "c.key"))
+                call2 = captured_calls[-1]
+                self.assertEqual(call2["ssl_certfile"], str(root / "c.crt"))
+                self.assertEqual(call2["ssl_keyfile"], str(root / "c.key"))
                 self.assertIn(
                     urlunsplit(("https", "127.0.0.1:8443", "", "", "")),
-                    app2.hub.allowed_origins,
+                    call2["app"].hub.allowed_origins,
                 )
 
     def test_asgi_default_origin_and_dynamic_cookie_secure_attribute(self) -> None:
@@ -240,3 +251,27 @@ class SingleCoreHttpDeployAndCookieTests(unittest.TestCase):
                     app.hub.store.close()
 
         asyncio.run(scenario())
+
+    def test_serve_dual_returns_nonzero_when_a_listener_fails(self) -> None:
+        class FakeServer:
+            def __init__(self, exit_immediately: bool, fail: bool) -> None:
+                self.capture_signals = None
+                self.should_exit = False
+                self.exit_immediately = exit_immediately
+                self.fail = fail
+
+            async def serve(self) -> None:
+                if self.fail:
+                    raise SystemExit(3)
+                while not self.should_exit and not self.exit_immediately:
+                    await asyncio.sleep(0.01)
+
+        failed = asyncio.run(
+            next_cli._serve_dual(FakeServer(False, False), FakeServer(False, True))
+        )
+        self.assertEqual(failed, 1)
+
+        clean = asyncio.run(
+            next_cli._serve_dual(FakeServer(True, False), FakeServer(False, False))
+        )
+        self.assertEqual(clean, 0)

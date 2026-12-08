@@ -3,14 +3,18 @@
 from __future__ import annotations
 
 import argparse
+import asyncio
+import contextlib
 import json
 import logging
 import os
+import signal
 import subprocess
 from pathlib import Path
 
 from ..network_config import DEFAULT_HTTPS_PORT
 from .asgi_app import create_asgi_app
+from .cdp_automation import DEFAULT_IMPORT_PORT
 
 logger = logging.getLogger("cbrowser.next_core.cli")
 
@@ -102,6 +106,77 @@ def _resolve_container_mode(backend: object, *, use_macos: bool) -> bool | None:
     return None
 
 
+def _import_listener_app(app: object) -> object:
+    """Wrap the ASGI app so the second listener never re-runs lifespan startup."""
+
+    async def wrapped(scope: dict, receive, send) -> None:
+        if scope["type"] == "lifespan":
+            while True:
+                message = await receive()
+                if message["type"] == "lifespan.startup":
+                    await send({"type": "lifespan.startup.complete"})
+                elif message["type"] == "lifespan.shutdown":
+                    await send({"type": "lifespan.shutdown.complete"})
+                    return
+        else:
+            await app(scope, receive, send)  # type: ignore[operator]
+
+    return wrapped
+
+
+async def _run_listener(server, label: str) -> bool:
+    """Run one uvicorn server, reporting whether it exited cleanly.
+
+    uvicorn turns a bind failure into ``sys.exit(1)``; catching ``BaseException``
+    here keeps the sibling listener alive long enough for an orderly stop and
+    lets the process report a non-zero exit instead of silently exiting 0
+    (f0024).
+    """
+    try:
+        await server.serve()
+    except (KeyboardInterrupt, GeneratorExit):
+        raise
+    except BaseException as exc:  # noqa: BLE001 - uvicorn exits via SystemExit
+        logger.error("%s listener failed: %s", label, exc)
+        return False
+    return True
+
+
+async def _serve_dual(main_server, import_server) -> int:
+    """Run the main and dedicated import listeners on one loop with shared shutdown."""
+    loop = asyncio.get_running_loop()
+    for server in (main_server, import_server):
+        # uvicorn's signal capture is process-global; own it once for both servers.
+        server.capture_signals = contextlib.nullcontext
+
+    def _request_stop() -> None:
+        main_server.should_exit = True
+        import_server.should_exit = True
+
+    for sig in (signal.SIGINT, signal.SIGTERM):
+        try:
+            loop.add_signal_handler(sig, _request_stop)
+        except (NotImplementedError, RuntimeError):
+            pass
+
+    tasks = [
+        asyncio.create_task(_run_listener(main_server, "main")),
+        asyncio.create_task(_run_listener(import_server, "import")),
+    ]
+    done, pending = await asyncio.wait(tasks, return_when=asyncio.FIRST_COMPLETED)
+    failed = False
+    for task in done:
+        try:
+            if not task.result():
+                failed = True
+        except BaseException:  # noqa: BLE001 - treat any listener crash as failure
+            failed = True
+    main_server.should_exit = True
+    import_server.should_exit = True
+    await asyncio.gather(*pending, return_exceptions=True)
+    return 1 if failed else 0
+
+
 def main(argv: list[str] | None = None) -> int:
     logging.basicConfig(level=logging.INFO, format="%(message)s")
     parser = argparse.ArgumentParser(prog="python3 -m cbrowser.next_core.cli")
@@ -110,6 +185,7 @@ def main(argv: list[str] | None = None) -> int:
     p_serve = sub.add_parser("serve", help="Run the unified single-core ASGI server")
     p_serve.add_argument("--host", default="127.0.0.1")
     p_serve.add_argument("--port", type=int, default=DEFAULT_HTTPS_PORT)
+    p_serve.add_argument("--import-port", type=int, default=None)
     p_serve.add_argument("--data-root", type=Path, required=True)
     p_serve.add_argument("--admin-password-file", type=Path, required=True)
     p_serve.add_argument("--allowed-origin", default=None)
@@ -167,6 +243,12 @@ def main(argv: list[str] | None = None) -> int:
             scheme = "https" if use_tls else "http"
             default_origins = f"{scheme}://127.0.0.1:{args.port},{scheme}://localhost:{args.port}"
             origin = os.environ.get("CBROWSER_ALLOWED_ORIGIN", default_origins)
+        import_port = args.import_port
+        if import_port is None:
+            try:
+                import_port = int(os.environ.get("CBROWSER_IMPORT_PORT") or DEFAULT_IMPORT_PORT)
+            except ValueError:
+                import_port = DEFAULT_IMPORT_PORT
 
         app = create_asgi_app(
             data_root=args.data_root,
@@ -178,13 +260,28 @@ def main(argv: list[str] | None = None) -> int:
             session_ttl_seconds=args.session_ttl_seconds,
             desktop_mode=(True if use_macos else None),
             container_mode=_resolve_container_mode(backend, use_macos=use_macos),
+            import_port=import_port,
         )
-        run_kwargs: dict[str, object] = {"host": args.host, "port": args.port}
+        tls_kwargs: dict[str, object] = {}
         if use_tls and args.tls_dir is not None:
             cert_path, key_path = ensure_loopback_tls_cert(args.tls_dir)
-            run_kwargs["ssl_certfile"] = str(cert_path)
-            run_kwargs["ssl_keyfile"] = str(key_path)
-        uvicorn.run(app, **run_kwargs)  # type: ignore[arg-type]
+            tls_kwargs["ssl_certfile"] = str(cert_path)
+            tls_kwargs["ssl_keyfile"] = str(key_path)
+        if import_port and import_port != args.port:
+            main_server = uvicorn.Server(
+                uvicorn.Config(app, host=args.host, port=args.port, **tls_kwargs)
+            )
+            import_server = uvicorn.Server(
+                uvicorn.Config(
+                    _import_listener_app(app),
+                    host=args.host,
+                    port=import_port,
+                    **tls_kwargs,
+                )
+            )
+            return asyncio.run(_serve_dual(main_server, import_server))
+        else:
+            uvicorn.run(app, host=args.host, port=args.port, **tls_kwargs)  # type: ignore[arg-type]
         return 0
 
     return 1
