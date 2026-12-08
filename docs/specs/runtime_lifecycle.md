@@ -1,7 +1,7 @@
 ---
 slug: runtime_lifecycle
 status: active
-tasks: [t0119, t0118, baseline, t0075, t0076, t0078, t0082, t0083, t0091, t0097, t0098, t0107, t0112, t0113, t0114, t0115, t0117]
+tasks: [t0119, t0118, baseline, t0075, t0076, t0078, t0082, t0083, t0091, t0097, t0098, t0107, t0112, t0113, t0114, t0115, t0117, t0346]
 ---
 # 需求规范：沙箱生命周期协调与空闲自动休眠 (runtime_lifecycle)
 

@@ -1,0 +1,11 @@
+{
+  "tid": "t0346",
+  "status": "done",
+  "delivery_mode": "direct",
+  "base_sha": "b483c9ca10c5066db263ca34056a53323f75d55c",
+  "tests": "`PYTHONPATH=src/backend .venv/bin/python -m pytest tests/unit tests/integration -q` → 621 passed / 34 subtests；定向 `tests/unit/test_t0346_launch_flag_regressions.py` 5 passed 与 `tests/unit/test_t0346_windows_variable_font_instances.py` 3 passed；模板契约 408 passed, 1 skipped",
+  "blackbox": "无（testing.md 黑盒门禁需真实 Docker/Chrome 与镜像，本机未配置，真实引擎对照另记）",
+  "review": "无（delivery_mode=direct，跳过独立审阅）",
+  "follow_up_tasks": [],
+  "findings": []
+}

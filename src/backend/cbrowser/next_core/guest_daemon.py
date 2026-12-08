@@ -1346,12 +1346,17 @@ def main(argv: list[str] | None = None) -> int:
     p_prep.add_argument("--font-mount", type=Path, required=True)
     p_prep.add_argument("--fontconfig-out", type=Path, required=True)
     p_prep.add_argument("--include-cjk", action="store_true")
+    p_prep.add_argument("--font-platform", default=None, choices=["windows", "macos"])
     p_prep.add_argument("--color-scheme", default="light", choices=["light", "dark"])
 
     args = parser.parse_args(argv)
 
     if args.cmd == "prepare-profile":
-        xml = render_profile_fontconfig_xml(args.font_mount, include_cjk_fonts=args.include_cjk)
+        xml = render_profile_fontconfig_xml(
+            args.font_mount,
+            include_cjk_fonts=args.include_cjk,
+            platform=args.font_platform,
+        )
         args.fontconfig_out.parent.mkdir(parents=True, exist_ok=True)
         args.fontconfig_out.write_text(xml, encoding="utf-8")
         sync_chromium_theme_preferences(args.user_data_dir, args.color_scheme)

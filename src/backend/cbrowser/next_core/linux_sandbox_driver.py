@@ -14,6 +14,7 @@ Implements the physical runtime execution layer of the clean-slate design:
 from __future__ import annotations
 
 import json
+import os
 import xml.etree.ElementTree as ET
 from dataclasses import dataclass
 from pathlib import Path
@@ -176,7 +177,52 @@ def render_nftables_atomic_ruleset(rules: EgressRuleSet) -> str:
     return "\n".join(lines) + "\n"
 
 
-def render_profile_fontconfig_xml(font_mount_dir: Path, *, include_cjk_fonts: bool) -> str:
+def _segoe_variable_scan_rules_xml() -> str:
+    """Expose Segoe UI Variable Text/Display/Small optical named instances.
+
+    Fontconfig folds the regular Text instance into the default static face;
+    the variable face shares its index, so the index+variable tests keep the
+    two apart. Only Windows font sets carry ``SegUIVar.ttf``.
+    """
+    family = "Segoe UI Variable"
+    faces: list[tuple[str, list[str]]] = [
+        (name, [f'    <test name="style" compare="contains"><string>{name}</string></test>'])
+        for name in ("Text", "Display", "Small")
+    ]
+    faces.append(
+        (
+            "Text",
+            [
+                '    <test name="style" compare="eq"><string>Regular</string></test>',
+                '    <test name="index" compare="eq"><int>0</int></test>',
+                '    <test name="variable" compare="eq"><bool>false</bool></test>',
+            ],
+        )
+    )
+    rules: list[str] = []
+    for name, tests in faces:
+        rules.extend(
+            [
+                '  <match target="scan">',
+                f'    <test name="family" compare="eq"><string>{family}</string></test>',
+                '    <test name="postscriptname" compare="contains">'
+                "<string>SegoeUIVariable</string></test>",
+                *tests,
+                '    <edit name="family" mode="append" binding="strong">',
+                f"      <string>{family} {name}</string>",
+                "    </edit>",
+                "  </match>",
+            ]
+        )
+    return "\n".join(rules)
+
+
+def render_profile_fontconfig_xml(
+    font_mount_dir: Path,
+    *,
+    include_cjk_fonts: bool,
+    platform: str | None = None,
+) -> str:
     """Generate isolated fontconfig whitelist XML (hiding Linux base fonts & toggling CJK)."""
     root = ET.Element("fontconfig")
     dir_el = ET.SubElement(root, "dir")
@@ -192,6 +238,10 @@ def render_profile_fontconfig_xml(font_mount_dir: Path, *, include_cjk_fonts: bo
             s_el.text = lang
 
     xml_body = ET.tostring(root, encoding="unicode")
+    if platform == "windows":
+        xml_body = xml_body.replace(
+            "</fontconfig>", _segoe_variable_scan_rules_xml() + "\n</fontconfig>"
+        )
     return f'<?xml version="1.0"?>\n<!DOCTYPE fontconfig SYSTEM "urn:fontconfig:fonts.dtd">\n{xml_body}\n'
 
 
@@ -308,6 +358,12 @@ def build_cloakbrowser_launch_argv(
         "--autoplay-policy=no-user-gesture-required",
         "--no-first-run",
         "--no-default-browser-check",
+        # t086: never re-enable the engine's Canvas/WebGL/audio noise injection;
+        # the persistent seed/platform still drive identity.
+        "--fingerprint-noise=false",
+        # t114: closing a window's last tab replaces it with a blank tab instead
+        # of terminating the browser and dropping the workbench session.
+        "--close-window-with-last-tab=never",
         "--remote-debugging-address=127.0.0.1",
         "--remote-debugging-port=0",
     ]
@@ -320,6 +376,14 @@ def build_cloakbrowser_launch_argv(
         argv.append("--mute-audio")
     if prof.restore_session:
         argv.append("--restore-last-session")
+    # t113 AC-008: bound Chromium renderer processes per profile container.
+    raw_renderer_limit = os.environ.get("CBROWSER_RENDERER_PROCESS_LIMIT", "2").strip()
+    try:
+        renderer_limit = int(raw_renderer_limit)
+    except ValueError:
+        renderer_limit = 2
+    if renderer_limit > 0:
+        argv.append(f"--renderer-process-limit={renderer_limit}")
     if proxy_url:
         argv.extend(
             [

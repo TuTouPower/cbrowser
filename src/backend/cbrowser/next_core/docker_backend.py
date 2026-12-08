@@ -463,6 +463,7 @@ class DockerSandboxBackend:
             render_profile_fontconfig_xml(
                 Path("/mnt/fonts"),
                 include_cjk_fonts=(prof.locale == "zh-CN"),
+                platform=prof.fingerprint_platform,
             ),
             encoding="utf-8",
         )
