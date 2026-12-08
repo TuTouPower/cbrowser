@@ -1,23 +1,23 @@
 ---
 tid: "t0177"
 slug: "chrome_profile_import_binding"
-title: "导入本机 Chrome 数据为 Profile 并绑定 Chrome 一键重复导入"
+title: "导入本机 Chrome 数据为隔离环境（新建环境或写入指定环境）"
 kind: "entry"
 created_at: "2026-11-05T16:02:37+08:00"
 created_at_source: "git-backfill"
-status: "parked"
+status: "todo"
 delivery_mode: ""
 resolution: ""
 branch: ""
 worktree: ""
-review_level: ""
+review_level: "full"
 review_limit: "5"
 verify_limit: "5"
 diff_anchor: ""
 spec_source_sha: ""
 depends_on: ""
 conflicts_with: ""
-note: "用户明确指定暂搁（pending parked），暂不实施；立项时再评估"
+note: "用户 2026-12-08 要求立项：导入 Chrome 数据，支持新建环境或写入指定环境"
 ---
 
 # Task 进展
@@ -33,6 +33,8 @@ front matter 只经 `task.py` 修改；reviewer 只写对应 `review_*.md`。
 - 处理：不办
 - 暂搁：用户明确指定暂搁（pending parked），暂不实施；立项时再评估
 - 迁移来源：原 p043
+- 2026-12-08T13:44:06+08:00 | revived: parked -> draft; note=用户 2026-12-08 要求立项：导入 Chrome 数据，支持新建环境或写入指定环境
+- 2026-12-08T13:45:32+08:00 | promoted: draft -> todo (review_level=full)
 
 ## Review 处置
 

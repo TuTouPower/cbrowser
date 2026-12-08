@@ -1,0 +1,97 @@
+---
+slug: chrome_data_import
+status: active
+tasks: [t0177]
+---
+# 需求规范：Chrome 数据导入为隔离环境 (chrome_data_import)
+
+## 1. 目标与边界
+
+用户把本机 Chrome 某个 profile 的登录态与常用数据搬运进 cbrowser 的隔离身份：可以新建环境，也可以写入用户指定的已有环境。导入后的环境拥有独立指纹、独立数据目录与出口，与源 Chrome 及其他环境互不影响。源 Chrome 只读、不修改。
+
+导入不保证账号可用：第三方站点可能因 IP、指纹或设备历史变化要求重新验证。产品必须报告风险，不承诺会话继续有效，也不做验证码、2FA 或风控绕过。
+
+## 2. 术语
+
+- ImportSource：宿主 Chrome 中的目标 profile，含浏览器、profile 目录与 Chrome 版本。
+- ImportBundle：宿主导出器产出的版本化数据包。
+- ImportJob：控制面一次导入作业，含目标模式、数据范围、状态与报告。
+- ImportTarget：new（新建环境）或 existing（指定环境）。
+- Binding：环境记录的导入来源，用于重复导入与冲突判定。
+
+## 3. 数据矩阵
+
+|类型|默认|说明|
+|---|---|---|
+|Cookie|导入|含 session cookie；按 domain/name/path 去重|
+|localStorage|导入|按 origin 与键覆盖|
+|IndexedDB|导入|按 origin 覆盖；库结构跨版本时按类型报错|
+|书签|导入|合并去重|
+|历史|可选，默认关闭|追加|
+|保存的密码|可选，默认关闭|需独立确认，目标侧重加密保存|
+|少量偏好|可选|仅可安全映射的字段，如语言；不迁移窗口与设备相关设置|
+
+不支持：passkey（平台认证器/iCloud 钥匙串不可导出）、扩展及扩展存储、打开的标签页/标签组、Chrome 同步数据、企业策略、缓存、Service Worker/CacheStorage。
+
+稳定失败原因码至少包含：`key_denied`、`decrypt_failed`、`db_locked`、`snapshot_inconsistent`、`schema_newer`、`unsupported_type`、`invalid_source`、`disk_full`、`cancelled`。
+
+## 4. 导入流程
+
+1. 宿主命令行选择 Chrome profile、数据类型与目标模式（新建或指定环境），显式请求系统凭据授权。
+2. 只读快照 Chrome 数据（处理 SQLite 锁与 WAL），按能力解密，构造并自校验版本化导入包。
+3. 通过回环管理 API 提交；控制面校验鉴权、CSRF、幂等键与包格式，创建导入作业。
+4. 校验目标状态（必须 stopped）、磁盘余量、平台与字体；在 staging 应用数据，校验通过后与目标记录成套切换。
+5. 返回按类型计数与原因码的导入报告；新建模式返回新环境，指定环境模式返回更新后的环境。
+6. 可选：启动环境并运行回环验证。
+
+## 5. 目标模式语义
+
+- **新建环境**：生成新 fingerprint seed，且与 Chrome 数据内容无关；指纹平台默认等于源浏览器平台；必须绑定同平台字体集；必须显式选择代理或确认直连；默认不自动启动。
+- **指定环境**：保留环境 ID、名称、分组、代理、seed、平台与配置；环境必须 stopped；导入前取得恢复点；按类型覆盖或合并：Cookie 同 domain+name+path 以源为准，localStorage/IndexedDB 按 origin 覆盖，书签合并去重，历史追加；本次未包含的类型保持原状。
+- 指定环境的平台与源平台不一致时允许导入，但必须报告指纹不一致风险，不修改原平台与 seed。
+
+## 6. 绑定与重复导入
+
+环境记录导入来源（浏览器、profile 标识、最后导入时间、各类型计数）。同一来源可重复导入同一环境；一个来源默认只绑定一个环境；冲突默认拒绝并给出可操作提示，仅显式参数允许另建或改绑。来源 profile 路径变化时可显式重新绑定。解绑保留环境与数据。
+
+## 7. 安全与隐私
+
+- 系统凭据只在用户显式确认后读取；不静默读取、不在后台重试。
+- 明文 Cookie、密码与密钥不得进入命令行参数、环境变量、日志、错误响应、API 响应、Artifact、数据库与前端；临时文件 0600、目录 0700，作业结束删除。
+- 源 Chrome 只读，不得写入其目录；Chrome 运行时使用一致性快照，无法取得时中止并提示关闭 Chrome。
+- API 仅回环，要求管理员会话与 CSRF；导入作业不得绕过运行态围栏、配额与并发边界。
+- 导入数据不得跨环境共享，也不得用于未授权的其他环境。
+
+## 8. 失败与报告
+
+每类型给出 imported/skipped/failed 计数与稳定原因码；单类型失败不阻断其他类型；整体状态区分 complete/partial/failed。新建失败不得残留环境；指定环境失败回滚到导入前完整状态；同一幂等键重试返回同一结果。
+
+## 9. 兼容性
+
+导入包格式版本显式校验，不支持则拒绝且无副作用。Chrome 版本或数据库 schema 高于可读范围时按类型报 `schema_newer` 并继续其他类型。加密版本按实际能力支持，不支持的按类型跳过并报告。
+
+## 10. 验证
+
+回环测试站点断言 Cookie 被实际发送、localStorage 与 IndexedDB 可读；隔离断言证明另一环境与源 Chrome 不可见；源目录只读断言；日志、临时目录与 Artifact 明文扫描；真实 macOS Chrome 与真实引擎链路验收。
+
+## 11. 非目标
+
+passkey、Chrome 扩展及存储、打开的标签页与标签组、Chrome 同步、企业策略、缓存与 Service Worker、Windows/Edge/Firefox 源（首期不做）、账号风控规避、自动登录验证、后台持续同步。
+
+## 12. 参考实现与外部证据
+
+|参考|价值|
+|---|---|
+|ego (lite)（lite.ego.app、egolite.ai）|产品行为参考：一键从 Chrome 迁移 Cookie、密码、扩展、书签与 profile；官方文档明确迁移过程会多次请求 macOS 钥匙串密码；changelog 说明用自身密钥重新加密。浏览器本体闭源，`citrolabs/ego-lite` 仅 runtime/skill 为 MIT|
+|Chromium `chrome/browser/importer/`、`components/user_data_importer/`|官方导入管线与可导入类型判定|
+|`brave/brave-core` 的 `browser/importer/`、`common/importer/`（MPL）|成熟的 Chromium 系 Chrome 导入实现；测试注释说明 macOS/Linux 共用系统钥匙串条目，Windows 受 app-bound 加密限制|
+|`rviach/chrome-offline-to-brave`（MIT）|全链路模板：解密 Cookie/密码、CDP 逐条注入 Cookie、批量导入密码、合并书签|
+|`lexmount/moli` 的 `moli-cookie-import`（Rust）|Cookie + localStorage + IndexedDB 导入与加密密钥抽象|
+|`trycua/cua` teleport `chrome.rs`|使用目标浏览器自身密钥重加密，含 profile 映射|
+|`lobehub/lobehub` 的 `importChromeLoginData.ts`|临时目录 + 远程调试 + CDP 读取，最省事的解密路径|
+|`manaflow-ai/cmux` PR #1919|macOS Keychain + v10 解密并注入目标 Cookie 存储|
+|`rxwx/chlonium`|state key 解密与重加密模型|
+|`browser_cookie3`、`moonD4rk/HackBrowserData`|快速提取与 spike 工具|
+|`Brubbish/Chromigrate`|书签、历史、密码、扩展的 Chromium 互迁；不含 Cookie|
+
+本仓约束决定了方向：控制面运行在容器内，无法访问宿主钥匙串，因此必须采用「宿主侧只读导出 + 控制面应用」的双段链路。
