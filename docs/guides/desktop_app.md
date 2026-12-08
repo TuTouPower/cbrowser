@@ -84,7 +84,33 @@ python3 scripts/desktop_app.py purge-data --yes
 
 删除范围包括环境记录、Cookie、恢复点、受管扩展与下载的内核缓存。默认数据根对应 `~/Library/Logs/cbrowser` 日志；自定义 `--data-root` 只清理该根下的 `<root>/logs`，可用 `--log-root` 显式指定。执行前请确认已备份需要保留的环境。
 
-## 8. 限制与已知边界
+## 8. 从 Docker 单核栈无损迁移与回退
+
+可将现有 Docker 单核命名卷（`<prefix>-{state,storage,vault,artifacts}`）或离线冷备归档包无损迁入桌面数据根（默认保留源卷与归档，不迁移管理员登录会话、`cbat_` 自动化令牌与 Linux 引擎缓存）：
+
+1. 先停止正在运行的 Docker 栈（避免写时撕裂）与桌面应用：
+
+```bash
+docker compose -f compose.core.yaml stop
+```
+
+2. 从 Docker 命名卷直接迁入桌面数据根（或先导出冷备归档再迁入）：
+
+```bash
+python3 scripts/migrate_docker_to_desktop.py migrate --docker-prefix cbrowser-core --progress
+# 或先冷备再迁移：
+python3 scripts/migrate_docker_to_desktop.py export-archive --docker-prefix cbrowser-core --output docker-backup.tar.gz
+python3 scripts/migrate_docker_to_desktop.py migrate --source-archive docker-backup.tar.gz --progress
+```
+
+3. 验证迁入状态与冲突收敛策略：
+    - 迁移前校验 `state_checkpoint.json` + CRC32 `state_wal.jsonl`（兼容 0B 空 `authoritative_state.sqlite3`，丢弃断电半截尾帧）、资产 SHA-256、防越界软链与目标磁盘余量；所有环境运行态归一为 `stopped` 并清理容器遗留 `Singleton*` 失效软链。
+    - 源数据中的 `windows` 环境完整保留 `fingerprint_seed`、配置与用户目录数据，在迁移报告、API（`unrunnable_on_host`）与管理界面标为不可在 macOS 本机运行。
+    - 重复执行默认采用 `--conflict-policy converge` 幂等跳过同 UUID、合并同名分组并重分配冲突 `display_number`；加 `--conflict-policy fail` 则遇冲突中止。目标桌面数据根已有环境/分组/代理或迁移记录时保留目标全局设置，源设置差异在报告 `conflicts` 记录为 `settings_preserved_target`。
+    - 若切换过程中断，执行 `python3 scripts/migrate_docker_to_desktop.py rollback` 自动恢复。
+4. 切回 Docker 版（源卷全程未修改）：退出桌面应用后直接执行 `docker compose -f compose.core.yaml up -d`。确认不再需要源数据时，先 `docker compose -f compose.core.yaml down`（命名卷保留）移除仍引用源卷的停止容器，再显式确认清理：`python3 scripts/migrate_docker_to_desktop.py cleanup-source --docker-prefix cbrowser-core --yes`；`cleanup-source` 会拒绝并提示仍有容器引用卷的情况。
+
+## 9. 限制与已知边界
 
 - 本期不做代码签名、公证、自动更新与商店分发。
 - 本机 IP 泄露防护只到浏览器启动参数层，未启用系统级网络扩展。

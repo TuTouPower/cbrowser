@@ -29,14 +29,15 @@ def utc_now_iso() -> str:
 class InsufficientDiskHeadroomError(RuntimeError):
     """Raised in 0ms before staging when free disk space is below safety budget."""
 
-    def __init__(self, required_bytes: int, available_bytes: int) -> None:
+    def __init__(self, required_bytes: int, available_bytes: int, *, detail: str | None = None) -> None:
         self.required_bytes = required_bytes
         self.available_bytes = available_bytes
         self.bytes_shortfall = max(0, required_bytes - available_bytes)
-        super().__init__(
+        message = detail or (
             f"insufficient disk headroom: need {required_bytes} bytes, "
             f"available {available_bytes} bytes (shortfall {self.bytes_shortfall} bytes)"
         )
+        super().__init__(message)
 
 
 def _fsync_dir(directory: Path) -> None:

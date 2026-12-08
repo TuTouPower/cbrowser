@@ -380,8 +380,11 @@ export function EnvironmentTable({
             );
             const tzLabel = formatEffectiveTimezoneLabel(row.profile, t);
             const runnable =
-              runnablePlatforms === undefined ||
-              runnablePlatforms.includes(row.profile.fingerprint_platform ?? "windows");
+              !row.profile.unrunnable_on_host &&
+              (runnablePlatforms === undefined ||
+                runnablePlatforms.includes(
+                  row.profile.fingerprint_platform ?? "windows",
+                ));
             return (
               <TableRow
                 key={id}

@@ -32,7 +32,8 @@ cbrowser 从「单核容器 + 外部 Chrome 观景」扩展为可独立运行的
 - 不迁移：运行态（全部归一为 stopped，清除 runtime_instance_id 与 `Singleton*` 容器失效软链）、管理员登录会话、自动化令牌（`cbat_`）、容器内 Linux 引擎缓存与网络临时状态（`audit_events` 已退役不再迁移）。
 - 校验：迁移前核对源数据完整性（state checkpoint/WAL CRC32、目录与清单、防越界软链检查），目标 staging 校验通过后成套切换；失败回滚且不修改源。
 - 源数据默认保留，提供显式清理；迁移可重复执行但不得产生重复环境。
-- 平台不匹配：源数据中的 windows 平台环境迁移后标记为不可在本机运行，保留数据与配置；不得静默修改 seed 或平台。是否提供显式平台转换另立 task。
+- 平台不匹配：源数据中的 windows 平台环境迁移后在报告、API（`unrunnable_on_host` / `unrunnable_reason`）与前端详情/列表均准确标记为不可在本机运行，保留数据与配置；不得静默修改 seed 或平台。是否提供显式平台转换另立 task。
+- 迁移入口由 `scripts/migrate_docker_to_desktop.py` 提供（支持 `migrate` / `export-archive` / `status` / `rollback` / `cleanup-source`），重复执行遵循确定性幂等与冲突收敛策略。
 
 ## 5. 功能范围
 

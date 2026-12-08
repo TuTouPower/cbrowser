@@ -22,6 +22,8 @@
 |**异步意图作业**|`IntentJob` (`IntentEngine`)|服务端统一异步编排实体，承载代理批量/单条测速（`PROXY_PROBE`）与环境批量启停/移动分组/删除；冻结提交时刻的目标 ID 集合，`processed = completed + failed` 为唯一运行进度口径|
 |**不可变封存资产**|`SealedAssetRecord`|存于 `SealedAssetVault` 的内容寻址只读资产，分平台字体集（`font_set`，`windows`/`macos`）与受管扩展包（`extension`，固定 `chromium_extension_id`）两类|
 |**环境交换文件**|`ArtifactMeta` (`Artifact`)|按环境隔离的上传（`upload`）与浏览器下载捕获（`download`）文件元数据，含字节大小、SHA-256 与容器内固定路径 `/exchange/{uploads,downloads}/<filename>`|
+|**环境配置投影与宿主可运行性**|`unrunnable_on_host` / `unrunnable_reason`|由 `SingleCoreControlHub` 对照 `runtime_capabilities().runnable_platforms` 实时投影：`fingerprint_platform` 不在当前宿主可执行平台列表（如迁入 macOS 桌面的 `windows` 环境）时标 `unrunnable_on_host=True` 并附可读原因，保留原 `fingerprint_seed` 与配置数据|
+|**容器迁入来源记录**|`migration_provenance.json`|存于桌面端 `state/`（`0600`），记录各迁入 `profile_id` 的来源类型（Docker 命名卷 / 离线冷备归档）、迁入时间、冲突收敛摘要及宿主不可运行环境清单，确保重复迁移幂等与可回溯|
 |**业务恢复点**|`RestorePointManifest`|同一静默时刻的状态检查点字节与全部环境用户目录写时复制快照清单，与管理员登录会话存储物理正交|
 
 ## 2. 状态转换与并发规则

@@ -1802,6 +1802,16 @@ export interface components {
              * @enum {string}
              */
             timezone_source?: "manual" | "proxy" | "host";
+            /**
+             * Unrunnable On Host
+             * @description Whether this profile fingerprint platform cannot launch natively on the current runtime host (t0350).
+             */
+            unrunnable_on_host?: boolean;
+            /**
+             * Unrunnable Reason
+             * @description Human-readable reason when unrunnable_on_host is true (t0350).
+             */
+            unrunnable_reason?: string | null;
         };
         /**
          * ProfileControlStateData
@@ -2110,6 +2120,16 @@ export interface components {
              * @enum {string}
              */
             timezone_source?: "manual" | "proxy" | "host";
+            /**
+             * Unrunnable On Host
+             * @description Whether this profile fingerprint platform cannot launch natively on the current runtime host (t0350).
+             */
+            unrunnable_on_host?: boolean;
+            /**
+             * Unrunnable Reason
+             * @description Human-readable reason when unrunnable_on_host is true (t0350).
+             */
+            unrunnable_reason?: string | null;
         };
         /**
          * ProfileRuntimeProjection

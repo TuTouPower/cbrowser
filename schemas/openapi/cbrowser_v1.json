@@ -9299,6 +9299,23 @@
             ],
             "title": "Timezone Source",
             "description": "Origin of effective_timezone: manual, proxy, or host (t129)."
+          },
+          "unrunnable_on_host": {
+            "type": "boolean",
+            "title": "Unrunnable On Host",
+            "description": "Whether this profile fingerprint platform cannot launch natively on the current runtime host (t0350)."
+          },
+          "unrunnable_reason": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Unrunnable Reason",
+            "description": "Human-readable reason when unrunnable_on_host is true (t0350)."
           }
         },
         "type": "object",
@@ -9952,6 +9969,23 @@
             ],
             "title": "Timezone Source",
             "description": "Origin of effective_timezone: manual, proxy, or host (t129)."
+          },
+          "unrunnable_on_host": {
+            "type": "boolean",
+            "title": "Unrunnable On Host",
+            "description": "Whether this profile fingerprint platform cannot launch natively on the current runtime host (t0350)."
+          },
+          "unrunnable_reason": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Unrunnable Reason",
+            "description": "Human-readable reason when unrunnable_on_host is true (t0350)."
           }
         },
         "type": "object",

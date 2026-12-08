@@ -1,0 +1,18 @@
+{
+  "tid": "t0350",
+  "attempt": 1,
+  "execution_id": "1661e9152140455da5060e63afbd47a8",
+  "status": "done",
+  "delivery_mode": "standard",
+  "branch": "t0350_desktop_docker_data_migration",
+  "base_sha": "72953117f891fc2daf0a5494f091e0350f440fa1",
+  "spec_source_sha": "54c01c8846bc1d45421914bffe27d9276835fa85",
+  "tests": "`scripts/run_gates.sh` 全量门禁全绿通过（`check:api` 与 `requirements_check` 一致；`contract` 408 passed / 1 skipped；`unit` 738 cases = 737 parallel + 1 serial / 34 subtests；`integration` 28 passed；`design:lint` 0 error / 0 warning、`design:check` 一致；`frontend_test` 107 files / 830 passed；`frontend_build` + `verify_frontend_dist.py` 通过）；专项 `tests/unit/test_t0350_docker_desktop_migration.py` 33 passed、`tests/integration/test_t0350_docker_migration_e2e.py` 5 passed（含真实 Docker 命名卷迁移、CLI SIGTERM 中断回滚）及 `t0350_migration_unrunnable.test.tsx` 5 passed。",
+  "blackbox": "通过 CLI `scripts/migrate_docker_to_desktop.py` 执行离线归档与真实 Docker 命名卷（`cbrowser-core:2.0.0`）迁移后直接以 `create_asgi_app(..., desktop_mode=True)` 启动桌面控制面，校验 HTTP 接口 `unrunnable_on_host`、`422 unsupported_platform` 与迁移恢复点可用，验证源卷容器读取完整一致；另以真实子进程验证迁移中 SIGTERM 返回 130 且目标零落盘。",
+  "review": "Round 1 代码 FAIL（1 critical + 3 important + 5 minor）与测试 FAIL（2 important + 1 minor）共 12 条、Round 2 代码 FAIL（1 critical + 2 important + 5 minor）与测试 PASS（2 minor）共 10 条、Round 3 代码 PASS（2 minor）与测试 FAIL（1 important + 2 minor）共 5 条、Round 4 代码 PASS（2 minor）与测试 PASS（2 minor）共 4 条全部修复；Round 5 代码 PASS（1 minor 遗留 t0355）与测试 PASS（零新增 finding），终检通过后收尾。",
+  "review_scope": "638ed4fe72e8b6cb",
+  "follow_up_tasks": [
+    "t0355"
+  ],
+  "findings": []
+}

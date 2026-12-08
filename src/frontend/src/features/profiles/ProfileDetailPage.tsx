@@ -54,9 +54,11 @@ export function ProfileDetailPage() {
   const capabilities = useDesktopCapabilities();
   const activateMutation = useActivateProfileMutation(client);
   const toast = useToast();
-  const platformRunnable = capabilities.runnable_platforms.includes(
-    profile?.fingerprint_platform ?? "windows",
-  );
+  const platformRunnable =
+    !profile?.unrunnable_on_host &&
+    capabilities.runnable_platforms.includes(
+      profile?.fingerprint_platform ?? "windows",
+    );
 
   const activeTab: TabKey = pathname.endsWith("/files")
     ? "files"
@@ -196,6 +198,18 @@ export function ProfileDetailPage() {
           {t("detailEditParams")}
         </Button>
       </header>
+      {!platformRunnable && (
+        <Banner tone="warning" testId="profile-detail-platform-unrunnable">
+          {t("desktopPlatformNotRunnable", {
+            platform:
+              profile?.fingerprint_platform === "macos"
+                ? t("formPlatformMacos")
+                : t("formPlatformWindows"),
+          })}
+          {" — "}
+          {t("desktopPlatformNotRunnableReason")}
+        </Banner>
+      )}
       {controlError && (
         <Banner tone="danger" testId="profile-detail-control-error">
           {controlError}

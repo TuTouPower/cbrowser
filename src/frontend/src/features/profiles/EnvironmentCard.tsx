@@ -38,6 +38,7 @@ export function EnvironmentCard({
   runnable?: boolean;
 }) {
   const { t } = useI18n();
+  const effectiveRunnable = runnable && !row.profile.unrunnable_on_host;
   const id = row.profile.id;
   const observed = row.runtime?.observed_state ?? "stopped";
   const status = statusDescriptor(row.runtime?.observed_state);
@@ -149,7 +150,7 @@ export function EnvironmentCard({
             · {tzLabel}
           </span>
         )}
-        {!runnable && (
+        {!effectiveRunnable && (
           <span
             data-testid={`env-platform-unrunnable-${id}`}
             title={t("desktopPlatformNotRunnableReason")}
@@ -168,7 +169,7 @@ export function EnvironmentCard({
               time: formatRelativeTime(row.runtime?.last_stopped_at),
             })}
       </span>
-      <EnvironmentRowActions row={row} onAction={onAction} runnable={runnable} />
+      <EnvironmentRowActions row={row} onAction={onAction} runnable={effectiveRunnable} />
     </div>
   );
 }

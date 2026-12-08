@@ -383,11 +383,22 @@ def _serialize_profile_runtime(prof: ProfileRecord) -> dict[str, Any]:
     }
 
 
-def _serialize_profile_detail(prof: ProfileRecord, store: AuthoritativeStateStore) -> dict[str, Any]:
+def _serialize_profile_detail(
+    prof: ProfileRecord,
+    store: AuthoritativeStateStore,
+    *,
+    runnable_platforms: tuple[str, ...] | list[str] = ("windows", "macos"),
+) -> dict[str, Any]:
     grp = store.groups.get(prof.group_id) if prof.group_id else None
     prx = store.proxies.get(prof.proxy_id) if prof.proxy_id else None
     eff_tz, tz_src = store.resolve_profile_effective_timezone(prof.profile_id)
     rt_proj = _serialize_runtime_projection(prof)
+    unrunnable_on_host = prof.fingerprint_platform not in runnable_platforms
+    unrunnable_reason = (
+        f"Platform '{prof.fingerprint_platform}' is not runnable on this host"
+        if unrunnable_on_host
+        else None
+    )
     return {
         "id": prof.profile_id,
         "profile_id": prof.profile_id,
@@ -403,6 +414,8 @@ def _serialize_profile_detail(prof: ProfileRecord, store: AuthoritativeStateStor
         "sort_order": prof.sort_order,
         "fingerprint_seed": prof.fingerprint_seed,
         "fingerprint_platform": prof.fingerprint_platform,
+        "unrunnable_on_host": unrunnable_on_host,
+        "unrunnable_reason": unrunnable_reason,
         "font_set_id": prof.font_set_id,
         "color_scheme": prof.color_scheme,
         "locale": prof.locale,
@@ -829,6 +842,14 @@ class SingleCoreControlHub:
             "runnable_platforms": runnable_platforms,
             "ip_protection_level": ip_protection_level,
         }
+
+    def _serialize_profile(self, prof: ProfileRecord) -> dict[str, Any]:
+        caps = self.runtime_capabilities()
+        return _serialize_profile_detail(
+            prof,
+            self.store,
+            runnable_platforms=caps["runnable_platforms"],
+        )
 
     def _default_font_set_map(self) -> dict[str, str | None]:
         defaults: dict[str, str | None] = {"windows": None, "macos": None}
@@ -1368,7 +1389,7 @@ class SingleCoreControlHub:
             # --- Profiles ---
             if path == "/api/v1/profiles" and method == "GET":
                 ordered = sorted(self.store.profiles.values(), key=lambda p: (p.sort_order, p.display_number))
-                return 200, [_serialize_profile_detail(p, self.store) for p in ordered]
+                return 200, [self._serialize_profile(p) for p in ordered]
 
             if path == "/api/v1/profiles/collection" and method == "GET":
                 total, page, page_size, page_items = self._filter_and_sort_profiles(query)
@@ -1377,7 +1398,7 @@ class SingleCoreControlHub:
                     "page": page,
                     "page_size": page_size,
                     "seq": self.store.seq,
-                    "items": [_serialize_profile_detail(p, self.store) for p in page_items],
+                    "items": [self._serialize_profile(p) for p in page_items],
                 }
 
             if path == "/api/v1/profiles/candidates" and method == "GET":
@@ -1430,7 +1451,7 @@ class SingleCoreControlHub:
                     screen_height=int(body.get("screen_height", 1080)),
                     font_set_id=font_id,
                 )
-                return 201, _serialize_profile_detail(prof, self.store)
+                return 201, self._serialize_profile(prof)
 
             # --- Profile Deletions (t078 batch API) ---
             if path == "/api/v1/profile-deletions" and method == "POST":
@@ -1513,13 +1534,13 @@ class SingleCoreControlHub:
                 if method == "GET":
                     if pid not in self.store.profiles:
                         return 404, format_error_response("not_found", f"未找到环境 {pid}")
-                    return 200, _serialize_profile_detail(self.store.profiles[pid], self.store)
+                    return 200, self._serialize_profile(self.store.profiles[pid])
                 if method == "PATCH":
                     if pid not in self.store.profiles:
                         return 404, format_error_response("not_found", f"未找到环境 {pid}")
                     patch_fields = self._normalize_profile_patch(pid, body)
                     updated = self.store.update_profile(pid, **patch_fields) if patch_fields else self.store.profiles[pid]
-                    return 200, _serialize_profile_detail(updated, self.store)
+                    return 200, self._serialize_profile(updated)
                 if method == "DELETE":
                     if pid not in self.store.profiles:
                         return 404, format_error_response("not_found", f"未找到环境 {pid}")
@@ -1558,7 +1579,7 @@ class SingleCoreControlHub:
                     mode = CloneMode.STATEFUL_MIGRATION if include_state else CloneMode.TEMPLATE_NEW_IDENTITY
                     new_name = str(body.get("name") or f"{src.name} (Copy)")
                     cloned = self.store.clone_profile(pid, mode=mode, new_name=new_name, snapshot_store=self.snapshots)
-                    return 201, _serialize_profile_detail(cloned, self.store)
+                    return 201, self._serialize_profile(cloned)
                 if action_seg == "clone" and method == "POST":
                     mode = CloneMode(str(body["mode"]))
                     cloned = self.store.clone_profile(
@@ -1568,7 +1589,7 @@ class SingleCoreControlHub:
                         snapshot_store=self.snapshots,
                     )
                     return 201, {
-                        **_serialize_profile_detail(cloned, self.store),
+                        **self._serialize_profile(cloned),
                         "mode": mode.value,
                     }
                 if action_seg == "reset" and method == "POST":
@@ -1579,7 +1600,7 @@ class SingleCoreControlHub:
                             )
                         updated, safety_id = self.store.reset_profile(pid, snapshot_store=self.snapshots)
                     return 200, {
-                        **_serialize_profile_detail(updated, self.store),
+                        **self._serialize_profile(updated),
                         "safety_snapshot_id": safety_id,
                     }
                 if action_seg == "preview" and method == "GET":
