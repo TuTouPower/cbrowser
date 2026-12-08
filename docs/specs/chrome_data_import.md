@@ -101,3 +101,15 @@ passkey、Chrome 扩展及存储、打开的标签页与标签组、Chrome 同�
 |`Brubbish/Chromigrate`|书签、历史、密码、扩展的 Chromium 互迁；不含 Cookie|
 
 本仓约束决定了方向：控制面运行在容器内，无法访问宿主钥匙串，因此必须采用「宿主侧只读导出 + 控制面应用」的双段链路。
+
+## 主机只读导出器契约（t0352）
+
+- **CLI 入口**：`cbrowser-agent chrome-import {discover,export}` 与 `python3 -m cbrowser.chrome_exporter {discover,export}` 共用统一参数与处理逻辑。
+- **只读快照一致性**：
+    - `discover_chrome_profiles` / `resolve_chrome_profile` 仅只读读取 `Local State`、`Last Version` 与 Profile 子目录，保持源目录零修改（已在 `chmod a-w` 场景验证）。
+    - `snapshot_sqlite_with_sidecars` 与 `snapshot_leveldb_dir` 探测跨进程 `flock(LOCK_EX)` 与 POSIX `fcntl(F_WRLCK)` 写锁，同步拷贝 `-wal` / `-shm` / `-journal` 后于隔离 `0700` 工作区执行 `PRAGMA integrity_check`，锁争用或并发漂移分别返回明确 `db_locked` / `snapshot_inconsistent` 与关闭 Chrome 重试提示。
+- **Keychain 与隐私边界**：
+    - 仅选择非加密类型时绝不触碰 macOS Keychain；导出 `cookies` 需显式 `--confirm-keychain` 或交互确认；导出 `passwords` 需额外 `--confirm-passwords` 二次确认。
+    - PBKDF2-HMAC-SHA1 派生与 AES-128-CBC 解密严格在进程内执行（`cryptography.hazmat` / macOS `libSystem.dylib` `CCCrypt`），Keychain 原密钥缓冲读取后立即置零；`v11` / `v20` 返回 `unsupported_type`，域摘要不匹配或解密失败返回 `decrypt_failed`，远高于已验证 schema 的库返回 `schema_newer`。
+- **回环投递与无残留**：
+    - 仅允许向回环 `127.0.0.1` / `localhost` / `::1` 地址发送 `ImportBundle` v1 NDJSON（`X-Import-Token` 文件或管理员口令文件登录），工作区 `0700`/`0600` 在退出及 `SIGINT` / `SIGTERM` 时彻底清理。

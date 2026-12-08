@@ -1,0 +1,8 @@
+# t0352 Blackbox Verification Round 2 (macOS Google Chrome 158.0.8127.108)
+DISCOVER_PROFILES=1 chrome_version=158.0.8127.108
+READONLY_CHMOD_555_PRESERVED=True tracked_files=270
+EXPORT_SUBMITTED=True http_status=201 job_status=complete
+KEYCHAIN_ZERO_DEFAULT keychain_accessed=False
+TYPES_SUMMARY={"history": {"failed": 0, "imported": 1, "reasons": {}, "skipped": 0}, "indexed_db": {"failed": 0, "imported": 1, "reasons": {}, "skipped": 0}, "local_storage": {"failed": 0, "imported": 1, "reasons": {}, "skipped": 0}, "preferences": {"failed": 0, "imported": 0, "reasons": {}, "skipped": 0}}
+INJECTED_VERIFIED local_storage=[{"origin": "http://127.0.0.1:53558", "key": "bb_ls", "value": "黑色箱子🚀"}] indexed_db=[{"origin": "http://127.0.0.1:53558", "name": "bb_db", "store": "items", "key_path": "id", "records": [{"id": "x1", "tag": "chrome158"}]}]
+NON_LOOPBACK_REJECT rc=2 error=invalid_source

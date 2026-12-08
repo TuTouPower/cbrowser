@@ -23,6 +23,11 @@ import sys
 from pathlib import Path
 from typing import Any
 
+from cbrowser.chrome_exporter import (
+    add_chrome_exporter_subparsers,
+    handle_cli_args as handle_chrome_cli_args,
+)
+
 from .control_client import (
     DEFAULT_BASE_URL,
     ControlApiError,
@@ -45,7 +50,17 @@ from .transport import CdpError, CdpTimeoutError, TunnelRejectedError
 PROGRAM_VERSION = 1
 
 _SUBCOMMANDS = frozenset(
-    {"skill", "schema", "status", "profiles", "proxies", "tokens", "artifacts", "run"}
+    {
+        "skill",
+        "schema",
+        "status",
+        "profiles",
+        "proxies",
+        "tokens",
+        "artifacts",
+        "chrome-import",
+        "run",
+    }
 )
 
 
@@ -355,6 +370,7 @@ def build_legacy_run_parser() -> argparse.ArgumentParser:
             "  proxies    List, add, probe, or delete proxies\n"
             "  tokens     List, issue (with 0600 file custody), or revoke cbat_ tokens\n"
             "  artifacts  List, push (/exchange/uploads), pull (/exchange/downloads), or delete files\n"
+            "  chrome-import  Read-only host macOS Chrome discovery & ImportBundle exporter\n"
             "  run        Execute a version:1 browser action program (auto-wakes profile)"
         ),
         formatter_class=argparse.RawDescriptionHelpFormatter,
@@ -511,6 +527,14 @@ def build_subcommand_parser() -> argparse.ArgumentParser:
     p_adel.add_argument("profile", help="Profile id, #<display_number>, or unique name")
     p_adel.add_argument("artifact_id", help="Artifact ID")
 
+    # -- chrome-import --
+    p_ci = sub.add_parser(
+        "chrome-import",
+        help="Read-only macOS Google Chrome discovery and ImportBundle exporter",
+    )
+    ci_sub = p_ci.add_subparsers(dest="command", required=True)
+    add_chrome_exporter_subparsers(ci_sub)
+
     return parser
 
 
@@ -651,10 +675,121 @@ async def _run_action_mode(args: argparse.Namespace) -> int:
     return code
 
 
+def _build_profile_update_patch(args: argparse.Namespace) -> dict[str, Any]:
+    patch: dict[str, Any] = {}
+    if args.name is not None:
+        patch["name"] = args.name
+    if args.proxy is not None:
+        patch["proxy_id"] = None if args.proxy.lower() == "none" else args.proxy
+    if args.locale is not None:
+        patch["locale"] = args.locale
+    if args.timezone is not None:
+        patch["timezone"] = None if args.timezone.lower() == "auto" else args.timezone
+    if args.notes is not None:
+        patch["notes"] = args.notes
+    if args.disable_idle_sleep is not None:
+        patch["disable_idle_sleep"] = args.disable_idle_sleep == "true"
+    return patch
+
+
+async def _dispatch_profiles(ctl: ControlPlaneClient, args: argparse.Namespace) -> Any:
+    cmd = args.prof_cmd
+    if cmd == "list":
+        return await ctl.list_profiles(
+            status=args.status,
+            search=args.search,
+            proxy_id=args.proxy_id,
+            group_id=args.group_id,
+            sort=args.sort,
+            page=args.page,
+            page_size=args.limit,
+        )
+    if cmd == "get":
+        return await ctl.get_profile(args.profile)
+    if cmd == "create":
+        proxy_val = None if (not args.proxy or args.proxy.lower() == "none") else args.proxy
+        tz_val = None if (not args.timezone or args.timezone.lower() == "auto") else args.timezone
+        return await ctl.create_profile(
+            {
+                "name": args.name,
+                "proxy_id": proxy_val,
+                "fingerprint_platform": args.fingerprint_platform,
+                "locale": args.locale,
+                "timezone": tz_val,
+                "color_scheme": args.color_scheme,
+                "notes": args.notes,
+                "disable_idle_sleep": bool(args.disable_idle_sleep),
+            }
+        )
+    if cmd == "update":
+        return await ctl.update_profile(args.profile, _build_profile_update_patch(args))
+    lifecycle_map = {
+        "start": ctl.start_profile,
+        "stop": ctl.stop_profile,
+        "restart": ctl.restart_profile,
+        "delete": ctl.delete_profile,
+    }
+    if cmd in lifecycle_map:
+        return await lifecycle_map[cmd](args.profile)
+    if cmd == "preview":
+        return await ctl.save_preview(args.profile, args.out)
+    raise AssertionError(f"unhandled profiles subcommand: {cmd}")
+
+
+async def _dispatch_proxies(ctl: ControlPlaneClient, args: argparse.Namespace) -> Any:
+    cmd = args.prx_cmd
+    if cmd == "list":
+        return await ctl.list_proxies(
+            search=args.search,
+            status=args.status,
+            country_code=args.country,
+            scheme=args.scheme,
+            sort=args.sort,
+            page=args.page,
+            page_size=args.limit,
+        )
+    if cmd == "add":
+        return await ctl.add_proxy(name=args.name, proxy_url=args.url, notes=args.notes)
+    if cmd == "probe":
+        if not args.all and not args.proxy_ids:
+            raise ControlApiError(400, "missing_targets", "pass one or more proxy_ids or --all")
+        pids = None if args.all else list(args.proxy_ids)
+        return await ctl.probe_proxies(pids, wait_sec=args.wait)
+    if cmd == "delete":
+        return await ctl.delete_proxy(args.proxy_id)
+    raise AssertionError(f"unhandled proxies subcommand: {cmd}")
+
+
+async def _dispatch_tokens(ctl: ControlPlaneClient, args: argparse.Namespace) -> Any:
+    cmd = args.tok_cmd
+    if cmd == "list":
+        return await ctl.list_tokens()
+    if cmd == "issue":
+        return await ctl.issue_token(name=args.name, save_to=args.save_to)
+    if cmd == "revoke":
+        return await ctl.revoke_token(args.token_id)
+    raise AssertionError(f"unhandled tokens subcommand: {cmd}")
+
+
+async def _dispatch_artifacts(ctl: ControlPlaneClient, args: argparse.Namespace) -> Any:
+    cmd = args.art_cmd
+    if cmd == "list":
+        return await ctl.list_artifacts(args.profile)
+    if cmd == "push":
+        return await ctl.push_artifact(args.profile, args.file, remote_name=args.name)
+    if cmd == "pull":
+        return await ctl.pull_artifact(args.profile, args.artifact, args.out)
+    if cmd == "delete":
+        return await ctl.delete_artifact(args.profile, args.artifact_id)
+    raise AssertionError(f"unhandled artifacts subcommand: {cmd}")
+
+
 async def _run_control_subcommand(args: argparse.Namespace) -> int:
     if args.subcmd in {"skill", "schema"}:
         sys.stdout.write(SKILL_GUIDE_TEXT)
         return 0
+    if args.subcmd == "chrome-import":
+        return handle_chrome_cli_args(args)
     if args.subcmd == "run":
         return await _run_action_mode(args)
 
@@ -663,111 +798,16 @@ async def _run_control_subcommand(args: argparse.Namespace) -> int:
         password_file=getattr(args, "password_file", None),
     )
     try:
+        dispatchers = {
+            "profiles": _dispatch_profiles,
+            "proxies": _dispatch_proxies,
+            "tokens": _dispatch_tokens,
+            "artifacts": _dispatch_artifacts,
+        }
         if args.subcmd == "status":
             data = await ctl.status()
-        elif args.subcmd == "profiles":
-            cmd = args.prof_cmd
-            if cmd == "list":
-                data = await ctl.list_profiles(
-                    status=args.status,
-                    search=args.search,
-                    proxy_id=args.proxy_id,
-                    group_id=args.group_id,
-                    sort=args.sort,
-                    page=args.page,
-                    page_size=args.limit,
-                )
-            elif cmd == "get":
-                data = await ctl.get_profile(args.profile)
-            elif cmd == "create":
-                proxy_val = None if (not args.proxy or args.proxy.lower() == "none") else args.proxy
-                tz_val = None if (not args.timezone or args.timezone.lower() == "auto") else args.timezone
-                data = await ctl.create_profile(
-                    {
-                        "name": args.name,
-                        "proxy_id": proxy_val,
-                        "fingerprint_platform": args.fingerprint_platform,
-                        "locale": args.locale,
-                        "timezone": tz_val,
-                        "color_scheme": args.color_scheme,
-                        "notes": args.notes,
-                        "disable_idle_sleep": bool(args.disable_idle_sleep),
-                    }
-                )
-            elif cmd == "update":
-                patch: dict[str, Any] = {}
-                if args.name is not None:
-                    patch["name"] = args.name
-                if args.proxy is not None:
-                    patch["proxy_id"] = None if args.proxy.lower() == "none" else args.proxy
-                if args.locale is not None:
-                    patch["locale"] = args.locale
-                if args.timezone is not None:
-                    patch["timezone"] = None if args.timezone.lower() == "auto" else args.timezone
-                if args.notes is not None:
-                    patch["notes"] = args.notes
-                if args.disable_idle_sleep is not None:
-                    patch["disable_idle_sleep"] = args.disable_idle_sleep == "true"
-                data = await ctl.update_profile(args.profile, patch)
-            elif cmd == "start":
-                data = await ctl.start_profile(args.profile)
-            elif cmd == "stop":
-                data = await ctl.stop_profile(args.profile)
-            elif cmd == "restart":
-                data = await ctl.restart_profile(args.profile)
-            elif cmd == "delete":
-                data = await ctl.delete_profile(args.profile)
-            elif cmd == "preview":
-                data = await ctl.save_preview(args.profile, args.out)
-            else:
-                raise AssertionError(f"unhandled profiles subcommand: {cmd}")
-        elif args.subcmd == "proxies":
-            cmd = args.prx_cmd
-            if cmd == "list":
-                data = await ctl.list_proxies(
-                    search=args.search,
-                    status=args.status,
-                    country_code=args.country,
-                    scheme=args.scheme,
-                    sort=args.sort,
-                    page=args.page,
-                    page_size=args.limit,
-                )
-            elif cmd == "add":
-                data = await ctl.add_proxy(name=args.name, proxy_url=args.url, notes=args.notes)
-            elif cmd == "probe":
-                if not args.all and not args.proxy_ids:
-                    raise ControlApiError(
-                        400, "missing_targets", "pass one or more proxy_ids or --all"
-                    )
-                pids = None if args.all else list(args.proxy_ids)
-                data = await ctl.probe_proxies(pids, wait_sec=args.wait)
-            elif cmd == "delete":
-                data = await ctl.delete_proxy(args.proxy_id)
-            else:
-                raise AssertionError(f"unhandled proxies subcommand: {cmd}")
-        elif args.subcmd == "tokens":
-            cmd = args.tok_cmd
-            if cmd == "list":
-                data = await ctl.list_tokens()
-            elif cmd == "issue":
-                data = await ctl.issue_token(name=args.name, save_to=args.save_to)
-            elif cmd == "revoke":
-                data = await ctl.revoke_token(args.token_id)
-            else:
-                raise AssertionError(f"unhandled tokens subcommand: {cmd}")
-        elif args.subcmd == "artifacts":
-            cmd = args.art_cmd
-            if cmd == "list":
-                data = await ctl.list_artifacts(args.profile)
-            elif cmd == "push":
-                data = await ctl.push_artifact(args.profile, args.file, remote_name=args.name)
-            elif cmd == "pull":
-                data = await ctl.pull_artifact(args.profile, args.artifact, args.out)
-            elif cmd == "delete":
-                data = await ctl.delete_artifact(args.profile, args.artifact_id)
-            else:
-                raise AssertionError(f"unhandled artifacts subcommand: {cmd}")
+        elif args.subcmd in dispatchers:
+            data = await dispatchers[args.subcmd](ctl, args)
         else:
             raise AssertionError(f"unhandled subcommand: {args.subcmd}")
     except ControlApiError as exc:

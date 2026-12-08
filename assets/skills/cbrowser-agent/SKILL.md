@@ -116,6 +116,15 @@ cbrowser-agent artifacts list "US-Shop-01"
 cbrowser-agent artifacts pull "US-Shop-01" invoice.pdf --out /tmp/invoice.pdf
 ```
 
+### 2.4 本地 Chrome 只读发现与受控迁移导入（`chrome-import`）
+
+在宿主机通过 `cbrowser-agent chrome-import`（或 `python3 -m cbrowser.chrome_exporter`）对本地 macOS Google Chrome 配置执行严格只读发现与一次性密闭打包导入（强制仅投递至回环 `127.0.0.1` 导入端口；未显式 `--confirm-keychain` 不读取钥匙串；密码项需额外 `--include-passwords --confirm-passwords`）：
+
+```bash
+cbrowser-agent chrome-import discover --json
+cbrowser-agent chrome-import export --profile "Default" --confirm-keychain --direct-egress-confirmed --import-token-file /path/to/cimp_token --name "Chrome-Default"
+```
+
 ______________________________________________________________________
 
 ## 3. 怎么操控隐私浏览器（页面自动化执行）

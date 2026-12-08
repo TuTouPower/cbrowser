@@ -52,6 +52,11 @@ cbrowser-agent artifacts push "US-Account-01" ./avatar.png
 # -> returns {"sandbox_path": "/exchange/uploads/avatar.png", ...} for set_input_files
 cbrowser-agent artifacts list "US-Account-01"
 cbrowser-agent artifacts pull "US-Account-01" report.pdf --out /tmp/report.pdf
+
+# Read-only macOS Google Chrome profile discovery & ImportBundle export (loopback only)
+cbrowser-agent chrome-import discover --json
+# Export unencrypted storage cleanly, or pass --confirm-keychain / --confirm-passwords explicitly
+cbrowser-agent chrome-import export --profile "Default" --confirm-keychain --direct-egress-confirmed --import-token-file /path/to/cimp_token --name "Chrome-Default"
 ```
 
 ## 3. Operating the Privacy Browser (`cbrowser-agent run`)

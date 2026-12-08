@@ -275,6 +275,7 @@ async def test_skill_subcommand_and_skill_markdown_contract(
     assert "cbrowser-agent profiles" in out
     assert "cbrowser-agent proxies" in out
     assert "cbrowser-agent artifacts push" in out
+    assert "cbrowser-agent chrome-import discover" in out
     assert "cbrowser-agent run --profile" in out
     assert "[cbrowser-agent:skill] end of guide" in out
 
@@ -286,6 +287,7 @@ async def test_skill_subcommand_and_skill_markdown_contract(
         "cbrowser-agent profiles",
         "cbrowser-agent proxies",
         "cbrowser-agent artifacts push",
+        "cbrowser-agent chrome-import",
         "cbrowser-agent run --profile",
         "/exchange/uploads/",
         "press_key",
