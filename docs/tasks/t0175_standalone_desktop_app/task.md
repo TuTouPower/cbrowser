@@ -31,11 +31,11 @@
 
 <!-- /规范 -->
 
-- [ ] AC-0001：`engine_artifacts` 支持 `darwin-arm64` 与 `darwin-x64` 已批准 CloakBrowser 制品校验；未批准版本、缺失/篡改文件、残留 `latest_version*` 标记或绕过环境变量时失败封闭。
-- [ ] AC-0002：宿主运行时启动 `macos` 环境时，无需 Docker daemon 或 Docker socket 即拉起独立 CloakBrowser 原生进程（不注入 `--no-sandbox`），窗口可见可输入，再次启动保留同一 `user_data_dir` 的 Cookie 与存储；停止后浏览器与辅助子进程退出。
-- [ ] AC-0003：宿主运行时支持原生窗口激活置前、下载目录产物对账与实时 PNG 预览抓取；进程存活且未处于人工停止时，桌面模式下的 `evaluate_idle_sleep` 不因无远程画面 `viewer_count==0` 而误杀活跃原生窗口。
-- [ ] AC-0004：配置带认证凭据的 HTTP/HTTPS/SOCKS5 代理启动 `macos` 环境时，请求经指定代理出站且启用 `--disable-quic` 与 `--force-webrtc-ip-handling-policy=disable_non_proxied_udp`；代理密码不出现在子进程命令行、日志或状态快照；停止后本地代理桥清理退出。
-- [ ] AC-0005：宿主模式下尝试启动 `windows` 平台环境返回明确的平台不支持错误（不静默降级或修改 seed/平台）；运行时能力接口准确上报 `remote_display_supported=false`、`runnable_platforms=["macos"]` 与当前 IP 保护等级为 `browser_args_only`。
+- [x] AC-0001：`engine_artifacts` 支持 `darwin-arm64` 与 `darwin-x64` 已批准 CloakBrowser 制品校验；未批准版本、缺失/篡改文件、残留 `latest_version*` 标记或绕过环境变量时失败封闭。
+- [x] AC-0002：宿主运行时启动 `macos` 环境时，无需 Docker daemon 或 Docker socket 即拉起独立 CloakBrowser 原生进程（不注入 `--no-sandbox`），窗口可见可输入，再次启动保留同一 `user_data_dir` 的 Cookie 与存储；停止后浏览器与辅助子进程退出。
+- [x] AC-0003：宿主运行时支持原生窗口激活置前、下载目录产物对账与实时 PNG 预览抓取；进程存活且未处于人工停止时，桌面模式下的 `evaluate_idle_sleep` 不因无远程画面 `viewer_count==0` 而误杀活跃原生窗口。
+- [x] AC-0004：配置带认证凭据的 HTTP/HTTPS/SOCKS5 代理启动 `macos` 环境时，请求经指定代理出站且启用 `--disable-quic` 与 `--force-webrtc-ip-handling-policy=disable_non_proxied_udp`；代理密码不出现在子进程命令行、日志或状态快照；停止后本地代理桥清理退出。
+- [x] AC-0005：宿主模式下尝试启动 `windows` 平台环境返回明确的平台不支持错误（不静默降级或修改 seed/平台）；运行时能力接口准确上报 `remote_display_supported=false`、`runnable_platforms=["macos"]` 与当前 IP 保护等级为 `browser_args_only`。
 
 ### 可测试性声明
 
@@ -70,7 +70,7 @@
 
 <!-- /规范 -->
 
-- macOS `cloakbrowser==0.6.4`（`145.0.7632.109.2` `Chromium.app`）原生启动、开启 Chromium 沙箱（移除 `--no-sandbox`）、文件 hashes 与 `--fingerprint-platform=macos` 行为：已在 `s0031` / [d0057](docs/findings/d0057_macos_desktop_engine_and_proxy_bridge.md) 核实。实测去掉 `--no-sandbox` 可无头/有头启动并跨重启持久化 Cookie，`--fingerprint-platform=macos` + `--fingerprint-hardware-concurrency=12` 生效；`darwin-arm64` / `darwin-x64` 均存在 `SHA256SUMS` 且测得关键二进制 SHA-256（含主程序、`Chromium Framework`、`icudtl.dat`、`v8_context_snapshot.arm64.bin`、`Chromium Helper`，注 `darwin-x64` 归档仅核验清单未在本机运行）。
+- macOS `cloakbrowser==0.6.4`（`145.0.7632.109.2` `Chromium.app`）原生启动、Chromium 沙箱与 `--fingerprint-platform=macos` 行为：在 Apple Silicon 上验证无头和有头运行、跨重启保留 Cookie，以及平台和硬件并发配置生效。两种架构均核验官方归档签名与解包后的六项文件摘要。Intel 制品另在 Apple Silicon 的 Rosetta 环境通过版本探测。 [d0057](docs/findings/d0057_macos_desktop_engine_and_proxy_bridge.md)
 - macOS CloakBrowser 145 下 `--proxy-server` 内联凭据失败行为与本机回环认证代理桥可信度（含 WebRTC/QUIC 阻断）：已在 `s0031` / [d0057](docs/findings/d0057_macos_desktop_engine_and_proxy_bridge.md) 核实。实测直传内联凭据报 `ERR_NO_SUPPORTED_PROXIES`，改用不依赖环境 `NO_PROXY` 的本地直连无认证 HTTP/CONNECT 代理桥可稳定打通 HTTP GET 与 TLS CONNECT；同时须配合 `--disable-quic --force-webrtc-ip-handling-policy=disable_non_proxied_udp` 且确保控制面 UI 流量不绕经外部代理。
 - macOS 原生窗口置前切换与后台/非遮挡截图能力（无屏幕录制权限回退或 TCC 依赖）：已在 [s0031](docs/spikes/s0031_macos_desktop_runtime_and_packaging/report.md) 与 [d0057](docs/findings/d0057_macos_desktop_engine_and_proxy_bridge.md) 核实。实测 `CGWindowListCopyWindowInfo` + `/usr/sbin/screencapture -x -l <wid>` 在授予屏幕录制权限下捕获有头窗口 1,341,296 B；若无 Screen Recording TCC 权限应明确降级并给出 CDP `Page.captureScreenshot` 回退，`/usr/bin/caffeinate -i -w <pid>` 经 `pmset -g assertions` 验证可保持 `PreventUserIdleSystemSleep`。
 

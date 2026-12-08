@@ -49,6 +49,59 @@ def ensure_loopback_tls_cert(tls_dir: Path) -> tuple[Path, Path]:
     return cert_path, key_path
 
 
+def _build_serve_backend(args: argparse.Namespace) -> tuple[object, bool]:
+    use_docker = bool(args.docker_backend or os.environ.get("CBROWSER_DOCKER_BACKEND") == "1")
+    use_macos = bool(args.macos_backend or os.environ.get("CBROWSER_MACOS_BACKEND") == "1")
+    if use_docker and use_macos:
+        raise SystemExit("cannot combine --docker-backend and --macos-backend")
+    if use_docker:
+        from .docker_backend import DockerSandboxBackend
+
+        if not args.zygote_image:
+            raise SystemExit("--zygote-image or CBROWSER_ZYGOTE_IMAGE is required with --docker-backend")
+        return (
+            DockerSandboxBackend(
+                zygote_image=args.zygote_image,
+                runtime_sock_root=args.runtime_sock_root,
+                storage_volume=args.storage_volume,
+                vault_volume=args.vault_volume,
+                runtime_volume=args.runtime_volume,
+                artifacts_volume=args.artifacts_volume,
+                artifacts_root=args.data_root / "artifacts",
+                engine_cache_volume=args.engine_cache_volume,
+            ),
+            False,
+        )
+    if use_macos:
+        from .host_macos_backend import HostMacosSandboxBackend
+
+        env_cache_dir = os.environ.get("CBROWSER_ENGINE_CACHE_DIR")
+        cache_dir = (
+            args.engine_cache_dir
+            or (Path(env_cache_dir) if env_cache_dir else (args.data_root / "engine-cache"))
+        )
+        return (
+            HostMacosSandboxBackend(
+                engine_cache_dir=cache_dir,
+                artifacts_root=args.data_root / "artifacts",
+            ),
+            True,
+        )
+    return None, False
+
+
+def _resolve_container_mode(backend: object, *, use_macos: bool) -> bool | None:
+    if use_macos:
+        return False
+    if (
+        backend is not None
+        or os.environ.get("CBROWSER_CONTAINER_MODE", "").strip().lower() in {"1", "true", "yes"}
+        or Path("/.dockerenv").exists()
+    ):
+        return True
+    return None
+
+
 def main(argv: list[str] | None = None) -> int:
     logging.basicConfig(level=logging.INFO, format="%(message)s")
     parser = argparse.ArgumentParser(prog="python3 -m cbrowser.next_core.cli")
@@ -66,12 +119,14 @@ def main(argv: list[str] | None = None) -> int:
     p_serve.add_argument("--tls-dir", type=Path, default=None)
     p_serve.add_argument("--insecure-http", action="store_true")
     p_serve.add_argument("--docker-backend", action="store_true")
+    p_serve.add_argument("--macos-backend", action="store_true")
     p_serve.add_argument("--zygote-image", default=os.environ.get("CBROWSER_ZYGOTE_IMAGE"))
     p_serve.add_argument("--storage-volume", default=os.environ.get("CBROWSER_STORAGE_VOLUME"))
     p_serve.add_argument("--vault-volume", default=os.environ.get("CBROWSER_VAULT_VOLUME"))
     p_serve.add_argument("--runtime-volume", default=os.environ.get("CBROWSER_RUNTIME_VOLUME"))
     p_serve.add_argument("--artifacts-volume", default=os.environ.get("CBROWSER_ARTIFACTS_VOLUME"))
     p_serve.add_argument("--engine-cache-volume", default=os.environ.get("CBROWSER_ENGINE_CACHE_VOLUME"))
+    p_serve.add_argument("--engine-cache-dir", type=Path, default=None)
     p_serve.add_argument("--runtime-sock-root", type=Path, default=Path(os.environ.get("CBROWSER_RUNTIME_SOCK_ROOT", "/run/cbrowser")))
 
     p_tok = sub.add_parser("issue-automation-token", help="Mint and persist a cbat_... automation bearer token")
@@ -105,23 +160,7 @@ def main(argv: list[str] | None = None) -> int:
     if args.command == "serve":
         import uvicorn
 
-        backend = None
-        if args.docker_backend or os.environ.get("CBROWSER_DOCKER_BACKEND") == "1":
-            from .docker_backend import DockerSandboxBackend
-
-            if not args.zygote_image:
-                raise SystemExit("--zygote-image or CBROWSER_ZYGOTE_IMAGE is required with --docker-backend")
-            backend = DockerSandboxBackend(
-                zygote_image=args.zygote_image,
-                runtime_sock_root=args.runtime_sock_root,
-                storage_volume=args.storage_volume,
-                vault_volume=args.vault_volume,
-                runtime_volume=args.runtime_volume,
-                artifacts_volume=args.artifacts_volume,
-                artifacts_root=args.data_root / "artifacts",
-                engine_cache_volume=args.engine_cache_volume,
-            )
-
+        backend, use_macos = _build_serve_backend(args)
         use_tls = bool(args.tls_dir) and not getattr(args, "insecure_http", False)
         origin = args.allowed_origin
         if origin is None:
@@ -135,17 +174,10 @@ def main(argv: list[str] | None = None) -> int:
             allowed_origin=origin,
             geoip_db_path=args.geoip_db,
             static_dir=args.static_dir,
-            sandbox_backend=backend,
+            sandbox_backend=backend,  # type: ignore[arg-type]
             session_ttl_seconds=args.session_ttl_seconds,
-            container_mode=(
-                True
-                if (
-                    backend is not None
-                    or os.environ.get("CBROWSER_CONTAINER_MODE", "").strip().lower() in {"1", "true", "yes"}
-                    or Path("/.dockerenv").exists()
-                )
-                else None
-            ),
+            desktop_mode=(True if use_macos else None),
+            container_mode=_resolve_container_mode(backend, use_macos=use_macos),
         )
         run_kwargs: dict[str, object] = {"host": args.host, "port": args.port}
         if use_tls and args.tls_dir is not None:

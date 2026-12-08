@@ -11,7 +11,7 @@ cbrowser 是面向隐私浏览器与多身份隔离的单机 Docker 管理系统
 |依赖层级|组件名称|开源/官方仓库|选型版本|职责与架构边界|
 |---|---|---|---|---|
 |**上游来源**|CloakBrowser-Manager|[CloakHQ/CloakBrowser-Manager](https://github.com/CloakHQ/CloakBrowser-Manager)|0.1.8+ 衍生分支|项目开源衍生起点；单核控制枢纽与前端工作台独立实现|
-|**隐私指纹引擎**|CloakBrowser Engine|[PyPI: cloakbrowser](https://pypi.org/project/cloakbrowser/)|`0.6.4`（Chromium `146.0.7680.177.3`）|底层隐身浏览器内核与指纹对抗引擎（许可参见 `BINARY-LICENSE.md`，制品清单见 `cbrowser/engine_artifacts.py`）|
+|**隐私指纹引擎**|CloakBrowser Engine|[PyPI: cloakbrowser](https://pypi.org/project/cloakbrowser/)|`0.6.4`（Linux `146.0.7680.177.3` / `146.0.7680.177.5`；macOS `145.0.7632.109.2`）|底层隐身浏览器内核与指纹对抗引擎（许可参见 `BINARY-LICENSE.md`，制品清单见 `cbrowser/engine_artifacts.py`）|
 |**单核控制运行时**|Python + Uvicorn|[encode/uvicorn](https://github.com/encode/uvicorn)|Python `3.15` + `uvicorn >=0.34`|承载 `next_core/asgi_app.py` 单进程 ASGI 3.0 服务，统一提供 HTTP API、SSE、二进制 `CBSF/CBAU` WebSocket 与静态前端|
 |**前端技术栈**|React + Vite + Tailwind|[facebook/react](https://github.com/facebook/react)|React `19.3` / Vite `8` / Tailwind `4`|单页管理界面、`UnifiedWorkbench` 1–6 分屏舞台与 `NativeSurfaceCanvas` 原生表面流解码画布|
 |**模板与文档工具**|repo_template + md_kx|[TuTouPower/md_kx](https://github.com/TuTouPower/md_kx)|当前工作流基线|任务状态机、契约门禁与 Markdown 紧凑表格格式化检查|
@@ -58,6 +58,7 @@ cbrowser-zygote 沙箱容器（按活跃 Profile 创建，接入单一受管网�
 |`next_core/session_store.py`|`AdminSessionStore`|独立于业务状态与恢复点的管理员会话持久化（`0600`，仅存令牌 SHA-256 与配对 CSRF），重启容器免重新登录且登出不可复活|
 |`next_core/storage_cow.py`|`CowSnapshotStore` / `SealedAssetVault`|负责 Profile 用户目录克隆/重置、瞬时写时复制恢复点（含磁盘余量门禁）及内容寻址不可变字体集/扩展资产封存|
 |`next_core/sandbox_zygote.py` & `docker_backend.py`|`ZygoteSandboxCoordinator` / `DockerSandboxBackend`|负责容器沙箱创建/停止、回环代理 `host.docker.internal` 映射、表面帧/音频订阅扇出、实时 PNG 预览抓取与空闲自动休眠评估|
+|`next_core/host_macos_backend.py`|`HostMacosSandboxBackend` / `LocalAuthProxyBridge`|macOS 桌面原生后端实现：开启 Chromium 沙箱（严禁注入 `--no-sandbox`）直启 `Chromium.app`、内置 HTTP/HTTPS/SOCKS5 本地回环认证代理桥、AppKit 原生窗口激活与预览抓取；与 `DockerSandboxBackend` 共同实现 `SandboxBackend` 协议并受 `GET /api/v1/system/capabilities` 能力边界约束|
 |`next_core/guest_daemon.py` & `linux_sandbox_driver.py`|容器内守护与隔离驱动|沙箱内管理显示/音频/浏览器生命周期、生成隔离 `FONTCONFIG_FILE`、写入 GTK3 `Uploads` 书签，以及构建表级 `nftables` 出站规则|
 |`next_core/identity_guard.py` & `proxy_url_parser.py`|代理探测与生效时区推导|四格式代理 URL 解析、回环改写、`httpx` 显式代理出口探测、本地 GeoIP2 解析、代理权威 `inferred_timezone` 推导与 `manual -> proxy -> host` 生效时区解析|
 |`next_core/artifacts_and_extensions.py`|文件与扩展目录|Profile 上传/下载文件对账及配额管理，CRX2/CRX3/ZIP 扩展包校验、`_locales` 国际化回填与安全图标读取|
@@ -81,7 +82,7 @@ cbrowser-zygote 沙箱容器（按活跃 Profile 创建，接入单一受管网�
 
 ## 5. 目标运行环境基准与验证范围声明
 
-- **基准运行环境**：个人开发机本地单机 Docker 环境（基准硬件：Apple M1 Max 10 核 CPU / 64 GiB 统一内存，OrbStack Linux `aarch64` 分配 10 CPU 与约 15.66 GiB 容器内存配额，CPU 纯软件渲染编码，同机 Google Chrome Stable 访问）。
+- **基准运行环境**：个人开发机本地单机 Docker 环境（基准硬件：Apple M1 Max 10 核 CPU / 64 GiB 统一内存，OrbStack Linux `aarch64` 分配 10 CPU 与约 15.66 GiB 容器内存配额，CPU 纯软件渲染编码，同机 Google Chrome Stable 访问）；独立桌面运行时通过 `--macos-backend` 在宿主机直接启动受沙箱保护的 `darwin-arm64` CloakBrowser `145.0.7632.109.2`（禁用远程流并限制 `runnable_platforms=["macos"]`，IP 防护等级为 `browser_args_only`）。
 - **验证范围豁免（`NOT_RUN / USER_WAIVED`）**：
     1. 公网跨互联网穿透与远程多租户暴露验证（系统定位为单机/受控内网运行）。
     2. 原生 Linux `x86_64` 物理机引擎运行实测（多架构构建定义与压缩包哈希登记保留，但不在 arm64 开发机宣称 `x86_64` 实机已测通过）。

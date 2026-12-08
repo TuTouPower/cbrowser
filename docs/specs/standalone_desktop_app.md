@@ -21,9 +21,9 @@ cbrowser 从「单核容器 + 外部 Chrome 观景」扩展为可独立运行的
 ## 3. 运行形态
 
 - 控制面、前端静态资源、本机运行时管理进程随应用启动；管理接口默认仅回环监听，并保持现有管理员鉴权与 CSRF 语义。
-- 每个环境对应一个本机浏览器进程；窗口为原生窗口，用户直接操作；停止环境后进程退出。
-- 不依赖 Docker socket 或容器；不引入系统级网络扩展。本机运行的 IP 泄露防护只到浏览器参数层，界面须如实标注当前保护等级（沿用 t0175 风险结论）。
-- 指纹平台受宿主限制：macOS 宿主只运行 macos 平台环境。
+- 每个环境对应一个本机浏览器进程（`t0175` 已交付 `HostMacosSandboxBackend` 与 `LocalAuthProxyBridge`）；窗口为原生窗口，支持 `POST /api/v1/profiles/{profile_id}/activate` 前置激活与 `GET /api/v1/profiles/{profile_id}/preview` 预览抓取，停止环境后浏览器与本地代理桥清理退出；桌面模式下 `/stream/{profile_id}/surface` 明确关闭拒绝。
+- 不依赖 Docker socket 或容器；不引入系统级网络扩展。本机运行的 IP 泄露防护只到浏览器参数层（`GET /api/v1/system/capabilities` 上报 `remote_display_supported=false`、`window_activation_supported=true`、`runnable_platforms=["macos"]`、`ip_protection_level="browser_args_only"`，沿用 `t0175` 风险结论）。
+- 指纹平台受宿主限制：macOS 宿主只运行 macos 平台环境，启动 `windows` 平台环境返回 `422 unsupported_platform` 且不修改 seed 或平台。
 
 ## 4. 数据目录与迁移
 

@@ -22,6 +22,18 @@ from pathlib import Path
 from typing import Any, Protocol
 
 
+class UnsupportedPlatformError(ValueError):
+    """Raised when a profile targets a fingerprint platform not runnable on this backend."""
+
+    def __init__(self, platform: str, supported_platforms: tuple[str, ...]) -> None:
+        self.platform = platform
+        self.supported_platforms = supported_platforms
+        super().__init__(
+            f"unsupported_platform: {platform!r} is not supported on this runtime "
+            f"(supported: {', '.join(supported_platforms)})"
+        )
+
+
 @dataclass(frozen=True)
 class CdpBackendBridge:
     """Bidirectional raw CDP text stream bridged into a running sandbox browser."""
@@ -113,6 +125,7 @@ class ZygoteSandboxCoordinator:
         max_graceful_stop_sec: float = 15.0,
         backend: SandboxBackend | None = None,
         container_mode: bool | None = None,
+        desktop_mode: bool | None = None,
     ) -> None:
         self.store = store
         self.snapshots = snapshots
@@ -121,8 +134,20 @@ class ZygoteSandboxCoordinator:
         self._quiescence_poll_sec = quiescence_poll_sec
         self._max_graceful_stop_sec = max_graceful_stop_sec
         self.backend = backend
+        if desktop_mode is not None:
+            self.desktop_mode = bool(desktop_mode)
+        else:
+            env_desktop = os.environ.get("CBROWSER_DESKTOP_MODE")
+            if env_desktop is not None:
+                self.desktop_mode = env_desktop.strip().lower() in {"1", "true", "yes"}
+            else:
+                self.desktop_mode = backend is not None and bool(
+                    getattr(backend, "is_desktop_host_backend", False)
+                )
         if container_mode is not None:
             self.container_mode = bool(container_mode)
+        elif self.desktop_mode:
+            self.container_mode = False
         else:
             env_mode = os.environ.get("CBROWSER_CONTAINER_MODE")
             if env_mode is not None:
@@ -131,6 +156,13 @@ class ZygoteSandboxCoordinator:
                 self.container_mode = backend is not None and bool(
                     getattr(backend, "is_container_backend", True)
                 )
+        backend_platforms = getattr(backend, "supported_platforms", None)
+        if backend_platforms is not None:
+            self.supported_platforms: tuple[str, ...] | None = tuple(str(p) for p in backend_platforms)
+        elif self.desktop_mode:
+            self.supported_platforms = ("macos",)
+        else:
+            self.supported_platforms = None
 
         self.zygote_ready = True
         self.zygote_generation = f"zyg_{uuid.uuid4().hex[:8]}"
@@ -218,6 +250,34 @@ class ZygoteSandboxCoordinator:
             return await self.backend.capture_preview(profile_id, self.active_handles[profile_id])
         return None
 
+    @property
+    def remote_display_supported(self) -> bool:
+        if self.backend is not None:
+            return bool(getattr(self.backend, "remote_display_supported", not self.desktop_mode))
+        return not self.desktop_mode
+
+    async def activate_profile_window(self, profile_id: str) -> bool:
+        if profile_id not in self.store.profiles:
+            raise KeyError(profile_id)
+        if profile_id not in self.active_handles or self.backend is None:
+            raise RuntimeError(f"profile_not_running:{profile_id}")
+        if not hasattr(self.backend, "activate_window"):
+            raise RuntimeError(f"window_activation_unsupported:{profile_id}")
+        return bool(await self.backend.activate_window(profile_id, self.active_handles[profile_id]))
+
+    async def reconcile_exited_sandboxes(self) -> list[str]:
+        if self.backend is None or not hasattr(self.backend, "is_process_alive"):
+            return []
+        exited: list[str] = []
+        for pid in list(self.active_handles):
+            handle = self.active_handles.get(pid)
+            if handle is None:
+                continue
+            if not self.backend.is_process_alive(pid, handle):
+                await self.stop_profile(pid, for_idle_sleep=False)
+                exited.append(pid)
+        return exited
+
     def has_cdp_tunnel(self, profile_id: str) -> bool:
         return (
             self.backend is not None
@@ -287,6 +347,48 @@ class ZygoteSandboxCoordinator:
                 allow_lineage_collision=allow_lineage_collision,
             )
 
+    def _resolve_profile_mounts(self, prof: ProfileRecord) -> tuple[Path, tuple[Path, ...]]:
+        try:
+            font_mount = self.vault.resolve_mount_path("font_set", prof.font_set_id)
+        except KeyError:
+            if self.container_mode:
+                raise
+            # Host desktop runtime uses macOS system fonts natively without sealed vault fonts.
+            font_mount = Path("/System/Library/Fonts")
+        ext_mounts = (
+            tuple(self.vault.resolve_mount_path("extension", eid) for eid in prof.extension_ids)
+            if prof.allow_extensions
+            else ()
+        )
+        return font_mount, ext_mounts
+
+    def _resolve_runtime_proxy_url(self, prof: ProfileRecord) -> str | None:
+        if not prof.proxy_id or prof.proxy_id not in self.store.proxies:
+            return None
+        prx = self.store.proxies[prof.proxy_id]
+        return (
+            ParsedProxyEndpoint(
+                prx.scheme,
+                prx.host,
+                prx.port,
+                prx.username,
+                prx.password_secret,
+            )
+            .for_runtime(container_mode=self.container_mode)
+            .full_proxy_url()
+        )
+
+    def _check_lineage_collision(self, prof: ProfileRecord, *, allow_lineage_collision: bool) -> None:
+        if allow_lineage_collision:
+            return
+        lineage = prof.lineage_root_id or prof.profile_id
+        for other_id in self.active_sandboxes:
+            if other_id == prof.profile_id:
+                continue
+            other = self.store.profiles.get(other_id)
+            if other and (other.lineage_root_id or other.profile_id) == lineage:
+                raise RuntimeError(f"concurrent_identity_collision:{other_id}")
+
     async def _start_profile_unlocked(
         self,
         profile_id: str,
@@ -294,24 +396,14 @@ class ZygoteSandboxCoordinator:
         allow_lineage_collision: bool = False,
     ) -> SandboxRuntimeSpec:
         prof = self.store.profiles[profile_id]
+        if self.supported_platforms is not None and prof.fingerprint_platform not in self.supported_platforms:
+            raise UnsupportedPlatformError(prof.fingerprint_platform, self.supported_platforms)
         if prof.profile_id in self.active_sandboxes and prof.runtime.observed_state == "running":
             return self.active_sandboxes[profile_id]
 
-        lineage = prof.lineage_root_id or prof.profile_id
-        if not allow_lineage_collision:
-            for other_id in self.active_sandboxes:
-                if other_id == profile_id:
-                    continue
-                other = self.store.profiles.get(other_id)
-                if other and (other.lineage_root_id or other.profile_id) == lineage:
-                    raise RuntimeError(f"concurrent_identity_collision:{other_id}")
+        self._check_lineage_collision(prof, allow_lineage_collision=allow_lineage_collision)
 
-        font_mount = self.vault.resolve_mount_path("font_set", prof.font_set_id)
-        ext_mounts = (
-            tuple(self.vault.resolve_mount_path("extension", eid) for eid in prof.extension_ids)
-            if prof.allow_extensions
-            else ()
-        )
+        font_mount, ext_mounts = self._resolve_profile_mounts(prof)
         egress = self._compile_egress_rules(prof, revision=1)
         eff_tz, tz_src = self.store.resolve_profile_effective_timezone(profile_id)
         user_dir = self.snapshots.profile_dir(profile_id)
@@ -334,20 +426,7 @@ class ZygoteSandboxCoordinator:
         self.active_sandboxes[profile_id] = spec
         self.activities.setdefault(profile_id, ActiveActivitySignals())
         if self.backend is not None:
-            proxy_url: str | None = None
-            if prof.proxy_id and prof.proxy_id in self.store.proxies:
-                prx = self.store.proxies[prof.proxy_id]
-                proxy_url = (
-                    ParsedProxyEndpoint(
-                        prx.scheme,
-                        prx.host,
-                        prx.port,
-                        prx.username,
-                        prx.password_secret,
-                    )
-                    .for_runtime(container_mode=self.container_mode)
-                    .full_proxy_url()
-                )
+            proxy_url = self._resolve_runtime_proxy_url(prof)
             try:
                 handle = await self.backend.spawn(prof, spec, proxy_url=proxy_url)
                 self.active_handles[profile_id] = handle
@@ -475,6 +554,24 @@ class ZygoteSandboxCoordinator:
         self._last_wall = wall_now
         return woke_from_sleep
 
+    def _has_interactive_activity(self, pid: str, sig: ActiveActivitySignals) -> bool:
+        if sig.viewer_count > 0 or sig.automation_sessions > 0:
+            return True
+        if self.backend is None or pid not in self.active_handles:
+            return False
+        checker = getattr(self.backend, "is_interactive_window_alive", None)
+        return bool(checker and checker(pid, self.active_handles[pid]))
+
+    @staticmethod
+    def _resolve_sleep_defer_reason(prof: ProfileRecord, sig: ActiveActivitySignals) -> str | None:
+        if sig.active_downloads > 0:
+            return "active_download"
+        if sig.active_uploads > 0:
+            return "active_upload"
+        if sig.unmuted_audio_playing and not prof.mute_audio:
+            return "active_audio"
+        return None
+
     async def evaluate_idle_sleep(self, monotonic_now: float) -> list[str]:
         """Full-spectrum active-load idle sleep guard (#09)."""
         if monotonic_now < self.wake_stabilization_until_monotonic:
@@ -489,26 +586,13 @@ class ZygoteSandboxCoordinator:
             if prof is None:
                 continue
             sig = self.activities.setdefault(pid, ActiveActivitySignals())
-            if not settings.idle_sleep_enabled or prof.disable_idle_sleep:
+            if not settings.idle_sleep_enabled or prof.disable_idle_sleep or self._has_interactive_activity(pid, sig):
                 sig.idle_since_monotonic = None
                 if prof.runtime.sleep_defer_reason is not None:
                     self.store.transition_runtime(pid, sleep_defer_reason=None)
                 continue
 
-            if sig.viewer_count > 0 or sig.automation_sessions > 0:
-                sig.idle_since_monotonic = None
-                if prof.runtime.sleep_defer_reason is not None:
-                    self.store.transition_runtime(pid, sleep_defer_reason=None)
-                continue
-
-            defer_reason: str | None = None
-            if sig.active_downloads > 0:
-                defer_reason = "active_download"
-            elif sig.active_uploads > 0:
-                defer_reason = "active_upload"
-            elif sig.unmuted_audio_playing and not prof.mute_audio:
-                defer_reason = "active_audio"
-
+            defer_reason = self._resolve_sleep_defer_reason(prof, sig)
             if defer_reason is not None:
                 sig.idle_since_monotonic = None
                 if prof.runtime.sleep_defer_reason != defer_reason:

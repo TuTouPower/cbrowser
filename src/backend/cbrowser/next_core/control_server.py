@@ -36,7 +36,7 @@ from .proxy_url_parser import (
     parse_proxy_url,
 )
 from collections.abc import Callable
-from .sandbox_zygote import ZygoteSandboxCoordinator
+from .sandbox_zygote import UnsupportedPlatformError, ZygoteSandboxCoordinator
 from .session_store import AdminSessionRecord, AdminSessionStore
 from .state_store import (
     INSTANT_FIELDS,
@@ -761,6 +761,34 @@ class SingleCoreControlHub:
             **disk,
         }
 
+    def runtime_capabilities(self) -> dict[str, Any]:
+        backend = self.coordinator.backend
+        desktop_mode = bool(getattr(self.coordinator, "desktop_mode", False))
+        supported_platforms = getattr(self.coordinator, "supported_platforms", None)
+        runnable_platforms = (
+            list(supported_platforms) if supported_platforms is not None else ["windows", "macos"]
+        )
+        remote_display_supported = bool(self.coordinator.remote_display_supported)
+        window_activation_supported = (
+            bool(getattr(backend, "window_activation_supported", desktop_mode))
+            if backend is not None
+            else desktop_mode
+        )
+        ip_protection_level = (
+            str(getattr(backend, "ip_protection_level", "browser_args_only" if desktop_mode else "container_netns"))
+            if backend is not None
+            else ("browser_args_only" if desktop_mode else "container_netns")
+        )
+        runtime_mode = "desktop" if desktop_mode else "container"
+        return {
+            "runtime_mode": runtime_mode,
+            "container_mode": bool(self.container_mode),
+            "remote_display_supported": remote_display_supported,
+            "window_activation_supported": window_activation_supported,
+            "runnable_platforms": runnable_platforms,
+            "ip_protection_level": ip_protection_level,
+        }
+
     def _default_font_set_map(self) -> dict[str, str | None]:
         defaults: dict[str, str | None] = {"windows": None, "macos": None}
         for asset in self.vault.list_sealed_assets("font_set"):
@@ -1190,6 +1218,12 @@ class SingleCoreControlHub:
                         "content_type": "image/png" if preview else None,
                         "bytes_length": len(preview) if preview else 0,
                     }
+                if action_seg == "activate" and method == "POST":
+                    activated = await self.coordinator.activate_profile_window(pid)
+                    return 200, {
+                        "profile_id": pid,
+                        "activated": bool(activated),
+                    }
 
             if len(parts) == 6 and parts[:3] == ["api", "v1", "profiles"]:
                 pid, seg4, seg5 = parts[3], parts[4], parts[5]
@@ -1487,6 +1521,8 @@ class SingleCoreControlHub:
                 return 200, asdict(updated_s)
             if path == "/api/v1/system/resources" and method == "GET":
                 return 200, self.system_resources_snapshot()
+            if path == "/api/v1/system/capabilities" and method == "GET":
+                return 200, self.runtime_capabilities()
             if path == "/api/v1/font-sets" and method == "GET":
                 assets = self.vault.list_sealed_assets("font_set")
                 return 200, {
@@ -1552,6 +1588,16 @@ class SingleCoreControlHub:
                 "宿主机剩余磁盘空间不足以安全执行该操作",
                 retryable=False,
                 details={"bytes_shortfall": exc.bytes_shortfall},
+            )
+        except UnsupportedPlatformError as exc:
+            return 422, format_error_response(
+                "unsupported_platform",
+                str(exc),
+                retryable=False,
+                details={
+                    "platform": exc.platform,
+                    "supported_platforms": list(exc.supported_platforms),
+                },
             )
         except (KeyError, ValueError, FileNotFoundError) as exc:
             return 422, format_error_response("validation_error", str(exc), retryable=False)

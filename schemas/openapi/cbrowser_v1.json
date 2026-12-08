@@ -7567,6 +7567,120 @@
           }
         ]
       }
+    },
+    "/api/v1/profiles/{profile_id}/activate": {
+      "post": {
+        "tags": [
+          "profiles"
+        ],
+        "summary": "Activate Profile Window",
+        "operationId": "activate_profile_window_api_v1_profiles__profile_id__activate_post",
+        "parameters": [
+          {
+            "name": "profile_id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "title": "Profile Id"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProfileActivateResponse"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Authentication required",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "Authorization or CSRF check failed",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "Resource not found",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          },
+          "409": {
+            "description": "Profile not running or window activation unsupported",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "sessionCookie": [],
+            "csrfHeader": []
+          }
+        ]
+      }
+    },
+    "/api/v1/system/capabilities": {
+      "get": {
+        "tags": [
+          "system"
+        ],
+        "summary": "Get Runtime Capabilities",
+        "operationId": "get_runtime_capabilities_api_v1_system_capabilities_get",
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/RuntimeCapabilitiesResponse"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Authentication required",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "sessionCookie": []
+          }
+        ]
+      }
     }
   },
   "components": {
@@ -11813,6 +11927,71 @@
         "additionalProperties": false,
         "type": "object",
         "title": "ValidationErrorResponse"
+      },
+      "ProfileActivateResponse": {
+        "properties": {
+          "profile_id": {
+            "type": "string",
+            "title": "Profile Id"
+          },
+          "activated": {
+            "type": "boolean",
+            "title": "Activated"
+          }
+        },
+        "additionalProperties": false,
+        "type": "object",
+        "required": [
+          "profile_id",
+          "activated"
+        ],
+        "title": "ProfileActivateResponse"
+      },
+      "RuntimeCapabilitiesResponse": {
+        "properties": {
+          "runtime_mode": {
+            "type": "string",
+            "enum": [
+              "desktop",
+              "container"
+            ],
+            "title": "Runtime Mode"
+          },
+          "container_mode": {
+            "type": "boolean",
+            "title": "Container Mode"
+          },
+          "remote_display_supported": {
+            "type": "boolean",
+            "title": "Remote Display Supported"
+          },
+          "window_activation_supported": {
+            "type": "boolean",
+            "title": "Window Activation Supported"
+          },
+          "runnable_platforms": {
+            "items": {
+              "type": "string"
+            },
+            "type": "array",
+            "title": "Runnable Platforms"
+          },
+          "ip_protection_level": {
+            "type": "string",
+            "title": "Ip Protection Level"
+          }
+        },
+        "additionalProperties": false,
+        "type": "object",
+        "required": [
+          "runtime_mode",
+          "container_mode",
+          "remote_display_supported",
+          "window_activation_supported",
+          "runnable_platforms",
+          "ip_protection_level"
+        ],
+        "title": "RuntimeCapabilitiesResponse"
       }
     },
     "securitySchemes": {

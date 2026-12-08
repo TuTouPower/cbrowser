@@ -223,6 +223,7 @@ def create_asgi_app(
     geo_resolve: GeoResolver | None = None,
     supervisor_tick_sec: float = 5.0,
     container_mode: bool | None = None,
+    desktop_mode: bool | None = None,
     hub_phrase: str | None = None,
     session_ttl_seconds: int | str | None = None,
     session_clock: Callable[[], float] | None = None,
@@ -259,6 +260,7 @@ def create_asgi_app(
         vault,
         backend=sandbox_backend,
         container_mode=container_mode,
+        desktop_mode=desktop_mode,
     )
     artifacts = ProfileArtifactCatalog(root / "artifacts")
     extensions = ManagedExtensionCatalog(root / "vault" / "extensions", vault)
@@ -322,6 +324,7 @@ def create_asgi_app(
                 for pid in list(coordinator.active_sandboxes):
                     _sync_profile_downloads(pid)
                     coordinator.sync_backend_audio_activity(pid)
+                await coordinator.reconcile_exited_sandboxes()
                 mono = time.monotonic()
                 coordinator.observe_host_clocks(monotonic_now=mono, wall_now=time.time())
                 await coordinator.evaluate_idle_sleep(mono)
@@ -595,6 +598,10 @@ def create_asgi_app(
             profile_id = parts[1]
             if profile_id not in store.profiles:
                 await send({"type": "websocket.close", "code": 4404})
+                return
+
+            if not coordinator.remote_display_supported:
+                await send({"type": "websocket.close", "code": 4409})
                 return
 
             await coordinator.start_profile(profile_id)
