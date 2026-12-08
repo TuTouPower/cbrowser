@@ -4,6 +4,7 @@ import {
   ArrowDown,
   ArrowUp,
   ArrowUpDown,
+  Camera,
   Copy,
   ExternalLink,
   Laptop,
@@ -65,6 +66,7 @@ export type EnvironmentAction =
   | "open"
   | "start"
   | "stop"
+  | "capture_preview"
   | "details"
   | "edit"
   | "duplicate"
@@ -165,6 +167,16 @@ export function EnvironmentRowActions({
         </Button>
       )}
 
+      {running && row.profile.capture_preview === true && (
+        <IconButton
+          label={t("envCapturePreview")}
+          title={t("envCapturePreview")}
+          data-testid={`env-action-preview-${id}`}
+          onClick={() => onAction("capture_preview", row)}
+        >
+          <Camera aria-hidden="true" className={iconClass} />
+        </IconButton>
+      )}
       <IconButton
         label={t("envDetails")}
         title={t("envDetails")}

@@ -462,6 +462,7 @@ describe("useProfilesQuery & SSE Sync", () => {
         restart_blocked: false,
         last_started_at: "2026-01-02T10:00:00Z",
         last_stopped_at: null,
+        preview_captured_at: "2026-01-02T10:05:00Z",
         updated_at: "2026-01-02T10:00:00Z",
       });
     });
@@ -470,8 +471,16 @@ describe("useProfilesQuery & SSE Sync", () => {
         profileKeys.runtime("p1"),
       )?.last_started_at,
     ).toBe("2026-01-02T10:00:00Z");
+    expect(
+      queryClient.getQueryData<ProfileRuntimeResponse>(
+        profileKeys.runtime("p1"),
+      )?.preview_captured_at,
+    ).toBe("2026-01-02T10:05:00Z");
     expect(collectionRow()?.runtime?.last_started_at).toBe(
       "2026-01-02T10:00:00Z",
+    );
+    expect(collectionRow()?.runtime?.preview_captured_at).toBe(
+      "2026-01-02T10:05:00Z",
     );
   });
 

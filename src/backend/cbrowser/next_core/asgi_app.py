@@ -982,7 +982,10 @@ def create_asgi_app(
             if pid not in store.profiles:
                 await _send_json(send, 404, format_error_response("not_found", f"未找到环境 {pid}"))
                 return
+            prof = store.profiles[pid]
             preview = await coordinator.capture_preview(pid)
+            if not preview and prof.capture_preview and prof.runtime.preview_captured_at:
+                preview = snapshots.load_preview_png(pid)
             if not preview:
                 await _send_json(send, 404, format_error_response("preview_not_available", "暂无实时缩略图"))
                 return

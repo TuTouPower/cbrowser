@@ -165,9 +165,11 @@ class CowSnapshotStore:
         self.root = root
         self.profiles_dir = root / "profiles"
         self.snapshots_dir = root / "snapshots"
+        self.previews_dir = root / "previews"
         self.min_free_headroom_bytes = min_free_headroom_bytes
         self.profiles_dir.mkdir(parents=True, exist_ok=True)
         self.snapshots_dir.mkdir(parents=True, exist_ok=True)
+        self.previews_dir.mkdir(parents=True, exist_ok=True)
 
     def preflight_disk_headroom(self, additional_bytes_needed: int) -> int:
         usage = shutil.disk_usage(self.root)
@@ -176,10 +178,47 @@ class CowSnapshotStore:
             raise InsufficientDiskHeadroomError(required_bytes=required, available_bytes=usage.free)
         return usage.free
 
-    def profile_dir(self, profile_id: str) -> Path:
-        if "/" in profile_id or ".." in profile_id or not profile_id:
+    @staticmethod
+    def _validate_profile_id(profile_id: str) -> str:
+        if (
+            not profile_id
+            or "/" in profile_id
+            or "\\" in profile_id
+            or ".." in profile_id
+            or Path(profile_id).name != profile_id
+        ):
             raise ValueError(f"invalid profile_id: {profile_id!r}")
-        return self.profiles_dir / profile_id
+        return profile_id
+
+    def profile_dir(self, profile_id: str) -> Path:
+        return self.profiles_dir / self._validate_profile_id(profile_id)
+
+    def preview_path(self, profile_id: str) -> Path:
+        return self.previews_dir / f"{self._validate_profile_id(profile_id)}.png"
+
+    def save_preview_png(self, profile_id: str, png_bytes: bytes) -> Path:
+        path = self.preview_path(profile_id)
+        atomic_write_bytes(path, png_bytes, mode=0o600)
+        return path
+
+    def load_preview_png(self, profile_id: str) -> bytes | None:
+        path = self.preview_path(profile_id)
+        if path.is_symlink() or not path.is_file():
+            return None
+        return path.read_bytes()
+
+    def delete_preview_png(self, profile_id: str) -> None:
+        path = self.preview_path(profile_id)
+        if path.is_symlink() or path.is_file():
+            path.unlink(missing_ok=True)
+
+    def purge_profile_state(self, profile_id: str) -> None:
+        pdir = self.profile_dir(profile_id)
+        if pdir.is_symlink():
+            pdir.unlink(missing_ok=True)
+        elif pdir.exists():
+            shutil.rmtree(pdir)
+        self.delete_preview_png(profile_id)
 
     def clone_profile_state(self, source_profile_id: str, target_profile_id: str) -> str:
         self.preflight_disk_headroom(0)
@@ -194,6 +233,7 @@ class CowSnapshotStore:
         if pdir.exists():
             cow_clone_tree(pdir, self.snapshots_dir / safety_id)
             shutil.rmtree(pdir)
+        self.delete_preview_png(profile_id)
         pdir.mkdir(parents=True, exist_ok=True)
         _fsync_dir(pdir.parent)
         return safety_id

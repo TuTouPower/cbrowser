@@ -17,6 +17,7 @@ import type {
   ProfileControlStateData,
   ProfileResponse,
   ProfileActivateResponse,
+  ProfilePreviewCaptureResponse,
   ProfileCreateRequest,
   ProfileUpdateRequest,
   ProfileRuntimeProjection,
@@ -536,6 +537,21 @@ export function useActivateProfileMutation(
   });
 }
 
+/** t0357: capture a fresh preview and persist its timestamp. */
+export function useCapturePreviewMutation(
+  client: ApiClient = defaultApiClient,
+): UseMutationResult<ProfilePreviewCaptureResponse, Error, string> {
+  const queryClient = useQueryClient();
+  return useMutation({
+    mutationFn: (profileId) => client.profiles.capturePreview(profileId),
+    onSuccess: (data, profileId) => {
+      queryClient.setQueryData(profileKeys.runtime(profileId), data);
+      applyRuntimeResponseToCollections(queryClient, data);
+      queryClient.invalidateQueries({ queryKey: profileKeys.detail(profileId) });
+    },
+  });
+}
+
 export function useApplyDisplaySettingsMutation(
   client: ApiClient = defaultApiClient,
 ): UseMutationResult<ProfileRuntimeResponse, Error, string> {
@@ -578,6 +594,7 @@ interface RuntimeSharedFields {
   restart_blocked: boolean;
   last_started_at?: string | null;
   last_stopped_at?: string | null;
+  preview_captured_at?: string | null;
   last_coordinator_error?: string | null;
   updated_at: string;
 }
@@ -655,7 +672,7 @@ function projectionFromEvent(
     restart_blocked: event.restart_blocked ?? false,
     last_started_at: event.last_started_at ?? null,
     last_stopped_at: event.last_stopped_at ?? null,
-    preview_captured_at: null,
+    preview_captured_at: event.preview_captured_at ?? null,
     last_coordinator_error: event.last_coordinator_error ?? null,
     updated_at: event.updated_at,
   };
@@ -686,6 +703,10 @@ function mergeProjection(
       event.last_stopped_at !== undefined
         ? event.last_stopped_at
         : base.last_stopped_at,
+    preview_captured_at:
+      event.preview_captured_at !== undefined
+        ? event.preview_captured_at
+        : base.preview_captured_at,
     last_coordinator_error:
       event.last_coordinator_error !== undefined
         ? event.last_coordinator_error
@@ -1020,6 +1041,10 @@ export function useProfileEventsSync(sseClient: ProfileEventsClient): void {
           event.last_stopped_at !== undefined
             ? event.last_stopped_at
             : base.last_stopped_at,
+        preview_captured_at:
+          event.preview_captured_at !== undefined
+            ? event.preview_captured_at
+            : base.preview_captured_at,
         last_coordinator_error:
           event.last_coordinator_error !== undefined
             ? event.last_coordinator_error
@@ -1040,6 +1065,7 @@ export function useProfileEventsSync(sseClient: ProfileEventsClient): void {
         next.restart_blocked !== base.restart_blocked ||
         next.last_started_at !== base.last_started_at ||
         next.last_stopped_at !== base.last_stopped_at ||
+        next.preview_captured_at !== base.preview_captured_at ||
         next.last_coordinator_error !== base.last_coordinator_error ||
         next.updated_at !== base.updated_at;
       // Per-profile runtime entry: update in place when cached, never

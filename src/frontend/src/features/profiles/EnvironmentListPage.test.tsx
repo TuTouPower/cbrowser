@@ -217,6 +217,7 @@ interface StubOptions {
   setDesiredStateImpl?: (id: string) => Promise<ProfileRuntimeResponse>;
   stopImpl?: (id: string) => Promise<ProfileRuntimeResponse>;
   restartImpl?: (id: string) => Promise<ProfileRuntimeResponse>;
+  capturePreviewImpl?: (id: string) => Promise<ProfileRuntimeResponse & { captured_bytes: number }>;
 }
 
 function makeStub(options: StubOptions = {}) {
@@ -473,6 +474,16 @@ function makeStub(options: StubOptions = {}) {
         options.restartImpl ??
           (async (id: string) =>
             runtime(id, "running", { config_pending: false })),
+      ),
+      capturePreview: mockFn(
+        options.capturePreviewImpl ??
+          (async (id: string) => ({
+            ...runtime(id, "running", {
+              preview_captured_at: "2026-12-09T03:20:00Z",
+              state_revision: 2,
+            }),
+            captured_bytes: 128,
+          })),
       ),
       retrySearchDefaults: mockFn(async () => runtime("p1", "running")),
       restoreControl: mockFn(() => undefined),
@@ -1711,5 +1722,52 @@ describe("EnvironmentListPage t106 待应用读模型", () => {
         en.sessApplyPending,
       ),
     );
+  });
+
+  it("卡片点击采集预览后更新预览图，重启后停止态仍保留持久化预览地址", async () => {
+    const capturedAt = "2026-12-09T03:20:00Z";
+    localStorage.setItem("cbrowser.environments.layout", "card");
+    stub = makeStub({
+      profiles: [profile({ id: "p1", name: "Alpha", capture_preview: true })],
+      runtimes: {
+        p1: runtime("p1", "running", { preview_captured_at: null }),
+      },
+      capturePreviewImpl: async (id) => ({
+        ...runtime(id, "running", {
+          preview_captured_at: capturedAt,
+          state_revision: 2,
+        }),
+        captured_bytes: 256,
+      }),
+    });
+    const firstRender = renderPage();
+    await screen.findByTestId("env-card-grid");
+    expect(screen.queryByTestId("env-card-preview-img-p1")).toBeNull();
+
+    fireEvent.click(screen.getByTestId("env-action-preview-p1"));
+
+    await waitFor(() =>
+      expect(stub.spies.profiles.capturePreview).toHaveBeenCalledWith("p1"),
+    );
+    const img = await screen.findByTestId("env-card-preview-img-p1");
+    expect(img.getAttribute("src")).toBe(
+      `/api/v1/profiles/p1/preview?v=${encodeURIComponent(capturedAt)}`,
+    );
+
+    firstRender.unmount();
+
+    // Simulate reopening the app after restart: stopped profile keeps persisted timestamp.
+    stub = makeStub({
+      profiles: [profile({ id: "p1", name: "Alpha", capture_preview: true })],
+      runtimes: {
+        p1: runtime("p1", "stopped", { preview_captured_at: capturedAt }),
+      },
+    });
+    renderPage();
+    const persistedImg = await screen.findByTestId("env-card-preview-img-p1");
+    expect(persistedImg.getAttribute("src")).toBe(
+      `/api/v1/profiles/p1/preview?v=${encodeURIComponent(capturedAt)}`,
+    );
+    expect(screen.queryByTestId("env-action-preview-p1")).toBeNull();
   });
 });

@@ -674,6 +674,8 @@ class ZygoteSandboxCoordinator:
                         import shutil
 
                         shutil.rmtree(pdir)
+                    if hasattr(self.snapshots, "delete_preview_png"):
+                        self.snapshots.delete_preview_png(target_id)
                     self.store.remove_profile_record(target_id)
             elif action == IntentAction.PROXY_PROBE:
                 if probe_fn is not None:

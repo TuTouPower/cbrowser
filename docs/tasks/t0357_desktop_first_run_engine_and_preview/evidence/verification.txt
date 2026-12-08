@@ -1,0 +1,37 @@
+# t0357 Blackbox Verification Evidence
+
+1. Live desktop auto-download, running macOS preview capture, stopped 409 guard, and restart persistence (.scratch/verify_t0357.py, task-363):
+
+Command:
+  .scratch/gate_venv/bin/python -u .scratch/verify_t0357.py
+
+Observed output:
+  AC1_AUTO_DOWNLOAD_OK elapsed=12.0s binary_exists=True
+  AC2_STOPPED_REJECT_OK status=409
+  AC2_CAPTURE_OK pid=prf_917909c581d8 captured_at=2026-12-08T19:34:02.576768Z bytes=51927
+  AC3_RESTART_PERSIST_OK pid=prf_917909c581d8 bytes=51927 exact_match=True
+
+2. Live desktop failure resilience (corrupted/disallowed engine-cache marker -> control plane stays accessible with stable error code logged):
+
+Command:
+  .scratch/gate_venv/bin/python -u -c '<redacted temp engine-cache with latest_version marker + serve --desktop>'
+
+Observed output (temp path redacted):
+  desktop engine cache unavailable (auto_update_marker_present): auto_update_marker_present: Forbidden CloakBrowser auto-update marker(s) present: latest_version
+  desktop runtime: data=<TMP>/data-root port=50737 import_port=56662 credential=generated
+  CBROWSER_DESKTOP_READY 50737
+  INFO:     Uvicorn running on http://127.0.0.1:50737 (Press CTRL+C to quit)
+  INFO:     Uvicorn running on http://127.0.0.1:56662 (Press CTRL+C to quit)
+  INFO:     127.0.0.1:50740 - "GET /api/v1/health HTTP/1.1" 200 OK
+  AC1_FAILSAFE_OK health=200
+
+3. Automated full gate run (scripts/run_gates.sh in cbrowser_t0357 worktree):
+  protocol_drift_check: ok
+  requirements_check: ok (api, browser, gate)
+  contract: 408 passed, 1 skipped
+  unit: 760 cases (759 parallel + 1 serial passed)
+  integration: 28 passed
+  design_lint: 0 error(s), 0 warning(s)
+  design_check: ok
+  frontend_test: 107 passed files, 833 passed tests
+  frontend_build + verify:dist: ok

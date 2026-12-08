@@ -51,6 +51,7 @@ import {
   useSetDesiredStateMutation,
   useStopProfileMutation,
   useActivateProfileMutation,
+  useCapturePreviewMutation,
 } from "./useProfilesQuery";
 import { useDesktopCapabilities } from "../desktop/useDesktopCapabilities";
 
@@ -264,6 +265,7 @@ export function EnvironmentListPage() {
   const duplicateMutation = useDuplicateProfileMutation(client);
   const capabilities = useDesktopCapabilities();
   const activateMutation = useActivateProfileMutation(client);
+  const capturePreviewMutation = useCapturePreviewMutation(client);
   const apply = useApplyConfigRestart(client);
   const applyPendingId =
     visibleRows.find((row) => apply.scope(row.profile.id).isPending)?.profile
@@ -337,6 +339,12 @@ export function EnvironmentListPage() {
         case "stop":
           stopMutation.mutate(id, { onError });
           break;
+        case "capture_preview":
+          capturePreviewMutation.mutate(id, {
+            onError,
+            onSuccess: () => toast.show(t("envPreviewCaptured")),
+          });
+          break;
         case "details":
           navigate(`/profiles/${id}/config`);
           break;
@@ -361,6 +369,7 @@ export function EnvironmentListPage() {
       startMutation,
       stopMutation,
       duplicateMutation,
+      capturePreviewMutation,
       openDeleteDialog,
       capabilities.remote_display_supported,
       capabilities.window_activation_supported,

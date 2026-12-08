@@ -13,6 +13,9 @@ export type ProfileCreateRequest = Schemas["ProfileCreateRequest"];
 export type ProfileUpdateRequest = Schemas["ProfileUpdateRequest"];
 export type ProfileRuntimeResponse = Schemas["ProfileRuntimeResponse"];
 export type ProfileActivateResponse = Schemas["ProfileActivateResponse"];
+export type ProfilePreviewCaptureResponse =
+  Schemas["ProfilePreviewCaptureResponse"];
+
 export type RuntimeCapabilitiesResponse = Schemas["RuntimeCapabilitiesResponse"];
 export type ProfileRuntimeStatusEvent = Schemas["ProfileRuntimeStatusEvent"];
 export type ProfileControlStateData = Schemas["ProfileControlStateData"];

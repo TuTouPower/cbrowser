@@ -822,7 +822,8 @@ export interface paths {
         /** Get Preview */
         get: operations["get_preview_api_v1_profiles__profile_id__preview_get"];
         put?: never;
-        post?: never;
+        /** Capture Preview */
+        post: operations["capture_preview_api_v1_profiles__profile_id__preview_post"];
         delete?: never;
         options?: never;
         head?: never;
@@ -2290,6 +2291,8 @@ export interface components {
             last_started_at?: string | null;
             /** Last Stopped At */
             last_stopped_at?: string | null;
+            /** Preview Captured At */
+            preview_captured_at?: string | null;
             /** Browser Product */
             browser_product?: string | null;
             /** Browser User Agent */
@@ -2771,6 +2774,11 @@ export interface components {
             profile_id: string;
             /** Activated */
             activated: boolean;
+        };
+        /** ProfilePreviewCaptureResponse */
+        ProfilePreviewCaptureResponse: components["schemas"]["ProfileRuntimeResponse"] & {
+            /** Captured Bytes */
+            captured_bytes: number;
         };
         /** RuntimeCapabilitiesResponse */
         RuntimeCapabilitiesResponse: {
@@ -6764,6 +6772,82 @@ export interface operations {
             };
             /** @description Resource not found */
             404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ValidationErrorResponse"];
+                };
+            };
+            /** @description Service unavailable or database busy */
+            503: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+        };
+    };
+    capture_preview_api_v1_profiles__profile_id__preview_post: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                profile_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Captured preview metadata and updated runtime timestamp */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ProfilePreviewCaptureResponse"];
+                };
+            };
+            /** @description Authentication required */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            /** @description Authorization or CSRF check failed */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            /** @description Resource or live preview not found */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            /** @description Profile is not running or preview capture disabled */
+            409: {
                 headers: {
                     [name: string]: unknown;
                 };

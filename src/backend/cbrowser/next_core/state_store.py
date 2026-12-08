@@ -761,6 +761,11 @@ class AuthoritativeStateStore:
             fingerprint_seed=new_seed,
             lineage_root_id=profile_id,
             current_config_version=prof.current_config_version + 1,
+            runtime=(
+                replace(prof.runtime, preview_captured_at=None, updated_at=utc_now_iso())
+                if prof.runtime.preview_captured_at is not None
+                else prof.runtime
+            ),
         )
         data = {**asdict(updated), "extension_ids": list(updated.extension_ids)}
         self._commit_frame("upsert_profile", data, ViewDeltaEvent(0, "profile", profile_id, "upserted", data))
