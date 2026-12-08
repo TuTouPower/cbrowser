@@ -1,0 +1,17 @@
+{
+  "tid": "t0121",
+  "status": "done",
+  "delivery_mode": "standard",
+  "base_sha": "d1548fcb8dec57d886b78d89506fe19e2b64a450",
+  "tests": "`npm run design:lint`（0 error / 0 warning）、`npm run design:check`、`npm run test:types`、`npx vitest run src/features/browser-session/ src/next_workbench/ src/i18n.test.tsx`（全量工作台与会话单测通过）及 Vite 生产构建通过",
+  "blackbox": "通过真实 React Router + API stub 集成测试验证 1->2->1 三路径自动归一化与 Canvas 零重建、焦点联动、切换器双区、窄屏抽屉、多窗停止确认、临时放大 vs 专注模式分离、实屏分隔线三方式调比例与拖拽交换/四边停靠及中英双语文案",
+  "review": "`review_general.md` PASS（Round 1）",
+  "attempt": 1,
+  "execution_id": "effeeca6746e4f6a81c159f661c63c9e",
+  "spec_source_sha": "d1548fcb8dec57d886b78d89506fe19e2b64a450",
+  "review_scope": "8ece0247a1f4b0b7",
+  "branch": "t0121_workbench_unified_split_ux",
+  "follow_up_tasks": [],
+  "findings": [],
+  "legacy_impl_sha": "5eb11c698e7fdf19764ada4ca4d93ea438fce4af"
+}

@@ -1,0 +1,12 @@
+{
+  "tid": "t0264",
+  "status": "done",
+  "delivery_mode": "direct",
+  "base_sha": "f2587b873ff2e5885ed7ace08768eab444635b6b",
+  "tests": "已在 main 完成根因修复（0012_deletion_batch_members 关联表分离批次成员关系与删除意图、\\_join_deletion 新增成员而不改写既有 batch_id），补双批次并发确认测试并通过全量 unit/migration/hygiene 门禁（历史 pending resolved 迁移）",
+  "blackbox": "历史直修迁移，无独立黑盒重跑",
+  "review": "无（delivery_mode=direct，历史 pending resolved 迁移）",
+  "follow_up_tasks": [],
+  "findings": [],
+  "legacy_impl_sha": "f2587b873ff2e5885ed7ace08768eab444635b6b"
+}

@@ -2,7 +2,7 @@
 
 > **治理状态（2026-12-05 核定）**：`Superseded`（受控 Selkies 构建包已随 [ADR 053](20261205_single_core_cbsf_http_architecture.md) 彻底移除）
 
-- 背景：t022/t043 以来的现行实现靠三件运行时手段接入 Selkies 私有面：Stream Agent 启动时替换 `selkies.__main__.WebRTCService` 模块全局、动态子类并把 wrapper 焊到 `_XTestKeyboard` 私有方法上（`cbrowser.stream_agent.x11_keymap`）、启动期以 AST/`inspect.getsource` 校验私有 ABI 与实例属性清单并以 `SUPPORTED_SELKIES_VERSION` 硬编码锁版本。正式 spike `docs/spikes/s020_selkies_221_extension_points/report.md` 逐文件核查钉版 2.2.1 wheel 后确认：服务类在 `selkies/__main__.py` 的 `run()` 内硬编码构造、键盘在 name-mangled 私有方法内直接实例化，全包无 entry point/factory/settings 扩展钩子；许可证为 MPL-2.0，允许修改与再分发。
+- 背景：t022/t043 以来的现行实现靠三件运行时手段接入 Selkies 私有面：Stream Agent 启动时替换 `selkies.__main__.WebRTCService` 模块全局、动态子类并把 wrapper 焊到 `_XTestKeyboard` 私有方法上（`cbrowser.stream_agent.x11_keymap`）、启动期以 AST/`inspect.getsource` 校验私有 ABI 与实例属性清单并以 `SUPPORTED_SELKIES_VERSION` 硬编码锁版本。正式 spike `docs/spikes/s0020_selkies_221_extension_points/report.md` 逐文件核查钉版 2.2.1 wheel 后确认：服务类在 `selkies/__main__.py` 的 `run()` 内硬编码构造、键盘在 name-mangled 私有方法内直接实例化，全包无 entry point/factory/settings 扩展钩子；许可证为 MPL-2.0，允许修改与再分发。
 - 选项：① 继续运行时补丁＋ABI 门禁（拒绝：全局状态替换与上游源码扫描本身就是要消除的脆弱面）；② 完整上游源码 vendoring 进业务树（拒绝：升级与审计成本失控，契约明令不平铺）；③ 固定上游 wheel＋构建期最小显式补丁的受控包（本条采用）。
 - 结论：采用选项 3。
     - **受控包身份**：版本 `2.2.1+cbrowser.1`；身份清单 `config/selkies/selkies_controlled_build.json` 记录上游版本/文件名/SHA256/URL/许可证、补丁序列（`config/selkies/patches/` 两份：`__main__` 服务工厂钩子、`input_handler` 键盘三行为）及各自 SHA256 与目标、最终包 SHA256，并登记 Web 客户端清单哈希声明两端同源（客户端仍由 `scripts/vendor_selkies_web.py` 从同一钉版 wheel 抽取）。构建脚本 `scripts/build_selkies_controlled.py` 以精确上下文 unified diff 应用器（零 fuzz）打补丁、确定性重打包（固定时间戳/权限、RECORD 再生、包内 `selkies/cbrowser_build.json` 构建戳），同输入同字节；哈希或上下文任一漂移失败封闭。Stream 镜像在 builder 阶段构建受控包、校验安装戳后替换官方包。

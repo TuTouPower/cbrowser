@@ -12,7 +12,7 @@ import os
 import re
 import subprocess
 from dataclasses import dataclass, field
-from datetime import timedelta, timezone
+from datetime import datetime, timedelta, timezone
 from pathlib import Path
 
 
@@ -188,21 +188,30 @@ class RepoContext:
         return fm.get("worktree") or self.worktree_rel(fm["tid"])
 
 
-VALID_STATUSES = ("todo", "active", "done", "dropped")
+VALID_STATUSES = ("draft", "parked", "todo", "active", "done", "dropped")
 TERMINAL_STATUSES = ("done", "dropped")
+UNSCHEDULED_STATUSES = ("draft", "parked")
 # 活跃状态的前向顺序（todo → active）
 STATUS_ORDER = ("todo", "active")
-# rewind 的合法来源与目标（唯一来源）；done 不在表内：实现提交不可原子回退。
-REWIND_TARGETS = {"active": ("todo",), "dropped": ("todo",)}
-DEFAULT_REWIND = {source: targets[0] for source, targets in REWIND_TARGETS.items()}
+TASK_KINDS = ("entry", "bug")
+DEFAULT_TASK_KIND = "entry"
+DELIVERY_MODES = ("", "standard", "direct")
+VALID_DROP_RESOLUTIONS = ("obsolete", "duplicate", "combined", "rejected")
+DROP_RESOLUTIONS = ("",) + VALID_DROP_RESOLUTIONS
+# rewind 的合法来源与目标；done 不可回退；dropped 按是否含完整契约决定可否回 todo。
+REWIND_TARGETS = {"active": ("todo",), "dropped": ("draft", "todo")}
+DEFAULT_REWIND = {"active": "todo", "dropped": "draft"}
 REVIEW_LEVELS = ("full", "single")
 DEFAULT_REVIEW_LEVEL = "full"
 LEDGER_REPORT_STATUSES = ("done", "blocked", "failed")
 LEDGER_TERMINAL_STATUSES = ("completed", "failed", "stopped")
 LEDGER_FAIL_CLASSES = ("infra", "task", "contract")
+CANONICAL_4DIGIT_RE = r"(?:000[1-9]|00[1-9][0-9]|0[1-9][0-9]{2}|[1-9][0-9]{3})"
 SLUG_RE = re.compile(r"^[a-z][a-z0-9_]*$")
-TASK_BRANCH_RE = re.compile(r"^(t[0-9]+)_[a-z][a-z0-9_]*$")
-TID_RE = re.compile(r"^t([0-9]+)$")
+TASK_BRANCH_RE = re.compile(rf"^(t{CANONICAL_4DIGIT_RE})_[a-z][a-z0-9_]*$")
+TID_RE = re.compile(rf"^t({CANONICAL_4DIGIT_RE})$")
+DID_RE = re.compile(rf"^d({CANONICAL_4DIGIT_RE})$")
+PLACEHOLDER_ID_RE = re.compile(r"(?<![a-zA-Z0-9_])(?:[tsd]0000|AC-0000|f0000)(?![0-9])")
 HEADING_RE = re.compile(r"^ {0,3}(#{1,6})[ \t]+(.+?)[ \t]*$")
 H3_RE = re.compile(r"^ {0,3}###[ \t]+(.+?)[ \t]*$")
 LIST_ITEM_RE = re.compile(r"^ {0,3}-[ \t]+(.+)$")
@@ -261,6 +270,10 @@ SPEC_REQUIRED_HEADINGS = (
     (3, "依赖与约束"),
     (3, "Finalization 时更新的 blueprint"),
 )
+DRAFT_SPEC_REQUIRED_HEADINGS = (
+    (1, "Task spec"),
+    (2, "背景"),
+)
 SPEC_GUIDE_OPEN = "<!-- 规范（门禁必留，不得删除） -->"
 SPEC_GUIDE_CLOSE = "<!-- /规范 -->"
 PROGRESS_FILE = "progress.md"
@@ -276,11 +289,36 @@ IMPLEMENTATION_NOTE_GUIDANCE = (
     "创建期不预测实施步骤。只记有追溯价值的内容；无事项时写“无”。",
 )
 TZ_CN = timezone(timedelta(hours=8))
+# 实体 created_at 的唯一格式：带偏移的 ISO 8601（秒级）。
+CREATED_AT_RE = re.compile(
+    r"^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}(?:\.\d+)?(?:Z|[+-]\d{2}:\d{2})$"
+)
+# 回填来源标记；新实体不写该字段（缺省即创建命令写入的权威时间）。
+CREATED_AT_SOURCES = frozenset({"git-backfill", "fs-mtime", "ledger-backfill"})
+
+
+def validate_created_at(value: str) -> None:
+    """校验带时区 ISO 8601 且日期/偏移实际存在；失败抛 ValueError。"""
+    if not isinstance(value, str) or not CREATED_AT_RE.fullmatch(value):
+        raise ValueError(f"created_at 须为带时区的 ISO 8601：{value!r}")
+    try:
+        parsed = datetime.fromisoformat(value.replace("Z", "+00:00"))
+    except ValueError as error:
+        raise ValueError(f"created_at 不是合法时间：{value!r}") from error
+    if parsed.tzinfo is None:
+        raise ValueError(f"created_at 缺少时区：{value!r}")
+
+
+def now_iso() -> str:
+    """当前时间，带 +08:00 偏移的 ISO 8601；实体 created_at 的唯一取值来源。"""
+    return datetime.now(TZ_CN).isoformat(timespec="seconds")
+
 
 FRONT_MATTER_KEYS = (
-    "tid", "slug", "title", "status", "branch", "worktree",
-    "review_level", "review_limit", "verify_limit", "diff_anchor", "spec_source_sha", "depends_on", "conflicts_with",
-    "note",
+    "tid", "slug", "title", "kind", "created_at", "created_at_source", "status",
+    "delivery_mode", "resolution", "branch", "worktree",
+    "review_level", "review_limit", "verify_limit", "diff_anchor", "spec_source_sha",
+    "depends_on", "conflicts_with", "note",
 )
 
 

@@ -1,0 +1,17 @@
+{
+  "tid": "t0128",
+  "status": "done",
+  "delivery_mode": "standard",
+  "base_sha": "e9eb6d51a2794fc6ccc6a1b130472e4e74097d72",
+  "tests": "`npm run test:types`、`npx vitest run src/shared/ui/Select.test.tsx src/shared/ui/SearchableSelect.test.tsx src/features/profiles/t128_proxy_selector_status.test.tsx src/features/profiles/ProfileForm.test.tsx src/features/profiles/ProfileForm.t058.test.tsx`（49 passed）、`npm run design:lint`、`npm run design:check` 与 `npm run build`（含 `verify:dist`）全部通过",
+  "blackbox": "通过组件集成测试验证 `ProfileNetworkSection` 在新建/编辑环境下五类代理状态下拉展示、触发器回显及按状态词搜索零误命中隔离行为",
+  "review": "`review_general.md` PASS（Round 1）",
+  "attempt": 1,
+  "execution_id": "f042b9123657477f8d5fba26213ba812",
+  "spec_source_sha": "4853770d27622a7753f1f51b744b6af11482e76f",
+  "review_scope": "02befc21d5b07913",
+  "branch": "t0128_proxy_selector_status_and_latency",
+  "follow_up_tasks": [],
+  "findings": [],
+  "legacy_impl_sha": "a8a7f95da5524ff7d9334fceee732f39cbd75bf0"
+}

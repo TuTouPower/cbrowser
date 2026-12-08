@@ -1,0 +1,14 @@
+{
+  "tid": "t0050",
+  "status": "done",
+  "delivery_mode": "direct",
+  "base_sha": "4aae2d122a2c91d4c5f934caeceada87e6326f26",
+  "tests": "unit 1613 passed；integration 178 passed / 18 skipped；frontend 499 passed；前端 build 通过",
+  "blackbox": "真实 `scripts/deploy.sh deploy` readiness ready；Profile 停止删除 `cbrowser-0001-*`，重启复用 0001 且 observed=running；容器标签含 profile-number 与 cbrowser-profiles",
+  "review": "full 两轴 Round 4 PASS（reviewed_scope 9c4cae2a9465a9d9）",
+  "follow_up_tasks": [
+    "t0192"
+  ],
+  "findings": [],
+  "legacy_impl_sha": "d42e2b276b5510068fec36b98995c4443928aaa9"
+}

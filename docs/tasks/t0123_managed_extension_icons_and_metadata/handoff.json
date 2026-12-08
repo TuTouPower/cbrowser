@@ -1,0 +1,17 @@
+{
+  "tid": "t0123",
+  "status": "done",
+  "delivery_mode": "standard",
+  "base_sha": "9da0f0b96a1eb3ce56115011bfa4861ffd92aaa1",
+  "tests": "`pytest tests/unit/test_t123_managed_extension_icons_and_metadata.py tests/unit/test_next_core.py tests/unit/test_next_core_subsystems.py tests/integration/test_t120_asgi_persistent_sessions.py` 全部通过；前端 `npm run test:types`、`npm run design:lint`、`npm run design:check` 与 `ExtensionIcon.test.tsx` / `SettingsPage.test.tsx` / `ProfileForm.test.tsx` 全部通过",
+  "blackbox": "通过 ASGI 全链路测试验证 multipart 上传 CRX3 SVG 图标、鉴权详情与 `/icon` 安全响应头、路径穿越/符号链接/超限拦截、旧 `extensions_catalog.json` 回填、旧库封存迁移及子进程屏蔽 `cbrowser.extensions` 下的 `sandbox_zygote` 隔离导入",
+  "review": "full 级 `review_code.md` 与 `review_test.md` Round 1 双 PASS，零 finding",
+  "attempt": 1,
+  "execution_id": "fb736f27885445249f2a797a22559a2f",
+  "spec_source_sha": "9da0f0b96a1eb3ce56115011bfa4861ffd92aaa1",
+  "review_scope": "2f05bd53ab8eb40d",
+  "branch": "t0123_managed_extension_icons_and_metadata",
+  "follow_up_tasks": [],
+  "findings": [],
+  "legacy_impl_sha": "df9aeb92603812c2d3a188b6ac027d62fe19e802"
+}

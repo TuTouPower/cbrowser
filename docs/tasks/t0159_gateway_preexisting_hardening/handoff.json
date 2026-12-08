@@ -1,0 +1,12 @@
+{
+  "tid": "t0159",
+  "status": "done",
+  "delivery_mode": "direct",
+  "base_sha": "f2587b873ff2e5885ed7ace08768eab444635b6b",
+  "tests": "当前 AuthorizationThrottle 已在 record_failure 后强制保留最多 1024 项，4096 唯一来源探针验证上限（历史 pending resolved 迁移）",
+  "blackbox": "历史直修迁移，无独立黑盒重跑",
+  "review": "无（delivery_mode=direct，历史 pending resolved 迁移）",
+  "follow_up_tasks": [],
+  "findings": [],
+  "legacy_impl_sha": "f2587b873ff2e5885ed7ace08768eab444635b6b"
+}

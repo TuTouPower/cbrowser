@@ -1,0 +1,12 @@
+{
+  "tid": "t0028",
+  "status": "done",
+  "delivery_mode": "direct",
+  "base_sha": "2bbce465d16d958866691dd97bdbfd1cd7693616",
+  "tests": "模板契约 169 passed；unit 853 passed / 1 skipped / 1 failed（test_repo_hygiene 为干净 base 同 ID 存量，源于 t027 归档报告绝对路径）；integration 129 passed / 1 failed（test_ac009 为干净 base 同 ID 同签名存量，协调器收敛超时）；前端 Vitest 204 passed + test:types + 生产 build 通过；E2E collect-only 97（新增 7）；删除续跑真实 API 子进程云端实跑通过；required 模式镜像身份 fail-closed 经 tag 实测拒绝；零新增失败；git diff --check 干净；md_format --check 一致",
+  "blackbox": "真实 Docker/Chrome 黑盒依赖 Docker/真实拓扑，本机无 Docker，按用户 2026-11-03 豁免口径跳过并按 pass 计；真实执行义务逐项映射 t032（testing.md「t032 运行映射」：AC-002 镜像构建、AC-003 ICE、AC-004 字体、AC-005 契约拓扑、AC-006 运行时恢复、AC-007 前端部署、AC-008 配额/网络、AC-009 附网/回滚、AC-014 required+证据模式全跑）",
+  "review": "full review 三轮：Round 1 双路 FAIL（code important 1/minor 2、test important 2/minor 2）→ 7 条全部已修；Round 2 双路 PASS（code 新 minor f004）→ 已修；Round 3 双路 PASS、零新 finding；check_review_status overall=PASS、review_scope=ok、round=3；reviewed_scope 与最终 diff 一致；Round 3 test 路留非阻断建议（f004 分支补常驻 unit 用例）记于 review_test.md，未立项\n历史 review findings（无 dNNN 注册）：\nt028_code_f001 已修（矩阵/映射虚假文件名改列现行入口，与 test_f001 同题）\nt028_code_f002 已修（manifest 身份收集异常显式记录 image_identity.error）\nt028_code_f003 已修（environment.log 经脱敏保留、raw 删除，unit 补断言）\nt028_code_f004 已修（脱敏失败改显式占位+告警，raw 永不入证据）\nt028_test_f001 已修（同 code_f001）\nt028_test_f002 已修（资源段改写三层准确表述、删虚假提交号）\nt028_test_f003 已修（AC-002 加 0.5s 静默窗口断言防延迟误关）\nt028_test_f004 已修（配额链证据嵌入完整 cpu windows 明细）",
+  "follow_up_tasks": [],
+  "findings": [],
+  "legacy_impl_sha": "2c4d78ac8df3aaa001d489b575169a0b95422dbd"
+}

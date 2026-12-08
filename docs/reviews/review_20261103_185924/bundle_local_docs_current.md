@@ -41,7 +41,7 @@
     - Impact: 接手者按 handoff 会误判项目状态：以为 t015 未开始、队列未动、pending 为空，从而重复规划或漏掉 p016–p019 的未开清理项；交接文档作为当前状态单一入口失效。
     - Fix: 按约定将本节追加到 docs/archive/handoff.md 并写入当前有效一节：更新 head_commit、已完成 t015–t018 的收尾状态、当前队列（t012 → t009 → t010）与 pending 现有 p016–p019。
 
-- [Medium][90] docs/findings/d003_selkies_ice_restart_gap.md:11; docs/findings/d019_turn_loopback_mapping.md:9; docs/findings/d021_selkies_ice_restart_commit_is_async.md:7; docs/findings/d022_selkies_rtc_config_url_contract.md:7（另 d009、d010、d012、d018 同类） — findings 登记表未随 ADR 013 修订：8 篇 TURN/ICE 类 finding 仍标『有效』且含已失效指令
+- [Medium][90] docs/findings/d0003_selkies_ice_restart_gap.md:11; docs/findings/d0019_turn_loopback_mapping.md:9; docs/findings/d0021_selkies_ice_restart_commit_is_async.md:7; docs/findings/d0022_selkies_rtc_config_url_contract.md:7（另 d009、d010、d012、d018 同类） — findings 登记表未随 ADR 013 修订：8 篇 TURN/ICE 类 finding 仍标『有效』且含已失效指令
 
     - ID: f_docs_current_02; verification: static
     - Evidence: docs/blueprint/decisions.md ADR 013（2026-11-02）结论：删除 coturn、TURN 凭证与轮换、ICE 代次接管与 Selkies 私有 ABI 补丁，媒体只走同机直连，并明确『替代：010』。; d003、d019、d021、d022 的『现状』仍标『有效』（d021/d022 标『有效，限固定 Selkies 2.1.0』），d009/d010/d012/d018 同样未加被替代标注。; 其中含已失效的操作指令：d003 影响段要求保持原 ICE restart 验收、未通过前不冻结架构；d019 称后续 t006/t012 沿代栅栏复验；d021 称 Gateway 须等待 ice_restart_committed；d022 称 Stream TURN 只经 Gateway→Agent 下发、前端适配层须保持 Gateway 下发的 iceServers。; 反证对照：docs/blueprint/stream_runtime.md:33 明确现行协议已无 rtc_config/ice_restart/visibility_update；docs/blueprint/frontend.md:25 明确适配层不再处理 RTC/TURN 配置或 ICE restart；docs/specs/v2_runtime_validation.md:184-186 的 §2.4 已正确标注被 ADR 013 取代，说明登记表本可同步修订。
@@ -55,10 +55,10 @@
     - Impact: blueprint 是项目约定的当前长期真相；在其中保留一条已被 ADR 以安全理由明令删除的回退路径，后续实现者或审阅者按 artifacts.md 落地即可重新引入宿主其他用户可读 Artifact（含下载文件）的权限面，且两篇现行文档互相矛盾使验收无所适从。
     - Fix: 删除 artifacts.md:14 的回退句，改写为与 ADR 014/security.md:33 一致的表述（0750/0640、chown 失败即报错、非 root 开发路径保留开发者属主但使用精确 mode）；同步关闭 p017 的对应条目。
 
-- [Low][90] docs/tasks/t009_v2_full_acceptance/task.md:29,71 — t009 AC-005 仍要求验证已删除的 coturn/凭证切换，AC 正文未按其自注改写
+- [Low][90] docs/tasks/t0009_v2_full_acceptance/task.md:29,71 — t009 AC-005 仍要求验证已删除的 coturn/凭证切换，AC 正文未按其自注改写
 
     - ID: f_docs_current_04; verification: static
-    - Evidence: docs/tasks/t009_v2_full_acceptance/task.md:29 AC-005：『通过真实本机/容器网络验证UDP映射、候选、coturn UDP/TCP/TLS和relay-to-relay凭证切换……』; 同文件:71 上下文自注：『AC-005中coturn与凭证切换相关验证按t015结论改写』，且 handoff.md:29 亦记『AC-005 的 coturn/凭证切换项待 t015 结论后改写』。; t015 已收尾：ADR 013 删除 coturn 与 TURN 轮换，specs_index 显示 webrtc_remote_display 已由 t015 于 2026-11-02T23:30 更新；但 AC-005 正文至今未改写。
+    - Evidence: docs/tasks/t0009_v2_full_acceptance/task.md:29 AC-005：『通过真实本机/容器网络验证UDP映射、候选、coturn UDP/TCP/TLS和relay-to-relay凭证切换……』; 同文件:71 上下文自注：『AC-005中coturn与凭证切换相关验证按t015结论改写』，且 handoff.md:29 亦记『AC-005 的 coturn/凭证切换项待 t015 结论后改写』。; t015 已收尾：ADR 013 删除 coturn 与 TURN 轮换，specs_index 显示 webrtc_remote_display 已由 t015 于 2026-11-02T23:30 更新；但 AC-005 正文至今未改写。
     - Impact: t009 是全量验收 task，其 AC 是硬门禁；按现文，验收要求验证一个已不存在的组件（coturn 已删、无凭证可切换），AC-005 字面不可执行，执行期必然临时改口径，削弱验收契约的权威性。
     - Fix: 按 ADR 013/t015 结论改写 AC-005：删除 coturn UDP/TCP/TLS 与 relay-to-relay 凭证切换项，替换为同机直连拓扑下的 UDP mux 映射、host 候选与直连媒体验证项。
 
@@ -93,7 +93,7 @@
 - [Info][90] CHANGELOG.md:7 — CHANGELOG 未跟进 v2：最新条目止于 [0.1.9] 2026-10-16
 
     - ID: f_docs_current_09; verification: static
-    - Evidence: CHANGELOG.md:7 最新条目为 [0.1.9] - 2026-10-16（上游 fork 的语言切换），其后 v2 重构（t001–t007）、上轮审阅整改与 t015–t018 均无条目。; docs/tasks/t012_v2_docker_release/task.md 的 AC-003 要求 CHANGELOG 记录 v2 阶段变更，属该 task 待落实项，故仅记 Info。
+    - Evidence: CHANGELOG.md:7 最新条目为 [0.1.9] - 2026-10-16（上游 fork 的语言切换），其后 v2 重构（t001–t007）、上轮审阅整改与 t015–t018 均无条目。; docs/tasks/t0012_v2_docker_release/task.md 的 AC-003 要求 CHANGELOG 记录 v2 阶段变更，属该 task 待落实项，故仅记 Info。
     - Impact: 外部读者从 CHANGELOG 无法得知 v2 架构与安全整改已发生；影响有限且已有 task 承接。
     - Fix: 随 t012 落实：将 v2 阶段变更（架构重构、ADR 013 媒体链路收敛、ADR 014 权限收敛、鉴权整改）补入 CHANGELOG 的 Unreleased/新版本节。
 

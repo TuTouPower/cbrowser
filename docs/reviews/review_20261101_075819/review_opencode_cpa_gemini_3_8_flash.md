@@ -359,145 +359,145 @@ ______________________________________________________________________
 |8|A|24|`config/docker/supervisor_runtime/Dockerfile`|已审|L1-L24 全量|包含 iptables 依赖，Docker SDK 与 FastAPI 运行基线|
 |9|A|8|`config/docker/supervisor_runtime/Dockerfile.dockerignore`|已审|L1-L8 全量|排除开发临时产物|
 |10|M|524|`docs/archive/handoff.md`|已审 (历史)|结构与历史追溯|保留历次阶段性交接归档，时间线完整|
-|11|A|5|`docs/pending/p002_policy_failure_test_conditional_asserts.md`|已审 (归档)|L1-L5 全量|t005 闭环技术债：去除被 if 包裹的条件断言|
-|12|A|5|`docs/pending/p003_api_supervisor_start_wiring.md`|已审 (归档)|L1-L5 全量|t007 闭环技术债：API Runtime Coordinator 驱动 Supervisor 启停|
-|13|A|5|`docs/pending/p004_selkies_profile_tokens.md`|已审 (归档)|L1-L5 全量|t007 闭环技术债：Selkies Token 安全模式与代注入|
+|11|A|5|`docs/tasks/t0136_policy_failure_test_conditional_asserts/task.md`|已审 (归档)|L1-L5 全量|t005 闭环技术债：去除被 if 包裹的条件断言|
+|12|A|5|`docs/tasks/t0137_api_supervisor_start_wiring/task.md`|已审 (归档)|L1-L5 全量|t007 闭环技术债：API Runtime Coordinator 驱动 Supervisor 启停|
+|13|A|5|`docs/tasks/t0138_selkies_profile_tokens/task.md`|已审 (归档)|L1-L5 全量|t007 闭环技术债：Selkies Token 安全模式与代注入|
 |14|R100|35|`docs/archive/specs/chrome_external_tabs.md`|已审 (归档)|L1-L35 全量|废弃的外部标签栏 spec，移入 archive 符合规范|
-|15|A|45|`docs/spikes/s001_selkies_runtime/blackbox_review.md`|已审 (归档)|L1-L45 全量|独立 Gemini 黑盒复查 s001 结果记录|
-|16|A|31|`docs/spikes/s001_selkies_runtime/code/Dockerfile.spike-browser`|已审 (归档)|L1-L31 全量|s001 Browser 验证镜像 Dockerfile|
-|17|A|25|`docs/spikes/s001_selkies_runtime/code/Dockerfile.spike-stream`|已审 (归档)|L1-L25 全量|s001 Stream 验证镜像 Dockerfile|
-|18|A|45|`docs/spikes/s001_selkies_runtime/code/entry_browser_full.sh`|已审 (归档)|L1-L45 全量|s001 浏览器入口启动脚本|
-|19|A|24|`docs/spikes/s001_selkies_runtime/code/gen_wav.py`|已审 (归档)|L1-L24 全量|音频测试正弦波生成脚本|
-|20|A|200|`docs/spikes/s001_selkies_runtime/code/run_spike.sh`|已审 (归档)|L1-L200 全量|s001 双容器运行时执行脚本|
-|21|A|35|`docs/spikes/s001_selkies_runtime/code/test_cloak_loop.py`|已审 (归档)|L1-L35 全量|浏览器常驻测试循环脚本|
-|22|A|65|`docs/spikes/s001_selkies_runtime/code/test_mitshm.c`|已审 (归档)|L1-L65 全量|MIT-SHM C 语言共享内存探测代码|
-|23|A|45|`docs/spikes/s001_selkies_runtime/first_review.md`|已审 (归档)|L1-L45 全量|s001 初版审查记录|
-|24|A|15|`docs/spikes/s001_selkies_runtime/image_manifest.json`|已审 (归档)|L1-L15 全量|s001 基础镜像 SHA 清单|
-|25|A|65|`docs/spikes/s001_selkies_runtime/report.md`|已审 (归档)|L1-L65 全量|s001 核心实验报告|
-|26|A|203|`docs/spikes/s002_selkies_protocol/code/datachannel_restart_probe.py`|已审 (归档)|L1-L203 全量|s002 DataChannel 跨代连续性探针|
-|27|A|150|`docs/spikes/s002_selkies_protocol/code/ice_restart_probe.py`|已审 (归档)|L1-L150 全量|s002 ICE restart 原生支持缺口探针|
-|28|A|189|`docs/spikes/s002_selkies_protocol/code/turn_auth_probe.py`|已审 (归档)|L1-L189 全量|s002 coturn REST HMAC 探针|
-|29|A|203|`docs/spikes/s002_selkies_protocol/report.md`|已审 (归档)|L1-L203 全量|s002 协议分析与缺口报告 (d003)|
-|30|A|45|`docs/spikes/s003_selkies_control/blackbox_review.md`|已审 (归档)|L1-L45 全量|s003 独立黑盒审查记录|
-|31|A|85|`docs/spikes/s003_selkies_control/code/container_uds/browser_agent.py`|已审 (归档)|L1-L85 全量|s003 容器 UDS Agent 原型|
-|32|A|95|`docs/spikes/s003_selkies_control/code/container_uds/container_cdp_probe.py`|已审 (归档)|L1-L95 全量|s003 容器 CDP 探针|
-|33|A|120|`docs/spikes/s003_selkies_control/code/container_uds/run_cross_container.py`|已审 (归档)|L1-L120 全量|s003 跨容器 UDS 运行脚本|
-|34|A|75|`docs/spikes/s003_selkies_control/code/container_uds/supervisor_client.py`|已审 (归档)|L1-L75 全量|s003 Supervisor 客户端原型|
-|35|A|80|`docs/spikes/s003_selkies_control/code/container_uds/supervisor_override_control.py`|已审 (归档)|L1-L80 全量|s003 策略覆盖控制代码|
-|36|A|110|`docs/spikes/s003_selkies_control/code/recovery_probe/container_agent.py`|已审 (归档)|L1-L110 全量|s003 恢复探针 Agent 进程|
-|37|A|95|`docs/spikes/s003_selkies_control/code/recovery_probe/roles.py`|已审 (归档)|L1-L95 全量|s003 恢复角色定义|
-|38|A|145|`docs/spikes/s003_selkies_control/code/recovery_probe/test_orchestration.py`|已审 (归档)|L1-L145 全量|s003 真实进程恢复编排测试|
-|39|A|185|`docs/spikes/s003_selkies_control/code/test_cdp_real.py`|已审 (归档)|L1-L185 全量|s003 真实 CDP 下载与自动恢复探针|
-|40|A|45|`docs/spikes/s003_selkies_control/code_review.md`|已审 (归档)|L1-L45 全量|s003 代码评审记录|
-|41|A|65|`docs/spikes/s003_selkies_control/container_download_report.md`|已审 (归档)|L1-L65 全量|s003 容器下载捕获报告|
-|42|A|45|`docs/spikes/s003_selkies_control/container_download_review.md`|已审 (归档)|L1-L45 全量|s003 容器下载评审报告|
-|43|A|55|`docs/spikes/s003_selkies_control/recovery_review.md`|已审 (归档)|L1-L55 全量|s003 进程恢复评审报告|
-|44|A|90|`docs/spikes/s003_selkies_control/report.md`|已审 (归档)|L1-L90 全量|s003 核心实验报告|
-|45|A|45|`docs/spikes/s004_media_connections/blackbox_review.md`|已审 (归档)|L1-L45 全量|s004 独立黑盒审查记录|
-|46|A|45|`docs/spikes/s004_media_connections/code/entrypoint_browser.sh`|已审 (归档)|L1-L45 全量|s004 Browser 容器入口|
-|47|A|40|`docs/spikes/s004_media_connections/code/entrypoint_stream.sh`|已审 (归档)|L1-L40 全量|s004 Stream 容器入口|
-|48|A|280|`docs/spikes/s004_media_connections/code/media_e2e_probe.py`|已审 (归档)|L1-L280 全量|s004 多页面媒体并发探针|
-|49|A|55|`docs/spikes/s004_media_connections/code/start_containers.sh`|已审 (归档)|L1-L55 全量|s004 启动容器脚本|
-|50|A|20|`docs/spikes/s004_media_connections/code/stop_containers.sh`|已审 (归档)|L1-L20 全量|s004 停止容器脚本|
-|51|A|68|`docs/spikes/s004_media_connections/report.md`|已审 (归档)|L1-L68 全量|s004 核心实验报告 (d007)|
-|52|A|45|`docs/spikes/s005_capture_policy/code/entrypoint_browser.sh`|已审 (归档)|L1-L45 全量|s005 Browser 入口|
-|53|A|65|`docs/spikes/s005_capture_policy/code/entrypoint_stream.py`|已审 (归档)|L1-L65 全量|s005 Stream 入口|
-|54|A|185|`docs/spikes/s005_capture_policy/code/live_policy_agent.py`|已审 (归档)|L1-L185 全量|s005 自适应帧率仲裁器原型|
-|55|A|195|`docs/spikes/s005_capture_policy/code/native_visibility_e2e.py`|已审 (归档)|L1-L195 全量|s005 原生可见性 E2E 探针|
-|56|A|160|`docs/spikes/s005_capture_policy/code/revision_03/test_e2e_real_pipeline.py`|已审 (归档)|L1-L160 全量|s005 旧版管线测试快照 (退役)|
-|57|A|210|`docs/spikes/s005_capture_policy/code/test_e2e_real_pipeline.py`|已审 (归档)|L1-L210 全量|s005 真实管线测试|
-|58|A|35|`docs/spikes/s005_capture_policy/code/test_page.html`|已审 (归档)|L1-L35 全量|s005 动画与输入测试页面|
-|59|A|55|`docs/spikes/s005_capture_policy/independent_review.md`|已审 (归档)|L1-L55 全量|s005 初审记录|
-|60|A|65|`docs/spikes/s005_capture_policy/independent_review_r4.md`|已审 (归档)|L1-L65 全量|s005 R4 终审记录|
-|61|A|55|`docs/spikes/s005_capture_policy/report.md`|已审 (归档)|L1-L55 全量|s005 核心实验报告 (d013)|
-|62|A|75|`docs/spikes/s005_capture_policy/report_v1.md`|已审 (归档)|L1-L75 全量|s005 初版报告快照|
-|63|A|45|`docs/spikes/s006_gateway_media_recovery/code/media_fixture/entry_browser_full.sh`|已审 (归档)|L1-L45 全量|s006 浏览器夹具入口|
-|64|A|24|`docs/spikes/s006_gateway_media_recovery/code/media_fixture/gen_wav.py`|已审 (归档)|L1-L24 全量|s006 音频夹具生成|
-|65|A|35|`docs/spikes/s006_gateway_media_recovery/code/media_fixture/test_cloak_loop.py`|已审 (归档)|L1-L35 全量|s006 循环测试脚本|
-|66|A|195|`docs/spikes/s006_gateway_media_recovery/code/probe/gateway_core.py`|已审 (归档)|L1-L195 全量|s006 网关核心原型|
-|67|A|145|`docs/spikes/s006_gateway_media_recovery/code/probe/run_agent_client.py`|已审 (归档)|L1-L145 全量|s006 Agent 客户端原型|
-|68|A|110|`docs/spikes/s006_gateway_media_recovery/code/probe/run_gateway_server.py`|已审 (归档)|L1-L110 全量|s006 网关服务端原型|
-|69|A|230|`docs/spikes/s006_gateway_media_recovery/code/probe/run_verification.py`|已审 (归档)|L1-L230 全量|s006 验证主执行脚本|
-|70|A|55|`docs/spikes/s006_gateway_media_recovery/independent_review.md`|已审 (归档)|L1-L55 全量|s006 独立评审记录|
-|71|A|64|`docs/spikes/s006_gateway_media_recovery/report.md`|已审 (归档)|L1-L64 全量|s006 核心实验报告 (d008)|
-|72|A|35|`docs/spikes/s007_profile_isolation/code/Dockerfile.isolation-browser`|已审 (归档)|L1-L35 全量|s007 隔离 Browser 镜像 Dockerfile|
-|73|A|30|`docs/spikes/s007_profile_isolation/code/Dockerfile.isolation-stream`|已审 (归档)|L1-L30 全量|s007 隔离 Stream 镜像 Dockerfile|
-|74|A|340|`docs/spikes/s007_profile_isolation/code/audio_analyzer.py`|已审 (归档)|L1-L340 全量|s007 音频分析工具代码|
-|75|A|145|`docs/spikes/s007_profile_isolation/code/browser_runner.py`|已审 (归档)|L1-L145 全量|s007 浏览器运行器原型|
-|76|A|45|`docs/spikes/s007_profile_isolation/code/entry_browser.sh`|已审 (归档)|L1-L45 全量|s007 Browser 容器入口|
-|77|A|45|`docs/spikes/s007_profile_isolation/code/entry_stream.sh`|已审 (归档)|L1-L45 全量|s007 Stream 容器入口|
-|78|A|65|`docs/spikes/s007_profile_isolation/code/fixture/test_mitshm.c`|已审 (归档)|L1-L65 全量|s007 MIT-SHM 测试 C 源码|
-|79|A|210|`docs/spikes/s007_profile_isolation/code/run_isolation_probe.py`|已审 (归档)|L1-L210 全量|s007 隔离探针执行脚本|
-|80|A|120|`docs/spikes/s007_profile_isolation/code/test_cross_ipc.py`|已审 (归档)|L1-L120 全量|s007 跨 IPC 测试脚本|
-|81|A|65|`docs/spikes/s007_profile_isolation/independent_review_final.md`|已审 (归档)|L1-L65 全量|s007 终审报告|
-|82|A|55|`docs/spikes/s007_profile_isolation/independent_review_r3.md`|已审 (归档)|L1-L55 全量|s007 R3 评审报告|
-|83|A|55|`docs/spikes/s007_profile_isolation/independent_review_r4.md`|已审 (归档)|L1-L55 全量|s007 R4 评审报告|
-|84|A|51|`docs/spikes/s007_profile_isolation/report.md`|已审 (归档)|L1-L51 全量|s007 核心实验报告 (d011)|
-|85|A|45|`docs/spikes/s008_turn_generation_media/code/media_fixture/entrypoint_browser.sh`|已审 (归档)|L1-L45 全量|s008 Browser 入口|
-|86|A|25|`docs/spikes/s008_turn_generation_media/code/probe_work/cleanup.sh`|已审 (归档)|L1-L25 全量|s008 清理脚本|
-|87|A|45|`docs/spikes/s008_turn_generation_media/code/probe_work/start_coturn.sh`|已审 (归档)|L1-L45 全量|s008 启动 coturn 脚本|
-|88|A|195|`docs/spikes/s008_turn_generation_media/code/stage2_adapter.py`|已审 (归档)|L1-L195 全量|s008 阶段二适配器|
-|89|A|165|`docs/spikes/s008_turn_generation_media/code/stage2_adversarial_probe.py`|已审 (归档)|L1-L165 全量|s008 对抗性注入探针|
-|90|A|55|`docs/spikes/s008_turn_generation_media/code/stage2_containers.sh`|已审 (归档)|L1-L55 全量|s008 容器启动脚本|
-|91|A|240|`docs/spikes/s008_turn_generation_media/code/stage2_media_restart_probe.py`|已审 (归档)|L1-L240 全量|s008 媒体重启探针|
-|92|A|45|`docs/spikes/s008_turn_generation_media/code/stage2_stream_entrypoint.sh`|已审 (归档)|L1-L45 全量|s008 Stream 入口|
-|93|A|110|`docs/spikes/s008_turn_generation_media/code/stage2_stream_runner.py`|已审 (归档)|L1-L110 全量|s008 Stream 运行器|
-|94|A|45|`docs/spikes/s008_turn_generation_media/independent_review_failed.md`|已审 (归档)|L1-L45 全量|s008 失败负例审查报告|
-|95|A|65|`docs/spikes/s008_turn_generation_media/independent_review_final.md`|已审 (归档)|L1-L65 全量|s008 终审报告|
-|96|A|55|`docs/spikes/s008_turn_generation_media/independent_review_generation.md`|已审 (归档)|L1-L55 全量|s008 换代机制评审|
-|97|A|55|`docs/spikes/s008_turn_generation_media/independent_review_split.md`|已审 (归档)|L1-L55 全量|s008 拓扑拆分评审|
-|98|A|68|`docs/spikes/s008_turn_generation_media/report.md`|已审 (归档)|L1-L68 全量|s008 核心实验报告 (d012)|
-|99|A|65|`docs/spikes/s008_turn_generation_media/report_same_url.md`|已审 (归档)|L1-L65 全量|s008 同 URL 实验报告快照|
-|100|A|45|`docs/spikes/s009_native_ime_input/code/entrypoint_browser.sh`|已审 (归档)|L1-L45 全量|s009 Browser 入口|
-|101|A|40|`docs/spikes/s009_native_ime_input/code/entrypoint_stream.sh`|已审 (归档)|L1-L40 全量|s009 Stream 入口|
-|102|A|95|`docs/spikes/s009_native_ime_input/code/extra_harness.py`|已审 (归档)|L1-L95 全量|s009 额外测试框架|
-|103|A|185|`docs/spikes/s009_native_ime_input/code/ime_native_probe.py`|已审 (归档)|L1-L185 全量|s009 原生 IME 探针|
-|104|A|110|`docs/spikes/s009_native_ime_input/code/investigate_compositionend.py`|已审 (归档)|L1-L110 全量|s009 compositionend 事件调查|
-|105|A|55|`docs/spikes/s009_native_ime_input/code/start_containers.sh`|已审 (归档)|L1-L55 全量|s009 启动容器脚本|
-|106|A|20|`docs/spikes/s009_native_ime_input/code/stop_containers.sh`|已审 (归档)|L1-L20 全量|s009 停止容器脚本|
-|107|A|75|`docs/spikes/s009_native_ime_input/code/test_blank_cdp.py`|已审 (归档)|L1-L75 全量|s009 空白页 CDP 测试|
-|108|A|130|`docs/spikes/s009_native_ime_input/code/verify_extra_harness.py`|已审 (归档)|L1-L130 全量|s009 验证额外框架脚本|
-|109|A|55|`docs/spikes/s009_native_ime_input/independent_review.md`|已审 (归档)|L1-L55 全量|s009 独立评审记录|
-|110|A|57|`docs/spikes/s009_native_ime_input/report.md`|已审 (归档)|L1-L57 全量|s009 核心实验报告 (d014)|
-|111|A|165|`docs/spikes/s010_cloakbrowser_exit_observation/code/probe.py`|已审 (归档)|L1-L165 全量|s010 退出状态与子进程观测探针|
-|112|A|57|`docs/spikes/s010_cloakbrowser_exit_observation/report.md`|已审 (归档)|L1-L57 全量|s010 核心实验报告 (d016)|
-|113|A|15|`docs/tasks/t001_v2_runtime_validation/handoff.json`|已审 (归档)|L1-L15 全量|t001 交接元数据|
-|114|A|174|`docs/tasks/t001_v2_runtime_validation/note.md`|已审 (归档)|L1-L174 全量|t001 实施过程全账|
-|115|A|85|`docs/tasks/t001_v2_runtime_validation/review_code.md`|已审 (归档)|L1-L85 全量|t001 代码评审报告|
-|116|A|95|`docs/tasks/t001_v2_runtime_validation/review_test.md`|已审 (归档)|L1-L95 全量|t001 测试评审报告|
-|117|A|45|`docs/tasks/t001_v2_runtime_validation/scope_adjustment.md`|已审 (归档)|L1-L45 全量|t001 范围调整记录（豁免公网与原生 x86）|
-|118|A|82|`docs/tasks/t001_v2_runtime_validation/task.md`|已审 (归档)|L1-L82 全量|t001 任务书规范|
-|119|A|65|`docs/tasks/t001_v2_runtime_validation/validation_matrix.md`|已审 (归档)|L1-L65 全量|t001 验证矩阵核对|
-|120|A|15|`docs/tasks/t002_v2_backend_foundation/handoff.json`|已审 (归档)|L1-L15 全量|t002 交接元数据|
-|121|A|172|`docs/tasks/t002_v2_backend_foundation/note.md`|已审 (归档)|L1-L172 全量|t002 实施过程全账|
-|122|A|95|`docs/tasks/t002_v2_backend_foundation/review_code.md`|已审 (归档)|L1-L95 全量|t002 代码评审报告|
-|123|A|110|`docs/tasks/t002_v2_backend_foundation/review_test.md`|已审 (归档)|L1-L110 全量|t002 测试评审报告|
-|124|A|80|`docs/tasks/t002_v2_backend_foundation/task.md`|已审 (归档)|L1-L80 全量|t002 任务书规范|
-|125|A|15|`docs/tasks/t003_v2_browser_runtime/handoff.json`|已审 (归档)|L1-L15 全量|t003 交接元数据|
-|126|A|97|`docs/tasks/t003_v2_browser_runtime/note.md`|已审 (归档)|L1-L97 全量|t003 实施过程全账|
-|127|A|95|`docs/tasks/t003_v2_browser_runtime/review_code.md`|已审 (归档)|L1-L95 全量|t003 代码评审报告|
-|128|A|115|`docs/tasks/t003_v2_browser_runtime/review_test.md`|已审 (归档)|L1-L115 全量|t003 测试评审报告|
-|129|A|76|`docs/tasks/t003_v2_browser_runtime/task.md`|已审 (归档)|L1-L76 全量|t003 任务书规范|
-|130|A|15|`docs/tasks/t004_v2_stream_runtime/handoff.json`|已审 (归档)|L1-L15 全量|t004 交接元数据|
-|131|A|155|`docs/tasks/t004_v2_stream_runtime/note.md`|已审 (归档)|L1-L155 全量|t004 实施过程全账|
-|132|A|110|`docs/tasks/t004_v2_stream_runtime/review_code.md`|已审 (归档)|L1-L110 全量|t004 代码评审报告|
-|133|A|120|`docs/tasks/t004_v2_stream_runtime/review_test.md`|已审 (归档)|L1-L120 全量|t004 测试评审报告|
-|134|A|77|`docs/tasks/t004_v2_stream_runtime/task.md`|已审 (归档)|L1-L77 全量|t004 任务书规范|
-|135|A|15|`docs/tasks/t005_v2_supervisor/handoff.json`|已审 (归档)|L1-L15 全量|t005 交接元数据|
-|136|A|158|`docs/tasks/t005_v2_supervisor/note.md`|已审 (归档)|L1-L158 全量|t005 实施过程全账|
-|137|A|115|`docs/tasks/t005_v2_supervisor/review_code.md`|已审 (归档)|L1-L115 全量|t005 代码评审报告|
-|138|A|125|`docs/tasks/t005_v2_supervisor/review_test.md`|已审 (归档)|L1-L125 全量|t005 测试评审报告|
-|139|A|84|`docs/tasks/t005_v2_supervisor/task.md`|已审 (归档)|L1-L84 全量|t005 任务书规范|
-|140|A|15|`docs/tasks/t006_v2_gateway_auth_rtc/handoff.json`|已审 (归档)|L1-L15 全量|t006 交接元数据|
-|141|A|162|`docs/tasks/t006_v2_gateway_auth_rtc/note.md`|已审 (归档)|L1-L162 全量|t006 实施过程全账|
-|142|A|120|`docs/tasks/t006_v2_gateway_auth_rtc/review_code.md`|已审 (归档)|L1-L120 全量|t006 代码评审报告|
-|143|A|130|`docs/tasks/t006_v2_gateway_auth_rtc/review_test.md`|已审 (归档)|L1-L130 全量|t006 测试评审报告|
-|144|A|82|`docs/tasks/t006_v2_gateway_auth_rtc/task.md`|已审 (归档)|L1-L82 全量|t006 任务书规范|
-|145|A|15|`docs/tasks/t007_v2_frontend_sessions/handoff.json`|已审 (归档)|L1-L15 全量|t007 交接元数据|
-|146|A|162|`docs/tasks/t007_v2_frontend_sessions/note.md`|已审 (归档)|L1-L162 全量|t007 实施过程全账|
-|147|A|135|`docs/tasks/t007_v2_frontend_sessions/review_code.md`|已审 (归档)|L1-L135 全量|t007 代码评审报告|
-|148|A|145|`docs/tasks/t007_v2_frontend_sessions/review_test.md`|已审 (归档)|L1-L145 全量|t007 测试评审报告|
-|149|A|92|`docs/tasks/t007_v2_frontend_sessions/task.md`|已审 (归档)|L1-L92 全量|t007 任务书规范|
+|15|A|45|`docs/spikes/s0001_selkies_runtime/blackbox_review.md`|已审 (归档)|L1-L45 全量|独立 Gemini 黑盒复查 s001 结果记录|
+|16|A|31|`docs/spikes/s0001_selkies_runtime/code/Dockerfile.spike-browser`|已审 (归档)|L1-L31 全量|s001 Browser 验证镜像 Dockerfile|
+|17|A|25|`docs/spikes/s0001_selkies_runtime/code/Dockerfile.spike-stream`|已审 (归档)|L1-L25 全量|s001 Stream 验证镜像 Dockerfile|
+|18|A|45|`docs/spikes/s0001_selkies_runtime/code/entry_browser_full.sh`|已审 (归档)|L1-L45 全量|s001 浏览器入口启动脚本|
+|19|A|24|`docs/spikes/s0001_selkies_runtime/code/gen_wav.py`|已审 (归档)|L1-L24 全量|音频测试正弦波生成脚本|
+|20|A|200|`docs/spikes/s0001_selkies_runtime/code/run_spike.sh`|已审 (归档)|L1-L200 全量|s001 双容器运行时执行脚本|
+|21|A|35|`docs/spikes/s0001_selkies_runtime/code/test_cloak_loop.py`|已审 (归档)|L1-L35 全量|浏览器常驻测试循环脚本|
+|22|A|65|`docs/spikes/s0001_selkies_runtime/code/test_mitshm.c`|已审 (归档)|L1-L65 全量|MIT-SHM C 语言共享内存探测代码|
+|23|A|45|`docs/spikes/s0001_selkies_runtime/first_review.md`|已审 (归档)|L1-L45 全量|s001 初版审查记录|
+|24|A|15|`docs/spikes/s0001_selkies_runtime/image_manifest.json`|已审 (归档)|L1-L15 全量|s001 基础镜像 SHA 清单|
+|25|A|65|`docs/spikes/s0001_selkies_runtime/report.md`|已审 (归档)|L1-L65 全量|s001 核心实验报告|
+|26|A|203|`docs/spikes/s0002_selkies_protocol/code/datachannel_restart_probe.py`|已审 (归档)|L1-L203 全量|s002 DataChannel 跨代连续性探针|
+|27|A|150|`docs/spikes/s0002_selkies_protocol/code/ice_restart_probe.py`|已审 (归档)|L1-L150 全量|s002 ICE restart 原生支持缺口探针|
+|28|A|189|`docs/spikes/s0002_selkies_protocol/code/turn_auth_probe.py`|已审 (归档)|L1-L189 全量|s002 coturn REST HMAC 探针|
+|29|A|203|`docs/spikes/s0002_selkies_protocol/report.md`|已审 (归档)|L1-L203 全量|s002 协议分析与缺口报告 (d003)|
+|30|A|45|`docs/spikes/s0003_selkies_control/blackbox_review.md`|已审 (归档)|L1-L45 全量|s003 独立黑盒审查记录|
+|31|A|85|`docs/spikes/s0003_selkies_control/code/container_uds/browser_agent.py`|已审 (归档)|L1-L85 全量|s003 容器 UDS Agent 原型|
+|32|A|95|`docs/spikes/s0003_selkies_control/code/container_uds/container_cdp_probe.py`|已审 (归档)|L1-L95 全量|s003 容器 CDP 探针|
+|33|A|120|`docs/spikes/s0003_selkies_control/code/container_uds/run_cross_container.py`|已审 (归档)|L1-L120 全量|s003 跨容器 UDS 运行脚本|
+|34|A|75|`docs/spikes/s0003_selkies_control/code/container_uds/supervisor_client.py`|已审 (归档)|L1-L75 全量|s003 Supervisor 客户端原型|
+|35|A|80|`docs/spikes/s0003_selkies_control/code/container_uds/supervisor_override_control.py`|已审 (归档)|L1-L80 全量|s003 策略覆盖控制代码|
+|36|A|110|`docs/spikes/s0003_selkies_control/code/recovery_probe/container_agent.py`|已审 (归档)|L1-L110 全量|s003 恢复探针 Agent 进程|
+|37|A|95|`docs/spikes/s0003_selkies_control/code/recovery_probe/roles.py`|已审 (归档)|L1-L95 全量|s003 恢复角色定义|
+|38|A|145|`docs/spikes/s0003_selkies_control/code/recovery_probe/test_orchestration.py`|已审 (归档)|L1-L145 全量|s003 真实进程恢复编排测试|
+|39|A|185|`docs/spikes/s0003_selkies_control/code/test_cdp_real.py`|已审 (归档)|L1-L185 全量|s003 真实 CDP 下载与自动恢复探针|
+|40|A|45|`docs/spikes/s0003_selkies_control/code_review.md`|已审 (归档)|L1-L45 全量|s003 代码评审记录|
+|41|A|65|`docs/spikes/s0003_selkies_control/container_download_report.md`|已审 (归档)|L1-L65 全量|s003 容器下载捕获报告|
+|42|A|45|`docs/spikes/s0003_selkies_control/container_download_review.md`|已审 (归档)|L1-L45 全量|s003 容器下载评审报告|
+|43|A|55|`docs/spikes/s0003_selkies_control/recovery_review.md`|已审 (归档)|L1-L55 全量|s003 进程恢复评审报告|
+|44|A|90|`docs/spikes/s0003_selkies_control/report.md`|已审 (归档)|L1-L90 全量|s003 核心实验报告|
+|45|A|45|`docs/spikes/s0004_media_connections/blackbox_review.md`|已审 (归档)|L1-L45 全量|s004 独立黑盒审查记录|
+|46|A|45|`docs/spikes/s0004_media_connections/code/entrypoint_browser.sh`|已审 (归档)|L1-L45 全量|s004 Browser 容器入口|
+|47|A|40|`docs/spikes/s0004_media_connections/code/entrypoint_stream.sh`|已审 (归档)|L1-L40 全量|s004 Stream 容器入口|
+|48|A|280|`docs/spikes/s0004_media_connections/code/media_e2e_probe.py`|已审 (归档)|L1-L280 全量|s004 多页面媒体并发探针|
+|49|A|55|`docs/spikes/s0004_media_connections/code/start_containers.sh`|已审 (归档)|L1-L55 全量|s004 启动容器脚本|
+|50|A|20|`docs/spikes/s0004_media_connections/code/stop_containers.sh`|已审 (归档)|L1-L20 全量|s004 停止容器脚本|
+|51|A|68|`docs/spikes/s0004_media_connections/report.md`|已审 (归档)|L1-L68 全量|s004 核心实验报告 (d007)|
+|52|A|45|`docs/spikes/s0005_capture_policy/code/entrypoint_browser.sh`|已审 (归档)|L1-L45 全量|s005 Browser 入口|
+|53|A|65|`docs/spikes/s0005_capture_policy/code/entrypoint_stream.py`|已审 (归档)|L1-L65 全量|s005 Stream 入口|
+|54|A|185|`docs/spikes/s0005_capture_policy/code/live_policy_agent.py`|已审 (归档)|L1-L185 全量|s005 自适应帧率仲裁器原型|
+|55|A|195|`docs/spikes/s0005_capture_policy/code/native_visibility_e2e.py`|已审 (归档)|L1-L195 全量|s005 原生可见性 E2E 探针|
+|56|A|160|`docs/spikes/s0005_capture_policy/code/revision_03/test_e2e_real_pipeline.py`|已审 (归档)|L1-L160 全量|s005 旧版管线测试快照 (退役)|
+|57|A|210|`docs/spikes/s0005_capture_policy/code/test_e2e_real_pipeline.py`|已审 (归档)|L1-L210 全量|s005 真实管线测试|
+|58|A|35|`docs/spikes/s0005_capture_policy/code/test_page.html`|已审 (归档)|L1-L35 全量|s005 动画与输入测试页面|
+|59|A|55|`docs/spikes/s0005_capture_policy/independent_review.md`|已审 (归档)|L1-L55 全量|s005 初审记录|
+|60|A|65|`docs/spikes/s0005_capture_policy/independent_review_r4.md`|已审 (归档)|L1-L65 全量|s005 R4 终审记录|
+|61|A|55|`docs/spikes/s0005_capture_policy/report.md`|已审 (归档)|L1-L55 全量|s005 核心实验报告 (d013)|
+|62|A|75|`docs/spikes/s0005_capture_policy/report_v1.md`|已审 (归档)|L1-L75 全量|s005 初版报告快照|
+|63|A|45|`docs/spikes/s0006_gateway_media_recovery/code/media_fixture/entry_browser_full.sh`|已审 (归档)|L1-L45 全量|s006 浏览器夹具入口|
+|64|A|24|`docs/spikes/s0006_gateway_media_recovery/code/media_fixture/gen_wav.py`|已审 (归档)|L1-L24 全量|s006 音频夹具生成|
+|65|A|35|`docs/spikes/s0006_gateway_media_recovery/code/media_fixture/test_cloak_loop.py`|已审 (归档)|L1-L35 全量|s006 循环测试脚本|
+|66|A|195|`docs/spikes/s0006_gateway_media_recovery/code/probe/gateway_core.py`|已审 (归档)|L1-L195 全量|s006 网关核心原型|
+|67|A|145|`docs/spikes/s0006_gateway_media_recovery/code/probe/run_agent_client.py`|已审 (归档)|L1-L145 全量|s006 Agent 客户端原型|
+|68|A|110|`docs/spikes/s0006_gateway_media_recovery/code/probe/run_gateway_server.py`|已审 (归档)|L1-L110 全量|s006 网关服务端原型|
+|69|A|230|`docs/spikes/s0006_gateway_media_recovery/code/probe/run_verification.py`|已审 (归档)|L1-L230 全量|s006 验证主执行脚本|
+|70|A|55|`docs/spikes/s0006_gateway_media_recovery/independent_review.md`|已审 (归档)|L1-L55 全量|s006 独立评审记录|
+|71|A|64|`docs/spikes/s0006_gateway_media_recovery/report.md`|已审 (归档)|L1-L64 全量|s006 核心实验报告 (d008)|
+|72|A|35|`docs/spikes/s0007_profile_isolation/code/Dockerfile.isolation-browser`|已审 (归档)|L1-L35 全量|s007 隔离 Browser 镜像 Dockerfile|
+|73|A|30|`docs/spikes/s0007_profile_isolation/code/Dockerfile.isolation-stream`|已审 (归档)|L1-L30 全量|s007 隔离 Stream 镜像 Dockerfile|
+|74|A|340|`docs/spikes/s0007_profile_isolation/code/audio_analyzer.py`|已审 (归档)|L1-L340 全量|s007 音频分析工具代码|
+|75|A|145|`docs/spikes/s0007_profile_isolation/code/browser_runner.py`|已审 (归档)|L1-L145 全量|s007 浏览器运行器原型|
+|76|A|45|`docs/spikes/s0007_profile_isolation/code/entry_browser.sh`|已审 (归档)|L1-L45 全量|s007 Browser 容器入口|
+|77|A|45|`docs/spikes/s0007_profile_isolation/code/entry_stream.sh`|已审 (归档)|L1-L45 全量|s007 Stream 容器入口|
+|78|A|65|`docs/spikes/s0007_profile_isolation/code/fixture/test_mitshm.c`|已审 (归档)|L1-L65 全量|s007 MIT-SHM 测试 C 源码|
+|79|A|210|`docs/spikes/s0007_profile_isolation/code/run_isolation_probe.py`|已审 (归档)|L1-L210 全量|s007 隔离探针执行脚本|
+|80|A|120|`docs/spikes/s0007_profile_isolation/code/test_cross_ipc.py`|已审 (归档)|L1-L120 全量|s007 跨 IPC 测试脚本|
+|81|A|65|`docs/spikes/s0007_profile_isolation/independent_review_final.md`|已审 (归档)|L1-L65 全量|s007 终审报告|
+|82|A|55|`docs/spikes/s0007_profile_isolation/independent_review_r3.md`|已审 (归档)|L1-L55 全量|s007 R3 评审报告|
+|83|A|55|`docs/spikes/s0007_profile_isolation/independent_review_r4.md`|已审 (归档)|L1-L55 全量|s007 R4 评审报告|
+|84|A|51|`docs/spikes/s0007_profile_isolation/report.md`|已审 (归档)|L1-L51 全量|s007 核心实验报告 (d011)|
+|85|A|45|`docs/spikes/s0008_turn_generation_media/code/media_fixture/entrypoint_browser.sh`|已审 (归档)|L1-L45 全量|s008 Browser 入口|
+|86|A|25|`docs/spikes/s0008_turn_generation_media/code/probe_work/cleanup.sh`|已审 (归档)|L1-L25 全量|s008 清理脚本|
+|87|A|45|`docs/spikes/s0008_turn_generation_media/code/probe_work/start_coturn.sh`|已审 (归档)|L1-L45 全量|s008 启动 coturn 脚本|
+|88|A|195|`docs/spikes/s0008_turn_generation_media/code/stage2_adapter.py`|已审 (归档)|L1-L195 全量|s008 阶段二适配器|
+|89|A|165|`docs/spikes/s0008_turn_generation_media/code/stage2_adversarial_probe.py`|已审 (归档)|L1-L165 全量|s008 对抗性注入探针|
+|90|A|55|`docs/spikes/s0008_turn_generation_media/code/stage2_containers.sh`|已审 (归档)|L1-L55 全量|s008 容器启动脚本|
+|91|A|240|`docs/spikes/s0008_turn_generation_media/code/stage2_media_restart_probe.py`|已审 (归档)|L1-L240 全量|s008 媒体重启探针|
+|92|A|45|`docs/spikes/s0008_turn_generation_media/code/stage2_stream_entrypoint.sh`|已审 (归档)|L1-L45 全量|s008 Stream 入口|
+|93|A|110|`docs/spikes/s0008_turn_generation_media/code/stage2_stream_runner.py`|已审 (归档)|L1-L110 全量|s008 Stream 运行器|
+|94|A|45|`docs/spikes/s0008_turn_generation_media/independent_review_failed.md`|已审 (归档)|L1-L45 全量|s008 失败负例审查报告|
+|95|A|65|`docs/spikes/s0008_turn_generation_media/independent_review_final.md`|已审 (归档)|L1-L65 全量|s008 终审报告|
+|96|A|55|`docs/spikes/s0008_turn_generation_media/independent_review_generation.md`|已审 (归档)|L1-L55 全量|s008 换代机制评审|
+|97|A|55|`docs/spikes/s0008_turn_generation_media/independent_review_split.md`|已审 (归档)|L1-L55 全量|s008 拓扑拆分评审|
+|98|A|68|`docs/spikes/s0008_turn_generation_media/report.md`|已审 (归档)|L1-L68 全量|s008 核心实验报告 (d012)|
+|99|A|65|`docs/spikes/s0008_turn_generation_media/report_same_url.md`|已审 (归档)|L1-L65 全量|s008 同 URL 实验报告快照|
+|100|A|45|`docs/spikes/s0009_native_ime_input/code/entrypoint_browser.sh`|已审 (归档)|L1-L45 全量|s009 Browser 入口|
+|101|A|40|`docs/spikes/s0009_native_ime_input/code/entrypoint_stream.sh`|已审 (归档)|L1-L40 全量|s009 Stream 入口|
+|102|A|95|`docs/spikes/s0009_native_ime_input/code/extra_harness.py`|已审 (归档)|L1-L95 全量|s009 额外测试框架|
+|103|A|185|`docs/spikes/s0009_native_ime_input/code/ime_native_probe.py`|已审 (归档)|L1-L185 全量|s009 原生 IME 探针|
+|104|A|110|`docs/spikes/s0009_native_ime_input/code/investigate_compositionend.py`|已审 (归档)|L1-L110 全量|s009 compositionend 事件调查|
+|105|A|55|`docs/spikes/s0009_native_ime_input/code/start_containers.sh`|已审 (归档)|L1-L55 全量|s009 启动容器脚本|
+|106|A|20|`docs/spikes/s0009_native_ime_input/code/stop_containers.sh`|已审 (归档)|L1-L20 全量|s009 停止容器脚本|
+|107|A|75|`docs/spikes/s0009_native_ime_input/code/test_blank_cdp.py`|已审 (归档)|L1-L75 全量|s009 空白页 CDP 测试|
+|108|A|130|`docs/spikes/s0009_native_ime_input/code/verify_extra_harness.py`|已审 (归档)|L1-L130 全量|s009 验证额外框架脚本|
+|109|A|55|`docs/spikes/s0009_native_ime_input/independent_review.md`|已审 (归档)|L1-L55 全量|s009 独立评审记录|
+|110|A|57|`docs/spikes/s0009_native_ime_input/report.md`|已审 (归档)|L1-L57 全量|s009 核心实验报告 (d014)|
+|111|A|165|`docs/spikes/s0010_cloakbrowser_exit_observation/code/probe.py`|已审 (归档)|L1-L165 全量|s010 退出状态与子进程观测探针|
+|112|A|57|`docs/spikes/s0010_cloakbrowser_exit_observation/report.md`|已审 (归档)|L1-L57 全量|s010 核心实验报告 (d016)|
+|113|A|15|`docs/tasks/t0001_v2_runtime_validation/handoff.json`|已审 (归档)|L1-L15 全量|t001 交接元数据|
+|114|A|174|`docs/tasks/t0001_v2_runtime_validation/note.md`|已审 (归档)|L1-L174 全量|t001 实施过程全账|
+|115|A|85|`docs/tasks/t0001_v2_runtime_validation/review_code.md`|已审 (归档)|L1-L85 全量|t001 代码评审报告|
+|116|A|95|`docs/tasks/t0001_v2_runtime_validation/review_test.md`|已审 (归档)|L1-L95 全量|t001 测试评审报告|
+|117|A|45|`docs/tasks/t0001_v2_runtime_validation/scope_adjustment.md`|已审 (归档)|L1-L45 全量|t001 范围调整记录（豁免公网与原生 x86）|
+|118|A|82|`docs/tasks/t0001_v2_runtime_validation/task.md`|已审 (归档)|L1-L82 全量|t001 任务书规范|
+|119|A|65|`docs/tasks/t0001_v2_runtime_validation/validation_matrix.md`|已审 (归档)|L1-L65 全量|t001 验证矩阵核对|
+|120|A|15|`docs/tasks/t0002_v2_backend_foundation/handoff.json`|已审 (归档)|L1-L15 全量|t002 交接元数据|
+|121|A|172|`docs/tasks/t0002_v2_backend_foundation/note.md`|已审 (归档)|L1-L172 全量|t002 实施过程全账|
+|122|A|95|`docs/tasks/t0002_v2_backend_foundation/review_code.md`|已审 (归档)|L1-L95 全量|t002 代码评审报告|
+|123|A|110|`docs/tasks/t0002_v2_backend_foundation/review_test.md`|已审 (归档)|L1-L110 全量|t002 测试评审报告|
+|124|A|80|`docs/tasks/t0002_v2_backend_foundation/task.md`|已审 (归档)|L1-L80 全量|t002 任务书规范|
+|125|A|15|`docs/tasks/t0003_v2_browser_runtime/handoff.json`|已审 (归档)|L1-L15 全量|t003 交接元数据|
+|126|A|97|`docs/tasks/t0003_v2_browser_runtime/note.md`|已审 (归档)|L1-L97 全量|t003 实施过程全账|
+|127|A|95|`docs/tasks/t0003_v2_browser_runtime/review_code.md`|已审 (归档)|L1-L95 全量|t003 代码评审报告|
+|128|A|115|`docs/tasks/t0003_v2_browser_runtime/review_test.md`|已审 (归档)|L1-L115 全量|t003 测试评审报告|
+|129|A|76|`docs/tasks/t0003_v2_browser_runtime/task.md`|已审 (归档)|L1-L76 全量|t003 任务书规范|
+|130|A|15|`docs/tasks/t0004_v2_stream_runtime/handoff.json`|已审 (归档)|L1-L15 全量|t004 交接元数据|
+|131|A|155|`docs/tasks/t0004_v2_stream_runtime/note.md`|已审 (归档)|L1-L155 全量|t004 实施过程全账|
+|132|A|110|`docs/tasks/t0004_v2_stream_runtime/review_code.md`|已审 (归档)|L1-L110 全量|t004 代码评审报告|
+|133|A|120|`docs/tasks/t0004_v2_stream_runtime/review_test.md`|已审 (归档)|L1-L120 全量|t004 测试评审报告|
+|134|A|77|`docs/tasks/t0004_v2_stream_runtime/task.md`|已审 (归档)|L1-L77 全量|t004 任务书规范|
+|135|A|15|`docs/tasks/t0005_v2_supervisor/handoff.json`|已审 (归档)|L1-L15 全量|t005 交接元数据|
+|136|A|158|`docs/tasks/t0005_v2_supervisor/note.md`|已审 (归档)|L1-L158 全量|t005 实施过程全账|
+|137|A|115|`docs/tasks/t0005_v2_supervisor/review_code.md`|已审 (归档)|L1-L115 全量|t005 代码评审报告|
+|138|A|125|`docs/tasks/t0005_v2_supervisor/review_test.md`|已审 (归档)|L1-L125 全量|t005 测试评审报告|
+|139|A|84|`docs/tasks/t0005_v2_supervisor/task.md`|已审 (归档)|L1-L84 全量|t005 任务书规范|
+|140|A|15|`docs/tasks/t0006_v2_gateway_auth_rtc/handoff.json`|已审 (归档)|L1-L15 全量|t006 交接元数据|
+|141|A|162|`docs/tasks/t0006_v2_gateway_auth_rtc/note.md`|已审 (归档)|L1-L162 全量|t006 实施过程全账|
+|142|A|120|`docs/tasks/t0006_v2_gateway_auth_rtc/review_code.md`|已审 (归档)|L1-L120 全量|t006 代码评审报告|
+|143|A|130|`docs/tasks/t0006_v2_gateway_auth_rtc/review_test.md`|已审 (归档)|L1-L130 全量|t006 测试评审报告|
+|144|A|82|`docs/tasks/t0006_v2_gateway_auth_rtc/task.md`|已审 (归档)|L1-L82 全量|t006 任务书规范|
+|145|A|15|`docs/tasks/t0007_v2_frontend_sessions/handoff.json`|已审 (归档)|L1-L15 全量|t007 交接元数据|
+|146|A|162|`docs/tasks/t0007_v2_frontend_sessions/note.md`|已审 (归档)|L1-L162 全量|t007 实施过程全账|
+|147|A|135|`docs/tasks/t0007_v2_frontend_sessions/review_code.md`|已审 (归档)|L1-L135 全量|t007 代码评审报告|
+|148|A|145|`docs/tasks/t0007_v2_frontend_sessions/review_test.md`|已审 (归档)|L1-L145 全量|t007 测试评审报告|
+|149|A|92|`docs/tasks/t0007_v2_frontend_sessions/task.md`|已审 (归档)|L1-L92 全量|t007 任务书规范|
 |150|M|24|`docs/archive/tasks_index.json`|已审 (归档)|JSON 结构核验|归档任务索引元数据|
 |151|M|194|`docs/blueprint/architecture.md`|已审|L1-L194 全量|核心架构定义，三态划分严谨，明确环境豁免|
 |152|A|67|`docs/blueprint/browser_runtime.md`|已审|L1-L67 全量|Browser Runtime 容器沙箱规范|
@@ -510,29 +510,29 @@ ______________________________________________________________________
 |159|A|120|`docs/blueprint/supervisor.md`|已审|L1-L120 全量|唯一 Docker Socket 持有者与生命周期状态机|
 |160|M|174|`docs/blueprint/testing.md`|已审|L1-L174 全量|质量门禁规范（doctor/test/blackbox_verify）|
 |161|A|7|`docs/findings/d001_v2_validation_baseline.md`|已审|L1-L7 全量|改造前技术基线|
-|162|A|7|`docs/findings/d002_cdp_uds_download_recovery.md`|已审|L1-L7 全量|UDS/CDP 真实下载与自动恢复事实|
-|163|A|7|`docs/findings/d003_selkies_ice_restart_gap.md`|已审|L1-L7 全量|Selkies 2.1.0 官方原生 ICE restart 缺口事实|
-|164|A|7|`docs/findings/d004_docker_shareable_ipc_contract.md`|已审|L1-L7 全量|Docker shareable IPC 供体契约|
-|165|A|7|`docs/findings/d005_encoded_fps_is_not_motion.md`|已审|L1-L7 全量|编码帧率不代表画面运动事实|
-|166|A|7|`docs/findings/d006_runtime_event_recovery_checkpoint.md`|已审|L1-L7 全量|真实进程恢复与防误自启检查点事实|
-|167|A|7|`docs/findings/d007_multi_viewer_media_identity.md`|已审|L1-L7 全量|同 Context 多页面媒体与 Web Locks 事实|
-|168|A|7|`docs/findings/d008_gateway_process_media_recovery.md`|已审|L1-L7 全量|Gateway 进程崩溃后 Browser 持续运行事实|
-|169|A|7|`docs/findings/d009_turn_hmac_relay_transport.md`|已审|L1-L7 全量|coturn REST HMAC 短期凭证事实|
-|170|A|7|`docs/findings/d010_ice_generation_continuity.md`|已审|L1-L7 全量|同 PC 三代 ICE DataChannel 连续性事实|
-|171|A|7|`docs/findings/d011_profile_ipc_audio_boundary.md`|已审|L1-L7 全量|Socket/Xauthority/IPC/Pulse 边界与 48000Hz 音频事实|
-|172|A|7|`docs/findings/d012_turn_generation_media_commit.md`|已审|L1-L7 全量|新代 commit 栅栏与真实 TURN 媒体接管事实|
-|173|A|7|`docs/findings/d013_capture_visibility_arbiter.md`|已审|L1-L7 全量|单一捕获仲裁与真实页面可见性事实|
-|174|A|7|`docs/findings/d014_native_ime_commit_path.md`|已审|L1-L7 全量|X11 原生 IME 提交不走剪贴板事实|
-|175|A|7|`docs/findings/d015_sql_error_log_boundary.md`|已审|L1-L7 全量|真实 SQL 异常日志边界事实|
-|176|A|7|`docs/findings/d016_sdk_owner_lifecycle_boundary.md`|已审|L1-L7 全量|SDK owner 丢失导致 Chrome 退出码 0 事实|
-|177|A|7|`docs/findings/d017_native_xkb_named_spares.md`|已审|L1-L7 全量|原生 XKB 有名 spare 键映射事实|
-|178|A|7|`docs/findings/d018_selkies_native_peer_entry.md`|已审|L1-L7 全量|Selkies 2.1.0 真实 PeerConnection 存放在 peer_conn 事实|
-|179|A|7|`docs/findings/d019_turn_loopback_mapping.md`|已审|L1-L7 全量|coturn 回环映射事实|
-|180|A|11|`docs/findings/d020_orbstack_bridge_reachability.md`|已审|L1-L11 全量|OrbStack 普通 bridge 跨网可达与内核隔离事实|
-|181|A|7|`docs/findings/d021_selkies_ice_restart_commit_is_async.md`|已审|L1-L7 全量|Selkies 连通性检查异步执行事实|
-|182|A|7|`docs/findings/d022_selkies_rtc_config_url_contract.md`|已审|L1-L7 全量|RTCApp STUN/TURN URL 契约事实|
-|183|A|7|`docs/findings/d023_headless_chrome_visibility_static.md`|已审|L1-L7 全量|无头 Chrome 标签切换不发可见性事件事实|
-|184|A|7|`docs/findings/d024_selkies_token_secure_mode.md`|已审|L1-L7 全量|Selkies 安全模式 Token 与 Agent 代注入事实|
+|162|A|7|`docs/findings/d0002_cdp_uds_download_recovery.md`|已审|L1-L7 全量|UDS/CDP 真实下载与自动恢复事实|
+|163|A|7|`docs/findings/d0003_selkies_ice_restart_gap.md`|已审|L1-L7 全量|Selkies 2.1.0 官方原生 ICE restart 缺口事实|
+|164|A|7|`docs/findings/d0004_docker_shareable_ipc_contract.md`|已审|L1-L7 全量|Docker shareable IPC 供体契约|
+|165|A|7|`docs/findings/d0005_encoded_fps_is_not_motion.md`|已审|L1-L7 全量|编码帧率不代表画面运动事实|
+|166|A|7|`docs/findings/d0006_runtime_event_recovery_checkpoint.md`|已审|L1-L7 全量|真实进程恢复与防误自启检查点事实|
+|167|A|7|`docs/findings/d0007_multi_viewer_media_identity.md`|已审|L1-L7 全量|同 Context 多页面媒体与 Web Locks 事实|
+|168|A|7|`docs/findings/d0008_gateway_process_media_recovery.md`|已审|L1-L7 全量|Gateway 进程崩溃后 Browser 持续运行事实|
+|169|A|7|`docs/findings/d0009_turn_hmac_relay_transport.md`|已审|L1-L7 全量|coturn REST HMAC 短期凭证事实|
+|170|A|7|`docs/findings/d0010_ice_generation_continuity.md`|已审|L1-L7 全量|同 PC 三代 ICE DataChannel 连续性事实|
+|171|A|7|`docs/findings/d0011_profile_ipc_audio_boundary.md`|已审|L1-L7 全量|Socket/Xauthority/IPC/Pulse 边界与 48000Hz 音频事实|
+|172|A|7|`docs/findings/d0012_turn_generation_media_commit.md`|已审|L1-L7 全量|新代 commit 栅栏与真实 TURN 媒体接管事实|
+|173|A|7|`docs/findings/d0013_capture_visibility_arbiter.md`|已审|L1-L7 全量|单一捕获仲裁与真实页面可见性事实|
+|174|A|7|`docs/findings/d0014_native_ime_commit_path.md`|已审|L1-L7 全量|X11 原生 IME 提交不走剪贴板事实|
+|175|A|7|`docs/findings/d0015_sql_error_log_boundary.md`|已审|L1-L7 全量|真实 SQL 异常日志边界事实|
+|176|A|7|`docs/findings/d0016_sdk_owner_lifecycle_boundary.md`|已审|L1-L7 全量|SDK owner 丢失导致 Chrome 退出码 0 事实|
+|177|A|7|`docs/findings/d0017_native_xkb_named_spares.md`|已审|L1-L7 全量|原生 XKB 有名 spare 键映射事实|
+|178|A|7|`docs/findings/d0018_selkies_native_peer_entry.md`|已审|L1-L7 全量|Selkies 2.1.0 真实 PeerConnection 存放在 peer_conn 事实|
+|179|A|7|`docs/findings/d0019_turn_loopback_mapping.md`|已审|L1-L7 全量|coturn 回环映射事实|
+|180|A|11|`docs/findings/d0020_orbstack_bridge_reachability.md`|已审|L1-L11 全量|OrbStack 普通 bridge 跨网可达与内核隔离事实|
+|181|A|7|`docs/findings/d0021_selkies_ice_restart_commit_is_async.md`|已审|L1-L7 全量|Selkies 连通性检查异步执行事实|
+|182|A|7|`docs/findings/d0022_selkies_rtc_config_url_contract.md`|已审|L1-L7 全量|RTCApp STUN/TURN URL 契约事实|
+|183|A|7|`docs/findings/d0023_headless_chrome_visibility_static.md`|已审|L1-L7 全量|无头 Chrome 标签切换不发可见性事件事实|
+|184|A|7|`docs/findings/d0024_selkies_token_secure_mode.md`|已审|L1-L7 全量|Selkies 安全模式 Token 与 Agent 代注入事实|
 |185|A|65|`docs/guides/browser_runtime_validation.md`|已审|L1-L65 全量|Browser Runtime 不可变镜像与缓存前置要求|
 |186|A|75|`docs/guides/stream_runtime_validation.md`|已审|L1-L75 全量|Stream Runtime 组件验收指南|
 |187|A|70|`docs/guides/supervisor_validation.md`|已审|L1-L70 全量|Supervisor 容器隔离与网络门禁验证说明|
@@ -560,21 +560,21 @@ ______________________________________________________________________
 |209|A|120|`docs/specs/v2_runtime_validation.md`|已审|L1-L120 全量|t001 技术验证 Spike 验收规格|
 |210|M|105|`docs/specs/webrtc_remote_display.md`|已审|L1-L105 全量|WebRTC 媒体流、UDP 端口与 8/30 仲裁契约|
 |211|M|14|`docs/specs_index.md`|已审|L1-L14 全量|当前生效 spec 索引，废弃项已剔除|
-|212|D|0|`docs/tasks/t001_v2_runtime_validation/task.md`|已审 (删除)|迁移核验|已迁入 docs/archive/tasks/|
-|213|A|25|`docs/tasks/t008_v2_artifacts_automation/note.md`|已审 (任务)|L1-L25 全量|t008 任务笔记草案|
-|214|A|74|`docs/tasks/t008_v2_artifacts_automation/task.md`|已审 (任务)|L1-L74 全量|t008 任务书规范|
-|215|A|25|`docs/tasks/t009_v2_full_acceptance/note.md`|已审 (任务)|L1-L25 全量|t009 任务笔记草案|
-|216|A|74|`docs/tasks/t009_v2_full_acceptance/task.md`|已审 (任务)|L1-L74 全量|t009 任务书规范|
-|217|R093|25|`docs/tasks/t010_v2_data_migration/note.md`|已审 (任务)|L1-L25 全量|t010 任务笔记草案|
-|218|A|74|`docs/tasks/t010_v2_data_migration/task.md`|已审 (任务)|L1-L74 全量|t010 任务书规范|
-|219|A|25|`docs/tasks/t011_v2_remove_legacy/note.md`|已审 (任务)|L1-L25 全量|t011 任务笔记草案|
-|220|A|73|`docs/tasks/t011_v2_remove_legacy/task.md`|已审 (任务)|L1-L73 全量|t011 任务书规范|
-|221|A|25|`docs/tasks/t012_v2_docker_release/note.md`|已审 (任务)|L1-L25 全量|t012 任务笔记草案|
-|222|A|73|`docs/tasks/t012_v2_docker_release/task.md`|已审 (任务)|L1-L73 全量|t012 任务书规范|
-|223|A|25|`docs/tasks/t013_v2_profile_copy_reset/note.md`|已审 (任务)|L1-L25 全量|t013 任务笔记草案|
-|224|A|73|`docs/tasks/t013_v2_profile_copy_reset/task.md`|已审 (任务)|L1-L73 全量|t013 任务书规范|
-|225|A|25|`docs/tasks/t014_v2_clipboard_input/note.md`|已审 (任务)|L1-L25 全量|t014 任务笔记草案|
-|226|A|75|`docs/tasks/t014_v2_clipboard_input/task.md`|已审 (任务)|L1-L75 全量|t014 任务书规范|
+|212|D|0|`docs/tasks/t0001_v2_runtime_validation/task.md`|已审 (删除)|迁移核验|已迁入 docs/archive/tasks/|
+|213|A|25|`docs/tasks/t0008_v2_artifacts_automation/note.md`|已审 (任务)|L1-L25 全量|t008 任务笔记草案|
+|214|A|74|`docs/tasks/t0008_v2_artifacts_automation/task.md`|已审 (任务)|L1-L74 全量|t008 任务书规范|
+|215|A|25|`docs/tasks/t0009_v2_full_acceptance/note.md`|已审 (任务)|L1-L25 全量|t009 任务笔记草案|
+|216|A|74|`docs/tasks/t0009_v2_full_acceptance/task.md`|已审 (任务)|L1-L74 全量|t009 任务书规范|
+|217|R093|25|`docs/tasks/t0010_v2_data_migration/note.md`|已审 (任务)|L1-L25 全量|t010 任务笔记草案|
+|218|A|74|`docs/tasks/t0010_v2_data_migration/task.md`|已审 (任务)|L1-L74 全量|t010 任务书规范|
+|219|A|25|`docs/tasks/t0011_v2_remove_legacy/note.md`|已审 (任务)|L1-L25 全量|t011 任务笔记草案|
+|220|A|73|`docs/tasks/t0011_v2_remove_legacy/task.md`|已审 (任务)|L1-L73 全量|t011 任务书规范|
+|221|A|25|`docs/tasks/t0012_v2_docker_release/note.md`|已审 (任务)|L1-L25 全量|t012 任务笔记草案|
+|222|A|73|`docs/tasks/t0012_v2_docker_release/task.md`|已审 (任务)|L1-L73 全量|t012 任务书规范|
+|223|A|25|`docs/tasks/t0013_v2_profile_copy_reset/note.md`|已审 (任务)|L1-L25 全量|t013 任务笔记草案|
+|224|A|73|`docs/tasks/t0013_v2_profile_copy_reset/task.md`|已审 (任务)|L1-L73 全量|t013 任务书规范|
+|225|A|25|`docs/tasks/t0014_v2_clipboard_input/note.md`|已审 (任务)|L1-L25 全量|t014 任务笔记草案|
+|226|A|75|`docs/tasks/t0014_v2_clipboard_input/task.md`|已审 (任务)|L1-L75 全量|t014 任务书规范|
 |227|M|35|`docs/tasks_index.json`|已审|JSON 结构核验|任务状态权威索引，t001-t007 标记 done|
 |228|M|1159|`docs/v2_architecture_plan.md`|已审|L1-L1159 全量|v2.3 最终架构修订案，硬约束与范围豁免明确|
 |229|M|85|`pyproject.toml`|已审|L1-L85 全量|项目元数据与依赖定义（SQLAlchemy 2, FastAPI, aiohttp）|

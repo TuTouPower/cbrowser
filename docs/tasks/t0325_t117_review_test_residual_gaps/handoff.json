@@ -1,0 +1,12 @@
+{
+  "tid": "t0325",
+  "status": "done",
+  "delivery_mode": "direct",
+  "base_sha": "f2587b873ff2e5885ed7ace08768eab444635b6b",
+  "tests": "补齐 t117_test_f020(X-Cbrowser-Idle-Decision-At 头解析)/f023(existing stream 替换扣额)/f024(set_preview_interest ttl)/f025(Event 确定性同步)（历史 pending resolved 迁移）",
+  "blackbox": "历史直修迁移，无独立黑盒重跑",
+  "review": "无（delivery_mode=direct，历史 pending resolved 迁移）",
+  "follow_up_tasks": [],
+  "findings": [],
+  "legacy_impl_sha": "f2587b873ff2e5885ed7ace08768eab444635b6b"
+}

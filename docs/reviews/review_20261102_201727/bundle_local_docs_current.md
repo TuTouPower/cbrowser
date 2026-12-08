@@ -160,7 +160,7 @@
 - [Info][92] docs/reviews/review_20261101_075819/review_opencode_cpa_gemini_3_8_flash.md:348-348 — 历史文档含开发者绝对路径与内网 IP 等低敏环境信息
 
     - ID: f_docs_current_15; verification: static
-    - Evidence: review_opencode_cpa_gemini_3_8_flash.md:348 引用开发者本机绝对路径 <repo>/...（含用户名）; docs/findings/d020_orbstack_bridge_reachability.md:5 记录内网目标地址 192.168.237.2；docs/findings/d009_turn_hmac_relay_transport.md:7 记录 Docker 网络地址 172.29.0.10（均为 RFC1918 临时实验地址）
+    - Evidence: review_opencode_cpa_gemini_3_8_flash.md:348 引用开发者本机绝对路径 <repo>/...（含用户名）; docs/findings/d0020_orbstack_bridge_reachability.md:5 记录内网目标地址 192.168.237.2；docs/findings/d0009_turn_hmac_relay_transport.md:7 记录 Docker 网络地址 172.29.0.10（均为 RFC1918 临时实验地址）
     - Impact: 敏感度低（内网临时地址与本机路径），不构成凭据泄漏；仅在公开仓卫生层面值得知悉。
     - Fix: 可保留作历史证据；如做公开仓清理轮次，将绝对路径改为相对路径、内网地址改为占位段。
 

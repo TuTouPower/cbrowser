@@ -1,0 +1,17 @@
+{
+  "tid": "t0126",
+  "status": "done",
+  "delivery_mode": "standard",
+  "base_sha": "0f12cdacbdbae404ab3b7f1526bf4d427bd65c04",
+  "tests": "`pytest tests/unit/test_t126_http_deploy_and_cookie_security.py tests/unit/test_t054_no_default_port_literal.py tests/integration/test_t120_asgi_persistent_sessions.py tests/integration/test_next_core_asgi_lifecycle.py`、`npm run design:lint`、`npm run design:check`、`npm run test:types`、Vitest（`clipboard.test.ts`、`SessionDetailsPanel.test.tsx`、`ClipboardPermissionHint.test.tsx`、`ProfileAutomationTab.test.tsx`）及 Vite 生产构建全部通过",
+  "blackbox": "通过 ASGI 协议级请求验证明文 HTTP、局域网 HTTP、反代 HTTPS 与直连 HTTPS 下的认证 Cookie 动态属性，并通过组件集成测试验证安全上下文复制开启与非安全上下文静默隐藏且零警告横幅",
+  "review": "`review_code.md` PASS，`review_test.md` PASS（Round 1）",
+  "attempt": 1,
+  "execution_id": "c1eb323fae1f44bc8eb197bf2094724f",
+  "spec_source_sha": "0f12cdacbdbae404ab3b7f1526bf4d427bd65c04",
+  "review_scope": "7b7fc902012bdb46",
+  "branch": "t0126_single_core_http_deployment_and_clipboard_capability",
+  "follow_up_tasks": [],
+  "findings": [],
+  "legacy_impl_sha": "6d39b9f259c8707345012cf66e85e54cafc0b74c"
+}

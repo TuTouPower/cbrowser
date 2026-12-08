@@ -1,0 +1,17 @@
+{
+  "tid": "t0108",
+  "status": "done",
+  "delivery_mode": "standard",
+  "base_sha": "6e4b0ffa62a97e17a3a206c4602d219e99dcabe1",
+  "tests": "完整门禁中模板契约、后端单元与集成、前端 770 项测试、类型检查、设计规范、生产构建及镜像包验证均通过。",
+  "blackbox": "`CBROWSER_RUN_E2E=1 scripts/run_gates.sh` 通过，真实 Docker 和 Chrome E2E 107 项通过、2 项跳过。六窗专项另行复验通过。",
+  "review": "完整代码和测试评审均 PASS，13 项 AC 均有效，无 finding，审查范围指纹 `a6cdcfcfc317587a`。",
+  "attempt": 1,
+  "execution_id": "018ee2b3888c48ab8c79f7d053a6ea7b",
+  "spec_source_sha": "6e4b0ffa62a97e17a3a206c4602d219e99dcabe1",
+  "review_scope": "a6cdcfcfc317587a",
+  "branch": "t0108_workbench_multi_session",
+  "follow_up_tasks": [],
+  "findings": [],
+  "legacy_impl_sha": "99bc9f31a53fc60bafd8c70d10549dd8b593af0a"
+}

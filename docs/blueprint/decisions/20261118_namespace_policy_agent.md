@@ -8,7 +8,7 @@
     `docker exec` 进 Browser 容器。稳态下每 Profile 每轮产生容器创建/销毁
     churn；helper 与目标同生命周期外的执行面使「规则是否仍在」只能靠反复
     重演安装路径观测；临时执行器失败与规则漂移在观测上不可区分。t080 的
-    架构范围（`docs/tasks/t080_linux_native_runtime_storage/architecture_scope.md`）
+    架构范围（`docs/tasks/t0080_linux_native_runtime_storage/architecture_scope.md`）
     已把常驻化列为既定方向。
 - 选项：
     1. 保留一次性 helper，仅降低 verify 频率：churn 与不可区分性仍在，
@@ -63,7 +63,7 @@
         封闭校验）；临时 helper 的命名、超时与日志抓取路径整体退役。
     - **实证结论（d052，p132 本地 spike 已验证）**：上述最小权限与暂停安全
         假设已在本地真实 Docker（OrbStack / `nf_tables` 后端）中获实证
-        确认（见 `docs/findings/d052_policy_agent_net_admin_and_pause_isolation.md`）：
+        确认（见 `docs/findings/d0052_policy_agent_net_admin_and_pause_isolation.md`）：
         Agent 容器在 `cap_drop=ALL`、`cap_add=NET_ADMIN`、`read_only=True`、
         `no-new-privileges=true`、`network_mode=container:<target>` 且仅挂载
         自身 `/run/cbrowser_policy_agent` slot（`/tmp` tmpfs）下，实测

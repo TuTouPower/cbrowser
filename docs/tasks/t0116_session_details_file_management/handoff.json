@@ -1,0 +1,17 @@
+{
+  "tid": "t0116",
+  "status": "done",
+  "delivery_mode": "standard",
+  "base_sha": "298774cf0c05b28c11ece8be2ed545b717a36c13",
+  "tests": "`npm test` 779/779（含新增 4 条 AC 测试）；`design:lint` / `design:check` / `npm run build` 通过；全量 `scripts/run_gates.sh` 非 E2E 部分全通过；`git diff --check` 干净",
+  "blackbox": "真实 Docker E2E 退出 77（6 个镜像 env 未设置，image_packages skipped，E2E 未执行）；用户批准替代验收：真实 DOM 组件测试 10/10 + 全量非 E2E 门禁；不伪写通过",
+  "review": "Round 1 PASS，零 finding，4/4 AC TICK-VALID；`review_general.md` 的 reviewed_scope 与当前交付一致",
+  "attempt": 1,
+  "execution_id": "26c8d540bef2405c80ef6ebc5b6896fe",
+  "spec_source_sha": "298774cf0c05b28c11ece8be2ed545b717a36c13",
+  "review_scope": "0eeb075e3f1e25ff",
+  "branch": "t0116_session_details_file_management",
+  "follow_up_tasks": [],
+  "findings": [],
+  "legacy_impl_sha": "066d39d95f8099db855ac148d7c44151c2db449d"
+}

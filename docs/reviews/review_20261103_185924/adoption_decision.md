@@ -90,10 +90,10 @@ docs/reviews/review_20261103_185924
 
 |task|统一交付结果|采纳项数|硬依赖|文件/验证冲突|
 |---|---|---|---|---|
-|[t021](../../tasks/t021_control_api_artifact_contracts/task.md)|统一控制 API 与文件交换契约|12|无|t020|
-|[t022](../../tasks/t022_runtime_gateway_reliability/task.md)|修正运行时恢复、隔离与信令状态|16|t021|t019、t020|
-|[t023](../../tasks/t023_frontend_session_consistency/task.md)|统一前端会话、请求与交互语义|7|t022|t020|
-|[t024](../../tasks/t024_delivery_verification_evidence/task.md)|收敛产品交付与验证证据体系|18|t023|t019、t020|
+|[t021](../../tasks/t0021_control_api_artifact_contracts/task.md)|统一控制 API 与文件交换契约|12|无|t020|
+|[t022](../../tasks/t0022_runtime_gateway_reliability/task.md)|修正运行时恢复、隔离与信令状态|16|t021|t019、t020|
+|[t023](../../tasks/t0023_frontend_session_consistency/task.md)|统一前端会话、请求与交互语义|7|t022|t020|
+|[t024](../../tasks/t0024_delivery_verification_evidence/task.md)|收敛产品交付与验证证据体系|18|t023|t019、t020|
 
 硬依赖按新契约消费顺序设置：t021 → t022 → t023 → t024。现有两项只登记实际冲突，不添加无关功能前置。全量串行参考：`/task-run t019 -> t020 -> t021 -> t022 -> t023 -> t024`；此行仅为后续执行入口，不代表本轮 start/实施授权。
 
@@ -167,7 +167,7 @@ docs/reviews/review_20261103_185924
 - 位置：config/docker/supervisor_runtime/Dockerfile.dockerignore
 - 优先级：HIGH
 - 结论：采纳
-- 承接：[t024](../../tasks/t024_delivery_verification_evidence/task.md) / AC-001
+- 承接：[t024](../../tasks/t0024_delivery_verification_evidence/task.md) / AC-001
 - 覆盖：f_contracts_deploy_01
 - 详细判断理由：当前 Dockerfile 仍 COPY launch_args.py，Dockerfile.dockerignore 仍以 \*\* 排除且未放行该文件。新增正式 Compose 没有消除此确定性构建缺陷；交叉核对 agree。只修构建输入，不据此声称镜像已完成运行验收。
 - 修复说明：在 config/docker/supervisor_runtime/Dockerfile.dockerignore 放行 src/backend/cbrowser/launch_args.py；增加 COPY 来源与上下文匹配检查，并在隔离构建中验证 Supervisor 镜像。
@@ -178,7 +178,7 @@ docs/reviews/review_20261103_185924
 - 位置：src/backend/cbrowser/domain/models.py:307-352；tests/integration/test_v2_api_subprocess.py:188（仅创建路径）；更新路径无对应用例；src/backend/cbrowser/domain/models.py:307-352；src/backend/cbrowser/launch_args.py
 - 优先级：MEDIUM
 - 结论：采纳
-- 承接：[t021](../../tasks/t021_control_api_artifact_contracts/task.md) / AC-001
+- 承接：[t021](../../tasks/t0021_control_api_artifact_contracts/task.md) / AC-001
 - 覆盖：f_backend_api_auth_01, f_backend_api_auth_09, f_global_architecture_07
 - 详细判断理由：ProfileUpdateRequest 同时存在 validate 与 filter，注释却把后者限定为旧数据读取。当前严格校验先执行，报告“顺序不确定”过强；真正问题是重复策略及 explicit null 可能进入不接受 None 的 filter。p017 已登记，应复用该承接而非重复立项。
 - 修复说明：删除更新 DTO 的 normalize_launch_arguments，保留严格 validate；历史读取仍在 ProfileConfig 过滤。按现行 PATCH 契约明确未提供与 explicit null 语义，补 PUT/PATCH 越界参数 422、合法值、null 的真实 HTTP 回归。
@@ -189,7 +189,7 @@ docs/reviews/review_20261103_185924
 - 位置：src/backend/cbrowser/runtime_agent/cdp_proxy.py:190-253
 - 优先级：MEDIUM
 - 结论：采纳
-- 承接：[t022](../../tasks/t022_runtime_gateway_reliability/task.md) / AC-001
+- 承接：[t022](../../tasks/t0022_runtime_gateway_reliability/task.md) / AC-001
 - 覆盖：f_backend_runtime_adapters_03
 - 详细判断理由：重连路径确实发出命令后立即置 \_last_rearm_ok=True，响应 ID 未进入待处理映射；初次 arm 则等待 ACK。健康声明与实际证据不一致，p017 已承接。
 - 修复说明：在 cdp_proxy.py 记录重连 rearm 命令 ID，发送时保持不健康，唯一 reader 收到匹配 result 后才置 True；error、断线和超时保持 False。禁止在唯一 reader 内同步等待自己消费 ACK；补成功/error/无 ACK 测试。
@@ -200,7 +200,7 @@ docs/reviews/review_20261103_185924
 - 位置：src/backend/cbrowser/adapters/database/models.py:75-100；src/backend/cbrowser/adapters/database/artifact_repository.py:34-36；src/backend/cbrowser/adapters/database/artifact_repository.py:63-84
 - 优先级：MEDIUM
 - 结论：采纳
-- 承接：[t021](../../tasks/t021_control_api_artifact_contracts/task.md) / AC-002
+- 承接：[t021](../../tasks/t0021_control_api_artifact_contracts/task.md) / AC-002
 - 覆盖：f_backend_runtime_adapters_01, f_backend_runtime_adapters_08, f_backend_runtime_adapters_09
 - 详细判断理由：ProfileModel 的 versions/artifacts 默认 selectin，普通 Profile 查询只消费 tags 却加载整段历史；ArtifactService 只需存在性却取得脱离 session 的 ORM 对象。属于数据库读职责不清；查询成本应随返回数据而非累积历史增长。不可变历史不能为性能被任意删除。
 - 修复说明：models.py/repository.py 对普通查询显式只加载 tags/必要 runtime，版本与产物由专用方法查询；ArtifactRepository 增加标量存在性查询替代返回 ORM；下载去重把 storage_path 放入 SQL WHERE。验证返回 DTO 不变及查询不读取历史集合。
@@ -211,7 +211,7 @@ docs/reviews/review_20261103_185924
 - 位置：src/backend/cbrowser/auth/service.py:100-141
 - 优先级：LOW
 - 结论：采纳
-- 承接：[t021](../../tasks/t021_control_api_artifact_contracts/task.md) / AC-003
+- 承接：[t021](../../tasks/t0021_control_api_artifact_contracts/task.md) / AC-003
 - 覆盖：f_backend_api_auth_04
 - 详细判断理由：authenticate_admin 在事件循环中直接调用 PasswordHasher.verify，真实与哑元分支均会阻塞 SSE/协调器。限速先行降低暴露，但不消除合法登录阻塞。
 - 修复说明：auth/service.py 将真实和哑元 verify 放入 asyncio.to_thread，保留同等失败行为、限速顺序与脱敏；hash 调用按所在 async 路径同样处理。使用阻塞探针验证事件循环仍可推进；密码长度上限不在本项擅自变更。
@@ -222,7 +222,7 @@ docs/reviews/review_20261103_185924
 - 位置：src/backend/cbrowser/api/app.py:296-348；src/backend/cbrowser/api/internal_supervisor.py:36、internal_gateway.py:36-37、internal_artifacts.py:23
 - 优先级：LOW
 - 结论：采纳
-- 承接：[t021](../../tasks/t021_control_api_artifact_contracts/task.md) / AC-004
+- 承接：[t021](../../tasks/t0021_control_api_artifact_contracts/task.md) / AC-004
 - 覆盖：f_backend_api_auth_06, f_backend_api_auth_11
 - 详细判断理由：HTTPException 503 被统一标为 database_busy/retryable，服务令牌未配置也是此状态；DatabaseLockError 已有独立处理器。配置缺失不能误导客户端重试数据库事务。路由依赖传播已被精查证伪，不再按“内部面无鉴权”处理。
 - 修复说明：在 app.py 与内部依赖抛出点使用明确 service_not_configured 错误码和 retryable=false，保留数据库锁忙专用响应；对 Supervisor/Gateway/Artifact 未配置、无/错令牌及三条状态写端点补负向 HTTP 断言。同步生成 OpenAPI 与前端类型。
@@ -233,7 +233,7 @@ docs/reviews/review_20261103_185924
 - 位置：src/backend/cbrowser/auth/dependencies.py:65-67（require_csrf_and_origin 的 Referer 回退分支）
 - 优先级：LOW
 - 结论：采纳
-- 承接：[t021](../../tasks/t021_control_api_artifact_contracts/task.md) / AC-005
+- 承接：[t021](../../tasks/t0021_control_api_artifact_contracts/task.md) / AC-005
 - 覆盖：f_backend_api_auth_10
 - 详细判断理由：现有测试覆盖 Origin 和双缺头部，没有经过 Referer-only 分支。安全回退分支有独立输入面，补真实依赖链测试收益明确。
 - 修复说明：tests/integration/test_auth_api.py 补允许来源 Referer-only 放行、外站 Referer 拒绝、畸形 Referer 拒绝；保留正确 CSRF token，避免测试在更早鉴权层失败。
@@ -244,7 +244,7 @@ docs/reviews/review_20261103_185924
 - 位置：src/backend/cbrowser/supervisor/core.py:640-682；src/backend/cbrowser/supervisor/event_forwarder.py:175-196；src/backend/cbrowser/supervisor/event_forwarder.py:175-196；src/backend/cbrowser/supervisor/core.py:640-682；src/backend/cbrowser/supervisor/event_forwarder.py:190；src/backend/cbrowser/supervisor/artifact_forwarder.py:22；local_backend_supervisor.json（f_backend_supervisor_01/02）；local_backend_api_auth.json（f_backend_api_auth_06）；src/backend/cbrowser/api/internal_supervisor.py（require_supervisor 的 503）
 - 优先级：MEDIUM
 - 结论：采纳
-- 承接：[t022](../../tasks/t022_runtime_gateway_reliability/task.md) / AC-002
+- 承接：[t022](../../tasks/t0022_runtime_gateway_reliability/task.md) / AC-002
 - 覆盖：f_backend_supervisor_01, f_backend_supervisor_02, f_global_architecture_04, f_global_system_properties_03
 - 详细判断理由：emit_event 的 bool 抹掉 REJECTED/UNAVAILABLE 差异，磁盘消费因此对永久拒绝反复重投；两 forwarder 对 401/403/408/429 分类不同也属实。收窄报告影响：文件事件只作诊断，运行状态与失败核算由 Supervisor 观测控制，不能宣称必然破坏 lifecycle 收敛。
 - 修复说明：EventForwarder 暴露明确三态结果并保留既有调用契约的单一路径；401/403/408/429 与 5xx 留待重试，确定语义拒绝入死信。consume_disk_events 对永久拒绝隔离原文件、推进并持久化游标；暂不可用保持待投递。测试单次死信、重启重放、暂失败后成功；不允许诊断事件推进业务状态。API 503 分类由 A6 处理。
@@ -255,7 +255,7 @@ docs/reviews/review_20261103_185924
 - 位置：src/backend/cbrowser/supervisor/docker_adapter.py:494-510
 - 优先级：LOW
 - 结论：采纳
-- 承接：[t022](../../tasks/t022_runtime_gateway_reliability/task.md) / AC-003
+- 承接：[t022](../../tasks/t0022_runtime_gateway_reliability/task.md) / AC-003
 - 覆盖：f_backend_supervisor_04
 - 详细判断理由：setup_x11_permissions 当前 root helper 未带其他 helper 已有的 cap_drop/no-new-privileges/read_only。其用途仅目录权限修正，应约束权限并标明所有权，避免扩散默认权限模板。
 - 修复说明：docker_adapter.py 的 helper 设置 cap_drop ALL、仅实测 chmod 必需 capabilities、read_only 与 no-new-privileges，加受管理标签；验证权限修正成功、失败明确报错与 helper 清理，不照抄多余 CHOWN 权限。
@@ -266,7 +266,7 @@ docs/reviews/review_20261103_185924
 - 位置：src/backend/cbrowser/supervisor/docker_adapter.py:1040-1052
 - 优先级：LOW
 - 结论：采纳
-- 承接：[t022](../../tasks/t022_runtime_gateway_reliability/task.md) / AC-004
+- 承接：[t022](../../tasks/t0022_runtime_gateway_reliability/task.md) / AC-004
 - 覆盖：f_backend_supervisor_06
 - 详细判断理由：scan_active_containers 返回 config_version=None，恢复分类 int(None) 可中断整轮。对未知标签猜默认版本会削弱实例围栏，应显式标记并跳过有风险动作。
 - 修复说明：扫描边界校验缺失/非数值 config-version，记录脱敏诊断并逐资源拒绝使用；恢复循环继续处理其他 Profile。补缺失、畸形、有效标签混合扫描测试，确保未知身份不被采用或批量删除。
@@ -277,7 +277,7 @@ docs/reviews/review_20261103_185924
 - 位置：src/backend/cbrowser/supervisor/control_server.py:118-160
 - 优先级：LOW
 - 结论：采纳
-- 承接：[t022](../../tasks/t022_runtime_gateway_reliability/task.md) / AC-005
+- 承接：[t022](../../tasks/t0022_runtime_gateway_reliability/task.md) / AC-005
 - 覆盖：f_backend_supervisor_07
 - 详细判断理由：start 对缺 running 意图、重试阻断、等待清理等预期冲突均落 generic 500，stop 已区分 409；调用方无法正确理解人工重试与服务故障。
 - 修复说明：core.py 使用明确生命周期冲突异常，control_server.py 映射 409；保留端口耗尽 503、意外故障 500；补 HTTP 状态与无内部数据泄漏断言，避免匹配 RuntimeError 文案。
@@ -288,7 +288,7 @@ docs/reviews/review_20261103_185924
 - 位置：src/backend/cbrowser/supervisor/artifact_forwarder.py:262-281；src/backend/cbrowser/supervisor/recovery_coordinator.py:520-540
 - 优先级：LOW
 - 结论：采纳
-- 承接：[t021](../../tasks/t021_control_api_artifact_contracts/task.md) / AC-006
+- 承接：[t021](../../tasks/t0021_control_api_artifact_contracts/task.md) / AC-006
 - 覆盖：f_backend_supervisor_08, f_backend_supervisor_10
 - 详细判断理由：游标只对本轮出现事件的实例求交，消失实例历史永不退出；重复锁文件清单也会使正常启动与恢复分叉。修剪状态与规则单一来源必须闭环；缓存验证另由 A44 建立受控代次，不能靠 mtime 跳过。
 - 修复说明：artifact_forwarder.py 以完整事件树实例集合识别消失项，在一次完整成功扫描后删除过期游标；读取失败不得当作空树。recovery_coordinator.py 导入 SINGLETON_LOCK_NAMES。补实例消失/扫描失败不丢游标回归。
@@ -299,7 +299,7 @@ docs/reviews/review_20261103_185924
 - 位置：src/backend/cbrowser/runtime_agent/agent.py:440-460
 - 优先级：LOW
 - 结论：采纳
-- 承接：[t022](../../tasks/t022_runtime_gateway_reliability/task.md) / AC-006
+- 承接：[t022](../../tasks/t0022_runtime_gateway_reliability/task.md) / AC-006
 - 覆盖：f_backend_runtime_adapters_05
 - 详细判断理由：有效 JSON 缺 browser_ws_url 时 runner_info 非空，当前守卫通过后 KeyError；错误诊断不准确。无需增加兼容旧格式或默认 URL。
 - 修复说明：agent.py 在轮询结束后校验必需字段与类型，再构造 CDP manager；缺字段统一抛脱敏元数据错误。补非空缺字段、非法类型、完整记录路径。
@@ -310,7 +310,7 @@ docs/reviews/review_20261103_185924
 - 位置：src/backend/cbrowser/runtime_agent/runner.py:225-242
 - 优先级：LOW
 - 结论：采纳
-- 承接：[t022](../../tasks/t022_runtime_gateway_reliability/task.md) / AC-007
+- 承接：[t022](../../tasks/t0022_runtime_gateway_reliability/task.md) / AC-007
 - 覆盖：f_backend_runtime_adapters_12
 - 详细判断理由：锁文件存在但解析/读取失败时 holder=None，代码仍删除锁与 socket；未知所有权不能等同死进程。收紧失败方向符合既有 fail-closed 契约。
 - 修复说明：runner.py 仅在可解析 PID 且已确认不存在时清理；存在但不可读/不可解析则拒绝并给出明确错误；补有效活进程、死 PID、损坏锁、读失败测试，验证 socket 保留。
@@ -321,7 +321,7 @@ docs/reviews/review_20261103_185924
 - 位置：src/backend/cbrowser/gateway/server.py:585-605; src/backend/cbrowser/stream_agent/protocol.py:62-67; src/backend/cbrowser/stream_agent/agent.py:41-43,607-617
 - 优先级：LOW
 - 结论：采纳
-- 承接：[t022](../../tasks/t022_runtime_gateway_reliability/task.md) / AC-008
+- 承接：[t022](../../tasks/t0022_runtime_gateway_reliability/task.md) / AC-008
 - 覆盖：f_backend_stream_gateway_02
 - 详细判断理由：data 的 UTF-8 字节限制与 Agent 原始 JSON 上限均为 1MiB，转义后 envelope 可以超过后者；Gateway 构造模型失败也未受控关闭。正常边界数据可能被静默丢弃。
 - 修复说明：protocol.py 明确原始 envelope、data、WS 三层预算；Gateway 构造前检查并捕获校验错误，以 1009 关闭超限连接；Agent 使用同一预算。覆盖 JSON 转义膨胀与边界值，不把数据上限简单提高到无界。
@@ -332,7 +332,7 @@ docs/reviews/review_20261103_185924
 - 位置：src/backend/cbrowser/gateway/server.py:221-222,266-288；src/backend/cbrowser/gateway/registry.py:12-24; src/backend/cbrowser/gateway/server.py:455-463
 - 优先级：LOW
 - 结论：采纳
-- 承接：[t022](../../tasks/t022_runtime_gateway_reliability/task.md) / AC-009
+- 承接：[t022](../../tasks/t0022_runtime_gateway_reliability/task.md) / AC-009
 - 覆盖：f_backend_stream_gateway_03, f_backend_stream_gateway_07
 - 详细判断理由：quota 发送竞态会直接 500；disconnect 单个 close/send 错误会跳过余下 viewer。心跳 runtime_state 又未更新，注册表保存过期信息。
 - 修复说明：server.py 对各 viewer close/send 独立处理并继续后续目标；Agent 不在线/发送失败返回明确 503；心跳同步 runtime_state。补第一个 viewer 失败其余仍关闭、Agent 发送失败和心跳更新测试。
@@ -343,7 +343,7 @@ docs/reviews/review_20261103_185924
 - 位置：src/frontend/src/features/auth/redirect.ts:9-11；src/frontend/src/features/profiles/BrowserSessionPage.tsx:22-25；src/frontend/src/features/browser-session/useBrowserSession.ts:194-200
 - 优先级：LOW
 - 结论：采纳
-- 承接：[t023](../../tasks/t023_frontend_session_consistency/task.md) / AC-001
+- 承接：[t023](../../tasks/t0023_frontend_session_consistency/task.md) / AC-001
 - 覆盖：f_frontend_features_02, f_frontend_features_03, f_frontend_features_09
 - 详细判断理由：登录回环清洗仅排除精确 /login，路由却接受大小写与尾斜杠；runtime 查询失败被当作停止态；语言切换可重复运行启动检查并回退 stage。均有明确用户可见错误，修复不改产品功能范围。
 - 修复说明：redirect.ts 仅比较规范化 pathname，排除 /LOGIN、/login/、query/hash 变体；BrowserSessionPage 区分 loading/error/unknown/stopped 并提供重试；useBrowserSession 不因 t 函数身份变化重置已连接状态。补对应行为回归。
@@ -354,7 +354,7 @@ docs/reviews/review_20261103_185924
 - 位置：src/frontend/src/shared/api/sse.ts:74-77；src/frontend/src/shared/api/client.ts:118-145
 - 优先级：LOW
 - 结论：采纳
-- 承接：[t023](../../tasks/t023_frontend_session_consistency/task.md) / AC-002
+- 承接：[t023](../../tasks/t0023_frontend_session_consistency/task.md) / AC-002
 - 覆盖：f_frontend_shell_01, f_frontend_shell_02
 - 详细判断理由：共享 isClosed 在 stop/start 之间被复用，旧请求 catch/finally 可重新安排重连；外部 abort 也被误报 retryable timeout。p018 已承接，按原条目处理，取消路径当前尚无生产调用者但公共 API 契约应准确。
 - 修复说明：sse.ts 每次 start/stop 推进 generation，旧 await/catch/finally 不得投递事件或重连；重复 start 不增加连接。client.ts 区分外部取消与内部超时并释放监听，取消不可重试。用可控 fetch/stream 验证立即 stop/start、登出后零重连和取消行为。
@@ -365,7 +365,7 @@ docs/reviews/review_20261103_185924
 - 位置：src/frontend/src/features/profiles/useProfilesQuery.ts:60-77, src/frontend/src/features/artifacts/useArtifacts.ts:35-53；src/frontend（profiles 数据层 hook）；src/backend/cbrowser/adapters/database/repository.py（audit-row sig_hash 幂等）；src/frontend/src/features/profiles/useProfilesQuery.ts:60-77；src/frontend/src/features/artifacts/useArtifacts.ts:35-53；src/backend/cbrowser/adapters/database/repository.py:52-56,88-100；src/backend/cbrowser/api/app.py:229-236；local_frontend_features.json（f_frontend_features_01）
 - 优先级：LOW
 - 结论：采纳
-- 承接：[t023](../../tasks/t023_frontend_session_consistency/task.md) / AC-003
+- 承接：[t023](../../tasks/t0023_frontend_session_consistency/task.md) / AC-003
 - 覆盖：f_frontend_features_01, f_global_architecture_08, f_global_system_properties_06
 - 详细判断理由：hook 级 ref 确实让并发异参调用共享 key；后端 sig_hash 会明确返回 409，不是静默吞掉。应保留同一逻辑动作内部重试复用 key，同时隔离不同调用。
 - 修复说明：profiles/artifacts mutations 在每次 mutate/mutateAsync 调用边界建立动作 key，重试继续使用该 key，settle 不得清除另一动作 key；不要把新 key 直接放进每次 retry 调用的 mutationFn。补同实例并发异参、单动作重试及 stop/start 复合动作测试；后端冲突语义保持。
@@ -376,7 +376,7 @@ docs/reviews/review_20261103_185924
 - 位置：src/frontend/src/features/settings/SettingsPage.tsx:12-16；src/frontend/src/features/artifacts/ProfileFilesPage.tsx:44-54
 - 优先级：LOW
 - 结论：采纳
-- 承接：[t023](../../tasks/t023_frontend_session_consistency/task.md) / AC-004
+- 承接：[t023](../../tasks/t0023_frontend_session_consistency/task.md) / AC-004
 - 覆盖：f_frontend_features_10, f_frontend_features_12
 - 详细判断理由：单 API health 无法表示 Gateway/整个服务链健康；多文件上传中断时已有部分成功，纯失败提示容易引发重复选择。页面只陈述可证明事实；若将来提供整体健康，应由后端拥有组件健康契约，前端不得拼猜。
 - 修复说明：SettingsPage/i18n 将状态名称收窄为控制 API；ProfileFilesPage 失败文案带成功数、失败文件和未处理数。补健康文案与部分成功页面测试，不输出私密文件内容。
@@ -387,7 +387,7 @@ docs/reviews/review_20261103_185924
 - 位置：src/frontend/src/i18n.tsx:328；src/frontend/src/shared/api/sse.ts:1-10
 - 优先级：LOW
 - 结论：采纳
-- 承接：[t023](../../tasks/t023_frontend_session_consistency/task.md) / AC-005
+- 承接：[t023](../../tasks/t0023_frontend_session_consistency/task.md) / AC-005
 - 覆盖：f_frontend_shell_06, f_frontend_shell_11
 - 详细判断理由：en/zh 当前对齐但 Record\<string,string> 无法阻止漏键；SSE 手写类型已与生成类型可选性不同。复用现有类型系统即可消除两个漂移面。
 - 修复说明：i18n 从 en 精确键集派生 TranslationKey，zh 用 satisfies Record\<TranslationKey,string>；types.ts 导出生成 ProfileRuntimeStatusEvent，sse.ts 在验证真实事件语义后引用该类型，不用 Partial 掩盖不一致。运行 tsc 与 SSE/i18n 测试。
@@ -398,7 +398,7 @@ docs/reviews/review_20261103_185924
 - 位置：src/frontend/src/features/profiles/BrowserSessionPage.test.tsx:8-32, src/frontend/src/features/profiles/ProfileDetailPage.test.tsx:16-25；src/frontend/src/features/browser-session/media_controls.test.tsx:32-44；src/frontend/tsconfig.json:23；src/frontend/src/shared/api/client.test.ts:71-82；src/frontend/src/app/auth_guard.test.tsx:67-107
 - 优先级：LOW
 - 结论：采纳
-- 承接：[t023](../../tasks/t023_frontend_session_consistency/task.md) / AC-006
+- 承接：[t023](../../tasks/t0023_frontend_session_consistency/task.md) / AC-006
 - 覆盖：f_frontend_features_05, f_frontend_features_11, f_frontend_shell_05, f_frontend_shell_07, f_frontend_shell_08
 - 详细判断理由：页面层只测局部案例，单例方法普通赋值又不会被 restoreAllMocks 还原；credentials/retry 测试名超出断言，postMessage origin 断言过宽。测试类型被整体排除是事实。修复范围限定这些具体接线与隔离缺口。
 - 修复说明：页面在 ApiClient 边界注入每例独立 stub，补 running/启动/保存/删除/复制/重置/apply 关键流程；spyOn 或注入替代单例普通赋值。断言 credentials=include、真实 retry、具体 target origin；增加测试 tsconfig noEmit 类型门禁，清除因此暴露的签名错误，不重写旧预期迎合实现。
@@ -406,10 +406,10 @@ docs/reviews/review_20261103_185924
 ### A23. 同步当前文档与 ADR，刷新交接事实
 
 - 来源：bundle_global_evolution, bundle_global_system_properties, bundle_local_backend_runtime_adapters, bundle_local_backend_supervisor, bundle_local_docs_current
-- 位置：docs/handoff.md:5,9,26,29,31；docs/findings/d003_selkies_ice_restart_gap.md:11; docs/findings/d019_turn_loopback_mapping.md:9; docs/findings/d021_selkies_ice_restart_commit_is_async.md:7; docs/findings/d022_selkies_rtc_config_url_contract.md:7（另 d009、d010、d012、d018 同类）；docs/blueprint/artifacts.md:14；docs/tasks/t009_v2_full_acceptance/task.md:29,71；docs/v2_architecture_plan.md:§3 固定常驻服务清单; §7.5 内部协议边界表; §10.4–10.6; §16 安全与网络矩阵; §19.4；docs/blueprint/architecture.md:19,31；docs/specs/webrtc_remote_display.md:26；docs/blueprint/domain.md:12,27；docs/findings/；docs/blueprint/；docs/specs/；docs/v2_architecture_plan.md；docs/handoff.md；docs/tasks/t009_v2_full_acceptance/；docs/specs_index.md（在表即生效规则）；local_docs_current.json（f_docs_current_01/02/03/05/06）；local_archive_reviews.json（f_archive_reviews_05）；local_archive_tasks.json（f_archive_tasks_01/02）；src/backend/cbrowser/adapters/database/migrations.py:24-38；src/backend/cbrowser/supervisor/port_allocator.py:1-6
+- 位置：docs/handoff.md:5,9,26,29,31；docs/findings/d0003_selkies_ice_restart_gap.md:11; docs/findings/d0019_turn_loopback_mapping.md:9; docs/findings/d0021_selkies_ice_restart_commit_is_async.md:7; docs/findings/d0022_selkies_rtc_config_url_contract.md:7（另 d009、d010、d012、d018 同类）；docs/blueprint/artifacts.md:14；docs/tasks/t0009_v2_full_acceptance/task.md:29,71；docs/v2_architecture_plan.md:§3 固定常驻服务清单; §7.5 内部协议边界表; §10.4–10.6; §16 安全与网络矩阵; §19.4；docs/blueprint/architecture.md:19,31；docs/specs/webrtc_remote_display.md:26；docs/blueprint/domain.md:12,27；docs/findings/；docs/blueprint/；docs/specs/；docs/v2_architecture_plan.md；docs/handoff.md；docs/tasks/t0009_v2_full_acceptance/；docs/specs_index.md（在表即生效规则）；local_docs_current.json（f_docs_current_01/02/03/05/06）；local_archive_reviews.json（f_archive_reviews_05）；local_archive_tasks.json（f_archive_tasks_01/02）；src/backend/cbrowser/adapters/database/migrations.py:24-38；src/backend/cbrowser/supervisor/port_allocator.py:1-6
 - 优先级：MEDIUM
 - 结论：采纳
-- 承接：[t024](../../tasks/t024_delivery_verification_evidence/task.md) / AC-002
+- 承接：[t024](../../tasks/t0024_delivery_verification_evidence/task.md) / AC-002
 - 覆盖：f_docs_current_01, f_docs_current_02, f_docs_current_03, f_docs_current_04, f_docs_current_05, f_docs_current_06, f_docs_current_07, f_docs_current_08, f_global_evolution_04, f_global_system_properties_05, f_backend_runtime_adapters_15, f_backend_supervisor_12
 - 详细判断理由：ADR 013/014 与 findings、Artifact 权限、状态图、验收 AC 存在真实冲突；当前架构说明又未跟进本地 legacy 删除。修正文档事实有明确收益。全局项中要求提交 \_meta 或修改冻结报告的部分不采纳；历史证据由 A38 追加勘误承接。
 - 修复说明：当前 blueprint/spec 对齐同机直连、0750/0640、chown 失败报错与 error 枚举；findings 追加 ADR 013 替代状态，保留原实验事实；plan 明示被替代范围。handoff 新节写实际 branch/head、完成/未验收边界和 p016–p019，旧节只追加归档；pending 按更新时实际目录核对，不把 p016–p019 当完整静态清单；t009 等已归档任务不改原 AC，仅在独立勘误中指向现行直连验收与替代关系。修正 migration pragma 与 PortAllocator 单事件循环说明。任务状态以当前登记位置为准，不据旧报告重开已归档任务或擅改未完成任务状态。
@@ -420,7 +420,7 @@ docs/reviews/review_20261103_185924
 - 位置：tests/e2e/conftest.py:32；tests/fixtures/frontend_probe/host_builder.py:19
 - 优先级：MEDIUM
 - 结论：采纳
-- 承接：[t024](../../tasks/t024_delivery_verification_evidence/task.md) / AC-003
+- 承接：[t024](../../tasks/t0024_delivery_verification_evidence/task.md) / AC-003
 - 覆盖：f_tests_e2e_stream_frontend_01, f_tests_integration_fixtures_04
 - 详细判断理由：当前含 frontend 文件名的 suite 已被 collection gate 保护，报告“现有 lanes 都可测旧 dist”过强。真实缺口是 harness 可被不含该文件名的调用方复用，且自身 docstring 承诺未兑现。
 - 修复说明：frontend_app_probe 与 host_builder 在复制 dist 前调用现有 verify_frontend_build_freshness；保留或简化 collection 入口，避免重复构建。补非 frontend 文件名消费者、缺 stamp、源码变化与有效产物用例。
@@ -431,7 +431,7 @@ docs/reviews/review_20261103_185924
 - 位置：tests/e2e/test_stream_selkies_tokens_e2e.py:341；tests/e2e/test_stream_runtime_e2e.py:94；tests/fixtures/supervisor_resource_probe/stream_monitor.py:27；tests/fixtures/gateway_probe/selkies_assets.py:22；tests/integration/test_gateway_fixtures.py:93；tests/integration/test_supervisor_gateway_client.py:13；tests/fixtures/；tests/e2e/；tests/integration/
 - 优先级：MEDIUM
 - 结论：采纳
-- 承接：[t024](../../tasks/t024_delivery_verification_evidence/task.md) / AC-004
+- 承接：[t024](../../tasks/t0024_delivery_verification_evidence/task.md) / AC-004
 - 覆盖：f_tests_e2e_stream_frontend_03, f_tests_e2e_stream_frontend_04, f_tests_integration_fixtures_01, f_tests_integration_fixtures_02, f_tests_integration_fixtures_03, f_tests_integration_fixtures_08, f_global_evolution_05
 - 详细判断理由：真实 Gateway 已进入多个 harness，不能泛称全部是假实现。剩余问题集中于手写配额投递、两套身份 shim、不对称 API fake 与被命名为 Agent 注入的服务端测试。叶子传输 stub 本身合理，不要求取消全部替身。
 - 修复说明：资源探针经 GatewayControlClient 和真实 Gateway 下配额；Gateway lane 加载实际构建 adapter；API fake 按 Origin/cookie/Profile 显式授权、默认拒绝 automation。将 HELLO 注入/重连/标签共存核心场景接生产 Agent；仅服务端协议探针正确命名。wire stub 限于超时/坏响应，授权与 fence 用真实 create_gateway_app。
@@ -442,7 +442,7 @@ docs/reviews/review_20261103_185924
 - 位置：tests/e2e/test_stream_selkies_tokens_e2e.py:204；tests/e2e/test_gateway_ac001_auth_e2e.py:197；tests/e2e/test_supervisor_container_graph_e2e.py:371-380；tests/e2e/test_supervisor_ipv6_policy_e2e.py:150-154；tests/unit/test_artifact_service.py:396；tests/unit/test_gateway_config.py:73；tests/unit/test_supervisor_event_cursor.py:34；tests/unit/test_runtime_persistence_guards.py:144
 - 优先级：LOW
 - 结论：采纳
-- 承接：[t024](../../tasks/t024_delivery_verification_evidence/task.md) / AC-005
+- 承接：[t024](../../tasks/t0024_delivery_verification_evidence/task.md) / AC-005
 - 覆盖：f_tests_e2e_stream_frontend_05, f_tests_e2e_stream_frontend_06, f_tests_e2e_supervisor_08, f_tests_e2e_supervisor_09, f_tests_unit_stream_api_05, f_tests_unit_stream_api_06, f_tests_unit_supervisor_runtime_04, f_tests_unit_supervisor_runtime_06
 - 详细判断理由：接收 CLOSE 算正向信令、授权允许 503、凭证 mount 不存在即跳过、游标接受多个位置都弱化契约。closed-client 和依赖验证顺序的 fixture 也可造成假红。chmod 失败注入在 root 环境无效，需测试 seam 而非放宽结果。
 - 修复说明：用真实 HELLO TEXT 证明信令；已就绪后未授权 Profile 精确断言契约状态，不接受 503。强制凭证 mount 存在且只读；用活 Docker client 做泄漏检查；具体 ownership 异常与精确游标位置断言；fixture 提供有效其他 secret；调用方管理 HTTP client 生命周期；存储 seam 注入失败并验证无写入。
@@ -453,7 +453,7 @@ docs/reviews/review_20261103_185924
 - 位置：tests/integration/test_normal_exit_replay.py:1；tests/integration/test_v2_api_subprocess.py:24；tests/unit/test_stream_selkies_tokens.py:253；tests/unit/test_stream_transport_hardening.py:303；tests/unit/test_automation_cdp.py:51；tests/unit/test_runtime_protocol.py:23
 - 优先级：LOW
 - 结论：采纳
-- 承接：[t024](../../tasks/t024_delivery_verification_evidence/task.md) / AC-006
+- 承接：[t024](../../tasks/t0024_delivery_verification_evidence/task.md) / AC-006
 - 覆盖：f_tests_integration_fixtures_05, f_tests_integration_fixtures_12, f_tests_unit_stream_api_01, f_tests_unit_stream_api_03, f_tests_unit_stream_api_07, f_tests_unit_supervisor_runtime_05
 - 详细判断理由：硬编码端口、未回收短 UDS 路径、CWD 相对读取与 collection 时创建共享目录均有明确隔离与所有权缺陷。normal_exit_replay 的路径依赖已登记 p019，不能直接换路径后放宽 desired_state 断言。
 - 修复说明：路径读取锚定 __file__；WS bind 0 后读取实际端口；短 UDS 根用带 finalizer 的 fixture，所有生成位置在允许写域；API subprocess scratch 延迟至 fixture；复用现有 parsed OpenAPI。先定位 p019 的路径依赖，再迁移 normal_exit_replay 数据根并保留原行为断言。
@@ -464,7 +464,7 @@ docs/reviews/review_20261103_185924
 - 位置：src/frontend/src/features/browser-session/BrowserSessionView.test.tsx:253-303；tests/e2e/test_browser_runtime_e2e.py:1032；tests/fixtures/wait.py:1-8；tests/unit/test_runtime_agent.py:306
 - 优先级：MEDIUM
 - 结论：采纳
-- 承接：[t024](../../tasks/t024_delivery_verification_evidence/task.md) / AC-007
+- 承接：[t024](../../tasks/t0024_delivery_verification_evidence/task.md) / AC-007
 - 覆盖：f_frontend_features_04, f_tests_e2e_stream_frontend_07, f_tests_e2e_supervisor_02, f_tests_unit_supervisor_runtime_02
 - 详细判断理由：多处真实 sleep 后立即断言易依赖宿主速度；报告把所有轮询都视为缺陷则过度。只替换明确用于等待就绪/重载的固定等待，负向“持续未发生”观察窗与性能 AC 不可因此删除。
 - 修复说明：会话宽限测试用注入时钟或 fake timers；健康/rearm 等用 deadline+last-observation 条件等待；Supervisor 重复等待复用现有 wait helper。并发性用事件栅栏证明，不靠 0.6s 绝对耗时；保留响应延迟、数据库 busy_timeout 的行为与时间上界。
@@ -475,7 +475,7 @@ docs/reviews/review_20261103_185924
 - 位置：tests/e2e/test_supervisor_startup_recovery_e2e.py:15-21；tests/e2e/test_supervisor_retry_e2e.py:7-14；tests/e2e/test_supervisor_policy_failure_e2e.py:59；tests/unit/test_supervisor_core.py:1
 - 优先级：MEDIUM
 - 结论：采纳
-- 承接：[t024](../../tasks/t024_delivery_verification_evidence/task.md) / AC-008
+- 承接：[t024](../../tasks/t0024_delivery_verification_evidence/task.md) / AC-008
 - 覆盖：f_tests_e2e_supervisor_01, f_tests_e2e_supervisor_05, f_tests_e2e_supervisor_11, f_tests_unit_supervisor_runtime_01
 - 详细判断理由：重放磁盘诊断不应修改 runtime，却有 docstring 声称收敛 stopped；容器 harness 被写成独立进程且承诺未检查的 -9；supervisor_core 头部也列出文件没有的用例。修正文案不改测试语义。
 - 修复说明：对应模块 docstring 写清实际行为与覆盖文件；real_api_server 注释为四元组；不改历史 task AC 勾选或把未执行验证称已通过。
@@ -486,7 +486,7 @@ docs/reviews/review_20261103_185924
 - 位置：scripts/run_gates.sh:19；scripts/run_gates.sh:19；src/backend/requirements.txt 与 pyproject.toml；.env.example 与 config/.env.example
 - 优先级：MEDIUM
 - 结论：采纳
-- 承接：[t024](../../tasks/t024_delivery_verification_evidence/task.md) / AC-009
+- 承接：[t024](../../tasks/t0024_delivery_verification_evidence/task.md) / AC-009
 - 覆盖：f_contracts_deploy_06, f_global_evolution_08
 - 详细判断理由：run_gates.sh 当前用未 pin 的 --with 列表，结果随解析时间变化。全局项混入已删 legacy 声明及两 env 内容必然同义的假设，均不照搬；只锁实际门禁环境。
 - 修复说明：以 pyproject 与现有 runtime requirements 盘点生成门禁依赖锁，固定受支持 Python 与执行依赖；run_gates.sh 从该锁安装。验证空缓存可重建与各门禁加载，保留平台差异；不强行把所有服务的可兼容 patch 版本统一；不修改 repo_template 内部依赖、脚本或契约测试。
@@ -497,7 +497,7 @@ docs/reviews/review_20261103_185924
 - 位置：schemas/openapi/cbrowser_internal.json；schemas/openapi/cbrowser_v1.json
 - 优先级：LOW
 - 结论：采纳
-- 承接：[t021](../../tasks/t021_control_api_artifact_contracts/task.md) / AC-007
+- 承接：[t021](../../tasks/t0021_control_api_artifact_contracts/task.md) / AC-007
 - 覆盖：f_contracts_deploy_09, f_contracts_deploy_10
 - 详细判断理由：内部 OpenAPI 的后处理把真实不同令牌依赖盖为通用 serviceBearer，报告据此推导运行期令牌可互换不成立；契约表达仍需对齐实现。运行态 DTO 裸 str 与已有枚举也不一致。
 - 修复说明：app.py 按 internal router 实际 require_supervisor/require_gateway 选择对应 security scheme，Artifact 归 Supervisor；ProfileRuntimeResponse 与 SSE DTO 复用现有 DesiredState/ObservedState。由源生成 schemas 与 TS 类型并同步原失效测试，补独立错误令牌矩阵，不手改生成文件。
@@ -508,7 +508,7 @@ docs/reviews/review_20261103_185924
 - 位置：config/docker/browser_runtime/Dockerfile
 - 优先级：LOW
 - 结论：采纳
-- 承接：[t024](../../tasks/t024_delivery_verification_evidence/task.md) / AC-010
+- 承接：[t024](../../tasks/t0024_delivery_verification_evidence/task.md) / AC-010
 - 覆盖：f_contracts_deploy_15
 - 详细判断理由：默认 CMD 为 --help，entrypoint 未识别时退出 1，造成无参数镜像自检假失败。支持 help 不改变实际启动参数约束。
 - 修复说明：entrypoint.sh 加 --help/-h 用法说明与 exit 0；非法参数仍非零。用隔离 shell/镜像命令验证默认、帮助与非法参数三态。
@@ -519,7 +519,7 @@ docs/reviews/review_20261103_185924
 - 位置：tests/e2e/conftest.py:22-28；tests/e2e/test_supervisor_container_graph_e2e.py:83；tests/e2e/test_supervisor_namespace_policy_e2e.py:530；tests/fixtures/gateway_probe/topology.py:137；tests/fixtures/gateway_probe/evidence.py:14；tests/e2e/test_stream_selkies_tokens_e2e.py:96
 - 优先级：MEDIUM
 - 结论：采纳
-- 承接：[t024](../../tasks/t024_delivery_verification_evidence/task.md) / AC-011
+- 承接：[t024](../../tasks/t0024_delivery_verification_evidence/task.md) / AC-011
 - 覆盖：f_tests_e2e_supervisor_03, f_tests_e2e_supervisor_06, f_tests_e2e_supervisor_07, f_tests_integration_fixtures_10, f_tests_integration_fixtures_11, f_tests_e2e_stream_frontend_11
 - 详细判断理由：Docker-only tests 不需要宿主 Mac Chrome，required 全局检查过宽。公共出口正例若离线只反映环境，不可冒充策略阻断。多处 0777、共享 tmp 证据路径及较弱容器 capabilities 也未复制生产最小权限。单纯 session_id 并非独立授权凭据，修证据落盘不是宣称已泄漏可用会话。
 - 修复说明：按实际 fixtures/markers 声明 Chrome、镜像、dist 前提；离线出口先建立同条件正向基线，缺失时明确该子场景未验证，不把整份隔离测试算 PASS。数据目录精确 UID/GID/0750 或受保护父目录，SHM 0600；证据每次私有目录并脱敏标识。Selkies 测试 runner 采用 cap_drop ALL/no-new-privileges，实测必要例外单列。
@@ -530,7 +530,7 @@ docs/reviews/review_20261103_185924
 - 位置：src/backend/cbrowser/supervisor/network_policy.py:230-259
 - 优先级：LOW
 - 结论：采纳
-- 承接：[t022](../../tasks/t022_runtime_gateway_reliability/task.md) / AC-010
+- 承接：[t022](../../tasks/t0022_runtime_gateway_reliability/task.md) / AC-010
 - 覆盖：f_backend_supervisor_09
 - 详细判断理由：IPv4/IPv6 restore 失败当前丢弃失败工具及 stderr，妨碍定位；启动 gate 已确保失败时不运行沙箱，不能为“回滚”而 flush 为开放网络。
 - 修复说明：network_policy.py 错误记录失败 family/tool/exit_code 与受限脱敏 stderr；明确第二 family 失败时保持 DROP 并由现有 teardown 清理，不 flush 放行。补 IPv6 失败时 gate 未放行与错误来源准确测试。
@@ -541,7 +541,7 @@ docs/reviews/review_20261103_185924
 - 位置：.env.example
 - 优先级：LOW
 - 结论：采纳
-- 承接：[t024](../../tasks/t024_delivery_verification_evidence/task.md) / AC-012
+- 承接：[t024](../../tasks/t0024_delivery_verification_evidence/task.md) / AC-012
 - 覆盖：f_contracts_deploy_11
 - 详细判断理由：原报告两份示例相同；当前根示例已改成 v2，config/.env.example 仍是 legacy。实际漂移已经发生，不能再增加相等检查强行同步旧身份配置。
 - 修复说明：核对 config/.env.example 的全部消费者；若无消费者则移除并更新必要引用，有消费者则由根权威模板生成。只保留 v2 变量及来源说明，示例秘密保持空且由用户提供。
@@ -549,10 +549,10 @@ docs/reviews/review_20261103_185924
 ### A38. 历史证据追加勘误与现行承接，不重写快照
 
 - 来源：bundle_local_archive_reviews, bundle_local_archive_spikes, bundle_local_archive_tasks, bundle_local_docs_current
-- 位置：docs/reviews/review_20261102_201727/adoption_decision.md（卷首基线表、「基线与现场」段 vs「合并说明」第 1 条）；docs/reviews/review_20261102_201727/bundle_local_backend_core.md；bundle_local_backend_supervisor.md；bundle_local_backend_runtime_adapters.md；bundle_local_backend_stream_gateway.md（均为 evidence 节的 viewfix 段落）；docs/reviews/review_20261102_201727/adoption_decision.md（A13 行、「合并说明」第 3 条、文末附表 backend_core 节）；docs/reviews/review_20261102_201727/bundle_global\_\*.md（question_decisions 的 followup_sha256）；bundle_cross_validation.md（finding_sha256）；bundle_repository_summary.md（synthesis 绑定说明）；docs/reviews/review_20261102_201727/adoption_decision.md（R2 行 vs A26 行）；docs/tasks/t018_v2_test_gates_hygiene/task.md:43；docs/tasks/t018_v2_test_gates_hygiene/note.md:53；docs/tasks/t015_v2_media_link_simplification/note.md:58；docs/tasks/t015_v2_media_link_simplification/note.md:105；docs/pending/p011_t007_test_minor_followups.md:9；docs/pending/p001_supervisor_recovery_tick_complexity.md:5；docs/tasks/t006_v2_gateway_auth_rtc/note.md:147；docs/tasks/t011_v2_remove_legacy/note.md:46；docs/archive/specs/chrome_external_tabs.md:1；docs/tasks/t008_v2_artifacts_automation/note.md:41；docs/spikes/s011_direct_media_validation/code/direct_media_probe.py:976；docs/spikes/s011_direct_media_validation/code/direct_media_probe.py:30；docs/reviews/review_20261102_201727/bundle_local_backend_core.md（f_backend_core_01）；bundle_followup_q_system_properties_02.md；adoption_decision.md「基线与现场」段；docs/reviews/review_20261102_201727/review_intensive.md（卷首 Coverage 行、Gaps 节、Limitations 节）；docs/reviews/review_20261102_201727/adoption_decision.md（决策表「finding」列与文末附表定位列）；docs/reviews/review_local_benchmark_20261027/review_benchmark.md:78
+- 位置：docs/reviews/review_20261102_201727/adoption_decision.md（卷首基线表、「基线与现场」段 vs「合并说明」第 1 条）；docs/reviews/review_20261102_201727/bundle_local_backend_core.md；bundle_local_backend_supervisor.md；bundle_local_backend_runtime_adapters.md；bundle_local_backend_stream_gateway.md（均为 evidence 节的 viewfix 段落）；docs/reviews/review_20261102_201727/adoption_decision.md（A13 行、「合并说明」第 3 条、文末附表 backend_core 节）；docs/reviews/review_20261102_201727/bundle_global\_\*.md（question_decisions 的 followup_sha256）；bundle_cross_validation.md（finding_sha256）；bundle_repository_summary.md（synthesis 绑定说明）；docs/reviews/review_20261102_201727/adoption_decision.md（R2 行 vs A26 行）；docs/tasks/t0018_v2_test_gates_hygiene/task.md:43；docs/tasks/t0018_v2_test_gates_hygiene/note.md:53；docs/tasks/t0015_v2_media_link_simplification/note.md:58；docs/tasks/t0015_v2_media_link_simplification/note.md:105；docs/tasks/t0145_t007_test_minor_followups/task.md:9；docs/tasks/t0135_supervisor_recovery_tick_complexity/task.md:5；docs/tasks/t0006_v2_gateway_auth_rtc/note.md:147；docs/tasks/t0011_v2_remove_legacy/note.md:46；docs/archive/specs/chrome_external_tabs.md:1；docs/tasks/t0008_v2_artifacts_automation/note.md:41；docs/spikes/s0011_direct_media_validation/code/direct_media_probe.py:976；docs/spikes/s0011_direct_media_validation/code/direct_media_probe.py:30；docs/reviews/review_20261102_201727/bundle_local_backend_core.md（f_backend_core_01）；bundle_followup_q_system_properties_02.md；adoption_decision.md「基线与现场」段；docs/reviews/review_20261102_201727/review_intensive.md（卷首 Coverage 行、Gaps 节、Limitations 节）；docs/reviews/review_20261102_201727/adoption_decision.md（决策表「finding」列与文末附表定位列）；docs/reviews/review_local_benchmark_20261027/review_benchmark.md:78
 - 优先级：MEDIUM
 - 结论：采纳
-- 承接：[t024](../../tasks/t024_delivery_verification_evidence/task.md) / AC-013
+- 承接：[t024](../../tasks/t0024_delivery_verification_evidence/task.md) / AC-013
 - 覆盖：f_archive_reviews_01, f_archive_reviews_03, f_archive_reviews_04, f_archive_reviews_05, f_archive_reviews_07, f_archive_tasks_01, f_archive_tasks_02, f_archive_tasks_03, f_archive_tasks_04, f_archive_tasks_05, f_archive_tasks_06, f_archive_tasks_07, f_archive_tasks_10, f_archive_spikes_11, f_archive_spikes_21, f_archive_reviews_02, f_archive_reviews_06, f_archive_reviews_09, f_docs_current_10
 - 详细判断理由：审计记录自洽是长期设计质量，不能因属于历史或修正面大而放弃。原始快照不可改仍成立；正确架构是不可变原记录加可导航的勘误/替代关系。不同阶段的证据等级不是相互证伪，须明确时间链；缺失旧运行日志或审批不得补编。
 - 修复说明：新增独立勘误文件及引用入口：复算 33/30、A13 覆盖与全量映射数量；用报告路径+finding ID 消除跨轮裸编号歧义；标注截断来源和可取得的 Markdown 指纹；说明 Gaps 指单元覆盖、Limitations 指方法限制。逐项核实 task 最终轮次、trust_prior/NOT_RUN、遗留承接、产品交付承接与 spec 替代；已不存在旧证据如实标未知，以现行测试补证并区分时间，不改变原勾选冒充当时执行。补明 s011 合成 visibility 与外部 fixture 依赖范围，当前仍有意义的媒体/真实可见性场景在现行套件复验。只新增允许位置的产品事实勘误文件，归档原文件字节不变；不改 repo_template 流程、账本模板规则或生成器，模板残留问题已转 R10 拒绝。 冻结 benchmark 通过旁注指向 ADR 012 与现行手动输入/剪贴板验收，不改写原测试历史。
@@ -563,7 +563,7 @@ docs/reviews/review_20261103_185924
 - 位置：src/backend/cbrowser/gateway/server.py:313-315; src/backend/cbrowser/gateway/registry.py:104-130；tests/unit/test_gateway_registry.py; tests/unit/test_stream_agent_lifecycle.py; tests/integration/test_gateway_signaling.py; tests/e2e/test_supervisor_recovery_e2e.py
 - 优先级：MEDIUM
 - 结论：采纳
-- 承接：[t022](../../tasks/t022_runtime_gateway_reliability/task.md) / AC-011
+- 承接：[t022](../../tasks/t0022_runtime_gateway_reliability/task.md) / AC-011
 - 覆盖：f_backend_stream_gateway_01, f_followup_q_system_properties_03_01
 - 详细判断理由：按来源防攻击与可信 Agent 恢复不应共用成功也消耗的长期失败额度；“目前未超过 20 个”不能证明模型正确。保留来源安全边界，同时将已认证身份与失败尝试分开核算，避免按未认证声称身份建无限桶。精查静态自愈结论保留，必须增加运行组合证据。
 - 修复说明：registry.py/server.py 将来源限流拆为有界在途握手及失败尝试记录；成功只释放本次预留，不清除其他失败历史；所有结束/超时/取消路径释放资源。身份验证成功后以 API 确认的 Profile/instance 做有界注册替换与恢复控制，不能按攻击者提供的字符串扩展桶。agent 保留有界退避并加入可测试 jitter，避免同步重试波；真实 Gateway+多个真实 Agent 小桶测试覆盖 429、窗口过期、取消和最终全部恢复，另测网关重启。新容量值依据测量，无任意提高阈值。
@@ -574,7 +574,7 @@ docs/reviews/review_20261103_185924
 - 位置：src/backend/cbrowser/services/artifact_service.py:168-176；src/backend/cbrowser/api/internal_artifacts.py:24-53；src/backend/cbrowser/auth/service.py:322-397
 - 优先级：LOW
 - 结论：采纳
-- 承接：[t021](../../tasks/t021_control_api_artifact_contracts/task.md) / AC-008
+- 承接：[t021](../../tasks/t0021_control_api_artifact_contracts/task.md) / AC-008
 - 覆盖：f_backend_runtime_adapters_13, f_backend_api_auth_07, f_backend_api_auth_08
 - 详细判断理由：数据库与文件无法靠操作顺序获得原子提交；先删行、再删文件且失败不可追踪属于真实一致性债务。迟到下载需要验证产生该文件的实例身份，不能简单等同必须当前实例。未知令牌拒绝仅有日志而无审计聚合，也使取证不完整。
 - 修复说明：Artifact 删除先在 DB 事务登记删除意图/待清理状态，严格校验受管路径，在受控工作单元删除文件后完成元数据删除；失败/进程重启可继续，重复调用幂等，拒绝对异常目录直接递归删除。下载报告下传 runtime_instance_id，验证 Profile 的可信历史实例与文件归属、校验和，不仅校验当前绑定；合法离线重放可接纳，伪造/未知实例拒绝。审计统一记录拒绝类别与来源，未知/非法 token 采用有界聚合而不保存 token/hash；配置限速不得被成功请求清掉其他失败。补边界故障注入、跨重启恢复、历史实例和审计脱敏测试；同步迁移与契约。
@@ -585,7 +585,7 @@ docs/reviews/review_20261103_185924
 - 位置：schemas/runtime/supervisor_protocol.json；scripts/export_openapi.py
 - 优先级：LOW
 - 结论：采纳
-- 承接：[t021](../../tasks/t021_control_api_artifact_contracts/task.md) / AC-009
+- 承接：[t021](../../tasks/t0021_control_api_artifact_contracts/task.md) / AC-009
 - 覆盖：f_contracts_deploy_07, f_contracts_deploy_08, f_contracts_deploy_16
 - 详细判断理由：anyOf 并非现有运行端点的鉴权或路由漏洞，但消费方不应把多端点目录联合当作具体消息校验器。统一导出约定、稳定消息入口与确定格式可以消除歧义，无须给 HTTP 消息强加无用途线上 type。协议版本应分别演进，不能因为统一格式而把各协议绑成一个版本。
 - 修复说明：三个 export\_\*\_protocol.py 采用一致 JSON Schema 文档约定，按消息名暴露可直接引用的 $defs/$id 入口，说明每条 HTTP/WS 消息使用哪个 schema；有 action discriminator 的线上 envelope 保留其判别规则。若保留文档 revision，所有导出器使用同形字段但值按各协议独立来源维护，不冒充线上协商；OpenAPI 与协议导出统一尾换行和确定性序列化。消费者针对消息入口校验；现有全量生成一致性测试继续守卫。
@@ -596,7 +596,7 @@ docs/reviews/review_20261103_185924
 - 位置：src/backend/cbrowser/api/internal_gateway.py:115-125；src/backend/cbrowser/services/profile_service.py:29
 - 优先级：LOW
 - 结论：采纳
-- 承接：[t021](../../tasks/t021_control_api_artifact_contracts/task.md) / AC-010
+- 承接：[t021](../../tasks/t0021_control_api_artifact_contracts/task.md) / AC-010
 - 覆盖：f_backend_api_auth_03, f_backend_runtime_adapters_11
 - 详细判断理由：当前路径可运行不代表分层合理：v2 service 依赖包外 diagnostics，使包边界与镜像布局耦合；Gateway automation-authorize 没有生产调用方，常量来源限流是无消费者接口留下的债务。最佳设计应删除无需求面并明确授权输入边界，不靠扩大可伪造 client_ip 结构修补。
 - 修复说明：将运行事件日志能力移入 cbrowser 包，所有调用使用明确包导入并更新镜像打包/入口，删除旧导入布局，不留兼容转发层。确认 automation-authorize 的生产调用与现行 spec 范围后移除无消费者路由/DTO/导出项及仅验证该旧面的测试；保留实际 automation CDP 入口并以统一 AuthService 授权。Origin 在 Gateway 入口归一化、API 内部面明确接受 canonical Origin，补链路契约测试；read_secret_file 已 strip 的冗余调用统一，不重复实现规则。
@@ -607,7 +607,7 @@ docs/reviews/review_20261103_185924
 - 位置：tests/e2e/test_supervisor_startup_recovery_e2e.py:246；tests/e2e/test_supervisor_policy_failure_e2e.py:127；tests/fixtures/e2e_env.py:41-57；tests/integration/test_normal_exit_replay.py:811；tests/integration/test_supervisor_observation_authority.py:57；tests/unit/test_auth_client_ip.py:47；tests/unit/test_auth_service.py:192；tests/unit/test_download_reconciler.py:33；tests/unit/test_profile_copy_reset.py:88；tests/unit/test_runtime_coordinator_background_tasks.py:48；tests/unit/test_supervisor_normal_exit_observation.py:316；local_template_tests.json（f_template_tests_01）；local_tests_integration_fixtures.json（f_tests_integration_fixtures_02/03/04）；local_tests_e2e_stream_frontend.json（f_tests_e2e_stream_frontend_01/03/04）；local_backend_api_auth.json（f_backend_api_auth_09/10/11/12）；local_contracts_deploy.json（f_contracts_deploy_06）；local_template_scripts_state.json（f_template_scripts_state_17/18）
 - 优先级：MEDIUM
 - 结论：采纳
-- 承接：[t024](../../tasks/t024_delivery_verification_evidence/task.md) / AC-014
+- 承接：[t024](../../tasks/t0024_delivery_verification_evidence/task.md) / AC-014
 - 覆盖：f_tests_e2e_supervisor_04, f_tests_e2e_supervisor_10, f_tests_e2e_supervisor_12, f_tests_integration_fixtures_06, f_tests_integration_fixtures_07, f_tests_unit_stream_api_02, f_tests_unit_stream_api_04, f_tests_unit_stream_api_09, f_tests_unit_stream_api_10, f_tests_unit_supervisor_runtime_03, f_tests_unit_supervisor_runtime_07, f_global_system_properties_04
 - 详细判断理由：有行为断言不抵消多个 fake 各自定义权限/生命周期、测试直接访问非职责私有布局或污染全进程时钟的维护债务。测试应在真实边界构造条件，公共 fixture 统一契约；不是把测试注入开关加入产品流程，也不是为了复用强抽象不同故障模型。
 - 修复说明：tests/fixtures 建唯一 DockerAdapter 契约替身与 API/auth/端口/进程生命周期支持，每个测试只描述自身故障；与真实适配器做行为契约对照。保留必要故障 seam，其他 session/state 通过现有服务构造与公开观测读取，原始 SQL 仅迁移/损坏场景使用并标明原因。限速/捕获策略依赖局部 clock callable，不修改 stdlib 模块对象；长授权测试按独立行为拆分。异步等待统一 deadline 与最后观测，端口 probe 明确不预留并在实际 bind 失败时有受限重建，不能吞产品失败。去除重复赋值/import，以 fixture 保存 session_maker，不穿透 repository 私有属性。同步真实 test_cmd/黑盒命令测试，保留负例强度。
@@ -618,7 +618,7 @@ docs/reviews/review_20261103_185924
 - 位置：src/backend/cbrowser/api/runtime_coordinator.py:73-131；src/backend/cbrowser/supervisor/docker_adapter.py:210-214；local_backend_runtime_adapters.json（f_backend_runtime_adapters_01）；local_backend_supervisor.json（f_backend_supervisor_05/08）；local_backend_api_auth.json（f_backend_api_auth_05）；local_backend_core.json（f_backend_core_07）；tests/unit/test_api_models_and_sse.py:64
 - 优先级：LOW
 - 结论：采纳
-- 承接：[t022](../../tasks/t022_runtime_gateway_reliability/task.md) / AC-012
+- 承接：[t022](../../tasks/t0022_runtime_gateway_reliability/task.md) / AC-012
 - 覆盖：f_backend_api_auth_05, f_backend_supervisor_05, f_global_system_properties_07, f_tests_unit_stream_api_08
 - 详细判断理由：锁内快照本来用于保证无缺口，不能简单移到锁外；但私有快照挤占共享回放历史、N 次查询和每次启动重复递归校验都是真实成本耦合。应改变数据与生命周期模型，给不必要工作消除根因；不能削弱安全校验或删除用户不可变版本历史。已有 live/replay 测试保留，另补 fanout/溢出覆盖。
 - 修复说明：runtime_coordinator.py 用一次一致数据库读生成私有 snapshot 事件，携带明确 live 基点，不把 N 条私有快照写入全局历史；订阅注册、基点与缓冲回放定义同一顺序，实时发布只持短锁。先用并发测试证明 snapshot/live 无缺口、无倒退、双订阅不互相挤压，再改变前端 snapshot 消费与生成契约；历史窗口不足时显式重建，不静默丢事件。引擎/GeoIP 缓存由 Supervisor 初始化、校验后作为不可变代次只读挂载，更新创建新代次并原子切换；每次启动验证受信代次和根身份，未知/改变仍完整校验，禁止仅用根 mtime 跳过后代检查。版本/产物读开销由 A4，游标淘汰由 A12 处理。
@@ -629,7 +629,7 @@ docs/reviews/review_20261103_185924
 - 位置：src/backend/cbrowser/supervisor/core.py:1090-1102
 - 优先级：MEDIUM
 - 结论：采纳
-- 承接：[t022](../../tasks/t022_runtime_gateway_reliability/task.md) / AC-013
+- 承接：[t022](../../tasks/t0022_runtime_gateway_reliability/task.md) / AC-013
 - 覆盖：f_backend_supervisor_03, f_global_architecture_05
 - 详细判断理由：保护替代实例的 no-op 是正确不变量，原稿因此把整条拒绝过宽；“未检查目标却 durable stopped”仍是语义债务。应明确区分请求处理结果与 observed 真相，而不是照报告按 Profile 批量 teardown。
 - 修复说明：StopProfileResponse/OperationJournal 明确 stopped、already_absent、superseded_noop 等命令结果：只有实际停止或确认目标不存在才声明 stopped/absent，session 已替代时返回 superseded_noop，旧请求重放返回该命令结果且绝不触碰新实例。API coordinator/recovery 显式消费结果并继续按权威观测收敛，不把 HTTP 200 等同“目标已停止”。同步导出 schema；旧测试整体替换并记录旧 contract 被新语义取代，新增新 session 保留、幂等重放与不虚报观测用例。残留容器定向回收只有精确 Profile+instance 归属证据才可执行。
@@ -640,7 +640,7 @@ docs/reviews/review_20261103_185924
 - 位置：src/backend/cbrowser/adapters/database/repository.py:190-208
 - 优先级：LOW
 - 结论：采纳
-- 承接：[t021](../../tasks/t021_control_api_artifact_contracts/task.md) / AC-011
+- 承接：[t021](../../tasks/t0021_control_api_artifact_contracts/task.md) / AC-011
 - 覆盖：f_backend_runtime_adapters_10
 - 详细判断理由：create/update 的事务内重放和 IntegrityError 恢复重复，会让冲突、实体已删除等边界独立演进；utc_now_iso 同义双定义也属于事实源重复。不存在当前事故不构成保留理由。
 - 修复说明：repository.py 将审计签名匹配、结果查询和提交竞争恢复收敛为仓储内明确 helper，调用方传清 action/target/result，不用通用回调框架；统一已删除结果的幂等契约并补并发测试。models.py 使用 domain 的 utc_now_iso 唯一实现，列默认与显式写入同一格式；不保留旧 helper 别名。
@@ -651,7 +651,7 @@ docs/reviews/review_20261103_185924
 - 位置：src/backend/cbrowser/runtime_agent/runner.py:744-752；tests/fixtures/stream_probe/clipboard_oracle.py:1；src/backend/cbrowser/stream_agent/x11_keymap.py:71-77
 - 优先级：LOW
 - 结论：采纳
-- 承接：[t022](../../tasks/t022_runtime_gateway_reliability/task.md) / AC-014
+- 承接：[t022](../../tasks/t0022_runtime_gateway_reliability/task.md) / AC-014
 - 覆盖：f_backend_runtime_adapters_06, f_tests_integration_fixtures_13, f_backend_stream_gateway_05
 - 详细判断理由：固定版本限制是现有契约，但不是永久忽略上游演进的理由。没有等价公开 owner-loss 证据时不能直接删私有探针；应集中耦合、在调用前检查 ABI，并区分不支持接口与进程死亡。keymap None 路径未运行确证，须先以固定 SDK 验证调用序列，不把零房间改成无限。
 - 修复说明：将 Playwright/SDK driver 读取与 Selkies keymap/入口适配分别封装在各自职责模块，做版本与所需结构/签名检查，unsupported ABI 明确拒启动并脱敏诊断，不能静默当作 driver dead。真实固定镜像覆盖 owner-loss、正常退出、\_spare_keycodes 尚未初始化及 text_room/prebind 顺序；若 None 可达，按 SDK 原规则初始化同一备用键池后计算，不伪造容量。probes 复用受约束适配能力但使用独立外部行为 oracle；形成可重跑升级矩阵与隔离演练流程，不因本项自动升级 Selkies/CloakBrowser 版本。
@@ -662,7 +662,7 @@ docs/reviews/review_20261103_185924
 - 位置：src/backend/cbrowser/stream_agent/policy.py:263-291; src/backend/cbrowser/stream_agent/protocol.py:83-92；src/backend/cbrowser/stream_agent/agent.py:1055-1062（close 方法，文件末尾 run_standalone_service 之前）；src/backend/cbrowser/stream_agent/messaging.py:17-18; src/backend/cbrowser/stream_agent/policy_rules.py:33-34,64-68; src/backend/cbrowser/stream_agent/policy.py:608-616; src/backend/cbrowser/stream_agent/protocol.py:43-67,109-127,156-169；src/backend/cbrowser/gateway/server.py:343-349；src/backend/cbrowser/gateway/server.py:68-683；src/backend/cbrowser/supervisor/resource_policy.py:36-73
 - 优先级：LOW
 - 结论：采纳
-- 承接：[t022](../../tasks/t022_runtime_gateway_reliability/task.md) / AC-015
+- 承接：[t022](../../tasks/t0022_runtime_gateway_reliability/task.md) / AC-015
 - 覆盖：f_backend_stream_gateway_04, f_backend_stream_gateway_06, f_backend_stream_gateway_08, f_backend_stream_gateway_09, f_backend_stream_gateway_10, f_backend_supervisor_11
 - 详细判断理由：线协议校验不能代替策略对象自身不变量；两个关闭方法承诺不同却无清晰调用边界，重复 verb/时间/身份规则会漂移。闭包本身不是问题，纯判定不应被 I/O 装配隐藏。无生产消费者的 CPU 算法不应因为自身旧测试而永久保留。
 - 修复说明：policy.py 与协议使用同一 FPS 规则，公开 set_supervisor_quota 严格拒绝低于 min、非有限和上界越界值；None 仅表示解除限制。StreamAgent 只保留可 await 的完整 stop，移除无消费者 close，取消/等待所有后台任务并释放 viewers/detached upstream。合并 verb 判定、身份字段类型/校验与 ISO 时间来源，删除冗余 Exception 元组；纯 fence/授权输入判定模块化，handler 保留 I/O。确认无外部契约消费者后删未用 calculate_cpu_percent 及仅验证旧函数的原测试，保留实际 quota 算法的独立行为覆盖与删除理由，不改旧预期伪装原测试仍有效。
@@ -673,7 +673,7 @@ docs/reviews/review_20261103_185924
 - 位置：src/frontend/src/features/browser-session/clipboard_bridge.ts:22-38；src/frontend/src/features/browser-session/types.ts:48；src/frontend/src/features/browser-session/host_entry.tsx:11-24；src/frontend/src/styles/globals.css:44-66；src/frontend/src/shared/components/BrowserSessionMount.tsx:1-9；src/frontend/src/app/AppLayout.tsx:65；src/frontend/tailwind.config.ts:21-28
 - 优先级：LOW
 - 结论：采纳
-- 承接：[t023](../../tasks/t023_frontend_session_consistency/task.md) / AC-007
+- 承接：[t023](../../tasks/t0023_frontend_session_consistency/task.md) / AC-007
 - 覆盖：f_frontend_features_06, f_frontend_features_07, f_frontend_features_08, f_frontend_shell_03, f_frontend_shell_04, f_frontend_shell_09, f_frontend_shell_10
 - 详细判断理由：没有生产调用者的重复函数、未实现回调和测试宿主入口混在业务树里都是可消除债务；shared 反向依赖 feature 及重复 props 是明确分层问题。品牌色同值不必维护两份定义。修复着眼职责和唯一来源，不做无收益全仓命名变更。
 - 修复说明：移除 readClipboardPermission 及其独立旧测试，保留实际 watcher 的权限行为测试；删未实现 onSessionError prop，若后续确有消费者再按需求定义。host_entry 移入测试 fixture，更新构建入口与 import，验证生产 bundle 不含测试 globals。BrowserSessionMount 移至 browser-session feature，并从真实组件导入 props；删除零消费者 CSS 组件块，不为保留其定义反向迁移全部页面。primary 为品牌色权威，删除无消费者 accent 或从同一 token 派生语义色，避免重复字面量；标签回调使用 tag，不遮蔽翻译函数。
@@ -684,7 +684,7 @@ docs/reviews/review_20261103_185924
 - 位置：config/docker/stream_runtime/Dockerfile；config/docker/stream_runtime/requirements.txt
 - 优先级：LOW
 - 结论：采纳
-- 承接：[t024](../../tasks/t024_delivery_verification_evidence/task.md) / AC-015
+- 承接：[t024](../../tasks/t0024_delivery_verification_evidence/task.md) / AC-015
 - 覆盖：f_contracts_deploy_12, f_contracts_deploy_13
 - 详细判断理由：生产镜像携带编译器和开发头文件是交付边界不清，与是否当前发生事故无关。相同协议的基础验证库独立解析则易产生无意差异；不应强迫所有服务锁文件完全一致，需让共有约束与平台专有依赖各有权威。
 - 修复说明：stream_runtime/Dockerfile 使用 builder 阶段生成 native wheels/产物，runtime 只安装实际共享库、GStreamer 插件和程序，compiler/-dev 不入最终层；用真实音视频/输入/clipboard 及 ldd/导入检查证明依赖齐全。共有 Python 协议依赖从唯一 constraints/声明解析，各镜像保留按其平台与职责生成的独立完整锁；同协议 Pydantic patch 对齐为经测试版本，差异若必要须有明确契约证据。生成器与冷构建回归保证不靠手动复制锁文件。
@@ -695,7 +695,7 @@ docs/reviews/review_20261103_185924
 - 位置：scripts/verify_frontend_dist.py:42
 - 优先级：LOW
 - 结论：采纳
-- 承接：[t024](../../tasks/t024_delivery_verification_evidence/task.md) / AC-016
+- 承接：[t024](../../tasks/t0024_delivery_verification_evidence/task.md) / AC-016
 - 覆盖：f_tests_e2e_stream_frontend_02
 - 详细判断理由：删除已入 hash 的文件会改变摘要，原报告该因果链不成立；但“可生成缺必要输入的 stamp”及新根构建文件未纳入指纹仍是闭环缺口。最佳设计应让构建和 freshness 共用输入定义，不泛读私有 .env 或仅增加更多手工漏项。
 - 修复说明：构建戳生成与校验共用明确输入清单，区分必需文件/可选缺失状态，必需输入缺失拒绝生成 stamp；包含影响构建的配置及允许环境值摘要，Vite 根环境输入由声明边界控制而不散扫秘密。stamp 记录文件集合与内容摘要；新增/删除配置、源码变更及环境变更均使产物过期。补缺必需文件时无法 stamp、已存文件删除、新配置输入及有效构建测试。
@@ -706,7 +706,7 @@ docs/reviews/review_20261103_185924
 - 位置：tests/unit/test_repo_hygiene.py:9-33；docs/archive/handoff.md:289
 - 优先级：LOW
 - 结论：采纳
-- 承接：[t024](../../tasks/t024_delivery_verification_evidence/task.md) / AC-017
+- 承接：[t024](../../tasks/t0024_delivery_verification_evidence/task.md) / AC-017
 - 覆盖：f_template_tests_04, f_archive_tasks_09
 - 详细判断理由：容器固定路径与开发者家目录要区分，不能简单把所有 /root 当秘密；但扫描器只看固定正则、整体跳过 archive，允许未来新增归档继续带开发者路径，属于规则实现债务。历史原文不能为此批量覆盖，需冻结现有豁免边界。
 - 修复说明：test_repo_hygiene 识别 macOS/Linux/Windows 开发者路径，容器固定用户路径有明确例外；按已跟踪文本类型和完整读取校验，不以首 8192 字节任意 NUL 静默放弃整份文本。现有历史豁免绑定具体路径及已批准内容指纹，新增文件或新增泄漏不自动继承 archive 豁免；新归档写入前脱敏。存量快照不批量改写，在独立勘误/隐私索引说明已公开范围与适用限制，不把会话 ID 自动当凭据值。
@@ -717,7 +717,7 @@ docs/reviews/review_20261103_185924
 - 位置：tests/e2e/test_frontend_app_e2e.py:685；tests/e2e/test_frontend_session_vendor.py:13；tests/fixtures/frontend_probe/adapter_probe.py:45；tests/integration/test_v2_api_subprocess.py:793
 - 优先级：LOW
 - 结论：采纳
-- 承接：[t024](../../tasks/t024_delivery_verification_evidence/task.md) / AC-018
+- 承接：[t024](../../tasks/t0024_delivery_verification_evidence/task.md) / AC-018
 - 覆盖：f_tests_e2e_stream_frontend_08, f_tests_e2e_stream_frontend_09, f_tests_e2e_stream_frontend_12, f_tests_integration_fixtures_09
 - 详细判断理由：性能预算不能因测试不稳放宽；也不能仅因当前短会话未溢出就让证据静默丢失。常量冻结报警与真实 vendor 完整性是不同证据，应在同一验证入口明确关联。
 - 修复说明：性能测试在已记录硬件/资源前提下同步触发并记录完整样本，继续按现行 first-frame/input/SQLite busy_timeout 上界判断，不擅自改中位数、重试掩盖超标或扩大阈值。锁等待测试用事件协调真实释放/超时，排除准备阶段耗时但不排除被测耗时。adapter_probe 保留有界日志并记录 dropped_count/序号，关键控制类别用计数/独立证据，溢出导致证据不足须明确失败而非误报产品行为。vendor 验证入口同时执行 pin 报警及实际 vendored manifest 校验，现有同等真实校验复用，不重复联网下载。
@@ -728,7 +728,7 @@ docs/reviews/review_20261103_185924
 - 位置：src/backend/cbrowser/adapters/filesystem/artifact_store.py:95-103；src/backend/cbrowser/api/v1/artifact_router.py；Artifact 上传与下载入库调用方
 - 优先级：LOW
 - 结论：采纳
-- 承接：[t021](../../tasks/t021_control_api_artifact_contracts/task.md) / AC-012
+- 承接：[t021](../../tasks/t0021_control_api_artifact_contracts/task.md) / AC-012
 - 覆盖：f_backend_runtime_adapters_07
 - 详细判断理由：用户已在原 D2 的“用户决策”字段填写 A，采用允许任意内容的文件交换政策，不再重复询问。MIME 仅作元数据，声明类型无法证明文件是否安全；上传拒绝、浏览器下载重标的双轨语义应统一。迟到实例、删除补偿与审计仍由 A40 处理。
 - 修复说明：移除按可执行 MIME 名单拒绝上传的内容限制及下载侧对应强制重标分支；上传与浏览器下载共用 MIME 规范化规则，缺失类型使用 application/octet-stream，继续拒绝非法头值。用户下载统一 attachment 与 nosniff；保留身份、Profile/instance、路径、配额与完整性校验。同步生效 spec 与产品说明，明确不做恶意代码扫描；以真实调用路径覆盖可执行内容上传/下载一致性及附件响应头。过时的“必须拒绝可执行 MIME”测试整体删除并说明政策变更，新增验证新政策的测试，不就地改旧预期冒充原契约通过。
@@ -739,7 +739,7 @@ docs/reviews/review_20261103_185924
 - 位置：src/backend/cbrowser/runtime_agent/runner.py:564-569；src/backend/cbrowser/runtime_agent/profile_defaults.py；Profile 初始化状态、API 与前端展示/重试入口
 - 优先级：MEDIUM
 - 结论：采纳
-- 承接：[t022](../../tasks/t022_runtime_gateway_reliability/task.md) / AC-016
+- 承接：[t022](../../tasks/t0022_runtime_gateway_reliability/task.md) / AC-016
 - 覆盖：f_backend_runtime_adapters_02
 - 详细判断理由：用户明确选择原 D1 的 B：默认搜索设置为 best-effort，失败不影响浏览器运行，界面明确呈现失败并可手动重试。浏览器运行状态与搜索初始化结果分别表达，不能通过吞异常虚报设置成功。此决定仅放宽该非关键设置的启动阻断，不改变实际浏览器启动故障与元数据错误的失败语义。
 - 修复说明：把默认搜索初始化从浏览器 readiness 的成功条件中分离；为初始化设置有界执行时间与条件等待，失败记录脱敏、可观察的独立状态，不改变浏览器可用性。状态经类型化契约呈现到 Profile 页面，提供受现有身份权限保护、绑定目标实例且可幂等调用的重试操作；重试不重启浏览器、不干扰已有标签页，只有验证 Google 成为默认后才写成功 marker。set_google_default=false 不执行；成功 marker 保持首次初始化语义，正常启动不覆盖用户后续手动选择。补超时/异常不阻断启动、界面提示、拒绝越权/过期实例重试、重试成功与失败状态、用户后续选择保留的真实调用路径回归；不新增任意搜索引擎配置功能。
@@ -803,7 +803,7 @@ docs/reviews/review_20261103_185924
 ### R7. 冻结归档实验不回改为生产实现
 
 - 来源：bundle_global_strategy, bundle_local_archive_spikes
-- 位置：docs/spikes/s001_selkies_runtime/code/run_spike.sh:231；docs/spikes/s008_turn_generation_media/code/stage2_stream_runner.py:139；docs/spikes/s003_selkies_control/code/recovery_probe/roles.py:26；docs/spikes/s006_gateway_media_recovery/code/probe/run_verification.py:140；docs/spikes/s007_profile_isolation/code/entry_browser.sh:47；docs/spikes/s003_selkies_control/code/container_uds/container_cdp_probe.py:83；docs/spikes/s003_selkies_control/code/recovery_probe/roles.py:1；docs/spikes/s006_gateway_media_recovery/code/probe/gateway_core.py:198；docs/spikes/s008_turn_generation_media/code/stage2_adapter.py:92；docs/spikes/s005_capture_policy/code/test_e2e_real_pipeline.py:86；docs/spikes/s006_gateway_media_recovery/code/probe/run_verification.py:268；docs/spikes/s001_selkies_runtime/code/test_mitshm.c:1；docs/spikes/s009_native_ime_input/code/test_blank_cdp.py:1；docs/spikes/s010_cloakbrowser_exit_observation/code/probe.py:500；docs/spikes/s008_turn_generation_media/report_same_url.md:1；docs/spikes/s007_profile_isolation/code/run_isolation_probe.py:3；docs/spikes/s006_gateway_media_recovery/code/probe/run_gateway_server.py:37；docs/spikes/s003_selkies_control/code/test_cdp_real.py:1；docs/spikes/s003_selkies_control/code/container_uds/browser_agent.py:1；docs/archive/spikes/s002、s005、s008；docs/spikes/s011；blueprint/decisions.md ADR 013
+- 位置：docs/spikes/s0001_selkies_runtime/code/run_spike.sh:231；docs/spikes/s0008_turn_generation_media/code/stage2_stream_runner.py:139；docs/spikes/s0003_selkies_control/code/recovery_probe/roles.py:26；docs/spikes/s0006_gateway_media_recovery/code/probe/run_verification.py:140；docs/spikes/s0007_profile_isolation/code/entry_browser.sh:47；docs/spikes/s0003_selkies_control/code/container_uds/container_cdp_probe.py:83；docs/spikes/s0003_selkies_control/code/recovery_probe/roles.py:1；docs/spikes/s0006_gateway_media_recovery/code/probe/gateway_core.py:198；docs/spikes/s0008_turn_generation_media/code/stage2_adapter.py:92；docs/spikes/s0005_capture_policy/code/test_e2e_real_pipeline.py:86；docs/spikes/s0006_gateway_media_recovery/code/probe/run_verification.py:268；docs/spikes/s0001_selkies_runtime/code/test_mitshm.c:1；docs/spikes/s0009_native_ime_input/code/test_blank_cdp.py:1；docs/spikes/s0010_cloakbrowser_exit_observation/code/probe.py:500；docs/spikes/s0008_turn_generation_media/report_same_url.md:1；docs/spikes/s0007_profile_isolation/code/run_isolation_probe.py:3；docs/spikes/s0006_gateway_media_recovery/code/probe/run_gateway_server.py:37；docs/spikes/s0003_selkies_control/code/test_cdp_real.py:1；docs/spikes/s0003_selkies_control/code/container_uds/browser_agent.py:1；docs/archive/spikes/s002、s005、s008；docs/spikes/s011；blueprint/decisions.md ADR 013
 - 优先级：MEDIUM
 - 结论：不采纳
 - 覆盖：f_archive_spikes_01, f_archive_spikes_02, f_archive_spikes_03, f_archive_spikes_04, f_archive_spikes_05, f_archive_spikes_06, f_archive_spikes_07, f_archive_spikes_08, f_archive_spikes_09, f_archive_spikes_10, f_archive_spikes_12, f_archive_spikes_13, f_archive_spikes_14, f_archive_spikes_15, f_archive_spikes_16, f_archive_spikes_17, f_archive_spikes_18, f_archive_spikes_19, f_archive_spikes_20, f_global_strategy_04

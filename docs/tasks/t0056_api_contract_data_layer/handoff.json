@@ -1,0 +1,12 @@
+{
+  "tid": "t0056",
+  "status": "done",
+  "delivery_mode": "direct",
+  "base_sha": "3fbcec1754e6e1d9f4bd0978eefe6bd654df965a",
+  "tests": "Round 1 修复：受影响套件 95 passed；全量回归：后端 25 failed / 2140 passed / 8 skipped（失败与实施方全量逐名一致、零新增），前端 75 文件 546 测试全部通过；Round 2 审阅方独立重跑：后端 25 failed / 2140 passed / 8 skipped（与 t055 基线逐名一致），前端 546 passed / 0 failed（test 路一轮出现 2 个 5000ms 超时 flaky，单独重跑 16/16 通过，与 t056 无关）",
+  "blackbox": "本机跳过（见环境跳过项），用户机复核",
+  "review": "Round 2 双路 PASS（2026-11-12 05:50；code/test 均 PASS，0 新发现；R1 的 5 条 finding 全部消除并经还原则探针复核；check_review_status overall=PASS，next_action=finalize）",
+  "follow_up_tasks": [],
+  "findings": [],
+  "legacy_impl_sha": "8ede5099cecb6c4116757fb9f36864c8c0642f0f"
+}

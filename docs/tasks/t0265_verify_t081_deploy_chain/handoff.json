@@ -1,0 +1,12 @@
+{
+  "tid": "t0265",
+  "status": "done",
+  "delivery_mode": "direct",
+  "base_sha": "f2587b873ff2e5885ed7ace08768eab444635b6b",
+  "tests": "本地隔离真实容器链路（release 20261118212912-a0fed8e，cb131）实证 AC-009 通过：143 个 Windows 字体集导入接管 verified、双 Profile 共用绑定 10 分钟零审计正文读取、3 类完整性篡改阻断启动且重导入恢复，并修复新卷初始化属主与平台布局目录（历史 pending resolved 迁移）",
+  "blackbox": "历史直修迁移，无独立黑盒重跑",
+  "review": "无（delivery_mode=direct，历史 pending resolved 迁移）",
+  "follow_up_tasks": [],
+  "findings": [],
+  "legacy_impl_sha": "f2587b873ff2e5885ed7ace08768eab444635b6b"
+}

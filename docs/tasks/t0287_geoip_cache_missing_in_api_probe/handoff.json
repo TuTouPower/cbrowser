@@ -1,0 +1,12 @@
+{
+  "tid": "t0287",
+  "status": "done",
+  "delivery_mode": "direct",
+  "base_sha": "f2587b873ff2e5885ed7ace08768eab444635b6b",
+  "tests": "已由 t096 完成：API 容器显式注入 GeoIP 依赖与路径配置，前端细化错误语义，根治 geoip_db_missing 全失败，已合入 main（历史 pending resolved 迁移）",
+  "blackbox": "历史直修迁移，无独立黑盒重跑",
+  "review": "无（delivery_mode=direct，历史 pending resolved 迁移）",
+  "follow_up_tasks": [],
+  "findings": [],
+  "legacy_impl_sha": "f2587b873ff2e5885ed7ace08768eab444635b6b"
+}

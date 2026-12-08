@@ -1,0 +1,12 @@
+{
+  "tid": "t0191",
+  "status": "done",
+  "delivery_mode": "direct",
+  "base_sha": "f2587b873ff2e5885ed7ace08768eab444635b6b",
+  "tests": "runner 容器事件改为拓扑谓词触发（仅 browser/stream/gateway 的 create/start/restart/die/destroy/kill/stop/oom/pause/unpause/rename），剔除 healthcheck exec\\_\\* 与 supervisor 自身 policy/x11/cache-init helper 事件，补 11 条纯谓词单测（历史 pending resolved 迁移）",
+  "blackbox": "历史直修迁移，无独立黑盒重跑",
+  "review": "无（delivery_mode=direct，历史 pending resolved 迁移）",
+  "follow_up_tasks": [],
+  "findings": [],
+  "legacy_impl_sha": "f2587b873ff2e5885ed7ace08768eab444635b6b"
+}

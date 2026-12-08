@@ -27,7 +27,7 @@ v2 为演进做了方向正确的投资（Alembic 版本化迁移、源码模型
     - Impact: 服务还在演进期、协议字段仍在增删时，入库契约与源码模型脱节只是时间问题，且脱节发生时没有任何门禁会变红：消费方（前端生成类型、协议校验、后续新服务）会按过期契约开发，问题要到联调或运行时才暴露。版本字段不一致又使漂移发生后连『对端是什么版本』都无法统一判定，协商成本被迫靠人工。
     - Fix: 在 run_gates.sh（及 CI 对应环节）加入契约新鲜度门：重跑四个导出脚本后 git diff --exit-code schemas/，非空即红；同时统一三份协议 schema 的 version 字段约定，并让 v1 OpenAPI 的状态字段引用与 supervisor 协议同源的枚举定义。
 
-- [Medium][90] docs/findings/；docs/blueprint/；docs/specs/；docs/v2_architecture_plan.md；docs/handoff.md；docs/tasks/t009_v2_full_acceptance/ — 架构决策向下游文档的传播全靠人工且已在 ADR 013 一役多面漏改，后续每次架构变更都要重复支付全额传播成本
+- [Medium][90] docs/findings/；docs/blueprint/；docs/specs/；docs/v2_architecture_plan.md；docs/handoff.md；docs/tasks/t0009_v2_full_acceptance/ — 架构决策向下游文档的传播全靠人工且已在 ADR 013 一役多面漏改，后续每次架构变更都要重复支付全额传播成本
 
     - ID: f_global_evolution_04; verification: static
     - Evidence: f_docs_current_02：ADR 013 删除 coturn/TURN 凭证轮换/ICE 代次接管后，findings 登记表中 8 篇 TURN/ICE 类 finding 仍标『有效』且含已失效指令，按现文执行可能复活已删除机制; f_docs_current_03：blueprint/artifacts.md 仍写 chown 失败回退 0755/0644，与 ADR 014 及 security.md 直接冲突——安全类删除决定在被约定为『当前长期真相』的文档里未传播; f_docs_current_05/06/07：v2_architecture_plan.md 正文仍以 TURN 轮换为现行设计且无替代标注；blueprint/architecture.md 两处残留旧表述；specs/webrtc_remote_display.md 仍称适配层处理已被删除的 RTC 配置; f_docs_current_04：t009（全量验收 task）的 AC-005 仍要求验证已删除的 coturn/凭证切换，字面不可执行，验收期必然临时改口径; f_docs_current_01：handoff.md 整体过期一轮（仍称下一步 t015、pending 为空）；f_docs_current_09：CHANGELOG 最新条目止于 v2 之前的 [0.1.9]（2026-10-16）

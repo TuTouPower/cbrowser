@@ -1,0 +1,17 @@
+{
+  "tid": "t0120",
+  "status": "done",
+  "delivery_mode": "standard",
+  "base_sha": "0c6650f35052eed1defaf5672e09fe4f4d22e586",
+  "tests": "`pytest tests/unit/test_t120_persistent_admin_sessions.py tests/integration/test_t120_asgi_persistent_sessions.py tests/unit/test_next_core.py tests/unit/test_next_core_subsystems.py` 全部通过（含 16 个非法 TTL 子用例与 AST 裸字典扫描）；容器重建 E2E 用例收集通过",
+  "blackbox": "通过真实 `create_asgi_app` 两段停启集成验证跨重启免密访问 HTTP 读写、SSE、二进制下载与 `/stream/` WebSocket、登出跨重启永久 401、TTL 边界到期自动清理及恢复点回滚隔离；交付 `CBROWSER_RUN_E2E=1` 真实容器销毁重建 E2E",
+  "review": "full 级 `review_code.md` 与 `review_test.md` Round 1 双 PASS，零 finding",
+  "attempt": 1,
+  "execution_id": "9197712905ca4c53aaca353fd708dce6",
+  "spec_source_sha": "0c6650f35052eed1defaf5672e09fe4f4d22e586",
+  "review_scope": "2002b5a20f85aeff",
+  "branch": "t0120_persistent_admin_sessions",
+  "follow_up_tasks": [],
+  "findings": [],
+  "legacy_impl_sha": "b51722e5fedb15ed0af4c2477b961623bb6d8179"
+}

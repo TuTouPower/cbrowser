@@ -1,7 +1,7 @@
 ---
 slug: proxy_management
 status: active
-tasks: [t133, t131, t130, t128, t122, t118, baseline, t076, t077, t079, t082, t094, t095, t096, t105]
+tasks: [t0133, t0131, t0130, t0128, t0122, t0118, baseline, t0076, t0077, t0079, t0082, t0094, t0095, t0096, t0105]
 ---
 # 需求规范：代理库管理、并发测速与回环改写 (proxy_management)
 

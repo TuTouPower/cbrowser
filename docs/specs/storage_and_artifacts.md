@@ -1,7 +1,7 @@
 ---
 slug: storage_and_artifacts
 status: active
-tasks: [t123, baseline, t078, t080, t089, t104, t107, t116]
+tasks: [t0123, baseline, t0078, t0080, t0089, t0104, t0107, t0116]
 ---
 # 需求规范：数据持久化、文件交换与受管扩展资产 (storage_and_artifacts)
 

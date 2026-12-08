@@ -1,7 +1,7 @@
 ---
 slug: fingerprint_platform
 status: active
-tasks: [t131, t124, baseline, t075, t080, t081, t087, t099, t100]
+tasks: [t0131, t0124, baseline, t0075, t0080, t0081, t0087, t0099, t0100]
 ---
 # 需求规范：指纹平台与平台字体集 (fingerprint_platform)
 

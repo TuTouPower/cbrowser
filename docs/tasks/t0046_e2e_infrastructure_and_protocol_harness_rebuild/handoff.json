@@ -1,0 +1,12 @@
+{
+  "tid": "t0046",
+  "status": "done",
+  "delivery_mode": "direct",
+  "base_sha": "3950648050c4374e4ae45af9cfe527746afa23f4",
+  "tests": "全量门禁 10 个 suites 全部 exit 0（`.scratch/t046_evidence_20261108_124935/manifest.json`，除已登记的 t019 时延基线外零失败，容器消失与 1006 异常彻底消除）",
+  "blackbox": "Docker 真实栈与 Chrome 浏览器 E2E 验证通过",
+  "review": "Round 1 code 与 test 均为 PASS，指纹 `4d6a7fb3e9229c90`",
+  "follow_up_tasks": [],
+  "findings": [],
+  "legacy_impl_sha": "cb449f166c4a23a5c4a12c2f251037cdcd658352"
+}

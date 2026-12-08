@@ -1,0 +1,17 @@
+{
+  "tid": "t0124",
+  "status": "done",
+  "delivery_mode": "standard",
+  "base_sha": "907e9ac604d3510a9b3ab208cdee87f62f41fb2a",
+  "tests": "`npm run design:lint`（0 error / 0 warning）、`npm run design:check`、`npm run test:types`、`npx vitest run`（含 `ProfileForm.test.tsx` 22 条、`ProfileForm.t124.test.tsx` 2 条、`ProfileForm.t058.test.tsx` 6 条、`ProfileEditDialog.test.tsx` 10 条、`i18n.test.tsx` 5 条）及 Vite 生产构建通过",
+  "blackbox": "通过 `TestingLibrary` + 真实 React Query 状态机对编辑弹窗「保存修改」与「保存并重启」完整时序（含保存失败阻断、在途防连点、重启失败无冗余 PATCH 重试）及双语文案完成端到端交互验证",
+  "review": "`review_code.md` PASS，`review_test.md` PASS（Round 1）",
+  "attempt": 1,
+  "execution_id": "13415e45c57641aa9163039fe749f66f",
+  "spec_source_sha": "907e9ac604d3510a9b3ab208cdee87f62f41fb2a",
+  "review_scope": "2ad5854981d7c69f",
+  "branch": "t0124_profile_edit_ux_and_save_restart",
+  "follow_up_tasks": [],
+  "findings": [],
+  "legacy_impl_sha": "ac1989a7952ca5cdba8a020c8089ba19cc492529"
+}

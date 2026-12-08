@@ -1,7 +1,7 @@
 ---
 slug: automation_compatibility
 status: retired
-tasks: [baseline, t092]
+tasks: [baseline, t0092]
 ---
 # 需求规范：自动化兼容性基线（t029 探针结论）
 

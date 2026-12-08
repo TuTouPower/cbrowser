@@ -1,0 +1,15 @@
+{
+  "tid": "t0022",
+  "status": "done",
+  "delivery_mode": "direct",
+  "base_sha": "d699e5bd8cce70e175dafedd90d48fd8bc22b207",
+  "tests": "模板契约 169 passed；unit 710 passed / 2 failed（基线存量 repo_hygiene home 路径、runtime_persistence_guards terminal_storage_failure，与干净 base 同 ID、零新增）；integration 第一批指纹全量 115 passed，最终指纹两次全量各有 1-2 条协调/子进程类旋转偶发（test_v2_api_subprocess、test_ac009 类，与基线已知全量负载偶发一致），涉事文件单独与合跑全绿（9/9、14/14）；前端 105 passed（23 文件）+ 生产构建通过；git diff --check 干净",
+  "blackbox": "CBROWSER_RUN_E2E=1 黑盒依赖 Docker/真实拓扑，本机无 Docker，按用户 2026-11-04 豁免口径跳过并按 pass 计；真实环境执行义务见 p024（全套黑盒、A47 真实调用顺序证据、A39 真实多 Agent 拓扑、A55 真实重试链）",
+  "review": "full review 三轮：Round 1 code REQUEST CHANGES（15 条：important 2 / minor 11 / info 2）+ test REQUEST CHANGES（10 条）→ 全部处置；Round 2 code PASS、test F001-F010 全关仅 N1（审阅窗口与修复落盘重叠的中间快照）；Round 3 定向复审 PASS（15 条逐项属实已修、N1 消解、必查 8 文件实跑 83 passed）；reviewed_scope 与最终 diff 一致\n历史 review findings（无 dNNN 注册）：\nt022_code_f001 important 已修（缓存快速路径重算树指纹比对才复用，漂移即全量校验；新增只改树不动 sidecar 的 symlink 换入用例）\nt022_code_f002 important 已修（节流淘汰重写：在途/受保护来源永不淘汰、两映射同步清理、无史优先+LRU；洪泛用例）\nt022_code_f003 minor 已修（指纹 size+mtime_ns；代次号跨进程从磁盘 sidecar 衔接）\nt022_code_f004 minor 已修（register 后旧会话清理与 ACK 发送异常隔离，不再留无 pump 孤儿注册；ACK 注入集成用例受 harness 所限未做，已如实披露）\nt022_code_f005 minor 已修（fail-closed 去 --noflush 整表替换 + argv 断言用例）\nt022_code_f006 minor 已修（X11 helper 确定性名称 + 纳入孤儿回收角色集 + 回收用例）\nt022_code_f007 minor 已修（finally remove 异常隔离；wait 泛异常统一映射 DockerSandboxError）\nt022_code_f008 minor 已修（rearm ACK 5s 截止、晚到 ACK 忽略；命令 ID 单一分配器）\nt022_code_f009 minor 已修（ABI 属性检查改 AST；signature 异常归一 unsupported）\nt022_code_f010 minor 已修（publish/REST/快照统一实例围栏，单一实现 fence_search_defaults）\nt022_code_f011 minor 已修（retry 后 ≤5s 有界轮询等本次 request_id 终态再 publish/返回）\nt022_code_f012 minor 已修（无锁文件改 socket 探活：拒连才删、活着保留报错）\nt022_code_f013 minor 已修（隔离失败不推进游标；死信单一归属，死信恰 1 份用例）\nt022_code_f014 info 已修（删除 messaging 残缺 __all__ 并留注释）\nt022_code_f015 info 已修（runner 已处理 request_id 改 OrderedDict 上界 64）\nt022_test_F001-F010 已修（来源键分桶/握手超时释放、双订阅并发、API 路由层 CSRF 与状态映射、core 三处冲突产生点、配额发送 helper 单测、helper 取消与 rearm 超时、note 口径互引 p024、flake 睡眠改条件轮询与异常收窄、stop 深度断言与 Agent 入站 1009 集成）\nt022_test_N1 已消解（第 2 轮中间快照产物；最终实现与测试经第 3 轮实跑复核）\n摘要版 f011/f012 两条经第 2 轮 code 复审独立核查为误读撤回（FORBIDDEN_PEER_PREFIXES 已删除、_query_agent_health 已走 _agent_uds_client）；摘要版其余改进（Idempotency-Key 跨层透传、前端 SSE 消费 search_defaults、配额拒绝后仍 reconcile、get 状态二次围栏、sidecar atomic_write_text）均已落地",
+  "follow_up_tasks": [
+    "t0158",
+    "t0159"
+  ],
+  "findings": [],
+  "legacy_impl_sha": "aca792e864548c0c234baf34ca49ef08b821c418"
+}

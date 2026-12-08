@@ -49,7 +49,7 @@ Reviewer: b0bf281d-2d7c-42f4-9e24-1095a58737ba
 - f_global_strategy_01: agree — 亲自核对 docs/tasks_index.json：非归档任务恰为 t009/t010/t011/t012 且 status 全部 backlog，实施类 t001–t008/t013 已归档；部署入口仍为 legacy（entrypoint.sh:27 本人核对）；spec 冒充 t010 已交付见 f_docs_current_01 核对。收尾链整体停滞的合成属实。
     - Evidence: docs/tasks_index.json（t009-t012 均 backlog）; config/docker/entrypoint.sh:27; docs/specs/storage_and_artifacts.md:25-29
 - f_global_strategy_02: agree — 事实前提经本人核对：AGENTS.md 定义产品为『单机 Docker 管理系统』；docs/v2_architecture_plan.md 自述公网/远程服务器不是交付目标（followup_q_strategy_01 confirmed）；t009 task.md:29 AC-005 公网穿透记 NOT_RUN/USER_WAIVED。五服务拓扑与单机单人前提的错配是基于在案决策的判断，未虚构需求。
-    - Evidence: AGENTS.md:3; docs/tasks/t009_v2_full_acceptance/task.md:29; docs/v2_architecture_plan.md:3
+    - Evidence: AGENTS.md:3; docs/tasks/t0009_v2_full_acceptance/task.md:29; docs/v2_architecture_plan.md:3
 - f_global_architecture_01: agree — 亲自核对拼接链：config/docker/Dockerfile 把 src/frontend/dist/ 拷入镜像；entrypoint.sh:27 只跑 legacy backend.main:app；main.tsx 只挂 v2 app/router；grep 确认 legacy main.py 中 api/v1 出现 0 次、且不 import cbrowser 包，其路由面只有未版本化 /api/*，与 v2 前端调用的 /api/v1/* 不相交。出厂工件跨代拼接成立。
     - Evidence: config/docker/Dockerfile:8-11; config/docker/entrypoint.sh:27; src/backend/main.py（grep api/v1 零命中）; src/frontend/src/main.tsx:3-4
 - f_global_architecture_02: agree — 亲自核对：router.py:56 profile_router 唯一守卫为 require_csrf_and_origin，bind_runtime(:706)/report_observed_state(:758)/report_runtime_event(:807) 定义于其上；internal_supervisor.py:83-93 把同一批 handler 函数复用到 require_supervisor 守卫的内部 router，handler 内无授权依赖。followup_q_architecture_04 亦确认生产 Supervisor 只走内部面、会话面无真实调用方。授权取决于挂载位置成立。

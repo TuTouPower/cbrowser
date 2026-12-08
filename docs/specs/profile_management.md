@@ -1,7 +1,7 @@
 ---
 slug: profile_management
 status: active
-tasks: [t131, t130, t129, t128, t127, t124, t119, baseline, t075, t076, t077, t078, t079, t090, t094, t095, t098, t099, t101, t103, t104, t106, t107, t108, t111]
+tasks: [t0131, t0130, t0129, t0128, t0127, t0124, t0119, baseline, t0075, t0076, t0077, t0078, t0079, t0090, t0094, t0095, t0098, t0099, t0101, t0103, t0104, t0106, t0107, t0108, t0111]
 ---
 # 需求规范：Profile 环境管理、集合交互与工作台入口 (profile_management)
 

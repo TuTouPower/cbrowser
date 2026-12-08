@@ -1,0 +1,12 @@
+{
+  "tid": "t0047",
+  "status": "done",
+  "delivery_mode": "direct",
+  "base_sha": "ede48471178d9d69c6fe4903fea379ab9e3d6257",
+  "tests": "`npm run design:tokens`、`design:check`、`design:lint` 0 error/0 warning；`npm test --prefix src/frontend` 73 文件 499 用例全部通过；`npm run build --prefix src/frontend` 成功输出自托管 woff2 且无外部 CDN",
+  "blackbox": "前端产物完整构建并通过 Selkies / Chrome 静态分发校验，所有页面布局、表单与浮层语义无入侵破坏",
+  "review": "Round 1 general review PASS（零 finding，reviewed_scope 指纹 92639f51b7b56d70 校验一致，6 条 AC 全部 TICK-VALID）",
+  "follow_up_tasks": [],
+  "findings": [],
+  "legacy_impl_sha": "4f9f8fcb8ef99c929cca8c3f04999c081ee2d0c1"
+}

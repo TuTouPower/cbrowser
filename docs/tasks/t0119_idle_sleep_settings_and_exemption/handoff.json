@@ -1,0 +1,17 @@
+{
+  "tid": "t0119",
+  "status": "done",
+  "delivery_mode": "standard",
+  "base_sha": "5641ac3c3e2d1797c5481aeadfa9d7903714e0d2",
+  "tests": "`CBROWSER_RUN_E2E=1 bash scripts/run_gates.sh` 11 个门禁套件全部通过（`run_id: 272a62658d5246d7b8f1cd46b703d93a`）：`protocol_drift_check` / `requirements_check` / `design_lint` / `design_check` / `frontend_build` / `image_packages` 均退出 0；`contract` 393 passed, 1 skipped；`unit` 2576+85 passed, 13 skipped；`integration` 243+4 passed, 18 skipped；`frontend_test` 93 files, 796 passed；`test_t056_migrations.py` + `test_t066_restore_point.py` 31 passed",
+  "blackbox": "`CBROWSER_RUN_E2E=1` 下真容器栈 E2E（含重建后 7 个运行镜像与 `test_t119_idle_sleep_settings_and_profile_exemption_e2e`）：Phase A 45 passed, 2 skipped（`CBROWSER_T029_PROBE_E2E=1` 条件门控用例）；Phase B serial 69 passed（合计 114 passed, 2 skipped）",
+  "review": "Round 1 code(2 important, 1 minor)/test(4 important, 2 minor) 均已修复；Round 2 独立代码审查 [`review_code.md`](review_code.md) PASS（0 finding，AC 6/6 `TICK-VALID`），独立测试审查 [`review_test.md`](review_test.md) PASS（0 finding，AC 6/6 `TICK-VALID`）；`reviewed_scope: 97de8a16859c0bb8`",
+  "attempt": 1,
+  "execution_id": "db22d1fa89624e2bb3ea0061346f48d7",
+  "spec_source_sha": "5641ac3c3e2d1797c5481aeadfa9d7903714e0d2",
+  "review_scope": "97de8a16859c0bb8",
+  "branch": "t0119_idle_sleep_settings_and_exemption",
+  "follow_up_tasks": [],
+  "findings": [],
+  "legacy_impl_sha": "078468b70421953cfdf43835751d4a1caab94b88"
+}

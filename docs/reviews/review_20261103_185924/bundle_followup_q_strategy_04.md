@@ -2,7 +2,7 @@
 
 ## Summary
 
-核对范围：README.md、AGENTS.md、docs/blueprint 全部现行文档（含 decisions.md ADR 001–014 与 architecture.md）、docs/specs、docs/guides、DOCKER_DEPLOYMENT.md、docs/v2_architecture_plan.md、docs/tasks/t009_v2_full_acceptance/task.md，并对全仓 docs 做「多用户/多人/团队/tenant/并发数值/profile 总数」关键词检索。结论：怀疑成立。仓内不存在任何支撑五服务拓扑与约 40k 行测试投入的部署规模记录——没有 profile 总数、并发会话上限（作为需求）或使用者人数的成文数值；恰恰相反，仓内唯一的规模定性记录是 ADR 013 明文的「单机单人」包络，并明确把多主机场景定性为「未存在的场景」而拒绝为其付费。仓内仅有的规模数值是 t009/v2 计划的容量探边界目标（1/3/10 活跃流、10 个 Profile，在用户本机 Mac/OrbStack 实测找边界），属验收探针而非部署规模需求，且 t009 的 AC-001/AC-002 至今未勾选、未执行落定。附带观察：t009 引用的 docs/specs/v2_acceptance.md 在仓内不存在，容量验收的成文落点缺失。
+核对范围：README.md、AGENTS.md、docs/blueprint 全部现行文档（含 decisions.md ADR 001–014 与 architecture.md）、docs/specs、docs/guides、DOCKER_DEPLOYMENT.md、docs/v2_architecture_plan.md、docs/tasks/t0009_v2_full_acceptance/task.md，并对全仓 docs 做「多用户/多人/团队/tenant/并发数值/profile 总数」关键词检索。结论：怀疑成立。仓内不存在任何支撑五服务拓扑与约 40k 行测试投入的部署规模记录——没有 profile 总数、并发会话上限（作为需求）或使用者人数的成文数值；恰恰相反，仓内唯一的规模定性记录是 ADR 013 明文的「单机单人」包络，并明确把多主机场景定性为「未存在的场景」而拒绝为其付费。仓内仅有的规模数值是 t009/v2 计划的容量探边界目标（1/3/10 活跃流、10 个 Profile，在用户本机 Mac/OrbStack 实测找边界），属验收探针而非部署规模需求，且 t009 的 AC-001/AC-002 至今未勾选、未执行落定。附带观察：t009 引用的 docs/specs/v2_acceptance.md 在仓内不存在，容量验收的成文落点缺失。
 
 ## Findings
 

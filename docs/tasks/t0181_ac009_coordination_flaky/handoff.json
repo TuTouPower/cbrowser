@@ -1,0 +1,12 @@
+{
+  "tid": "t0181",
+  "status": "done",
+  "delivery_mode": "direct",
+  "base_sha": "f2587b873ff2e5885ed7ace08768eab444635b6b",
+  "tests": "t037 从根因修复：Supervisor 恢复后 observed_state=running 由独立事件驱动，与 coordinator clear_last_error 存在竞态导致 last_coordinator_error 残留（历史 pending resolved 迁移）",
+  "blackbox": "历史直修迁移，无独立黑盒重跑",
+  "review": "无（delivery_mode=direct，历史 pending resolved 迁移）",
+  "follow_up_tasks": [],
+  "findings": [],
+  "legacy_impl_sha": "f2587b873ff2e5885ed7ace08768eab444635b6b"
+}

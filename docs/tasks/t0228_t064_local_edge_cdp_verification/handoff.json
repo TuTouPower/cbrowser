@@ -1,0 +1,12 @@
+{
+  "tid": "t0228",
+  "status": "done",
+  "delivery_mode": "direct",
+  "base_sha": "f2587b873ff2e5885ed7ace08768eab444635b6b",
+  "tests": "gate5 全绿：CDP host-origin 守护已实现，t064 CDP 边界 E2E 与 gateway_ac001 边缘授权整文件在真实 Caddy+Docker+Chrome 拓扑实跑通过（历史 pending resolved 迁移）",
+  "blackbox": "历史直修迁移，无独立黑盒重跑",
+  "review": "无（delivery_mode=direct，历史 pending resolved 迁移）",
+  "follow_up_tasks": [],
+  "findings": [],
+  "legacy_impl_sha": "f2587b873ff2e5885ed7ace08768eab444635b6b"
+}

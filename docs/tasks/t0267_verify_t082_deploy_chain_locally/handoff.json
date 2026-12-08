@@ -1,0 +1,12 @@
+{
+  "tid": "t0267",
+  "status": "done",
+  "delivery_mode": "direct",
+  "base_sha": "f2587b873ff2e5885ed7ace08768eab444635b6b",
+  "tests": "本地生产 Compose 隔离部署（cb133，release 20261118212912-a0fed8e）通过全部 7 项 AC-010 验收：4 Profile/8 Policy Agent 与官方 macOS Chrome headless Viewer 连通，600 秒稳态零策略容器建毁与零业务 exec，四类故障窗口（Browser/Stream 漂移、强杀 Agent、Supervisor 重启）均按预期恢复并保活 IPC（历史 pending resolved 迁移）",
+  "blackbox": "历史直修迁移，无独立黑盒重跑",
+  "review": "无（delivery_mode=direct，历史 pending resolved 迁移）",
+  "follow_up_tasks": [],
+  "findings": [],
+  "legacy_impl_sha": "f2587b873ff2e5885ed7ace08768eab444635b6b"
+}

@@ -1,0 +1,17 @@
+{
+  "tid": "t0125",
+  "status": "done",
+  "delivery_mode": "standard",
+  "base_sha": "0f12cdacbdbae404ab3b7f1526bf4d427bd65c04",
+  "tests": "`uv lock --check --offline`、`bash scripts/generate_requirements.sh --check`、`pytest tests/unit/test_frontend_build_wiring.py tests/unit/test_frontend_build_freshness.py tests/unit/test_e2e_prerequisites.py tests/unit/test_t034_dependency_lock.py tests/unit/test_t028_run_gates_evidence.py`、`npm run design:lint`、`npm run design:check`、`npm run test:types`、Vitest 单测及 `npm run build`（含 `verify:dist`）全部通过",
+  "blackbox": "实测离线执行 `npm run build --prefix src/frontend` 在无 `.scratch/selkies_wheels` 下 402ms 构建成功，`dist/` 仅含原生前端资产且 `verify_frontend_dist.py --check-freshness` 校验通过",
+  "review": "`review_code.md` PASS，`review_test.md` PASS（Round 1）",
+  "attempt": 1,
+  "execution_id": "939113c261f041ecbec8315c5c4d7d1c",
+  "spec_source_sha": "0f12cdacbdbae404ab3b7f1526bf4d427bd65c04",
+  "review_scope": "115cea2ebd229a50",
+  "branch": "t0125_remove_legacy_selkies_vendor_and_assets",
+  "follow_up_tasks": [],
+  "findings": [],
+  "legacy_impl_sha": "6a7b97314eb47dbde2758943be1f84893aa7289a"
+}

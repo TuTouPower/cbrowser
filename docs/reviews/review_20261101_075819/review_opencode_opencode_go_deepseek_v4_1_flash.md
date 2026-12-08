@@ -139,7 +139,7 @@ ______________________________________________________________________
 ### COR-9 [High] infrastructure lifecycle 失败未收敛为 error，Profile 可假 running
 
 - 位置：`src/backend/cbrowser/runtime_agent/runner.py:593-635`（SDK driver/显示丢失 → `event_type="lifecycle"`, `exit_code=None`, `state=error`）；`src/backend/cbrowser/supervisor/core.py:321-363`；`src/backend/cbrowser/adapters/database/repository.py:648-663`；`src/backend/cbrowser/supervisor/recovery_coordinator.py:112-235`
-- 证据：API `consume_runtime_event` 对 `heartbeat|lifecycle` 只落库并返回 applied，不修改 `observed_state`/`failure_count`/实例；Supervisor 只记录 lifecycle，不更新会话；`scan_and_reconcile_existing` 只看容器 status，Browser 容器因 uds_agent/supervisord 仍 running，于是重新接管为 running。`docs/findings/d016_sdk_owner_lifecycle_boundary.md` 明确要求 t005 将 lifecycle/error 收敛为 error 观测并保留 running 意愿，t003 note 也写明“t005 消费生命周期错误且不得清除 running 意愿”。
+- 证据：API `consume_runtime_event` 对 `heartbeat|lifecycle` 只落库并返回 applied，不修改 `observed_state`/`failure_count`/实例；Supervisor 只记录 lifecycle，不更新会话；`scan_and_reconcile_existing` 只看容器 status，Browser 容器因 uds_agent/supervisord 仍 running，于是重新接管为 running。`docs/findings/d0016_sdk_owner_lifecycle_boundary.md` 明确要求 t005 将 lifecycle/error 收敛为 error 观测并保留 running 意愿，t003 note 也写明“t005 消费生命周期错误且不得清除 running 意愿”。
 - 触发条件：SDK driver 被杀、Xvfb/显示基础设施丢失，Chrome 以 0 退出但日志为 lifecycle/process_observation_lost。
 - 影响：API/前端仍显示 running，实际 Chrome 已死；RecoveryCoordinator 不把“容器 running 但浏览器失败”视为缺失实例，不会重试；用户只看到无帧且无法自动恢复，可能永久假 running，直到手动 stop/start。
 - 修复建议：API 对 lifecycle/process_observation_lost 设置 observed_state=error（保留 desired running，failure_count 策略按 d016）；Supervisor 在接管时读取/使用 Agent 终态或 runner_info 之外的健康/退出事实；Recovery 将 lifecycle 错误纳入重启判定；补真实子进程用例。
@@ -211,7 +211,7 @@ ______________________________________________________________________
 
 ### CT-6 [Medium] `v2_runtime_validation` 仍称刷新保留 `resume_key`，与 t007 修订冲突
 
-- 位置：`docs/specs/v2_runtime_validation.md:34`（“刷新时…保留原有 ID 与 resume_key”）；`docs/tasks/t007_v2_frontend_sessions/task.md` 上下文区（官方客户端刷新生成新 resume_key，仅连接内重连保留）；`docs/blueprint/frontend.md` 已写新语义。
+- 位置：`docs/specs/v2_runtime_validation.md:34`（“刷新时…保留原有 ID 与 resume_key”）；`docs/tasks/t0007_v2_frontend_sessions/task.md` 上下文区（官方客户端刷新生成新 resume_key，仅连接内重连保留）；`docs/blueprint/frontend.md` 已写新语义。
 - 影响：生效 spec 与当前前端/测试矛盾，验收和排障可能误判。
 - 修复建议：更新 t001 spec 的 2.2，区分刷新与连接内重连。
 - 置信度：95
@@ -706,7 +706,7 @@ docs/tasks_index.json  [R]
 docs/v2_architecture_plan.md  [R]（豁免/修订/相关章节）
 ```
 
-以下变更文档路径同样已计入：`docs/archive/specs/chrome_external_tabs.md`（R100 改名）、`docs/tasks/t001_v2_runtime_validation/task.md`（D，已归档）、`docs/tasks/t001_v2_runtime_validation/note.md` → `docs/tasks/t010_v2_data_migration/note.md`（R093；当前内容为 backlog 模板，不是 t001 正文迁移）、`docs/tasks_index.json`/`docs/archive/tasks_index.json`（[R]）。历史档案中的旧路径/旧租约/旧状态只保留历史语义，不当作当前实现冲突。
+以下变更文档路径同样已计入：`docs/archive/specs/chrome_external_tabs.md`（R100 改名）、`docs/tasks/t0001_v2_runtime_validation/task.md`（D，已归档）、`docs/tasks/t0001_v2_runtime_validation/note.md` → `docs/tasks/t0010_v2_data_migration/note.md`（R093；当前内容为 backlog 模板，不是 t001 正文迁移）、`docs/tasks_index.json`/`docs/archive/tasks_index.json`（[R]）。历史档案中的旧路径/旧租约/旧状态只保留历史语义，不当作当前实现冲突。
 
 ### Appendix A.1 `tests` 全量 151 路径（默认 `[S]`，行的尾部 `[R]` 为逐行重点段）
 

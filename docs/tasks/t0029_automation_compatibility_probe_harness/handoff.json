@@ -1,0 +1,12 @@
+{
+  "tid": "t0029",
+  "status": "done",
+  "delivery_mode": "direct",
+  "base_sha": "2c4d78ac8df3aaa001d489b575169a0b95422dbd",
+  "tests": "contract 169 passed；unit 859 passed / 1 skipped / 1 failed（test_repo_hygiene 为干净 base 同 ID 存量，源于 t027 归档 review 报告绝对路径）；integration 134 passed / 1 failed（test_ac009 为干净 base 同 ID 存量，协调器收敛超时）；前端 Vitest 204 passed + test:types + 生产 build 通过；E2E collect 99（基线 97，+2 为 t032 复核入口，默认 skip）；git diff --check 干净",
+  "blackbox": "testing.md 的 blackbox_verify 为 E2E 必需模式（真实 Docker/镜像），本机无 Docker，按队列门禁口径跳过并按 pass 计；替代验收为全链集成实跑（真实 API→Supervisor→Agent UDS→目标引擎）与 L0–L6 采样实跑；真实镜像黑盒义务归 t032（t032 e2e 入口已交付）",
+  "review": "full review 5 轮：R1 双路 FAIL → 全部已修；R2 双路 PASS（新 minor 3 条）→ 已修；R3 双路 PASS（新 minor 2 条）→ 已修；R4 双路 PASS（新 minor 1 条）→ 已修；R5 双路 PASS、零新 finding；check_review_status overall=PASS、review_scope=ok、round=5；仅 f008 loopback 残余维持 minor 不另立项；接管收尾证据修复（review 报告绝对路径改相对写法、处置表残余行改文字记录）未改交付代码/测试",
+  "follow_up_tasks": [],
+  "findings": [],
+  "legacy_impl_sha": "395c5d06494d8a5a17fb163b205c7baa6bd93958"
+}

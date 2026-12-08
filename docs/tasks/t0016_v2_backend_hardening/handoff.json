@@ -1,0 +1,14 @@
+{
+  "tid": "t0016",
+  "status": "done",
+  "delivery_mode": "direct",
+  "base_sha": "fb6185c46f41500a9089e526a1773774a7cd6c67",
+  "tests": "unit 539 passed; integration 79 passed; legacy 384 passed; contract 169 passed; frontend Vitest 126 passed; tsc -b and npm run build/verify_frontend_dist passed; public/internal OpenAPI drift and migration metadata guards passed.",
+  "blackbox": "Rebuilt current-source Browser/Supervisor/API/Stream images; real Gateway/Supervisor frontend session E2E passed with uid 1000, X11 0750, media/input/copy/refresh; Browser Runtime E2E and profile defaults passed.",
+  "review": "Full code/test review Round 6 PASS (review_limit raised to 6 for post-PASS minor fixes); all critical/important findings fixed; remaining minors in p017.",
+  "follow_up_tasks": [
+    "t0151"
+  ],
+  "findings": [],
+  "legacy_impl_sha": "5252f75ab2bd726f65f98dfa0a644c9a64d53fb2"
+}

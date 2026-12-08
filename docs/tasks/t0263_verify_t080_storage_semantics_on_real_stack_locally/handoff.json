@@ -1,0 +1,12 @@
+{
+  "tid": "t0263",
+  "status": "done",
+  "delivery_mode": "direct",
+  "base_sha": "f2587b873ff2e5885ed7ace08768eab444635b6b",
+  "tests": "本地隔离真实部署（release 20261118212912-a0fed8e）补验 AC-003/005/007/008 全通过（compose 重建持久化与离线终态重放、clone/reset/delete/restore-point、迁移一致性与幂等性、371 个字体挂载校验与缺失集 422 拒绝），并修复 normal_exit 后立即启动 409/UDS 轮询竞态（历史 pending resolved 迁移）",
+  "blackbox": "历史直修迁移，无独立黑盒重跑",
+  "review": "无（delivery_mode=direct，历史 pending resolved 迁移）",
+  "follow_up_tasks": [],
+  "findings": [],
+  "legacy_impl_sha": "f2587b873ff2e5885ed7ace08768eab444635b6b"
+}

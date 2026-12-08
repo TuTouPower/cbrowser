@@ -155,7 +155,7 @@ docs/reviews/review_20261102_201727
 ### A17. t009 过程总账补记 2026-11-02 决定
 
 - 来源：bundle_followup_q_strategy_03
-- 位置：docs/tasks/t009_v2_full_acceptance/note.md
+- 位置：docs/tasks/t0009_v2_full_acceptance/note.md
 - 优先级：LOW
 - 详细判断理由：t009 front matter 已改依赖，但实施笔记仍是空白模板，依赖变更与 AC-003 降级只记在 handoff。task 总账是状态权威，应能独立复述。
 - 修复说明：在 t009 note.md 实施笔记补一条：2026-11-02 用户决定依赖改为 t013、AC-003 改为真实 Chrome 手动清单、p015 以 transferred 转入本 task，出处 docs/archive/handoff.md 对应节与 commit 856757d。
@@ -235,7 +235,7 @@ docs/reviews/review_20261102_201727
 ### A27. 正式拓扑与镜像要求写入 t012 契约
 
 - 来源：bundle_global_architecture, bundle_followup_q_architecture_02, bundle_local_contracts_deploy, bundle_local_tests_integration_fixtures, bundle_cross_validation
-- 位置：docs/tasks/t012_v2_docker_release/task.md；config/docker/Dockerfile:1-2；compose.yaml；tests/fixtures/gateway_probe/topology.py；tests/fixtures/frontend_probe/harness.py；tests/fixtures/supervisor_container_probe/*.Dockerfile*
+- 位置：docs/tasks/t0012_v2_docker_release/task.md；config/docker/Dockerfile:1-2；compose.yaml；tests/fixtures/gateway_probe/topology.py；tests/fixtures/frontend_probe/harness.py；tests/fixtures/supervisor_container_probe/*.Dockerfile*
 - 优先级：HIGH
 - 详细判断理由：出厂镜像跨代拼接（v2 前端装进 legacy 后端镜像）、FROM cbrowser:latest 自引用未钉版、五服务拓扑只存在于互相分叉的测试夹具、API 无生产 Dockerfile、turnserver.conf 三处生成、缺 .dockerignore、依赖未锁哈希、stream 镜像保留编译链、supervisor 以 root 运行无说明、.env.example 双份。它们属于 t012 的交付物，现在单独改会被重写；但必须写进 t012 契约，否则会在 t012 中被遗漏。
 - 修复说明：在 t012 task.md 契约区补充范围与 AC：拓扑由单一权威工件（正式 compose 或拓扑清单）定义，测试夹具消费该工件而不各自重写，turnserver.conf/Caddyfile 由同一生成器产出；五个常驻服务（含 API）的生产 Dockerfile 同处 config/docker/ 且基础镜像 digest 钉版、产物 tag 与基础 tag 分离；夹具镜像 FROM 生产镜像；每个镜像有白名单 .dockerignore；Python 依赖 `--require-hashes`；stream 镜像多阶段构建；supervisor 的特权需求写明（最小 capability）；单一 .env.example 覆盖全部 v2 变量；构建期断言前端与后端 API 代际一致；部署文档演练纳入验收。并注明：t012 之前不要从当前源码重建 legacy 镜像。
@@ -540,7 +540,7 @@ docs/reviews/review_20261102_201727
 
 ### 6. 历史 task 的替代关系（原 AC 不改）
 
-- `docs/tasks/t009_v2_full_acceptance/task.md` 的 AC-005 中 coturn/凭证切换项：其机制已由 ADR 013（同机直连）整体删除，现行验收口径为同机直连（t015 落地、t019 以 ICE-lite 收敛默认连接路径）；t009 原 AC 文本不改，本条即替代关系说明。
+- `docs/tasks/t0009_v2_full_acceptance/task.md` 的 AC-005 中 coturn/凭证切换项：其机制已由 ADR 013（同机直连）整体删除，现行验收口径为同机直连（t015 落地、t019 以 ICE-lite 收敛默认连接路径）；t009 原 AC 文本不改，本条即替代关系说明。
 - 截至复核时，t010/t012 的未竟事项按当时交接快照与 pending 记录承接；当前 task 与 pending 以各自 front matter 为准，不以历史 task 的原始勾选推断完成状态；历史上以 trust_prior / NOT_RUN 记账的验收项不因后续 task 的通过而回溯改写为当时已执行。
 
 ### 7. s011 合成证据与外部 fixture 依赖范围

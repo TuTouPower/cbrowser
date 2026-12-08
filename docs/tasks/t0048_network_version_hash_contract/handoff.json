@@ -1,0 +1,12 @@
+{
+  "tid": "t0048",
+  "status": "done",
+  "delivery_mode": "direct",
+  "base_sha": "13e631695e93182cd1f190223e6a8b9759967e89",
+  "tests": "定向 unit/integration 40 例通过；受影响关联用例 74 例通过；组合树（main 86e3f6b + t048 改动）非 E2E 全量门禁 8 个 suite 全绿（`/tmp/t048_gate_final/manifest.json`，unit 两个环境 flake 单独重跑通过），独立全量 unit `1578 passed`。",
+  "blackbox": "`CBROWSER_RUN_E2E=1` 因既有 Docker stream 容器启动基线故障（p056）无法收敛；AC-007 经用户批准缩窄为非 E2E 全量门禁，未声称 E2E 通过。",
+  "review": "code PASS（零 finding）；test PASS（2 条 minor 均撤回，附理由）。",
+  "follow_up_tasks": [],
+  "findings": [],
+  "legacy_impl_sha": "3afe08c109a31e7d6d2a0cbfe404ee37f471b5da"
+}

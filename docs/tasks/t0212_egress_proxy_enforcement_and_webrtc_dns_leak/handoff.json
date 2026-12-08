@@ -1,0 +1,12 @@
+{
+  "tid": "t0212",
+  "status": "done",
+  "delivery_mode": "direct",
+  "base_sha": "f2587b873ff2e5885ed7ace08768eab444635b6b",
+  "tests": "用户裁决收缩：没有配代理的环境用本机真实 IP 是预期行为，不是风险，该立论删除。配了代理但代理挂掉不得暴露真实 IP：已完成——NetworkPolicySpec 加 proxy_enforced，Supervisor 在有代理时把浏览器容器出口改为只放代理端点（尾部 DROP），代理不可达即全部断掉、直接报错，不回退真实 IP（历史 pending resolved 迁移）",
+  "blackbox": "历史直修迁移，无独立黑盒重跑",
+  "review": "无（delivery_mode=direct，历史 pending resolved 迁移）",
+  "follow_up_tasks": [],
+  "findings": [],
+  "legacy_impl_sha": "f2587b873ff2e5885ed7ace08768eab444635b6b"
+}

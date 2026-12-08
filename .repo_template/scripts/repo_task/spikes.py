@@ -3,16 +3,20 @@
 import re
 from pathlib import Path
 
+from . import context as repo_ctx
 from .context import TaskDataError
 from .documents import parse_front_matter_text, parse_front_matter
 
-SPIKE_SID_RE = re.compile(r"^s[0-9]{3,}$")
+_CANONICAL_SPIKE_NUM = r"(?:000[1-9]|00[1-9][0-9]|0[1-9][0-9]{2}|[1-9][0-9]{3})"
+SPIKE_SID_RE = re.compile(rf"^s{_CANONICAL_SPIKE_NUM}$")
 SLUG_RE = re.compile(r"^[a-z0-9]+(_[a-z0-9]+)*$")
-# 与 _id_scan.CANONICAL_NUMBER 同一规则：三位允许 0xx，四位及以上首位不得为 0。
-# 拒绝 s0001_x 这类「按编号 startswith 找不到」的非规范目录名。
-ENTRY_DIR_RE = re.compile(r"^s(0[0-9]{2}|[1-9][0-9]{2,})_[a-z0-9_]+$")
+# 与 _id_scan._CANONICAL_NUMBER 同一规则：严格四位定长 0001~9999（0000 占位符拒绝）。
+ENTRY_DIR_RE = re.compile(rf"^s({_CANONICAL_SPIKE_NUM})_[a-z0-9_]+$")
 VALID_STATUSES = frozenset({"active", "completed", "superseded"})
-ALLOWED_FRONT_MATTER_KEYS = frozenset({"sid", "slug", "status", "superseded_by", "reason"})
+ALLOWED_FRONT_MATTER_KEYS = frozenset({
+    "sid", "slug", "status", "created_at", "created_at_source",
+    "superseded_by", "reason",
+})
 
 
 class SpikeMetadataError(TaskDataError, ValueError):
@@ -20,16 +24,16 @@ class SpikeMetadataError(TaskDataError, ValueError):
 
 
 def _canonical_sid(sid: str) -> int:
-    """规范编号双校验：正则 + 零填充一致（s001 通过，s0001 拒绝）。"""
+    """规范四位编号校验：仅接受 s0001~s9999，拒绝 s0000、三位及五位及以上。"""
     if not SPIKE_SID_RE.match(sid):
-        raise SpikeMetadataError(f"spike sid 格式非法：{sid!r}（期望形如 s001）")
+        raise SpikeMetadataError(f"spike sid 格式非法：{sid!r}（期望四位 s0001~s9999）")
     try:
         number = int(sid[1:])
     except ValueError as error:
         raise SpikeMetadataError(f"spike sid 格式非法：{sid!r}") from error
-    if sid != f"s{number:03d}":
+    if number < 1 or number > 9999 or sid != f"s{number:04d}":
         raise SpikeMetadataError(
-            f"spike sid 须为规范编号（s{number:03d}，不允许 s0001 这类非规范 padding）：收到 {sid!r}"
+            f"spike sid 须为规范四位编号（s0001~s9999）：收到 {sid!r}"
         )
     return number
 
@@ -74,10 +78,26 @@ def validate_spike_metadata(
             f"spike front matter 包含未知字段：{', '.join(sorted(unknown_keys))}"
         )
 
-    for k in ("sid", "slug", "status", "superseded_by", "reason"):
+    for k in (
+        "sid", "slug", "status", "created_at", "created_at_source",
+        "superseded_by", "reason",
+    ):
         v = fm.get(k)
         if v is not None and ("\n" in v or "\r" in v):
             raise SpikeMetadataError(f"spike {k} 严禁包含换行符：{v!r}")
+
+    created_at = fm.get("created_at")
+    if created_at:
+        try:
+            repo_ctx.validate_created_at(created_at)
+        except ValueError as error:
+            raise SpikeMetadataError(str(error)) from error
+    created_source = fm.get("created_at_source")
+    if created_source is not None and created_source not in repo_ctx.CREATED_AT_SOURCES:
+        raise SpikeMetadataError(
+            f"spike created_at_source 非法：{created_source!r}"
+            f"（期望 {sorted(repo_ctx.CREATED_AT_SOURCES)}）"
+        )
 
     sid = fm.get("sid")
     if not sid or not sid.strip():
@@ -152,7 +172,7 @@ def find_spike_dir(repo_root: Path, sid: str) -> Path:
 def spike_dir_slug(spike_dir: Path) -> str:
     """从规范 spike 目录名提取 slug；非法目录名拒绝，防止文件身份与目录分叉。"""
     if not ENTRY_DIR_RE.match(spike_dir.name):
-        raise SpikeMetadataError(f"spike 目录名不符合规范 sNNN_slug：{spike_dir.name}")
+        raise SpikeMetadataError(f"spike 目录名不符合规范 sNNNN_slug：{spike_dir.name}")
     return spike_dir.name.split("_", 1)[1]
 
 

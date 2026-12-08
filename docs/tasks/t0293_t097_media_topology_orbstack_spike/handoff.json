@@ -1,0 +1,12 @@
+{
+  "tid": "t0293",
+  "status": "done",
+  "delivery_mode": "direct",
+  "base_sha": "f2587b873ff2e5885ed7ace08768eab444635b6b",
+  "tests": "2026-11-21 本地 OrbStack 实测完成：宿主回环 UDP 发布在 internal 网桥上失效（d054），Gateway 信令与出站拒绝矩阵由拓扑成立（历史 pending resolved 迁移）",
+  "blackbox": "历史直修迁移，无独立黑盒重跑",
+  "review": "无（delivery_mode=direct，历史 pending resolved 迁移）",
+  "follow_up_tasks": [],
+  "findings": [],
+  "legacy_impl_sha": "f2587b873ff2e5885ed7ace08768eab444635b6b"
+}

@@ -1,0 +1,12 @@
+{
+  "tid": "t0326",
+  "status": "done",
+  "delivery_mode": "direct",
+  "base_sha": "f2587b873ff2e5885ed7ace08768eab444635b6b",
+  "tests": "已为生产 ApiClient/ProfileEventsClient 强制绑定 globalThis.fetch 宿主并补齐单测（100 files/814 passed），修复 DiagnosticsOverlay 重新打开时原生画布遥测滞后缺陷，并补齐加载生产 dist 产物的真实 Chromium 全链路 UI E2E（tests/e2e/test_p192_real_browser_ui_e2e.py 实跑通过）（历史 pending resolved 迁移）",
+  "blackbox": "历史直修迁移，无独立黑盒重跑",
+  "review": "无（delivery_mode=direct，历史 pending resolved 迁移）",
+  "follow_up_tasks": [],
+  "findings": [],
+  "legacy_impl_sha": "f2587b873ff2e5885ed7ace08768eab444635b6b"
+}

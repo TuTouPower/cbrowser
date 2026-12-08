@@ -1,0 +1,17 @@
+{
+  "tid": "t0112",
+  "status": "done",
+  "delivery_mode": "standard",
+  "base_sha": "effb2c8a64293b36f880ad299c6db007fafe5633",
+  "tests": "`scripts/run_gates.sh` exit 0；unit 2444 passed、integration 225 passed、frontend 756 passed。",
+  "blackbox": "`CBROWSER_RUN_E2E=1 scripts/run_gates.sh` 缺 8 项 E2E 镜像/缓存前置，收集期 fail-closed（exit 77）；本 task 无 `[deploy]` AC，本地补验待执行。",
+  "review": "full 双轴 6 轮（用户批准 review_limit=10）；Round 6 双轴 PASS，9/9 AC `TICK-VALID`，`task.py review-status` overall=PASS。",
+  "attempt": 2,
+  "execution_id": "0bc1884bf10d4dbfa5f6b9e96fd772cf",
+  "spec_source_sha": "effb2c8a64293b36f880ad299c6db007fafe5633",
+  "review_scope": "15519e2e842d5a78",
+  "branch": "t0112_single_reconciliation_owner_no_command_rpc",
+  "follow_up_tasks": [],
+  "findings": [],
+  "legacy_impl_sha": "a325fcb29514c75467dc0c2f497617027463f16d"
+}

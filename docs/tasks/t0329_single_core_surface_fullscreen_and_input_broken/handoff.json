@@ -1,0 +1,12 @@
+{
+  "tid": "t0329",
+  "status": "done",
+  "delivery_mode": "direct",
+  "base_sha": "f2587b873ff2e5885ed7ace08768eab444635b6b",
+  "tests": "统一 ProfileRecord/HardwareProfile/Xvfb/Canvas 分辨率真源与窗口初始最大化几何（保留独立弹窗几何），改为沙箱内 libXtst 全桌面 X11 输入并辅以 Unicode KeySym 与活跃页 CDP 兜底，为 UDS 控制通道补齐写锁与 req_id 多路复用并通过单测与前端单测验证（历史 pending resolved 迁移）",
+  "blackbox": "历史直修迁移，无独立黑盒重跑",
+  "review": "无（delivery_mode=direct，历史 pending resolved 迁移）",
+  "follow_up_tasks": [],
+  "findings": [],
+  "legacy_impl_sha": "f2587b873ff2e5885ed7ace08768eab444635b6b"
+}

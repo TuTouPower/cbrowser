@@ -1,0 +1,12 @@
+{
+  "tid": "t0204",
+  "status": "done",
+  "delivery_mode": "direct",
+  "base_sha": "f2587b873ff2e5885ed7ace08768eab444635b6b",
+  "tests": "Select.tsx 的 onOptionSelect 守卫判据已与 Radix 2.4.1 提交判据统一（pointerdown/pointermove 共同置位 pointerTypeRef，pointerup 依判据触发一次），补 D 案 Select 级测试（历史 pending resolved 迁移）",
+  "blackbox": "历史直修迁移，无独立黑盒重跑",
+  "review": "无（delivery_mode=direct，历史 pending resolved 迁移）",
+  "follow_up_tasks": [],
+  "findings": [],
+  "legacy_impl_sha": "f2587b873ff2e5885ed7ace08768eab444635b6b"
+}

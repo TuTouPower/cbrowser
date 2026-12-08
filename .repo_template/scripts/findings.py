@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
 """findings.py - 已验证技术发现的条目分配与列举入口。
 
-一条目一文件：`docs/findings/dNNN_slug.md`。发现是长期资产，不迁 archive，
+一条目一文件：`docs/findings/dNNNN_slug.md`（四位定长 0001~9999）。发现是长期资产，不迁 archive，
 失效时就地改写「现状」字段。条目身份（编号与文件名）创建后固定，不提供改名接口。
 
 用法：
@@ -9,7 +9,7 @@
   python3 .repo_template/scripts/findings.py list
 
 `new` 在 git 公共目录的排他锁内完成「扫描取号 → 建文件」，并发 worker 不会撞号。
-旧仓残留 docs/findings.md 单文件总账时，先用 固定来源 repo_sync.py apply 内置迁移拆分并随同步结果单次提交，
+旧仓残留 docs/findings.md 单文件总账或三位编号时，先用固定来源 repo_sync.py apply 内置迁移升级并随同步结果单次提交，
 再分配新编号；编号分配本身不解析旧正文。
 """
 
@@ -18,7 +18,7 @@ from _runtime import require_python, run
 require_python()
 
 import argparse
-from repo_task.context import RepoContext, TaskDataError
+from repo_task.context import RepoContext, TaskDataError, now_iso
 import sys
 from pathlib import Path
 
@@ -32,9 +32,14 @@ from md_format import MdFormatError, format_file
 
 PREFIX = "d"
 
-TEMPLATE = """# {id} {一句话简述}
+TEMPLATE = """---
+did: "{id}"
+slug: "{slug}"
+created_at: "{created_at}"
+---
+# {id} {一句话简述}
 
-- 来源：{sNNN spike / tNNN task / 日常}
+- 来源：{sNNNN spike / tNNNN task / 日常}
 - 结论：{验证出的事实，一句话说清}
 - 证据：{测量数据、日志、官方文档链接或最小复现}
 - 影响：{影响哪些模块或后续选择；无则写「无」}
@@ -50,7 +55,7 @@ def cmd_new(args: argparse.Namespace) -> None:
             prefix=PREFIX,
             target_dir=(repo.root / "docs/findings"),
             slug=args.slug,
-            body=TEMPLATE,
+            body=TEMPLATE.replace("{created_at}", now_iso()),
             formatter=format_file,
         )
     except (IdScanError, MdFormatError) as error:
@@ -65,7 +70,7 @@ def cmd_list(args: argparse.Namespace) -> None:
         for path in sorted((repo.root / "docs/findings").glob("*.md")):
             if parse_entry_file_name(PREFIX, path.name) is None:
                 continue
-            # 摘要取 H1 标题（# dNNN 描述）——文件首行必有，字段名变体不影响检索
+            # 摘要取 H1 标题（# dNNNN 描述）——文件首行必有，字段名变体不影响检索
             title = ""
             for line in path.read_text(encoding="utf-8").splitlines():
                 if line.startswith("# "):

@@ -3,6 +3,7 @@
 import re
 from pathlib import Path
 
+from . import context as ctx
 from .context import FenceState, PROGRESS_FILE, TaskDataError
 from .documents import (
     _INDENTED_CODE_RE,
@@ -21,19 +22,23 @@ REVIEW_SCOPE_RE = re.compile(
 # 宽容解析仍失败但文本提及 reviewed_scope → 判定格式错误（format_error），区分于缺失。
 REVIEW_SCOPE_HINT_RE = re.compile(r"reviewed_scope", re.IGNORECASE)
 ROUND_HEADER_RE = re.compile(r"^##\s+Round\s+([0-9]+)(?:\s|$)", re.MULTILINE)
+# progress.md 处置表的轮次小节标题：H2 小节已被 extract_h2_lines 截断，实际是 H3 起。
+ROUND_SECTION_HEADING_RE = re.compile(r"^#{2,6}[ \t]+Round[ \t]+([0-9]+)\b")
 H2_RE = re.compile(r"^##[ \t]+(.+?)[ \t]*$")
-FINDING_RE = re.compile(r"^(t[0-9]+)_(?:code|test|gen)_f[0-9]+$")
-# AC 复验行（J2/J3）：`- AC-NNN：TICK-VALID|TICK-VOID，re_verified|trust_prior。<证据>`。
+FINDING_RE = re.compile(
+    rf"^(t(?:0000|{ctx.CANONICAL_4DIGIT_RE}))_(?:code|test|gen)_f(?:0000|{ctx.CANONICAL_4DIGIT_RE})$"
+)
+# AC 复验行（J2/J3）：`- AC-NNNN：TICK-VALID|TICK-VOID，re_verified|trust_prior。<证据>`。
 # 冒号、逗号接受全角与半角；允许 AC 编号与标签带反引号 / 加粗修饰；证据文字不解析。
 _AC_MARK = r"[`*]*"
 AC_ROW_RE = re.compile(
-    rf"^[ \t]*[-*][ \t]+{_AC_MARK}(AC-[0-9]{{3}}){_AC_MARK}[ \t]*[：:][ \t]*{_AC_MARK}"
+    rf"^[ \t]*[-*][ \t]+{_AC_MARK}(AC-{ctx.CANONICAL_4DIGIT_RE})(?![0-9]){_AC_MARK}[ \t]*[：:][ \t]*{_AC_MARK}"
     rf"(TICK-VALID|TICK-VOID){_AC_MARK}[ \t]*[，,][ \t]*{_AC_MARK}(re_verified|trust_prior){_AC_MARK}"
     r"(?=$|[\s。.；;：:，,])",
     re.IGNORECASE,
 )
-# 小节内以 AC 编号起头却不符合 AC_ROW_RE 的列表行 → 格式无法解析。
-AC_ROW_CANDIDATE_RE = re.compile(rf"^[ \t]*[-*][ \t]+{_AC_MARK}AC-[0-9]{{3}}", re.IGNORECASE)
+# 小节内以 AC 编号起头却不符合 AC_ROW_RE 的列表行（含 AC-0000 或三位 AC-001）→ 格式无法解析。
+AC_ROW_CANDIDATE_RE = re.compile(rf"^[ \t]*[-*][ \t]+{_AC_MARK}AC-[0-9]+", re.IGNORECASE)
 MD_HEADING_RE = re.compile(r"^(#{1,6})[ \t]+(.*?)[ \t]*$")
 AC_SECTION_TITLE_RE = re.compile(r"^[`*]*AC[ \t]*复验方式")
 STATUSES = ("已修", "遗留", "撤回")
@@ -165,18 +170,36 @@ def is_separator_row(cells: list[str]) -> bool:
     return bool(cells) and all(re.fullmatch(r":?-{3,}:?", cell) for cell in cells)
 
 
-def _parse_disposition_rows(task_md: Path) -> tuple[dict[str, int], set[str]]:
-    """扫描 Review 处置表，返回 (status 统计, 已处置 finding 集合)。结构错误直接拒绝。"""
-    stats = dict.fromkeys(STATUSES, 0)
-    seen = set()
+def _parse_disposition_entries(task_md: Path) -> dict[str, tuple[str, str]]:
+    """扫描 Review 处置表，返回 {finding_id: (最后一轮 status, fix_ref)}。结构错误直接拒绝。
+
+    文档模型是多轮账本：`## Review 处置` 下每个 `### Round N` 各写一张表，同一
+    finding 可在后续轮再次记账（复核仍存在 / 已修 / 撤回），以最后一轮状态为准。
+    唯一性只在单轮内成立；跨轮重复是正常历史记录，不是数据损坏。
+    """
+    dispositions: dict[str, tuple[str, str]] = {}
     fm = parse_front_matter(task_md)
     task_tid = fm.get("tid", "")
-    if not re.fullmatch(r"t[0-9]+", task_tid):
+    if not ctx.TID_RE.fullmatch(task_tid):
         raise ReviewDataError(f"{task_md}: missing or invalid front matter tid")
 
     lines = extract_h2_lines(read(task_md), "## Review 处置")
+    round_seen: set[str] = set()
+    last_round: int | None = None
     index = 0
     while index < len(lines):
+        round_heading = ROUND_SECTION_HEADING_RE.match(lines[index])
+        if round_heading:
+            number = int(round_heading.group(1))
+            if last_round is not None and number <= last_round:
+                raise ReviewDataError(
+                    f"Review 处置轮次须严格递增：Round {number} 出现在 Round {last_round} 之后。"
+                    "重复或倒序轮次会让同一 finding 的最终状态无法判定"
+                )
+            last_round = number
+            round_seen = set()
+            index += 1
+            continue
         header = table_cells(lines[index])
         if not header or "finding_id" not in header or "status" not in header:
             index += 1
@@ -203,69 +226,109 @@ def _parse_disposition_rows(task_md: Path) -> tuple[dict[str, int], set[str]]:
             if not match:
                 raise ReviewDataError(
                     f"finding_id 非法：{finding_id!r}。"
-                    f"格式：full 级 {task_tid}_code_fNNN / {task_tid}_test_fNNN，"
-                    f"single 级 {task_tid}_gen_fNNN（不是 _general_）；参考 .repo_template/docs/usage.md"
+                    f"格式：full 级 {task_tid}_code_fNNNN / {task_tid}_test_fNNNN，"
+                    f"single 级 {task_tid}_gen_fNNNN（不是 _general_，编号 0001~9999）；参考 .repo_template/docs/usage.md"
                 )
-            if finding_id.startswith("t000_"):
+            if finding_id.startswith("t0000_"):
                 index += 1
                 continue
+            if finding_id.endswith("_f0000"):
+                raise ReviewDataError(f"finding_id 不得使用占位编号 f0000：{finding_id!r}")
             if match.group(1) != task_tid:
                 raise ReviewDataError(
                     f"finding_id {finding_id!r} 不属于 task {task_tid}"
                 )
-            if finding_id in seen:
-                raise ReviewDataError(f"finding_id 重复：{finding_id}")
+            if finding_id in round_seen:
+                raise ReviewDataError(
+                    f"同一轮处置表内 finding_id 重复：{finding_id}。"
+                    "同一 finding 可在后续轮的表里再次记账，但一张表内只写一行"
+                )
             if status not in STATUSES:
                 raise ReviewDataError(f"status 非法：{status!r}")
+            fix_value = ""
             if status == "遗留":
                 if fix_col is None:
                     raise ReviewDataError(
                         f"status=遗留 的 {finding_id} 需要 fix_ref 列；处置表缺该列"
                     )
                 fix_value = cells[fix_col].strip()
-                if not re.fullmatch(r"(?:p[0-9]+|t[0-9]+)", fix_value):
+                if not ctx.TID_RE.fullmatch(fix_value):
                     raise ReviewDataError(
                         f"status=遗留 的 {finding_id} fix_ref 非法：{fix_value!r}"
-                        "（须 pNNN 或 follow-up tid）"
+                        "（须为四位 follow-up tid，如 t0001）"
                     )
-            seen.add(finding_id)
-            stats[status] += 1
+            round_seen.add(finding_id)
+            dispositions[finding_id] = (status, fix_value)
             index += 1
-    return stats, seen
+    return dispositions
+
+
+def _parse_dispositions(task_md: Path) -> dict[str, str]:
+    """返回 {finding_id: 最后一轮 status}。"""
+    return {fid: status for fid, (status, _fix) in _parse_disposition_entries(task_md).items()}
+
+
+def legacy_follow_up_refs(task_md: Path) -> dict[str, str]:
+    """返回最后一轮 status=遗留 的 {finding_id: fix_ref tid}。"""
+    return {
+        fid: fix_ref
+        for fid, (status, fix_ref) in _parse_disposition_entries(task_md).items()
+        if status == "遗留"
+    }
 
 
 def disposition_stats(task_md: Path) -> dict[str, int]:
-    stats, _ = _parse_disposition_rows(task_md)
+    """按每个 finding 最后一轮的处置状态计数。"""
+    stats = dict.fromkeys(STATUSES, 0)
+    for status in _parse_dispositions(task_md).values():
+        stats[status] += 1
     return stats
 
 
 def disposed_findings(task_md: Path) -> set[str]:
-    _, seen = _parse_disposition_rows(task_md)
-    return seen
+    return set(_parse_dispositions(task_md))
 
 
 def reported_findings(task_tid: str, *paths: Path) -> set[str]:
     """从 review 报告提取本 task 的结构化 finding（表行或标题行精确匹配当前 tid）。
 
     取「行首即 finding_id」的表行，以及 prompt 模板输出格式的
-    `### {tid}_{code|test|gen}_fNNN - 标题` 标题行；不扫描正文中段/代码块/
-    其它 task 引用——否则引用历史 finding（如 t099_code_f001）会被误要求处置，
+    `### {tid}_{code|test|gen}_fNNNN - 标题` 标题行；不扫描正文中段/代码块/
+    其它 task 引用——否则引用历史 finding（如 t0099_code_f0001）会被误要求处置，
     而处置表又拒绝非当前 tid，造成无法闭环。
     """
     findings = set()
     escaped = re.escape(task_tid)
+    num_pat = ctx.CANONICAL_4DIGIT_RE
     patterns = (
+        re.compile(rf"^\|?\s*({escaped}_(?:code|test|gen)_f{num_pat})(?=$|[\s|])"),
+        re.compile(rf"^#{{1,6}}[ \t]+({escaped}_(?:code|test|gen)_f{num_pat})(?=$|[\s|:：-])"),
+    )
+    candidate_patterns = (
         re.compile(rf"^\|?\s*({escaped}_(?:code|test|gen)_f[0-9]+)(?=$|[\s|])"),
         re.compile(rf"^#{{1,6}}[ \t]+({escaped}_(?:code|test|gen)_f[0-9]+)(?=$|[\s|:：-])"),
     )
     for path in paths:
         for line in visible_markdown_lines(read(path)):
             stripped = line.strip()
+            matched_valid = False
             for pattern in patterns:
                 match = pattern.search(stripped)
-                if match and not match.group(1).startswith("t000_"):
-                    findings.add(match.group(1))
+                if match:
+                    matched_valid = True
+                    if not match.group(1).startswith("t0000_"):
+                        findings.add(match.group(1))
                     break
+            if not matched_valid:
+                for cand_pattern in candidate_patterns:
+                    cand = cand_pattern.search(stripped)
+                    if cand:
+                        cid = cand.group(1)
+                        if cid.startswith("t0000_"):
+                            break
+                        raise ReviewDataError(
+                            f"{path}: review 报告含非法 finding 编号 {cid!r}（须四位 f0001~f9999，禁止占位 f0000 或三位/五位）"
+                        )
     return findings
 
 
@@ -287,7 +350,7 @@ def reviewed_scope_hint(path: Path) -> bool:
 def parse_ac_review(path: Path) -> tuple[bool, list[tuple[str, str, str]], list[str]]:
     """解析报告**最后一轮**（最后一个 `## Round N` 之后，无则全文）的「AC 复验方式」小节。
 
-    返回 (是否找到小节, [(AC-NNN, TICK-VALID|TICK-VOID, re_verified|trust_prior)], 无法解析的候选行)。
+    返回 (是否找到小节, [(AC-NNNN, TICK-VALID|TICK-VOID, re_verified|trust_prior)], 无法解析的候选行)。
     只扫可见行：fenced 示例与引用块不计入。小节为标题以「AC 复验方式」起头的 H2–H6，
     止于下一个同级或更高级标题；`## Round N` 同样截断小节。
     """
@@ -404,7 +467,7 @@ def evaluate_review(
                 "no_spec" if expected is None else "ok")
     overall = ("INCOMPLETE" if "MISSING" in effective else
                "FAIL" if "FAIL" in effective else "PASS")
-    stats, disposed = _parse_disposition_rows(task_dir / PROGRESS_FILE)
+    disposed = disposed_findings(task_dir / PROGRESS_FILE)
     reported = reported_findings(fm.get("tid", ""), *reports)
     missing = sorted(reported - disposed)
     scopes = [reviewed_scope(report) for report in reports]

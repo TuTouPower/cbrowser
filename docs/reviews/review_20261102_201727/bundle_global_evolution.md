@@ -6,7 +6,7 @@ cbrowser's evolution risk is not code quality — the v2 core is well-built and 
 
 ## Findings
 
-- [High][90] docs/tasks/t010_v2_data_migration/note.md, docs/tasks/t011_v2_remove_legacy/note.md, docs/tasks/t012_v2_docker_release/note.md, docs/tasks/t009_v2_full_acceptance/note.md — 整个切换链（t009 验收→t010 数据迁移→t011 删 legacy→t012 正式发布）在 HEAD 全部仍为 backlog，而 v2 功能开发与范围下调在同一天继续：拖延成本随验收面增长、文档漂移累积与隐性知识衰减单调上升
+- [High][90] docs/tasks/t0010_v2_data_migration/note.md, docs/tasks/t0011_v2_remove_legacy/note.md, docs/tasks/t0012_v2_docker_release/note.md, docs/tasks/t0009_v2_full_acceptance/note.md — 整个切换链（t009 验收→t010 数据迁移→t011 删 legacy→t012 正式发布）在 HEAD 全部仍为 backlog，而 v2 功能开发与范围下调在同一天继续：拖延成本随验收面增长、文档漂移累积与隐性知识衰减单调上升
 
     - ID: f_global_evolution_01; verification: static
     - Evidence: 四个 task 的 note.md front matter 在 HEAD(5136766) 均为 status: "backlog"（本轮实查）; HEAD 当日（2026-11-02）提交仍在落 v2 功能（7535802 feat(stream): seamless clipboard）并下调范围（856757d drop t014 remainder and downgrade t009；5136766 handoff 题为『t014 drop…t009 next』）——队列前沿在缩减验收面，而不是启动切换; legacy 侧 src/backend/main.py 与 v1 前端 App.tsx 自 2026-10-26 重组提交 524e34e 后零提交：legacy 代码已冻结，拖延成本不来自 legacy 增长，而来自 v2 验收面增长、文档漂移累积与 burst 期隐性知识衰减; 部署现实仍是 legacy：Docker 入口执行 uvicorn backend.main:app（repository_summary §1），即用户能跑的只有冻结栈; 精查 followup_q_evolution_01（confirmed）：docs/handoff.md 2026-11-02 节明言在跑的 cbrowser:latest 容器是旧版 VNC、v2 栈未运行；compose 数据根为 ~/.cbrowser（profiles.db + profiles/），t010 的迁移源集是作者真实在用的数据根而非近空集；但全仓无现网 Profile 数量、数据量或增长速率记录，数据累积速率不在本条论据内

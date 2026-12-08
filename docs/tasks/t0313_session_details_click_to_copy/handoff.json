@@ -1,0 +1,12 @@
+{
+  "tid": "t0313",
+  "status": "done",
+  "delivery_mode": "direct",
+  "base_sha": "f2587b873ff2e5885ed7ace08768eab444635b6b",
+  "tests": "会话详情侧边栏所有值改为点击即复制，移除独立复制按钮（含缺字体 Banner），用原位短暂已复制覆盖层反馈并保持布局高度（历史 pending resolved 迁移）",
+  "blackbox": "历史直修迁移，无独立黑盒重跑",
+  "review": "无（delivery_mode=direct，历史 pending resolved 迁移）",
+  "follow_up_tasks": [],
+  "findings": [],
+  "legacy_impl_sha": "f2587b873ff2e5885ed7ace08768eab444635b6b"
+}

@@ -1,0 +1,17 @@
+{
+  "tid": "t0114",
+  "status": "done",
+  "delivery_mode": "standard",
+  "base_sha": "123f31fe28dfd44bfbf7031368e3d3a6877aebd0",
+  "tests": "模板契约、后端单元和集成、前端测试及构建、镜像依赖校验通过。正式新 Browser 镜像定向回归通过。",
+  "blackbox": "正式新 Browser 镜像的 t114 定向验收通过。全量 E2E 有既有 API 断言失败，余项终止。",
+  "review": "代码和测试独立审查均 PASS，最终差异下 3/3 AC 核实，无未解决 finding。",
+  "attempt": 2,
+  "execution_id": "2c98c15824b34b07a697c87563ca8638",
+  "spec_source_sha": "123f31fe28dfd44bfbf7031368e3d3a6877aebd0",
+  "review_scope": "b99ec6d498713b0b",
+  "branch": "t0114_native_last_tab_replacement",
+  "follow_up_tasks": [],
+  "findings": [],
+  "legacy_impl_sha": "2efee52ba3128c2ffccf98db8acee2c1f2e5315d"
+}
