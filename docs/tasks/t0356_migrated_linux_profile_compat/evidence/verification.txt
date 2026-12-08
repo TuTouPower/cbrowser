@@ -1,0 +1,12 @@
+timestamp: 2026-12-09T02:53:49+08:00
+host: macOS 26.5.2 arm64
+engine: chromium-145.0.7632.109.2
+profile: original Docker Linux profile backup; sanitized only by removing Default/Sync Data
+command: ../<main-repo>/.scratch/gate_venv/bin/python .scratch/verify_t0356.py
+--- raw output
+removed ['Default/Sync Data'] marker True
+pid 95866 port 53941 alive True
+page Example Domain|example.com
+ALIVE_15S
+--- unit
+test_t0356_migrated_profile_compat.py -> 13 passed

@@ -1,0 +1,16 @@
+{
+  "tid": "t0356",
+  "attempt": 1,
+  "execution_id": "299c53ed7e2f42d2a96b318a3fe19f6e",
+  "status": "done",
+  "delivery_mode": "standard",
+  "branch": "t0356_migrated_linux_profile_compat",
+  "base_sha": "6a68ae5c4a8de726a7de934af82c4130136d7f62",
+  "spec_source_sha": "6a68ae5c4a8de726a7de934af82c4130136d7f62",
+  "tests": "`test_t0356_migrated_profile_compat.py` 13 passed；`tests/unit` 全量 751 passed / 34 subtests passed",
+  "blackbox": "真实 macOS Chromium `145.0.7632.109.2` 加载原始 Linux profile 副本，`example.com` 标题正确，进程存活 ≥15s 无 SIGTRAP；原始输出见 `evidence/verification.txt`",
+  "review": "Round 1–3 共 14 finding 全部已修；Round 3 代码/测试复核 PASS（0 新 finding）",
+  "review_scope": "7edc8218d4b85ea5",
+  "follow_up_tasks": [],
+  "findings": []
+}

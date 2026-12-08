@@ -30,9 +30,9 @@
 
 <!-- /规范 -->
 
-- [ ] AC-0001：一次从 Docker 卷、冷备归档或目录完成迁移后，每个新迁移 profile 的 `Default/Sync Data` 不存在，profile 目录内清洗标记记录清理路径与时间；`Default/Cookies`、`Default/Bookmarks`（如有）、`Default/History`、`Default/Login Data`、`Default/Local Storage`、`Default/IndexedDB`、`Default/Preferences`、`Local State`、`Default/Sessions` 等其余文件保留且内容哈希不变。
-- [ ] AC-0002：对早期迁移生成的桌面数据根，应用启动时按 `state/migration_provenance.json` 对尚无标记的迁移 profile 执行一次清理并写标记；重复启动不再改动已标记 profile，未登记在 provenance 中的 profile 完全不受影响。
-- [ ] AC-0003 [deploy]：用保留 `Local State`、`Preferences`、`Sessions` 与站点数据的迁移 profile 在 macOS CloakBrowser 启动并访问测试页，浏览器进程持续存活至少 15 秒且无 SIGTRAP；Linux `v10` Cookie 无法解密时仅损失登录态，不阻断启动或页面访问。
+- [x] AC-0001：一次从 Docker 卷、冷备归档或目录完成迁移后，每个新迁移 profile 的 `Default/Sync Data` 不存在，profile 目录内清洗标记记录清理路径与时间；`Default/Cookies`、`Default/Bookmarks`（如有）、`Default/History`、`Default/Login Data`、`Default/Local Storage`、`Default/IndexedDB`、`Default/Preferences`、`Local State`、`Default/Sessions` 等其余文件保留且内容哈希不变。
+- [x] AC-0002：对早期迁移生成的桌面数据根，应用启动时按 `state/migration_provenance.json` 对尚无标记的迁移 profile 执行一次清理并写标记；重复启动不再改动已标记 profile，未登记在 provenance 中的 profile 完全不受影响。
+- [x] AC-0003 [deploy]：用保留 `Local State`、`Preferences`、`Sessions` 与站点数据的迁移 profile 在 macOS CloakBrowser 启动并访问测试页，浏览器进程持续存活至少 15 秒且无 SIGTRAP；Linux `v10` Cookie 无法解密时仅损失登录态，不阻断启动或页面访问。
 
 ### 可测试性声明
 

@@ -12,6 +12,7 @@ import asyncio
 import hashlib
 import hmac
 import json
+import logging
 import os
 import resource
 import secrets
@@ -35,6 +36,7 @@ from .chrome_import import (
     ImportJobRequest,
 )
 from .chrome_import_bundle import DEFAULT_IMPORT_TOKEN_TTL_SECONDS
+from .migrated_profile_repair import repair_migrated_profiles
 from .identity_guard import CloneMode, classify_proxy_failure
 from .intent_engine import IntentAction, IntentEngine, IntentJob
 from .proxy_url_parser import (
@@ -84,6 +86,8 @@ _MODE_TO_BYTE = {
 }
 _BYTE_TO_MODE = {v: k for k, v in _MODE_TO_BYTE.items()}
 
+
+logger = logging.getLogger("cbrowser.next_core.control_server")
 
 @dataclass(frozen=True)
 class AudioFramePacket:
@@ -1942,6 +1946,19 @@ class SingleCoreControlHub:
                 snap_id = path.split("/")[4]
                 ckpt_bytes, manifest = self.snapshots.restore_from_point(snap_id)
                 self.store.load_checkpoint_bytes(ckpt_bytes)
+                report = repair_migrated_profiles(self.snapshots.root.parent)
+                if report.repaired:
+                    logger.info(
+                        "repaired migrated profiles after restore %s: %s",
+                        manifest.snapshot_id,
+                        ", ".join(report.repaired),
+                    )
+                if report.failed:
+                    logger.warning(
+                        "migrated profile repair failed after restore %s: %s",
+                        manifest.snapshot_id,
+                        ", ".join(f"{pid} ({reason})" for pid, reason in report.failed),
+                    )
                 return 200, {"restored": manifest.snapshot_id, "seq": self.store.seq}
 
             # --- Automation Tokens ---

@@ -32,6 +32,10 @@ from .storage_cow import (
     cow_clone_tree,
     physical_copy_tree,
 )
+from .migrated_profile_repair import (
+    ProfileSanitizeError,
+    validate_profile_id as _validate_migrated_profile_id,
+)
 from dataclasses import replace
 
 SWITCH_DIRS: tuple[str, ...] = ("state", "storage", "vault", "artifacts")
@@ -48,7 +52,12 @@ def validate_path_component(value: str, *, label: str) -> str:
 
 
 def validate_profile_id(profile_id: str) -> str:
-    return validate_path_component(profile_id, label="profile_id")
+    try:
+        return _validate_migrated_profile_id(profile_id)
+    except ProfileSanitizeError as exc:
+        raise MigrationIntegrityError(
+            f"invalid profile_id in migration source: {profile_id!r}"
+        ) from exc
 
 
 def validate_flat_name(value: str, *, label: str) -> str:

@@ -257,6 +257,12 @@ def main(argv: list[str] | None = None) -> int:
         if args.desktop:
             if args.docker_backend:
                 raise SystemExit("desktop mode does not support --docker-backend")
+            with contextlib.suppress(Exception):
+                # Repair logs must reach the persistent desktop log; configure
+                # the file handler before bootstrap runs migrated-profile repair.
+                desktop_runtime.configure_desktop_logging(
+                    args.data_root or desktop_runtime.desktop_data_root()
+                )
             try:
                 args.host = desktop_runtime.ensure_loopback_host(args.host)
                 bootstrap = desktop_runtime.bootstrap_desktop(
@@ -274,7 +280,6 @@ def main(argv: list[str] | None = None) -> int:
             secret = bootstrap.credential.secret
             if args.allowed_origin is None:
                 args.allowed_origin = bootstrap.allowed_origins
-            desktop_runtime.configure_desktop_logging(bootstrap.root)
             desktop_runtime.write_runtime_descriptor(
                 bootstrap.root,
                 app_version=os.environ.get("CBROWSER_APP_VERSION", "dev"),
