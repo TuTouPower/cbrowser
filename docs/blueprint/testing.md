@@ -12,7 +12,7 @@ project_configured
 
 1. **模板与工作流工具链契约（`contract`）**：运行 `.repo_template/tests`（带 `-m contract` 标记），校验 task 状态机、spec front matter、文档结构与仓库清理规则。
 2. **契约防漂移与依赖锁检查（`protocol_drift_check` / `requirements_check`）**：运行 `scripts/export_state_protocol.py --check`、`npm --prefix src/frontend run check:api` 与 `bash scripts/generate_requirements.sh --check`，确保状态协议 JSON Schema、前端 OpenAPI 生成类型（`cbrowser_v1.d.ts`）及各依赖组导出文件与 `uv.lock` 无漂移。
-3. **后端单元与集成测试基线（`unit` / `integration`）**：运行 `tests/unit` 与 `tests/integration`（分 `-m "not serial"` 多进程并行与 `-m "serial"` 单进程两阶段执行并合并 JUnit），覆盖 `AuthoritativeStateStore` WAL 恢复、写时复制快照、持久化管理员会话、HTTP 默认部署与动态安全 Cookie、回环代理改写、表级 `nftables` 规则与生效时区解析、受管扩展与 Artifact 对账、集合筛选/排序/分页及仓库路径/代际卫生守卫。
+3. **后端单元与集成测试基线（`unit` / `integration`）**：运行 `tests/unit` 与 `tests/integration`（分 `-m "not serial"` 多进程并行与 `-m "serial"` 单进程两阶段执行并合并 JUnit），覆盖 `AuthoritativeStateStore` WAL 恢复、写时复制快照、持久化管理员会话、HTTP 默认部署与动态安全 Cookie、回环代理改写、表级 `nftables` 规则与生效时区解析、受管扩展与 Artifact 对账、集合筛选/排序/分页、桌面首启引擎缓存与预览采集持久化（`tests/unit/test_t0357_desktop_preview_engine.py`）及仓库路径/代际卫生守卫。
 4. **前端设计系统、严格类型、组件单测与离线生产构建（`design_lint` / `design_check` / `frontend_test` / `frontend_build`）**：
     - 宿主构建固定 Node 26 LTS（`.mise.toml` 固定 `26.13.0`，`engines.node=">=26.0.0 <27"`），`pretest` 与 `build` 首步执行 `node scripts/check_node.mjs` 校验版本。
     - `npm --prefix src/frontend run design:lint` 执行 `DESIGN.md` 官方 lint 及源码颜色字面量、默认调色板类与非 token 尺寸类零豁免扫描；`design:check` 校验 `design_tokens.css` 与品牌图标产物新鲜度。

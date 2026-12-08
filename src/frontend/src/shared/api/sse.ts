@@ -211,6 +211,7 @@ export function parseProfileRuntimeEvent(
   if (!isNullableString(e.last_coordinator_error)) return null;
   if (!isNullableIsoTimestamp(e.last_started_at)) return null;
   if (!isNullableIsoTimestamp(e.last_stopped_at)) return null;
+  if (!isNullableIsoTimestamp(e.preview_captured_at)) return null;
   if (!isNullableString(e.browser_product)) return null;
   if (!isNullableString(e.browser_user_agent)) return null;
   if (!isValidSearchDefaults(e.search_defaults)) return null;

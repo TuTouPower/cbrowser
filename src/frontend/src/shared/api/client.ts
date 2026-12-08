@@ -11,6 +11,7 @@ import type {
   ProfileDeletionOperation,
   ProfileUpdateRequest,
   ProfileRuntimeResponse,
+  ProfilePreviewCaptureResponse,
   ProfileActivateResponse,
   RuntimeCapabilitiesResponse,
   LoginRequest,
@@ -412,6 +413,15 @@ export class ApiClient {
           body: JSON.stringify({ desired_state: desiredState }),
           headers: idempotencyKey ? { "Idempotency-Key": idempotencyKey } : undefined,
         },
+      );
+    },
+    capturePreview: async (
+      profileId: string,
+    ): Promise<ProfilePreviewCaptureResponse> => {
+      // Capture a fresh frame and persist runtime.preview_captured_at.
+      return this.request<ProfilePreviewCaptureResponse>(
+        `/api/v1/profiles/${encodeURIComponent(profileId)}/preview`,
+        { method: "POST" },
       );
     },
     activate: async (profileId: string): Promise<ProfileActivateResponse> => {

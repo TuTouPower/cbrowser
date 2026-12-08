@@ -1608,13 +1608,51 @@ class SingleCoreControlHub:
                         "safety_snapshot_id": safety_id,
                     }
                 if action_seg == "preview" and method == "GET":
+                    prof = self.store.profiles[pid]
                     preview = await self.coordinator.capture_preview(pid)
+                    if not preview and prof.capture_preview and prof.runtime.preview_captured_at:
+                        preview = self.snapshots.load_preview_png(pid)
                     return 200, {
                         "profile_id": pid,
                         "available": preview is not None,
                         "content_type": "image/png" if preview else None,
                         "bytes_length": len(preview) if preview else 0,
                     }
+                if action_seg == "preview" and method == "POST":
+                    def _preview_guard(target: Any) -> tuple[int, dict[str, Any]] | None:
+                        if target is None:
+                            return 404, format_error_response(
+                                "not_found", f"未找到环境 {pid}"
+                            )
+                        if _normalize_observed_state(target.runtime.observed_state) != "running":
+                            return 409, format_error_response(
+                                "profile_not_running", "环境未运行，无法采集预览", retryable=False
+                            )
+                        if not target.capture_preview:
+                            return 409, format_error_response(
+                                "preview_disabled", "该环境已关闭预览采集", retryable=False
+                            )
+                        return None
+
+                    guard_err = _preview_guard(self.store.profiles.get(pid))
+                    if guard_err is not None:
+                        return guard_err
+                    preview = await self.coordinator.capture_preview(pid)
+                    # Re-check after awaiting capture in case concurrent delete/stop/disable occurred.
+                    guard_err = _preview_guard(self.store.profiles.get(pid))
+                    if guard_err is not None:
+                        return guard_err
+                    if not preview:
+                        return 404, format_error_response(
+                            "preview_not_available", "暂无实时缩略图", retryable=False
+                        )
+                    self.snapshots.save_preview_png(pid, preview)
+                    updated = self.store.transition_runtime(
+                        pid, preview_captured_at=utc_now_iso()
+                    )
+                    payload = _serialize_profile_runtime(updated)
+                    payload["captured_bytes"] = len(preview)
+                    return 200, payload
                 if action_seg == "activate" and method == "POST":
                     activated = await self.coordinator.activate_profile_window(pid)
                     return 200, {

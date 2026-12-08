@@ -1,0 +1,16 @@
+{
+  "tid": "t0357",
+  "attempt": 1,
+  "execution_id": "0a6476e9f4b74bdc8470ca9c0feac107",
+  "status": "done",
+  "delivery_mode": "standard",
+  "branch": "t0357_desktop_first_run_engine_and_preview",
+  "base_sha": "cab2932d8e281b9147163f6199ed8a621228242e",
+  "spec_source_sha": "6a68ae5c4a8de726a7de934af82c4130136d7f62",
+  "tests": "`scripts/run_gates.sh` 全量通过（`contract` 408 passed / 1 skipped，`unit` 760 cases，`integration` 28 passed，`frontend_test` 107 files / 833 passed，`design_lint` 0 error / 0 warning，`protocol_drift_check` 与 `frontend_build` 均通过）",
+  "blackbox": "见 [`evidence/verification.txt`](evidence/verification.txt)（真实 `serve --desktop` 空缓存自动下载并启动 macOS 环境、运行态 `POST /preview` 返回 51927B PNG 且 `preview_captured_at` 持久化、停止态 `409` 拒绝、重启后回落磁盘一致 PNG、失败容错控制面仍 `200 OK` 并记录稳定原因码）",
+  "review": "PASS（single Round 1 两项 minor 已修并经 Round 2 复核消除，Round 2 零 finding，review_scope=cbebbbb8dd841315，见 [`review_general.md`](review_general.md)）",
+  "review_scope": "cbebbbb8dd841315",
+  "follow_up_tasks": [],
+  "findings": []
+}

@@ -97,10 +97,12 @@ beforeEach(() => {
 function tree(
   previewCapturedAt: string | null | undefined,
   overrides: Partial<ProfileResponse> = {},
+  observed: ProfileRuntimeResponse["observed_state"] = "running",
+  onAction: (action: string, row: EnvironmentRow) => void = vi.fn(),
 ): ReactElement {
   const row: EnvironmentRow = {
     profile: profile({ id: "p1", name: "Alpha", ...overrides }),
-    runtime: runtime("p1", "running"),
+    runtime: runtime("p1", observed),
   };
   return (
     <QueryClientProvider client={queryClient}>
@@ -111,7 +113,7 @@ function tree(
               row={row}
               selected={false}
               onToggle={vi.fn()}
-              onAction={vi.fn()}
+              onAction={onAction as never}
               onApplyConfig={vi.fn()}
               previewCapturedAt={previewCapturedAt}
             />
@@ -179,5 +181,25 @@ describe("EnvironmentCard preview thumbnail", () => {
     const placeholder = screen.getByTestId("env-card-preview-p1");
     expect(placeholder.querySelector("img")).toBeNull();
     expect(placeholder.textContent).toBe("");
+  });
+});
+
+describe("EnvironmentCard preview capture action", () => {
+  it("offers capture for a running preview-enabled profile", () => {
+    const onAction = vi.fn();
+    render(tree(null, {}, "running", onAction));
+
+    fireEvent.click(screen.getByTestId("env-action-preview-p1"));
+
+    expect(onAction).toHaveBeenCalledWith("capture_preview", expect.anything());
+  });
+
+  it("hides capture for a stopped profile or disabled preview", () => {
+    const stopped = render(tree(null, {}, "stopped"));
+    expect(screen.queryByTestId("env-action-preview-p1")).toBeNull();
+    stopped.unmount();
+
+    render(tree(null, { capture_preview: false }));
+    expect(screen.queryByTestId("env-action-preview-p1")).toBeNull();
   });
 });

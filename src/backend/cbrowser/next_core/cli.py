@@ -64,6 +64,32 @@ def ensure_loopback_tls_cert(tls_dir: Path) -> tuple[Path, Path]:
     return cert_path, key_path
 
 
+def ensure_desktop_engine_cache(cache_dir: Path) -> bool:
+    """Make the pinned macOS engine available before serving the desktop app.
+
+    A fresh install has an empty engine cache.  The desktop shell blocks until
+    the backend prints its ready port, so downloading here gives the user one
+    predictable first-run wait instead of a Start action that fails with
+    ``missing_engine_binary``.  A failed download never blocks the control
+    plane; the profile start path still reports the concrete engine error.
+    """
+    from ..engine_artifacts import ensure_verified_engine_cache
+
+    try:
+        result = ensure_verified_engine_cache(cache_dir)
+    except Exception as exc:  # noqa: BLE001 - startup must survive offline/failed fetch
+        reason = getattr(exc, "code", None) or getattr(exc, "reason", None) or type(exc).__name__
+        logger.error("desktop engine cache unavailable (%s): %s", reason, exc)
+        return False
+    logger.info(
+        "desktop engine ready: build=%s chromium=%s binary=%s",
+        result.engine_build,
+        result.chromium_version,
+        result.binary_path,
+    )
+    return True
+
+
 def _build_serve_backend(args: argparse.Namespace) -> tuple[object, bool]:
     use_docker = bool(args.docker_backend or os.environ.get("CBROWSER_DOCKER_BACKEND") == "1")
     use_macos = bool(args.macos_backend or os.environ.get("CBROWSER_MACOS_BACKEND") == "1")
@@ -277,6 +303,12 @@ def main(argv: list[str] | None = None) -> int:
             args.port = bootstrap.ports.port
             args.import_port = bootstrap.ports.import_port
             args.macos_backend = True
+            env_cache = (os.environ.get("CBROWSER_ENGINE_CACHE_DIR") or "").strip()
+            engine_cache_dir = args.engine_cache_dir or (
+                Path(env_cache) if env_cache else args.data_root / "engine-cache"
+            )
+            args.engine_cache_dir = engine_cache_dir
+            ensure_desktop_engine_cache(engine_cache_dir)
             secret = bootstrap.credential.secret
             if args.allowed_origin is None:
                 args.allowed_origin = bootstrap.allowed_origins
