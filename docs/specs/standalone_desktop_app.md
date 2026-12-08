@@ -1,7 +1,7 @@
 ---
 slug: standalone_desktop_app
 status: active
-tasks: [t0175, t0349, t0350, t0351]
+tasks: [t0175, t0349, t0350, t0351, t0356, t0357]
 ---
 # 需求规范：独立桌面应用、应用目录安装与容器数据迁移 (standalone_desktop_app)
 
