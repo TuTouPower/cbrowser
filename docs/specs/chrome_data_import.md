@@ -1,7 +1,7 @@
 ---
 slug: chrome_data_import
 status: active
-tasks: [t0177]
+tasks: [t0177, t0352, t0353]
 ---
 # 需求规范：Chrome 数据导入为隔离环境 (chrome_data_import)
 
@@ -23,9 +23,9 @@ tasks: [t0177]
 
 |类型|默认|说明|
 |---|---|---|
-|Cookie|导入|含 session cookie；按 domain/name/path 去重|
-|localStorage|导入|按 origin 与键覆盖|
-|IndexedDB|导入|按 origin 覆盖；库结构跨版本时按类型报错|
+|Cookie|导入|含 session cookie；按 domain/name/path 去重；支持目标明文离线写入或 CDP `Network.setCookie`|
+|localStorage|导入|按 origin 与键覆盖；新建空环境可离线拷贝 LevelDB，合并模式经受控 CDP 注入|
+|IndexedDB|导入|按 origin 覆盖；跨版本（158 -> 145/146）离线拷贝不可靠，须经目标受控 CDP 注入写入；格式不支持时按类型报错|
 |书签|导入|合并去重|
 |历史|可选，默认关闭|追加|
 |保存的密码|可选，默认关闭|需独立确认，目标侧重加密保存|
@@ -38,9 +38,9 @@ tasks: [t0177]
 ## 4. 导入流程
 
 1. 宿主命令行选择 Chrome profile、数据类型与目标模式（新建或指定环境），显式请求系统凭据授权。
-2. 只读快照 Chrome 数据（处理 SQLite 锁与 WAL），按能力解密，构造并自校验版本化导入包。
-3. 通过回环管理 API 提交；控制面校验鉴权、CSRF、幂等键与包格式，创建导入作业。
-4. 校验目标状态（必须 stopped）、磁盘余量、平台与字体；在 staging 应用数据，校验通过后与目标记录成套切换。
+2. 先将原库及 `-journal`/`-wal`/`-shm` sidecar 文件级拷贝至 `0700` 独立暂存目录做完整性校验后只读解析（严禁对在线 Chrome 持锁原库直接阻塞式 `sqlite3.backup()`）；按能力识别 `v10`/`v11` 前缀与 `SHA256(host_key)` 32B 域摘要并解密，遇未知或受保护密钥前缀按类型报错拒绝，构造并自校验版本化导入包。
+3. 通过回环管理 API（或一次性导入令牌，校验同机回环身份与 `Host` / CSRF）提交；控制面校验鉴权、幂等键与包格式，创建导入作业。
+4. 校验目标状态（必须 `stopped`，拒绝运行中环境并用导入锁隔离外部启动）、磁盘余量、平台与字体；在 staging 应用可离线数据类型（新库明文 Cookie、书签、历史、重加密密码）；若含 `IndexedDB` 或合并模式 `localStorage`，在受控无头 CDP 会话下完成页面上下文注入并经 `Browser.close` 干净退回 `stopped`（清理 `Singleton*` 锁），校验通过后与目标记录成套切换。
 5. 返回按类型计数与原因码的导入报告；新建模式返回新环境，指定环境模式返回更新后的环境。
 6. 可选：启动环境并运行回环验证。
 

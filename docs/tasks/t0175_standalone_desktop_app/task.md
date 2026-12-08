@@ -2,29 +2,26 @@
 
 ## 背景
 
-- 来源：用户 2026-11-05 提出并由 t0175 记录分析；2026-12-08 用户要求正式立项，并新增两项范围：用符号链接把桌面应用装进系统应用目录；把现有容器数据迁移到桌面应用。
-- 现状：仓库当前唯一可交付形态是单核容器栈（`cbrowser-core` + `cbrowser-zygote`），环境数据在 Docker 数据根，外部 Chrome 仅作为观景客户端；桌面运行时、应用目录安装方式与容器数据迁移均不存在。
-- 影响：这是「不依赖 Docker 的本机产品形态」入口；应用安装、数据迁移与回退都是破坏性风险面，必须先固定目标、失败语义与验证方式。
-- 原分析基线：2026-11-05，main@a9b407d；结论为后端保持 Python、运行时层增加本机实现、API/领域模型/前端共用、桌面版与 Docker 版长期并存、macOS 优先、只供本人使用，并接受本机隔离弱于容器与指纹平台受宿主限制。
+- 来源：t0175（原 p041）拆解切片 1；2026-12-08 用户要求立项并拆分为单一实现提交粒度的可执行任务。
+- 现状：仓库当前仅支持 Linux Docker 容器沙箱（`DockerSandboxBackend`），`engine_artifacts.py` 仅登记并校验 `linux-arm64`/`linux-x64`（ELF `chrome`），`linux_sandbox_driver.py` 固定注入 `--no-sandbox` 与 Linux `FONTCONFIG_FILE`，`ZygoteSandboxCoordinator.evaluate_idle_sleep` 仅依据 `/stream/{id}/surface` 的 `viewer_count` 判断交互保活。
+- 实查约束：`.scratch/gate_venv` 中 `cloakbrowser==0.6.4` 的 macOS 分发版为 `145.0.7632.109.2`（`Chromium.app/Contents/MacOS/Chromium`），且 `HTTP_PROXY_INLINE_AUTH_MIN_VERSION` 标注其不支持 `--proxy-server=http://user:pass@host` 内联认证。
+- 影响：建立不依赖 Docker 的 macOS 本机浏览器运行时后端与制品校验底座，为后续桌面打包安装（`t0349`）与容器数据迁移（`t0350`）提供运行时契约。
 
 ## 契约区
 
 ### 范围
 
-- 打包 macOS 桌面应用：控制面、前端、启动器与本机浏览器运行时随应用分发，运行不依赖 Docker。
-- 安装与更新：构建产物保留在构建目录，通过符号链接安装到系统应用目录；替换构建产物即更新。
-- 容器数据迁移：把 Docker 数据根中的环境、配置、用户目录数据、受管扩展资产、字体集绑定、恢复点与设置迁移到桌面数据根。
-- 桌面端运行形态：本机浏览器进程与原生窗口；环境启停、输入、预览、分组、代理、设置、受管扩展与恢复点保持可用。
-- 验证：用 OMS skill 路由的 macOS 电脑操控技能，仅通过桌面 GUI 做端到端功能验收，并留存证据。
-- 与 Docker 版并存：源数据默认保留，可随时回退。
+- 扩展 `src/backend/cbrowser/engine_artifacts.py` 支持 `darwin-arm64` 与 `darwin-x64` 的 CloakBrowser `145.0.7632.109.2`（`Chromium.app`）制品哈希固定、Ed25519 签名校验链对接、Mach-O 校验与防自动更新/绕过检查。
+- 新增实现 `SandboxBackend` 协议的 macOS 本机浏览器运行时后端：以开启 Chromium 沙箱（严禁注入 `--no-sandbox`）启动独立 `user_data_dir` 进程，支持原生窗口激活/置前、停止退出、原生窗口实时预览采集、本地下载目录对账以及代理配置层防泄露参数（`--disable-quic`、`--force-webrtc-ip-handling-policy=disable_non_proxied_udp`）。
+- 为 macOS CloakBrowser 145 实现本机回环认证代理桥，使带账号密码的 HTTP/HTTPS/SOCKS5 代理可经 `--proxy-server` 正常工作且凭据不落盘/不进命令行与日志。
+- 适配 `ZygoteSandboxCoordinator` 与 `SingleCoreControlHub` 桌面宿主模式（`container_mode=False`）：macOS 直接使用系统字体（不依赖 Linux `FONTCONFIG_FILE`）、识别交互式原生窗口活跃状态避免误触发 15 分钟空闲休眠、限制仅允许启动 `macos` 平台环境（`windows` 环境标记为不可在本机运行并拒绝启动，不修改 seed/平台）、向前端暴露运行时能力标识。
 
 ### 非范围
 
-- Windows/Linux 桌面端；代码签名、公证、自动更新与商店分发。
-- 系统级透明代理网络扩展；从其他浏览器远程观景（远程观景只保留在 Docker 版）。
-- windows 平台环境在 macOS 宿主运行，或自动转换平台与指纹。
-- 从 Chrome 导入数据：由 t0177 独立交付，本 task 不实现。
-- 多用户、多租户与对外分发。
+- macOS `.app` 打包、桌面壳安装与前端界面裁撤重构（由 `t0349` 交付）。
+- Docker 容器六卷数据迁移与回退指南（由 `t0350` 交付）。
+- OMS 真实桌面 GUI 端到端验收（由 `t0351` 交付）。
+- 系统级透明代理网络扩展（Network Extension）、`windows` 平台在 macOS 运行或自动转换平台。
 
 ### 验收标准
 
@@ -34,18 +31,11 @@
 
 <!-- /规范 -->
 
-- [ ] AC-0001：构建命令产出一个可启动的 macOS 应用包，包含控制面、前端、启动器与本机运行时；启动与运行不依赖 Docker 或 Docker socket；构建可重复并输出可追溯版本标识。
-- [ ] AC-0002：安装命令在系统应用目录创建指向构建产物的符号链接；同名项已存在时默认拒绝并提供显式替换；经符号链接启动与直接启动行为一致；替换构建产物后经符号链接启动即为新版本；移除链接不删除应用数据。
-- [ ] AC-0003：首次启动在用户级应用数据目录初始化数据根并限制为仅当前用户可访问；管理接口仅回环监听，未认证请求被拒绝，写请求校验 CSRF 与 Origin。
-- [ ] AC-0004：桌面端创建环境并启动后，本机直接拉起受支持的浏览器进程，窗口可见且可输入；停止后进程退出；同一环境再次启动保留其用户数据。
-- [ ] AC-0005：迁移命令从 Docker 数据根或导出归档迁移到桌面数据根；环境 UUID、名称、备注、分组、代理、全部配置、fingerprint seed、字体集绑定、受管扩展资产与引用、用户目录数据、恢复点与设置完整保留；运行态全部归一为 stopped，不迁移管理员会话与自动化令牌。
-- [ ] AC-0006：迁移前校验源完整性与磁盘余量，写入 staging 校验通过后成套切换；任一阶段失败或中断回滚到迁移前且不改动源；默认保留源数据，清理仅由显式命令执行；重复执行不产生重复环境。
-- [ ] AC-0007：源数据中平台与宿主不匹配的环境迁移后标记为不可运行并保留全部数据；迁移不修改 fingerprint seed 或平台；界面与报告给出原因及可操作说明。
-- [ ] AC-0008：桌面端提供环境列表/筛选/分页、创建/编辑/复制/重置/删除、启停/重启、预览、分组、代理、设置、受管扩展与恢复点；远程观景入口按桌面版定位移除或隐藏，不出现失效入口。
-- [ ] AC-0009：桌面数据目录与子目录权限最小化；Cookie、密码、令牌、剪贴板内容不出现在日志、错误响应与前端；引擎制品下载校验签名；应用运行不需要 Docker socket。
-- [ ] AC-0010 [deploy]：使用 OMS skill 路由的 macOS 电脑操控技能，仅通过桌面 GUI 端到端完成启动应用、查看迁移后环境、创建环境、编辑、启动、页面输入与点击、采集预览、停止、删除与重启应用后状态保持，并留存截图与步骤日志；功能异常有可复现步骤。
-- [ ] AC-0011 [deploy]：迁移后的 macos 环境启动后可读取原 Cookie 登录态并正常访问站点，书签、扩展与设置可见；Docker 版与桌面版并存时数据互不影响。
-- [ ] AC-0012：移除符号链接并退出应用后数据保留；用户可按指引回到 Docker 版且源数据未被迁移破坏；删除桌面数据需显式确认，并提供卸载与清理指引。
+- [ ] AC-0001：`engine_artifacts` 支持 `darwin-arm64` 与 `darwin-x64` 已批准 CloakBrowser 制品校验；未批准版本、缺失/篡改文件、残留 `latest_version*` 标记或绕过环境变量时失败封闭。
+- [ ] AC-0002：宿主运行时启动 `macos` 环境时，无需 Docker daemon 或 Docker socket 即拉起独立 CloakBrowser 原生进程（不注入 `--no-sandbox`），窗口可见可输入，再次启动保留同一 `user_data_dir` 的 Cookie 与存储；停止后浏览器与辅助子进程退出。
+- [ ] AC-0003：宿主运行时支持原生窗口激活置前、下载目录产物对账与实时 PNG 预览抓取；进程存活且未处于人工停止时，桌面模式下的 `evaluate_idle_sleep` 不因无远程画面 `viewer_count==0` 而误杀活跃原生窗口。
+- [ ] AC-0004：配置带认证凭据的 HTTP/HTTPS/SOCKS5 代理启动 `macos` 环境时，请求经指定代理出站且启用 `--disable-quic` 与 `--force-webrtc-ip-handling-policy=disable_non_proxied_udp`；代理密码不出现在子进程命令行、日志或状态快照；停止后本地代理桥清理退出。
+- [ ] AC-0005：宿主模式下尝试启动 `windows` 平台环境返回明确的平台不支持错误（不静默降级或修改 seed/平台）；运行时能力接口准确上报 `remote_display_supported=false`、`runnable_platforms=["macos"]` 与当前 IP 保护等级为 `browser_args_only`。
 
 ### 可测试性声明
 
@@ -55,35 +45,22 @@
 
 <!-- /规范 -->
 
-- AC-0010、AC-0011：需真实 macOS 桌面、GUI 自动化技能与真实引擎，采用部署环境人工/自动化验收；AC-0002 的系统应用目录写入与 Gatekeeper 行为同样需真实系统验证。
-- 其余 AC 可用单元、集成或脚本化桌面验证覆盖。
+- AC-0002 与 AC-0003 的真实 macOS 图形窗口可见性、前置激活及真实窗口截图在无图形会话 CI 下需在真实 macOS 桌面会话验证；协议、进程生命周期、状态投影与代理桥路由可全自动单测/集成测试覆盖。
 
 ## 上下文区
 
 - 关联 spec：docs/specs/standalone_desktop_app.md
-- 来源：t0175（原 p041）；用户 2026-12-08 补充桌面打包、应用目录符号链接、容器数据迁移与 OMS GUI 验收范围
+- 来源：t0175（原 p041）拆解切片 1
 
 ### 有意不测
 
-- windows 平台环境在 macOS 宿主运行：本期明确不支持，只验证迁移后标记与数据保留。
-- 签名、公证、自动更新与商店分发：本期不做，不设验收。
-- 系统级透明代理网络扩展：本期不做，只验证浏览器参数层与界面提示。
+- `windows` 平台在 macOS 宿主运行：明确不支持，只验证拒绝启动与能力声明。
+- 系统级透明代理网络扩展：本期不做，只验证浏览器参数层与局部代理认证桥。
 
 ### 测试策略
 
-- 打包产物在干净 macOS 用户环境冷启动；覆盖符号链接安装、同名冲突、替换构建产物与移除链接四种场景。
-- 数据迁移用真实 Docker 数据副本做往返：环境数、UUID、配置、数据哈希、恢复点与设置逐项核对；注入中断、磁盘满与损坏 checkpoint，验证回滚与源不变。
-- 本机运行时验证窗口可见、输入可用、停止后进程退出、再次启动数据保留。
-- GUI 端到端由 `cua-driver` 或 `kimi-cu` 执行固定脚本，逐步截图并保留失败复现步骤；不调用内部 API 绕过界面。
-- 回退验证：迁移后仍能启动 Docker 版，源数据未被修改；卸载桌面数据需显式确认。
-- 门禁命令按 `docs/blueprint/testing.md` 执行。
-
-### 参考实现与外部证据
-
-- ego (lite)：Chromium 桌面浏览器，应用内管理环境、本机运行、无需账号；用于桌面形态与安装体验参考。浏览器本体闭源，`citrolabs/ego-lite` 仅 runtime/skill 为 MIT。
-- 上游 CloakBrowser-Manager 曾以 Python 加 pywebview 打包桌面应用，v2 迁移时删除 `app_entry.py`；PyInstaller 6.22.3 支持 Python 3.15 与 macOS universal2（t0175 分析）。
-- OMS skill 的 macOS 电脑操控技能：`cua-driver`、`kimi-cu`。
-- 本仓现有多环境数据布局与恢复点：`docs/specs/runtime_persistence.md`、`storage_cow.py`、`state_store.py`。
+- 单元：`engine_artifacts` macOS 清单与 Mach-O/篡改拒绝分支、宿主运行时参数构造（不含 `--no-sandbox`、含防泄露参数）、平台支持校验、`evaluate_idle_sleep` 桌面模式保活、能力接口契约。
+- 集成：桩后端与真实本地子进程/回环代理桥测试认证代理出站、凭据脱敏与启停/重启状态同步；全量运行 `scripts/run_gates.sh` 后端与协议检查。
 
 ### 未知契约清单
 
@@ -93,26 +70,22 @@
 
 <!-- /规范 -->
 
-- 桌面框架与打包链路（Python 运行时、前端、引擎下载器、原生窗口）的可重复构建：UNVERIFIED-SPIKE，先用最小应用包做冷启动与符号链接安装实验。
-- macOS 本机 CloakBrowser 内核的版本、签名与系统凭据行为：UNVERIFIED-SPIKE，实测下载、启动、窗口与数据目录。
-- 本机窗口的管理与输入/剪贴板路径：UNVERIFIED-SPIKE，先以单环境原型验证。
-- Docker 数据根到桌面数据根的真实迁移兼容性：UNVERIFIED-SPIKE，用生产数据只读副本验证并留证据。
-- OMS 电脑操控技能对该应用的可访问性树与像素回退可用性：UNVERIFIED-SPIKE，先跑启动应用与创建环境两个场景。
+- macOS `cloakbrowser==0.6.4`（`145.0.7632.109.2` `Chromium.app`）原生启动、开启 Chromium 沙箱（移除 `--no-sandbox`）、文件 hashes 与 `--fingerprint-platform=macos` 行为：已在 `s0031` / [d0057](docs/findings/d0057_macos_desktop_engine_and_proxy_bridge.md) 核实。实测去掉 `--no-sandbox` 可无头/有头启动并跨重启持久化 Cookie，`--fingerprint-platform=macos` + `--fingerprint-hardware-concurrency=12` 生效；`darwin-arm64` / `darwin-x64` 均存在 `SHA256SUMS` 且测得关键二进制 SHA-256（含主程序、`Chromium Framework`、`icudtl.dat`、`v8_context_snapshot.arm64.bin`、`Chromium Helper`，注 `darwin-x64` 归档仅核验清单未在本机运行）。
+- macOS CloakBrowser 145 下 `--proxy-server` 内联凭据失败行为与本机回环认证代理桥可信度（含 WebRTC/QUIC 阻断）：已在 `s0031` / [d0057](docs/findings/d0057_macos_desktop_engine_and_proxy_bridge.md) 核实。实测直传内联凭据报 `ERR_NO_SUPPORTED_PROXIES`，改用不依赖环境 `NO_PROXY` 的本地直连无认证 HTTP/CONNECT 代理桥可稳定打通 HTTP GET 与 TLS CONNECT；同时须配合 `--disable-quic --force-webrtc-ip-handling-policy=disable_non_proxied_udp` 且确保控制面 UI 流量不绕经外部代理。
+- macOS 原生窗口置前切换与后台/非遮挡截图能力（无屏幕录制权限回退或 TCC 依赖）：已在 [s0031](docs/spikes/s0031_macos_desktop_runtime_and_packaging/report.md) 与 [d0057](docs/findings/d0057_macos_desktop_engine_and_proxy_bridge.md) 核实。实测 `CGWindowListCopyWindowInfo` + `/usr/sbin/screencapture -x -l <wid>` 在授予屏幕录制权限下捕获有头窗口 1,341,296 B；若无 Screen Recording TCC 权限应明确降级并给出 CDP `Page.captureScreenshot` 回退，`/usr/bin/caffeinate -i -w <pid>` 经 `pmset -g assertions` 验证可保持 `PreventUserIdleSystemSleep`。
 
 ### 风险与回退
 
-- 风险：迁移损坏环境数据；符号链接安装被覆盖；本机隔离弱于容器；免费内核平台限制；GUI 自动化不稳定。
-- 回退：迁移前取得恢复点并保留源数据，目标 staging 校验后成套切换；安装冲突默认拒绝；随时可回 Docker 版；GUI 验收保留人工复核与失败复现。
+- 风险：macOS 免费内核 145 落后于最新 Chromium 且缺少容器级隔离；关闭 `--no-sandbox` 在 `.app` 沙箱权限下可能遇到 Helper 路径/权限问题。
+- 回退：运行时 backend 通过 `SandboxBackend` 协议解耦，Docker 版 `DockerSandboxBackend` 完全不受影响；若代理认证桥异常，启动前失败封闭拒绝直连回退。
 
 ### 依赖与约束
 
-- 依赖：现有单核控制面、领域模型、前端、引擎制品、字体集与恢复点能力；宿主 macOS 与 Python 运行环境。
-- 约束：只支持 macOS；不硬编码密钥；不修改源数据；不绕过现有鉴权与 CSRF；桌面版不提供远程观景。
+- 依赖：现行 `next_core`（`ZygoteSandboxCoordinator`、`AuthoritativeStateStore`、`SingleCoreControlHub`）。
+- 约束：严禁在宿主机运行态注入 `--no-sandbox`（须同步修订 ADR 011）；代理密码不得进入浏览器命令行参数与日志；不修改 Docker 版运行时路径。
 
 ### Finalization 时更新的 blueprint
 
-- `docs/blueprint/architecture.md`：桌面运行时与容器运行时的双实现边界。
-- `docs/blueprint/domain.md`：应用安装与迁移来源字段（如适用）。
-- `docs/blueprint/testing.md`：桌面 GUI 端到端门禁与迁移恢复回归。
-- `docs/guides/desktop_app.md`：安装、符号链接、迁移、回退与卸载。
-- `docs/specs/standalone_desktop_app.md`：本需求规约。
+- `docs/blueprint/architecture.md`：记录桌面本机运行时与 Docker 容器运行时的 `SandboxBackend` 双实现边界。
+- `docs/blueprint/decisions/20261101_chrome_no_sandbox.md`：补充宿主运行态开启 Chromium 沙箱（禁止 `--no-sandbox`）的适用边界。
+- `docs/specs/standalone_desktop_app.md`：回填运行时阶段性实现范围与 `tasks` 清单。

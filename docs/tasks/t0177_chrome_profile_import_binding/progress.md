@@ -1,7 +1,7 @@
 ---
 tid: "t0177"
 slug: "chrome_profile_import_binding"
-title: "导入本机 Chrome 数据为隔离环境（新建环境或写入指定环境）"
+title: "控制面 Chrome 导入作业引擎、来源绑定与回滚隔离"
 kind: "entry"
 created_at: "2026-11-05T16:02:37+08:00"
 created_at_source: "git-backfill"
@@ -16,8 +16,8 @@ verify_limit: "5"
 diff_anchor: ""
 spec_source_sha: ""
 depends_on: ""
-conflicts_with: ""
-note: "用户 2026-12-08 要求立项：导入 Chrome 数据，支持新建环境或写入指定环境"
+conflicts_with: "t0175"
+note: "拆解后切片 1：控制面导入包校验、staging 原子切换与回滚、运行态围栏、来源绑定与一次性导入令牌"
 ---
 
 # Task 进展

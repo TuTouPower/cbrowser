@@ -1,7 +1,7 @@
 ---
 slug: standalone_desktop_app
 status: active
-tasks: [t0175]
+tasks: [t0175, t0349, t0350, t0351]
 ---
 # 需求规范：独立桌面应用、应用目录安装与容器数据迁移 (standalone_desktop_app)
 
@@ -13,10 +13,10 @@ cbrowser 从「单核容器 + 外部 Chrome 观景」扩展为可独立运行的
 
 ## 2. 安装与更新
 
-- 构建产出可启动的应用包；应用包不内置 CloakBrowser 内核，首次运行按现有引擎制品流程下载并校验签名。
-- 安装命令在系统应用目录创建指向构建产物的符号链接，不复制应用包。符号链接目标被替换后，下次启动即为新版本。
+- 构建产出可启动的 Swift `AppKit+WKWebView` 应用包（内置隔离 Python 运行时与前端产物）；应用包不内置 CloakBrowser 内核，首次运行按现有引擎制品流程下载（macOS 钉扎 `145.0.7632.109.2` `darwin-arm64`/`darwin-x64`）并校验签名，同时移除 `--no-sandbox` 保持 Chromium 沙箱开启，内置本地直连无认证 HTTP/CONNECT 代理桥适配带凭据代理。
+- 安装命令在系统应用目录（`/Applications`，非 `admin` 无写权时回退 `~/Applications`）创建指向构建产物的符号链接，不复制应用包。符号链接目标被原子替换后，下次启动即为新版本（应用自检安装路径时校验 `/Applications/<App>.app` `realpath`）。
 - 系统应用目录已存在同名项时默认拒绝，需显式替换；移除符号链接不影响应用数据。
-- 本期不做代码签名、公证、自动更新与分发；个人使用，首次启动按 macOS Gatekeeper 处理。
+- 本期不做代码签名、公证、自动更新与分发；个人使用，本地通过 adhoc `codesign` 与 macOS Gatekeeper 流程处理。
 
 ## 3. 运行形态
 
@@ -27,10 +27,10 @@ cbrowser 从「单核容器 + 外部 Chrome 观景」扩展为可独立运行的
 
 ## 4. 数据目录与迁移
 
-- 数据根位于用户级应用支持目录；迁移工具读取 Docker 版数据根（宿主目录或导出归档），写入桌面数据根。
-- 迁移内容：环境记录与 UUID、名称、备注、分组、代理、全部配置、fingerprint seed、字体集绑定、受管扩展资产与引用、用户目录（Cookie、localStorage、IndexedDB、书签、历史等）、恢复点、设置、审计事件。
-- 不迁移：运行态（全部归一为 stopped，清除 runtime_instance_id）、管理员登录会话、自动化令牌（`cbat_`）、容器与网络临时状态。
-- 校验：迁移前核对源数据完整性（state checkpoint、清单、SQLite 完整性），目标 staging 校验通过后成套切换；失败回滚且不修改源。
+- 数据根位于用户级应用支持目录；迁移工具采用异步流式作业从 Docker 版命名卷（`cbrowser-core-{state,auth,storage,vault,artifacts}`）或离线导出归档写入桌面数据根。
+- 迁移内容：环境记录与 UUID、名称、备注、分组、代理、全部配置、fingerprint seed、字体集绑定、受管扩展资产与引用、`ImportSource` 导入绑定元数据、用户目录（Cookie、localStorage、IndexedDB、书签、历史等）、Artifact 交换文件、恢复点、全局设置（状态来源兼顾 `state_checkpoint.json` + `state_wal.jsonl` 与 SQLite）。
+- 不迁移：运行态（全部归一为 stopped，清除 runtime_instance_id 与 `Singleton*` 容器失效软链）、管理员登录会话、自动化令牌（`cbat_`）、容器内 Linux 引擎缓存与网络临时状态（`audit_events` 已退役不再迁移）。
+- 校验：迁移前核对源数据完整性（state checkpoint/WAL CRC32、目录与清单、防越界软链检查），目标 staging 校验通过后成套切换；失败回滚且不修改源。
 - 源数据默认保留，提供显式清理；迁移可重复执行但不得产生重复环境。
 - 平台不匹配：源数据中的 windows 平台环境迁移后标记为不可在本机运行，保留数据与配置；不得静默修改 seed 或平台。是否提供显式平台转换另立 task。
 

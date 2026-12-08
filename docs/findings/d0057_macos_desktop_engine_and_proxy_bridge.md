@@ -1,0 +1,17 @@
+---
+did: "d0057"
+slug: "macos_desktop_engine_and_proxy_bridge"
+created_at: "2026-12-08T14:07:01+08:00"
+---
+# d0057 macOS 桌面引擎 145 沙箱/代理桥、Swift WKWebView 软链安装与 Docker 卷迁移边界
+
+- 来源：s0031 spike
+- 结论：macOS CloakBrowser 145.0.7632.109.2 可在不传 `--no-sandbox` 时正常启用 Chromium 沙箱、使用 `--fingerprint-platform=macos` 并运行，但内联 HTTP 代理认证会以 `ERR_NO_SUPPORTED_PROXIES` 失败且必须经本机无认证代理桥转发；Swift `AppKit+WKWebView` 外壳 + 原子软链 `/Applications` 安装升级可行，Docker 命名卷权威状态位于 `state_checkpoint.json` + `state_wal.jsonl` 且 `storage` 含容器 `Singleton*` 失效软链须清理。
+- 证据：
+    1. 引擎钉扎与体积（`cloakbrowser==0.6.4`）：`darwin-arm64` / `darwin-x64` 对应 `145.0.7632.109.2`（`SHA256SUMS`：`505582aa...9120c1c` 与 `a0a061b1...73daac`，均含 Ed25519 签名）。实测 `darwin-arm64` 解压后 `Chromium.app` 体积 `350.26 MiB`，主程序 `Contents/MacOS/Chromium` 为 `Mach-O 64-bit executable arm64`（70,192 B，sha256 `79ddf7e7a7be8087319390ed79266387f6499b8a2e45ccfbaa724d7e7fff6b79`，`codesign -dvv` 返回 0、adhoc 签名 `org.chromium.Chromium`）。
+    2. 沙箱、指纹与防休眠：去掉 `--no-sandbox` 后无头与有头启动均可落盘 Cookie；传入 `--fingerprint=42424 --fingerprint-platform=macos --fingerprint-hardware-concurrency=12` 后 JS 观察到 `navigator.hardwareConcurrency == 12`、`navigator.platform == "MacIntel"`；`/usr/bin/caffeinate -i -w <pid>` 经 `pmset -g assertions` 确认可持有 `PreventUserIdleSystemSleep` 并在进程退出后释放；系统字体目录 `/System/Library/Fonts`、`/Library/Fonts` 与 `/opt/homebrew/bin/fc-list` 就绪。
+    3. 代理认证桥：`--proxy-server=http://user:pass@127.0.0.1:<port>` 直接访问失败（`ERR_NO_SUPPORTED_PROXIES`，与 `HTTP_PROXY_INLINE_AUTH_MIN_VERSION=148.0.7778.215.3` 一致）。改用本地直连转发的无认证 HTTP/CONNECT 代理桥后，HTTP GET 与 TLS CONNECT（配 `--disable-quic --force-webrtc-ip-handling-policy=disable_non_proxied_udp`）均通过上游 Basic 认证；同时确认 `urllib.request.ProxyHandler` 会受环境变量 `NO_PROXY=127.0.0.1` 绕过且 Chromium 默认跳过回环代理（测试回环代理需 `--proxy-bypass-list=<-loopback>`，生产桥不得经 `NO_PROXY` 且不得把控制面 UI 流量误路由进外部代理）。
+    4. 打包壳、软链安装与操控：`/usr/bin/swiftc` 可构建最小 `AppKit+WKWebView` `.app`（前端 `src/frontend/dist` 1.24 MiB，Python 3.15 运行时 `.venv` 220.92 MiB，均独立于 350.26 MiB 引擎缓存）；`/Applications` 权限 `0o775`（`admin` 组可写，否则回退 `~/Applications`）；经 `/usr/bin/open -n -W` 启动指向 `v1` 的符号链接可加载 `WKWebView`，`os.replace` 原子切换至 `v2` 后再次 `open -n -W` 直接运行 `2.0.0`（注意 `Bundle.main.bundlePath` 会解析为真实目标路径而非软链路径）。`CGWindowListCopyWindowInfo` + `/usr/sbin/screencapture -x -l <wid>` 捕获窗口截图 1,341,296 B；`AXUIElement` 原生可读 Chromium `AXWebArea`（301 nodes，无需强制 `--force-renderer-accessibility`）；`/Applications/KimiCU.app/Contents/MacOS/kimi-cu doctor --json` 报告服务 AX / Screen Recording / 运行时控制通道均就绪。
+    5. Docker 命名卷真实布局与迁移耗时：`cbrowser-core-state`（548,041 B）中 `authoritative_state.sqlite3` 为 0 B，权威状态在 `state_checkpoint.json`（135,855 B，含 `automation_tokens`/`groups`/`next_display_number`/`profiles`/`proxies`/`seq`/`settings`）与 `state_wal.jsonl`（409,302 B，472 条）；`cbrowser-core-auth`（2,828 B）、`cbrowser-core-storage`（2,003,317,870 B / 30,743 文件，含 21 个失效容器 `Singleton*` 软链）、`cbrowser-core-vault`（1,370,693,326 B / 731 文件，含 `extension/`、`extensions/`、`font_set/`、`sealed_index.json`）、`cbrowser-core-artifacts`（32,997 B / 3 文件）。5 卷总计 ~3.37 GB 经 `docker run tar` 流式导出至 APFS 耗时 `61,290.7 ms`；APFS 支持 `os.link` 同 inode 硬链及 `/bin/cp -c` clonefile。`cbrowser-data` 含 Linux 146 引擎缓存及历史遗留目录，迁移时仅作回退对照不覆盖 macOS 引擎缓存。
+- 影响：`t0175`（macOS 145 引擎校验、沙箱策略、直连代理桥与原生窗口截图/keepalive）、`t0349`（Swift `WKWebView` 壳 + `.app` 打包、`/Applications` 软链与 `Bundle.main` 解析认知）、`t0350`（按 5 卷导出、清理 `Singleton*` 失效软链、流式异步迁移作业而非同步短请求）、`t0351`（`KimiCU` / Swift 壳 GUI E2E 路径）直接采纳上述实现约束。
+- 现状：有效

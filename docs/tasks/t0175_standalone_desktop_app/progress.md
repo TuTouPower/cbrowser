@@ -1,7 +1,7 @@
 ---
 tid: "t0175"
 slug: "standalone_desktop_app"
-title: "打包为独立桌面应用（应用目录符号链接安装与容器数据迁移）"
+title: "macOS 引擎制品校验与桌面本机浏览器运行时后端"
 kind: "entry"
 created_at: "2026-11-05T02:58:12+08:00"
 created_at_source: "git-backfill"
@@ -16,8 +16,8 @@ verify_limit: "5"
 diff_anchor: ""
 spec_source_sha: ""
 depends_on: ""
-conflicts_with: ""
-note: "用户 2026-12-08 要求立项：桌面端打包、应用目录符号链接安装、容器数据迁移与 OMS 电脑操控端到端验收"
+conflicts_with: "t0177"
+note: "拆解后切片 1：macOS CloakBrowser 制品校验、本机沙箱后端（含代理认证桥与桌面休眠保活）"
 ---
 
 # Task 进展
