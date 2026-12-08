@@ -74,18 +74,26 @@ docker compose -f compose.core.yaml up -d
 |`CBROWSER_PREFIX`|`cbrowser-core`|6 个命名卷（`state`/`auth`/`storage`/`vault`/`artifacts`/`runtime`）名称前缀|
 |`CBROWSER_CORE_IMAGE`|`cbrowser-core:2.0.0`|单核控制枢纽镜像引用（生产可固定为 `@sha256:...`）|
 |`CBROWSER_ZYGOTE_IMAGE`|`cbrowser-zygote:2.0.0`|浏览器沙箱母体镜像引用|
-|`CBROWSER_HTTPS_PORT`|`56661`|宿主机回环映射端口（默认承载容器 `8080` HTTP 入口）|
+|`CBROWSER_HTTPS_PORT`|`56661`|宿主机映射端口（默认承载容器 `8080` HTTP 入口）|
+|`CBROWSER_BIND_ADDR`|`0.0.0.0`|宿主机端口绑定地址；`0.0.0.0` 开放局域网，`127.0.0.1` 仅本机|
 |`CBROWSER_ALLOWED_ORIGIN`|本机回环 `56661` 双源（IP 与 `localhost`）|写操作 CSRF/Origin 与表面流 WebSocket 允许源白名单（逗号分隔）|
 |`CBROWSER_SECRETS_DIR`|`./config/deploy/secrets`|宿主机口令文件所在目录|
 |`CBROWSER_ENGINE_CACHE_VOLUME`|`cbrowser-data`|只读引擎与 GeoIP 缓存外部卷名称|
 |`CBROWSER_HOST_TIMEZONE`|空（回退容器时区）|自动时区模式在无代理地区映射时的宿主机 IANA 时区兜底（如 `Asia/Shanghai`）|
 
-### 3.2 启用内置 TLS 或外层反向代理 HTTPS
+### 3.2 局域网访问
+
+- 默认 `CBROWSER_BIND_ADDR=0.0.0.0`，同一局域网内的其他设备可访问 `http://<宿主IP>:<CBROWSER_HTTPS_PORT>`（默认 `56661`）。只想本机使用时设 `CBROWSER_BIND_ADDR=127.0.0.1`。
+- 必须把实际访问源加入 `CBROWSER_ALLOWED_ORIGIN`，例如 `http://192.168.1.10:56661`；登录、写操作与表面流 WebSocket 都按该白名单校验来源。
+- 明文 HTTP 会在局域网中传输管理员口令与 session；只建议在可信内网使用。需要加密时按 3.3 配置外层反代 HTTPS 或内置 TLS。
+- 局域网明文 HTTP 属非安全上下文，前端一键复制入口会按既定规则静默隐藏。
+
+### 3.3 启用内置 TLS 或外层反向代理 HTTPS
 
 - **外层反向代理 HTTPS**：保持容器内 `8080` 明文监听，将外层反向代理转发至宿主映射端口并透传 `X-Forwarded-Proto: https`，同时将 `CBROWSER_ALLOWED_ORIGIN` 设为对应的 `https://...` 源；`asgi_app` 自动按真实请求协议为登录 Cookie 附加 `Secure` 属性。
 - **内置自签名回环 TLS**：为 `cbrowser-core` 挂载持久化证书目录并在启动命令追加 `--tls-dir /data/tls`（未传 `--insecure-http` 时自动生成或复用 `0600` 私钥与 SAN 含回环地址的证书），同时将 `CBROWSER_ALLOWED_ORIGIN` 改为对应的 `https://` 允许源。
 
-### 3.3 同机隔离第二实例
+### 3.4 同机隔离第二实例
 
 在同一 Docker daemon 启动隔离测试实例时，必须同时指定不冲突的 `CBROWSER_COMPOSE_PROJECT`、`CBROWSER_CONTAINER_NAME`、`CBROWSER_PREFIX`、`CBROWSER_HTTPS_PORT`、`CBROWSER_ALLOWED_ORIGIN` 与独立 `CBROWSER_SECRETS_DIR`（禁止两个实例共用同一 `CBROWSER_PREFIX` 读写同一组状态卷）。
 

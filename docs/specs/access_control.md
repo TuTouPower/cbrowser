@@ -1,7 +1,7 @@
 ---
 slug: access_control
 status: active
-tasks: [t0126, t0120, baseline]
+tasks: [t0126, t0120, baseline, t0348]
 ---
 # 需求规范：访问控制、动态传输安全与自动化凭证
 
@@ -19,8 +19,8 @@ tasks: [t0126, t0120, baseline]
 
 ## 2. 默认明文 HTTP 部署、动态安全 Cookie 与剪贴板能力门控
 
-1. **默认回环 HTTP 与可选 TLS**：
-    - 单核服务与 `compose.core.yaml` 默认在容器 `8080` 端口监听明文 HTTP 并映射宿主回环 `56661` 端口，默认允许源为本机回环双源（IP 与 `localhost`）；显式传入 `--tls-dir` 或经外层反向代理接入时完整支持 HTTPS。
+1. **默认局域网 HTTP 与可选 TLS**：
+    - 单核服务与 `compose.core.yaml` 默认在容器 `8080` 端口监听明文 HTTP 并绑定宿主 `0.0.0.0:56661`，可用 `CBROWSER_BIND_ADDR=127.0.0.1` 收回本机；默认允许源仍为本机回环双源，开放局域网时须把实际访问源加入 `CBROWSER_ALLOWED_ORIGIN`；显式传入 `--tls-dir` 或经外层反向代理接入时完整支持 HTTPS。
 2. **按真实请求协议动态设置 `Secure`**：
     - 登录与登出下发 `cbrowser_session`（`Path=/; HttpOnly; SameSite=Strict`）与 `cbrowser_csrf`（`Path=/; SameSite=Strict`）时，按当前请求真实协议动态决定是否附加 `; Secure`（优先取 `X-Forwarded-Proto`，其次取请求 `Origin` / `Referer` 协议，最后回退 ASGI `scope["scheme"]`）：HTTPS 请求附加 `Secure`，本机或局域网明文 HTTP 请求不附加。
 3. **前端安全上下文一键复制开关**：

@@ -1,0 +1,11 @@
+{
+  "tid": "t0348",
+  "status": "done",
+  "delivery_mode": "direct",
+  "base_sha": "7f7214158e630f6e7a5afc65f087977c5df2a834",
+  "tests": "定向 `tests/unit/test_t0348_lan_bind.py` 2 passed；相关 `test_t126`/`test_t054` 共 14 passed；`tests/unit` + `tests/integration` 全量通过",
+  "blackbox": "真实部署 `docker compose -f compose.core.yaml up -d`，`docker ps` 显示 `0.0.0.0:56661->8080/tcp`，`GET http://192.168.31.76:56661/api/v1/health` 返回 200",
+  "review": "无（delivery_mode=direct，用户明确授权）",
+  "follow_up_tasks": [],
+  "findings": []
+}
