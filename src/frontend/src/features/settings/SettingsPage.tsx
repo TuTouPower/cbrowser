@@ -19,6 +19,8 @@ import { Banner, Button, Select, StatusBadge } from "../../shared/ui";
 import { ExtensionLibrarySection } from "../extensions/ExtensionLibrarySection";
 import { useFontSetsQuery } from "../profiles/useProfilesQuery";
 import { IdleSleepSettingsSection } from "./IdleSleepSettingsSection";
+import { LanAccessSettingsSection } from "./LanAccessSettingsSection";
+import { useDesktopCapabilities } from "../desktop/useDesktopCapabilities";
 
 function Section({
   icon,
@@ -71,6 +73,7 @@ export function SettingsPage() {
   const navigate = useNavigate();
   const client = useApiClient();
   const fontSetsQuery = useFontSetsQuery(client);
+  const capabilities = useDesktopCapabilities();
   const fontSets = fontSetsQuery.data?.items ?? null;
   const fontSetsError = fontSetsQuery.isError;
   const [healthStatus, setHealthStatus] = useState<
@@ -147,6 +150,15 @@ export function SettingsPage() {
       >
         <IdleSleepSettingsSection />
       </Section>
+
+      {capabilities.isDesktop ? (
+        <Section
+          icon={<Network aria-hidden="true" className="size-(--component-icon-lg-size)" />}
+          title={t("lanAccessTitle")}
+        >
+          <LanAccessSettingsSection />
+        </Section>
+      ) : null}
 
       <Section
         icon={<ShieldCheck aria-hidden="true" className="size-(--component-icon-lg-size)" />}

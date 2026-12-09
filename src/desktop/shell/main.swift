@@ -78,10 +78,10 @@ final class DesktopAppDelegate: NSObject, NSApplicationDelegate, WKNavigationDel
             button.toolTip = appDisplayName
         }
         let menu = NSMenu()
-        let restartItem = NSMenuItem(title: "重启", action: #selector(restartApplication(_:)), keyEquivalent: "r")
+        let restartItem = NSMenuItem(title: "重启", action: #selector(restartApplication(_:)), keyEquivalent: "")
         restartItem.target = self
         menu.addItem(restartItem)
-        let quitItem = NSMenuItem(title: "退出", action: #selector(quitApplication(_:)), keyEquivalent: "q")
+        let quitItem = NSMenuItem(title: "退出", action: #selector(quitApplication(_:)), keyEquivalent: "")
         quitItem.target = self
         menu.addItem(quitItem)
         item.menu = menu

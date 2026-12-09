@@ -1964,7 +1964,7 @@ class SingleCoreControlHub:
             if path == "/api/v1/settings" and method == "GET":
                 return 200, asdict(self.store.settings)
             if path == "/api/v1/settings" and method == "PATCH":
-                allowed = {k: v for k, v in body.items() if k in {"theme", "locale", "idle_sleep_enabled", "idle_sleep_minutes"}}
+                allowed = {k: v for k, v in body.items() if k in {"theme", "locale", "idle_sleep_enabled", "idle_sleep_minutes", "allow_lan_access"}}
                 updated_s = self.store.update_settings(**allowed)
                 return 200, asdict(updated_s)
             if path == "/api/v1/system/resources" and method == "GET":

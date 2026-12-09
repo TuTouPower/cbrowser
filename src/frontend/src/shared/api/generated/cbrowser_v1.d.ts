@@ -2830,6 +2830,11 @@ export interface components {
              * @default 15
              */
             idle_sleep_minutes: number;
+            /**
+             * Allow Lan Access
+             * @default true
+             */
+            allow_lan_access: boolean;
         };
         /**
          * UserSettingsUpdateRequest
@@ -2844,6 +2849,8 @@ export interface components {
             idle_sleep_enabled?: boolean | null;
             /** Idle Sleep Minutes */
             idle_sleep_minutes?: number | null;
+            /** Allow Lan Access */
+            allow_lan_access?: boolean | null;
         };
         /** ValidationErrorDetail */
         ValidationErrorDetail: {

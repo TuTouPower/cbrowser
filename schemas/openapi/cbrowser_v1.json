@@ -12305,6 +12305,11 @@
             "minimum": 1.0,
             "title": "Idle Sleep Minutes",
             "default": 15
+          },
+          "allow_lan_access": {
+            "type": "boolean",
+            "title": "Allow Lan Access",
+            "default": true
           }
         },
         "additionalProperties": false,
@@ -12368,6 +12373,17 @@
               }
             ],
             "title": "Idle Sleep Minutes"
+          },
+          "allow_lan_access": {
+            "anyOf": [
+              {
+                "type": "boolean"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Allow Lan Access"
           }
         },
         "additionalProperties": false,

@@ -243,3 +243,34 @@ def test_env_data_root_routes_logs_inside_env_root(
 
     assert (env_root / "logs" / "desktop.log").is_file()
     assert not (fake_home / "Library" / "Logs" / "cbrowser" / "desktop.log").exists()
+
+
+
+def test_read_allow_lan_access_defaults_on_and_reads_checkpoint(tmp_path: Path) -> None:
+    assert desktop_runtime.read_allow_lan_access(tmp_path) is True
+    state_dir = tmp_path / "state"
+    state_dir.mkdir(parents=True)
+    (state_dir / "state_checkpoint.json").write_text(
+        json.dumps({"settings": {"allow_lan_access": False}}), encoding="utf-8"
+    )
+    assert desktop_runtime.read_allow_lan_access(tmp_path) is False
+
+
+def test_desktop_allowed_origins_include_lan_when_enabled(monkeypatch: pytest.MonkeyPatch) -> None:
+    monkeypatch.setattr(
+        desktop_runtime, "local_ipv4_addresses", lambda: ["192.168.1.50"]
+    )
+    origins = desktop_runtime.desktop_allowed_origins(56661, allow_lan_access=True)
+    assert "http://192.168.1.50:56661" in origins
+    assert desktop_runtime.desktop_allowed_origins(56661) == (
+        "http://127.0.0.1:56661,http://localhost:56661"
+    )
+
+
+def test_resolve_desktop_host_honors_lan_setting() -> None:
+    assert desktop_runtime.resolve_desktop_host("127.0.0.1", allow_lan_access=True) == "0.0.0.0"
+    assert desktop_runtime.resolve_desktop_host("127.0.0.1", allow_lan_access=False) == "127.0.0.1"
+    assert desktop_runtime.resolve_desktop_host(None, allow_lan_access=True) == "0.0.0.0"
+    assert desktop_runtime.resolve_desktop_host(None, allow_lan_access=False) == "127.0.0.1"
+    with pytest.raises(ValueError):
+        desktop_runtime.resolve_desktop_host("0.0.0.0", allow_lan_access=False)

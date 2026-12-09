@@ -290,7 +290,6 @@ def main(argv: list[str] | None = None) -> int:
                     args.data_root or desktop_runtime.desktop_data_root()
                 )
             try:
-                args.host = desktop_runtime.ensure_loopback_host(args.host)
                 bootstrap = desktop_runtime.bootstrap_desktop(
                     args.data_root,
                     preferred_port=args.port,
@@ -299,6 +298,9 @@ def main(argv: list[str] | None = None) -> int:
                 )
             except (RuntimeError, ValueError) as exc:
                 raise SystemExit(str(exc)) from None
+            args.host = desktop_runtime.resolve_desktop_host(
+                args.host, allow_lan_access=bootstrap.allow_lan_access
+            )
             args.data_root = bootstrap.root
             args.port = bootstrap.ports.port
             args.import_port = bootstrap.ports.import_port
@@ -318,6 +320,7 @@ def main(argv: list[str] | None = None) -> int:
                 port=bootstrap.ports.port,
                 import_port=bootstrap.ports.import_port,
                 allowed_origins=args.allowed_origin,
+                host=args.host,
             )
             logger.info(
                 "desktop runtime: data=%s port=%d import_port=%d credential=%s",

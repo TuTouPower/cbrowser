@@ -173,6 +173,7 @@ class UserSettingsRecord:
     locale: str = "zh"
     idle_sleep_enabled: bool = True
     idle_sleep_minutes: int = 15
+    allow_lan_access: bool = True
     revision: int = 1
 
 
@@ -881,6 +882,10 @@ class AuthoritativeStateStore:
         self._commit_frame("delete_profile", {"profile_id": profile_id}, ViewDeltaEvent(0, "profile", profile_id, "deleted", None))
 
     def update_settings(self, **changes: Any) -> UserSettingsRecord:
+        if "allow_lan_access" in changes and not isinstance(
+            changes["allow_lan_access"], bool
+        ):
+            raise ValueError("allow_lan_access must be boolean")
         if "idle_sleep_minutes" in changes:
             mins = changes["idle_sleep_minutes"]
             if isinstance(mins, bool) or not isinstance(mins, int) or not (1 <= mins <= 1440):

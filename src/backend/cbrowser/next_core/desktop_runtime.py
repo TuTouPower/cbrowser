@@ -78,6 +78,7 @@ class DesktopBootstrap:
     credential: DesktopCredential
     ports: DesktopPorts
     allowed_origins: str
+    allow_lan_access: bool = True
 
 
 def canonical_desktop_data_root() -> Path:
@@ -215,9 +216,73 @@ def resolve_admin_credential(
     return DesktopCredential(secret, "generated", local_path, True)
 
 
-def desktop_allowed_origins(port: int) -> str:
+def local_ipv4_addresses() -> list[str]:
+    """Non-loopback IPv4 addresses of this host (best effort, deduped)."""
+    found: list[str] = []
+
+    def _add(value: object) -> None:
+        text = str(value or "")
+        try:
+            address = ipaddress.ip_address(text)
+        except ValueError:
+            return
+        if address.version == 4 and not address.is_loopback and not address.is_unspecified:
+            if text not in found:
+                found.append(text)
+
+    try:
+        with socket.socket(socket.AF_INET, socket.SOCK_DGRAM) as probe:
+            probe.connect(("8.8.8.8", 80))
+            _add(probe.getsockname()[0])
+    except OSError:
+        pass
+    try:
+        for _family, _type, _proto, _canon, sockaddr in socket.getaddrinfo(
+            socket.gethostname(), None, socket.AF_INET
+        ):
+            _add(sockaddr[0])
+    except OSError:
+        pass
+    return found
+
+
+def desktop_allowed_origins(port: int, *, allow_lan_access: bool = False) -> str:
     """Allowed Origin whitelist matching the dynamically selected port."""
-    return f"http://127.0.0.1:{port},http://localhost:{port}"
+    origins = [f"http://127.0.0.1:{port}", f"http://localhost:{port}"]
+    if allow_lan_access:
+        origins.extend(f"http://{address}:{port}" for address in local_ipv4_addresses())
+    return ",".join(origins)
+
+
+def read_allow_lan_access(root: Path) -> bool:
+    """Persisted LAN-access preference; missing/corrupt state defaults to allowed."""
+    checkpoint = root / "state" / "state_checkpoint.json"
+    try:
+        data = json.loads(checkpoint.read_text(encoding="utf-8"))
+    except (OSError, ValueError):
+        return True
+    settings = data.get("settings") if isinstance(data, dict) else None
+    if not isinstance(settings, dict):
+        return True
+    value = settings.get("allow_lan_access", True)
+    return value if isinstance(value, bool) else True
+
+
+def resolve_desktop_host(host: str | None, *, allow_lan_access: bool) -> str:
+    """Bind host for desktop mode: explicit loopback wins; otherwise honor the setting."""
+    if host in (None, "", "localhost"):
+        return "0.0.0.0" if allow_lan_access else DESKTOP_HOST
+    try:
+        address = ipaddress.ip_address(host)
+    except ValueError:
+        if allow_lan_access:
+            return str(host)
+        raise ValueError(f"desktop mode requires a loopback host, got {host!r}") from None
+    if address.is_loopback:
+        return "0.0.0.0" if allow_lan_access else str(address)
+    if allow_lan_access:
+        return str(address)
+    raise ValueError(f"desktop mode requires a loopback host, got {host!r}")
 
 
 def port_is_available(port: int, host: str = DESKTOP_HOST) -> bool:
@@ -362,6 +427,7 @@ def bootstrap_desktop(
     preferred_port: int = DEFAULT_HTTPS_PORT,
     preferred_import_port: int = DEFAULT_IMPORT_PORT,
     password_file: Path | str | None = None,
+    allow_lan_access: bool | None = None,
 ) -> DesktopBootstrap:
     """One call that prepares the data root, credential and loopback ports."""
     resolved_root = root or desktop_data_root()
@@ -384,9 +450,11 @@ def bootstrap_desktop(
         preferred_port=preferred_port,
         preferred_import_port=preferred_import_port,
     )
+    lan_allowed = read_allow_lan_access(resolved_root) if allow_lan_access is None else allow_lan_access
     return DesktopBootstrap(
         root=resolved_root,
         credential=credential,
         ports=ports,
-        allowed_origins=desktop_allowed_origins(ports.port),
+        allowed_origins=desktop_allowed_origins(ports.port, allow_lan_access=lan_allowed),
+        allow_lan_access=lan_allowed,
     )
