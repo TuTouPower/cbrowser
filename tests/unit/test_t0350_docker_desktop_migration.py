@@ -1212,6 +1212,72 @@ def test_incomplete_extension_or_artifact_index_is_rejected(tmp_path: Path) -> N
             migrate_to_desktop(source_archive=archive, desktop_data_root=tmp_path / f"desktop-{index}")
 
 
+@pytest.mark.parametrize(
+    "relative_path,index_key",
+    [
+        ("vault/sealed_index.json", "assets"),
+        ("artifacts/artifacts_index.json", "items"),
+    ],
+)
+def test_migration_index_unknown_keys_are_rejected(
+    tmp_path: Path, relative_path: str, index_key: str
+) -> None:
+    src = tmp_path / "src"
+    _build_rich_docker_source(src)
+    index_path = src / relative_path
+    payload = json.loads(index_path.read_text(encoding="utf-8"))
+    payload[index_key][0]["unexpected_field"] = "x"
+    index_path.write_text(json.dumps(payload), encoding="utf-8")
+    archive = _pack_tar_gz(src, tmp_path / "src.tar.gz")
+    before = hashlib.sha256(archive.read_bytes()).hexdigest()
+
+    with pytest.raises(MigrationIntegrityError, match="unknown fields"):
+        migrate_to_desktop(source_archive=archive, desktop_data_root=tmp_path / "desktop")
+    assert not (tmp_path / "desktop").exists()
+    assert hashlib.sha256(archive.read_bytes()).hexdigest() == before
+
+
+@pytest.mark.parametrize(
+    "relative_path,index_key,field,bad_value",
+    [
+        ("vault/sealed_index.json", "assets", "file_count", "12"),
+        ("vault/sealed_index.json", "assets", "file_count", True),
+        ("vault/sealed_index.json", "assets", "file_count", -1),
+        ("vault/sealed_index.json", "assets", "total_bytes", -1),
+        ("vault/sealed_index.json", "assets", "total_bytes", True),
+        ("vault/sealed_index.json", "assets", "content_sha256", 123),
+        ("artifacts/artifacts_index.json", "items", "size_bytes", "12"),
+        ("artifacts/artifacts_index.json", "items", "size_bytes", -1),
+        ("artifacts/artifacts_index.json", "items", "size_bytes", True),
+        ("artifacts/artifacts_index.json", "items", "direction", ["upload"]),
+        ("artifacts/artifacts_index.json", "items", "direction", "sideways"),
+        ("artifacts/artifacts_index.json", "items", "sha256", 123),
+        ("artifacts/artifacts_index.json", "items", "created_at", 123),
+        ("artifacts/artifacts_index.json", "items", "filename", 123),
+    ],
+)
+def test_migration_index_field_type_errors_are_rejected(
+    tmp_path: Path,
+    relative_path: str,
+    index_key: str,
+    field: str,
+    bad_value,
+) -> None:
+    src = tmp_path / "src"
+    _build_rich_docker_source(src)
+    index_path = src / relative_path
+    payload = json.loads(index_path.read_text(encoding="utf-8"))
+    payload[index_key][0][field] = bad_value
+    index_path.write_text(json.dumps(payload), encoding="utf-8")
+    archive = _pack_tar_gz(src, tmp_path / "src.tar.gz")
+    before = hashlib.sha256(archive.read_bytes()).hexdigest()
+
+    with pytest.raises(MigrationIntegrityError, match="invalid field types"):
+        migrate_to_desktop(source_archive=archive, desktop_data_root=tmp_path / "desktop")
+    assert not (tmp_path / "desktop").exists()
+    assert hashlib.sha256(archive.read_bytes()).hexdigest() == before
+
+
 def test_migration_refuses_when_desktop_app_pid_is_alive(tmp_path: Path) -> None:
     src = tmp_path / "src"
     _build_rich_docker_source(src)
