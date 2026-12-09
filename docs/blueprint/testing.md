@@ -97,3 +97,7 @@ CBROWSER_RUN_E2E=1 scripts/run_gates.sh
 4. **迁移索引 schema 校验（`t0355`）**：
 
     - `tests/unit/test_t0350_docker_desktop_migration.py` 覆盖 `sealed_index.json` / `artifacts_index.json` 未知键与 `file_count`/`total_bytes`/`size_bytes` 类型错误，畸形归档在切换前以稳定 `MigrationIntegrityError` 失败，合法归档回归保持通过。
+
+5. **迁移索引 CLI 畸形归档校验（`t0361`）**：
+
+    - `tests/integration/test_t0350_docker_migration_e2e.py` 通过 `scripts/migrate_docker_to_desktop.py migrate --source-archive` 验证未知键索引退出码 1、stderr 稳定原因与桌面数据根未创建；`verify_vault_and_artifacts` 的索引校验已拆为独立 helper。

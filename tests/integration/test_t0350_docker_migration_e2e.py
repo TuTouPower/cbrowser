@@ -18,6 +18,10 @@ import pytest
 from cbrowser.next_core import create_asgi_app
 from cbrowser.next_core.state_store import AuthoritativeStateStore
 from cbrowser.next_core.storage_cow import CowSnapshotStore
+from tests.unit.test_t0350_docker_desktop_migration import (
+    _build_rich_docker_source,
+    _pack_tar_gz,
+)
 
 REPO_ROOT = Path(__file__).resolve().parents[2]
 MIGRATE_CLI = REPO_ROOT / "scripts" / "migrate_docker_to_desktop.py"
@@ -364,3 +368,43 @@ def test_real_docker_named_volume_migration_and_source_preservation(tmp_path: Pa
     finally:
         for v in vols:
             subprocess.run(["docker", "volume", "rm", "-f", v], capture_output=True, text=True, timeout=15)
+
+
+def test_cli_malformed_index_reports_stable_reason_without_target(tmp_path: Path) -> None:
+    cases = [
+        ("vault/sealed_index.json", "assets", "unexpected_field", "x", "unknown fields"),
+        ("vault/sealed_index.json", "assets", "file_count", "12", "invalid field types"),
+        ("artifacts/artifacts_index.json", "items", "unexpected_field", "x", "unknown fields"),
+        ("artifacts/artifacts_index.json", "items", "size_bytes", "12", "invalid field types"),
+    ]
+    for index, (relative, key, field, value, expected) in enumerate(cases):
+        src = tmp_path / f"src-{index}"
+        _build_rich_docker_source(src)
+        index_path = src / relative
+        payload = json.loads(index_path.read_text(encoding="utf-8"))
+        payload[key][0][field] = value
+        index_path.write_text(json.dumps(payload), encoding="utf-8")
+        archive = _pack_tar_gz(src, tmp_path / f"bad-{index}.tar.gz")
+        desktop_root = tmp_path / f"desktop_data-{index}"
+
+        env = os.environ.copy()
+        env["PYTHONPATH"] = str(REPO_ROOT / "src" / "backend")
+        proc = subprocess.run(
+            [
+                sys.executable,
+                str(MIGRATE_CLI),
+                "migrate",
+                "--source-archive",
+                str(archive),
+                "--desktop-data-root",
+                str(desktop_root),
+            ],
+            env=env,
+            capture_output=True,
+            text=True,
+            timeout=30,
+        )
+
+        assert proc.returncode == 1, (relative, proc.stderr)
+        assert expected in proc.stderr, (relative, proc.stderr)
+        assert not desktop_root.exists(), relative

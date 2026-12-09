@@ -1,0 +1,16 @@
+{
+  "tid": "t0361",
+  "attempt": 1,
+  "execution_id": "93d340883c4e4de99d781f49dd2c5a7c",
+  "status": "done",
+  "delivery_mode": "standard",
+  "branch": "t0361_migration_index_validation_split",
+  "base_sha": "58fd4ec18785f6ec8cb1c6ab1e71f1db2742f6ff",
+  "spec_source_sha": "58fd4ec18785f6ec8cb1c6ab1e71f1db2742f6ff",
+  "tests": "`bash scripts/run_gates.sh` 全绿（`contract` 408 passed / 1 skipped；`unit` 795 passed + 34 subtests；serial 1 passed；`integration` 31 passed；`frontend_test` 110 files / 856 passed；`design:lint` 0 error / 0 warning）",
+  "blackbox": "无（CLI 归档 fixture 验收；真实迁移由 t0350 覆盖）",
+  "review": "Round 2 代码/测试均 PASS；新增 1 条 minor 已修，Round 3 待审",
+  "review_scope": "b4efa96cdaf5719e",
+  "follow_up_tasks": [],
+  "findings": []
+}
