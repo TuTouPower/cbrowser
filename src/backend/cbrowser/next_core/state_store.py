@@ -668,6 +668,13 @@ class AuthoritativeStateStore:
             raise RuntimeError(f"proxy_in_use:{len(in_use)}")
         self._commit_frame("delete_proxy", {"proxy_id": proxy_id}, ViewDeltaEvent(0, "proxy", proxy_id, "deleted", None))
 
+    def _allocate_display_number(self) -> int:
+        used = {p.display_number for p in self.profiles.values()}
+        candidate = 1
+        while candidate in used:
+            candidate += 1
+        return candidate
+
     def create_profile(
         self,
         *,
@@ -707,7 +714,7 @@ class AuthoritativeStateStore:
         pid = profile_id or f"prf_{uuid.uuid4().hex[:12]}"
         if pid in self.profiles:
             raise ValueError(f"duplicate profile_id: {pid!r}")
-        disp_num = display_number if display_number is not None else self.next_display_number
+        disp_num = display_number if display_number is not None else self._allocate_display_number()
         seed = fingerprint_seed if fingerprint_seed is not None else derive_seed_from_key(pid)
         now = utc_now_iso()
         rec = ProfileRecord(

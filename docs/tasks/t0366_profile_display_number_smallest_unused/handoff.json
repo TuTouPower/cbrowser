@@ -1,0 +1,11 @@
+{
+  "tid": "t0366",
+  "status": "done",
+  "delivery_mode": "direct",
+  "base_sha": "6b2551e47955fba9ba1d9994f4ffc14659c56767",
+  "tests": "`PYTHONPATH=src/backend .scratch/gate_venv/bin/python -m pytest tests/unit -q -n auto` 821 passed, 34 subtests passed（含新增 `test_display_number_reuse.py` 4 项、t0350 迁移、t0365 分组与 t131 集成回归）",
+  "blackbox": "无（纯状态存储分配逻辑，由检查点重载单测覆盖持久化路径；部署复验在重新部署时以镜像内临时状态库冒烟完成）",
+  "review": "无（delivery_mode=direct，跳过独立审阅）",
+  "follow_up_tasks": [],
+  "findings": []
+}
