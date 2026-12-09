@@ -63,6 +63,7 @@ class DockerSandboxBackend:
         zygote_image: str,
         bridge_name: str = GLOBAL_MANAGED_BRIDGE,
         container_prefix: str = "cbrowser-sandbox",
+        compose_project: str = "cbrowser",
         runtime_sock_root: Path = Path("/run/cbrowser"),
         apply_nftables: bool = True,
         docker_sock: Path = Path("/var/run/docker.sock"),
@@ -77,6 +78,7 @@ class DockerSandboxBackend:
         self.zygote_image = zygote_image
         self.bridge_name = bridge_name
         self.container_prefix = container_prefix
+        self.compose_project = compose_project or "cbrowser"
         self.runtime_sock_root = runtime_sock_root
         self.apply_nftables = apply_nftables
         self.docker_sock = docker_sock
@@ -155,6 +157,21 @@ class DockerSandboxBackend:
         self._bridge_ready = True
         return self.bridge_name
 
+    def _compose_labels(self, prof: ProfileRecord) -> dict[str, str]:
+        """Compose grouping labels shared by both sandbox creation paths.
+
+        The project value mirrors the core container's own compose project
+        (``CBROWSER_COMPOSE_PROJECT``, default ``cbrowser``) so OrbStack /
+        Docker Desktop group sandboxes under the core stack; the service is
+        per-profile-numbered (``<NNNN>-sandbox``) like the legacy
+        ``<NNNN>-browser`` convention. Labels are grouping metadata only:
+        ownership/cleanup decisions never read them.
+        """
+        return {
+            "com.docker.compose.project": self.compose_project,
+            "com.docker.compose.service": f"{prof.display_number:04d}-sandbox",
+        }
+
     def build_docker_run_args(
         self,
         prof: ProfileRecord,
@@ -182,6 +199,8 @@ class DockerSandboxBackend:
             "--security-opt=no-new-privileges:true",
             "--cap-drop=ALL",
         ]
+        for label_key, label_value in self._compose_labels(prof).items():
+            args.extend(["--label", f"{label_key}={label_value}"])
         if self.apply_nftables:
             args.append("--cap-add=NET_ADMIN")
         if control_tcp_host_port is not None:
@@ -326,6 +345,7 @@ class DockerSandboxBackend:
         cap_add = ["NET_ADMIN", "SETUID", "SETGID", "CHOWN", "DAC_OVERRIDE"] if self.apply_nftables else []
         return {
             "Image": self.zygote_image,
+            "Labels": self._compose_labels(prof),
             "Env": ["FONTCONFIG_FILE=/mnt/spec/fonts.conf", f"TZ={spec.effective_timezone}"],
             "Cmd": [
                 "python3",

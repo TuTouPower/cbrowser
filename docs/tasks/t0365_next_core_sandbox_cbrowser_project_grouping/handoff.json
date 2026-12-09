@@ -1,0 +1,11 @@
+{
+  "tid": "t0365",
+  "status": "done",
+  "delivery_mode": "direct",
+  "base_sha": "58e13940a12cf7c2cb14ee0bf86baa95f015b577",
+  "tests": "`.scratch/gate_venv/bin/python -m pytest tests/unit/test_t0365_sandbox_compose_grouping.py -q` 5 passed（先红 5 failed）；相关回归集（t122/t129/next_core_subsystems/p194/p195/agent_unified_cli）31 passed；`.scratch/gate_venv/bin/python -m pytest .repo_template/tests -q -m contract` 416 passed, 1 skipped；三改动 Python 文件 `py_compile` 通过（门禁套件无 Python Ruff 项，本机无 ruff 二进制）",
+  "blackbox": "`.scratch/t0365_blackbox_probe.py` 用生产构建器生成的 `--label` 参数在真实 Docker 创建临时容器，daemon 侧标签为 `com.docker.compose.project=cbrowser`、`com.docker.compose.service=0001-sandbox`，探针容器已清理；未跑全量 `CBROWSER_RUN_E2E=1 scripts/run_gates.sh`（标签为纯元数据，Engine 路径由 payload 单测断言、CLI 路径由真机 daemon 核验）",
+  "review": "无（delivery_mode=direct，跳过独立审阅）",
+  "follow_up_tasks": [],
+  "findings": []
+}

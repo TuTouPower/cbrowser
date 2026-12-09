@@ -26,6 +26,7 @@ services:
       CBROWSER_ALLOWED_ORIGIN: "${CBROWSER_ALLOWED_ORIGIN:-http://127.0.0.1:56661,http://localhost:56661}"
       CBROWSER_ADMIN_PASSWORD_FILE: /run/secrets/admin_password
       CBROWSER_DOCKER_BACKEND: "1"
+      CBROWSER_COMPOSE_PROJECT: "${CBROWSER_COMPOSE_PROJECT:-cbrowser}"
       # Loopback invariant (t0177 f0015/f0021): the import surface lives on a
       # dedicated listener published only on the host loopback. Reachability is
       # enforced by that published port plus the mandatory loopback Host, not by

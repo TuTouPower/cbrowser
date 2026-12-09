@@ -110,6 +110,7 @@ def _build_serve_backend(args: argparse.Namespace) -> tuple[object, bool]:
                 artifacts_volume=args.artifacts_volume,
                 artifacts_root=args.data_root / "artifacts",
                 engine_cache_volume=args.engine_cache_volume,
+                compose_project=args.compose_project,
             ),
             False,
         )
@@ -244,6 +245,7 @@ def main(argv: list[str] | None = None) -> int:
     p_serve.add_argument("--runtime-volume", default=os.environ.get("CBROWSER_RUNTIME_VOLUME"))
     p_serve.add_argument("--artifacts-volume", default=os.environ.get("CBROWSER_ARTIFACTS_VOLUME"))
     p_serve.add_argument("--engine-cache-volume", default=os.environ.get("CBROWSER_ENGINE_CACHE_VOLUME"))
+    p_serve.add_argument("--compose-project", default=os.environ.get("CBROWSER_COMPOSE_PROJECT") or "cbrowser")
     p_serve.add_argument("--engine-cache-dir", type=Path, default=None)
     p_serve.add_argument("--runtime-sock-root", type=Path, default=Path(os.environ.get("CBROWSER_RUNTIME_SOCK_ROOT", "/run/cbrowser")))
 
