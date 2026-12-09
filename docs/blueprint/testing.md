@@ -93,3 +93,7 @@ CBROWSER_RUN_E2E=1 scripts/run_gates.sh
 
     - `tests/unit/test_t0354_chrome_import_failure_injection.py` 固定两条回滚用例的判别性（抑制回滚时失败残留必须出现）、畸形 NDJSON、切换 `OSError → disk_full` 与 `Storage.setCookies {}` 读回计数。
     - `Storage.setCookies` 返回静默 `{}` 时按 host/name/path 读回核对，未落盘 Cookie 记 `failed`，不得计为 imported。
+
+4. **迁移索引 schema 校验（`t0355`）**：
+
+    - `tests/unit/test_t0350_docker_desktop_migration.py` 覆盖 `sealed_index.json` / `artifacts_index.json` 未知键与 `file_count`/`total_bytes`/`size_bytes` 类型错误，畸形归档在切换前以稳定 `MigrationIntegrityError` 失败，合法归档回归保持通过。

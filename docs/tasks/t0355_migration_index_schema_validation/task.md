@@ -29,9 +29,9 @@
 
 <!-- /规范 -->
 
-- [ ] AC-0001：`sealed_index.json` 或 `artifacts_index.json` 条目含未知键时迁移以明确校验错误失败，不抛 `TypeError` traceback，源与目标数据不被修改。
-- [ ] AC-0002：索引条目的字段类型错误（如 `size_bytes`/`file_count` 为字符串或负数）被拒绝，Artifact 不进入桌面数据根，CLI 以非零退出并输出稳定原因。
-- [ ] AC-0003：合法迁移归档仍成功完成，既有 `t0350` 迁移测试全部通过。
+- [x] AC-0001：`sealed_index.json` 或 `artifacts_index.json` 条目含未知键时迁移以明确校验错误失败，不抛 `TypeError` traceback，源与目标数据不被修改。
+- [x] AC-0002：索引条目的字段类型错误（如 `size_bytes`/`file_count` 为字符串或负数）被拒绝，Artifact 不进入桌面数据根，CLI 以非零退出并输出稳定原因。
+- [x] AC-0003：合法迁移归档仍成功完成，既有 `t0350` 迁移测试全部通过。
 
 ### 可测试性声明
 

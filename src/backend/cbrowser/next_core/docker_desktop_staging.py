@@ -216,11 +216,21 @@ def verify_vault_and_artifacts(staging_raw: Path) -> None:
                 raise MigrationIntegrityError(
                     f"corrupt vault/sealed_index.json: asset entry missing fields {sorted(missing)}"
                 )
+            unknown = set(entry) - required_fields
+            if unknown:
+                raise MigrationIntegrityError(
+                    f"corrupt vault/sealed_index.json: asset entry has unknown fields {sorted(unknown)}"
+                )
             if (
                 not isinstance(entry["platform"], (str, type(None)))
                 or not isinstance(entry["file_count"], int)
+                or isinstance(entry["file_count"], bool)
+                or entry["file_count"] < 0
                 or not isinstance(entry["total_bytes"], int)
+                or isinstance(entry["total_bytes"], bool)
+                or entry["total_bytes"] < 0
                 or not isinstance(entry["sealed_at"], str)
+                or not isinstance(entry["content_sha256"], str)
             ):
                 raise MigrationIntegrityError("corrupt vault/sealed_index.json: asset entry has invalid field types")
             kind = str(entry.get("asset_kind") or "")
@@ -291,6 +301,20 @@ def verify_vault_and_artifacts(staging_raw: Path) -> None:
                 missing = required_art - item.keys()
                 if missing:
                     raise ValueError(f"artifact item missing fields {sorted(missing)}")
+                unknown = set(item) - required_art
+                if unknown:
+                    raise ValueError(f"artifact item has unknown fields {sorted(unknown)}")
+                if (
+                    not isinstance(item["direction"], str)
+                    or item["direction"] not in {"upload", "download"}
+                    or not isinstance(item["size_bytes"], int)
+                    or isinstance(item["size_bytes"], bool)
+                    or item["size_bytes"] < 0
+                    or not isinstance(item["sha256"], str)
+                    or not isinstance(item["created_at"], str)
+                    or not isinstance(item["filename"], str)
+                ):
+                    raise ValueError("artifact item has invalid field types")
                 validate_profile_id(str(item["profile_id"]))
                 validate_flat_name(str(item["artifact_id"]), label="artifact_id")
                 validate_flat_name(str(item["filename"]), label="artifact filename")
