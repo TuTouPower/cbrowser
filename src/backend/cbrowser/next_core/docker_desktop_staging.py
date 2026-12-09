@@ -188,171 +188,188 @@ def load_verified_source_state(
         raise MigrationIntegrityError(f"failed loading authoritative state: {exc}") from exc
 
 
+def _validate_sealed_index(vault_dir: Path) -> None:
+    index_path = vault_dir / "sealed_index.json"
+    if not index_path.is_file():
+        return
+    try:
+        raw = json.loads(index_path.read_text(encoding="utf-8"))
+        if not isinstance(raw, dict) or not isinstance(raw.get("assets", []), list):
+            raise ValueError("sealed_index.json must be an object with an assets list")
+    except (OSError, ValueError) as exc:
+        raise MigrationIntegrityError(f"corrupt vault/sealed_index.json: {exc}") from exc
+    required_fields = {
+        "asset_kind",
+        "asset_id",
+        "platform",
+        "file_count",
+        "total_bytes",
+        "content_sha256",
+        "sealed_at",
+    }
+    for entry in raw.get("assets", []):
+        if not isinstance(entry, dict):
+            raise MigrationIntegrityError("corrupt vault/sealed_index.json: asset entries must be objects")
+        missing = required_fields - entry.keys()
+        if missing:
+            raise MigrationIntegrityError(
+                f"corrupt vault/sealed_index.json: asset entry missing fields {sorted(missing)}"
+            )
+        unknown = set(entry) - required_fields
+        if unknown:
+            raise MigrationIntegrityError(
+                f"corrupt vault/sealed_index.json: asset entry has unknown fields {sorted(unknown)}"
+            )
+        if (
+            not isinstance(entry["platform"], (str, type(None)))
+            or not isinstance(entry["file_count"], int)
+            or isinstance(entry["file_count"], bool)
+            or entry["file_count"] < 0
+            or not isinstance(entry["total_bytes"], int)
+            or isinstance(entry["total_bytes"], bool)
+            or entry["total_bytes"] < 0
+            or not isinstance(entry["sealed_at"], str)
+            or not isinstance(entry["content_sha256"], str)
+        ):
+            raise MigrationIntegrityError("corrupt vault/sealed_index.json: asset entry has invalid field types")
+        kind = str(entry.get("asset_kind") or "")
+        asset_id = str(entry.get("asset_id") or "")
+        kind, asset_id = validate_sealed_asset_ref(vault_dir, kind, asset_id)
+        expected_hash = entry.get("content_sha256")
+        if not isinstance(expected_hash, str) or not expected_hash:
+            raise MigrationIntegrityError(
+                f"sealed vault asset missing content_sha256: {kind}/{asset_id}"
+            )
+        asset_dir = (vault_dir / kind / asset_id).resolve()
+        if not asset_dir.is_dir():
+            raise MigrationIntegrityError(f"missing sealed vault asset directory: {kind}/{asset_id}")
+        files = sorted(p for p in asset_dir.rglob("*") if p.is_file() and not p.is_symlink())
+        overall = hashlib.sha256()
+        for fpath in files:
+            rel = fpath.relative_to(asset_dir).as_posix()
+            fhash = hashlib.sha256(fpath.read_bytes()).hexdigest()
+            overall.update(f"{rel}:{fhash}\n".encode("utf-8"))
+        if overall.hexdigest() != expected_hash:
+            raise MigrationIntegrityError(f"vault asset hash mismatch: {kind}/{asset_id}")
+
+
+def _validate_extensions_catalog(vault_dir: Path) -> None:
+    ext_cat = vault_dir / "extensions" / "extensions_catalog.json"
+    if not ext_cat.is_file():
+        return
+    try:
+        data = json.loads(ext_cat.read_text(encoding="utf-8"))
+        if not isinstance(data, dict) or not isinstance(data.get("items", []), list):
+            raise ValueError("invalid schema")
+        required_ext = {
+            "asset_id",
+            "chromium_extension_id",
+            "name",
+            "version",
+            "manifest_version",
+            "content_sha256",
+            "created_at",
+        }
+        for item in data.get("items", []):
+            if not isinstance(item, dict):
+                raise ValueError("extension items must be objects")
+            missing = required_ext - item.keys()
+            if missing:
+                raise ValueError(f"extension item missing fields {sorted(missing)}")
+    except (OSError, ValueError) as exc:
+        raise MigrationIntegrityError(f"corrupt extensions_catalog.json: {exc}") from exc
+
+
+def _validate_artifacts_index(staging_raw: Path) -> None:
+    art_idx = staging_raw / "artifacts" / "artifacts_index.json"
+    if not art_idx.is_file():
+        return
+    try:
+        data = json.loads(art_idx.read_text(encoding="utf-8"))
+        if not isinstance(data, dict):
+            raise ValueError("artifacts_index.json must be an object")
+        items = data.get("items", [])
+        if not isinstance(items, list):
+            raise ValueError("items must be list")
+        required_art = {
+            "artifact_id",
+            "profile_id",
+            "direction",
+            "filename",
+            "size_bytes",
+            "sha256",
+            "created_at",
+        }
+        for item in items:
+            if not isinstance(item, dict):
+                raise ValueError("artifact items must be objects")
+            missing = required_art - item.keys()
+            if missing:
+                raise ValueError(f"artifact item missing fields {sorted(missing)}")
+            unknown = set(item) - required_art
+            if unknown:
+                raise ValueError(f"artifact item has unknown fields {sorted(unknown)}")
+            if (
+                not isinstance(item["direction"], str)
+                or item["direction"] not in {"upload", "download"}
+                or not isinstance(item["size_bytes"], int)
+                or isinstance(item["size_bytes"], bool)
+                or item["size_bytes"] < 0
+                or not isinstance(item["sha256"], str)
+                or not isinstance(item["created_at"], str)
+                or not isinstance(item["filename"], str)
+            ):
+                raise ValueError("artifact item has invalid field types")
+            validate_profile_id(str(item["profile_id"]))
+            validate_flat_name(str(item["artifact_id"]), label="artifact_id")
+            validate_flat_name(str(item["filename"]), label="artifact filename")
+            subdir = "uploads" if item["direction"] == "upload" else "downloads"
+            fpath = (
+                staging_raw
+                / "artifacts"
+                / str(item["profile_id"])
+                / subdir
+                / f"{item['artifact_id']}_{item['filename']}"
+            )
+            if not fpath.is_file():
+                raise MigrationIntegrityError(f"missing artifact file: {fpath.name}")
+    except (OSError, KeyError, TypeError, ValueError) as exc:
+        if isinstance(exc, MigrationIntegrityError):
+            raise
+        raise MigrationIntegrityError(f"corrupt artifacts_index.json: {exc}") from exc
+
+
+def _validate_restore_point_manifests(staging_raw: Path) -> None:
+    snaps_dir = staging_raw / "storage" / "snapshots"
+    if not snaps_dir.is_dir():
+        return
+    for snap in sorted(snaps_dir.iterdir()):
+        if not snap.is_dir():
+            continue
+        manifest_path = snap / "manifest.json"
+        if not manifest_path.is_file():
+            # Safety snapshots such as `pre-reset-*` are opaque profile trees
+            # produced by the product; they are migrated verbatim, not as
+            # schema-versioned restore points.
+            logger.info("migrating opaque snapshot tree without manifest: %s", snap.name)
+            continue
+        for req in ("manifest.json", "state_checkpoint.json"):
+            req_path = snap / req
+            if not req_path.is_file():
+                raise MigrationIntegrityError(f"restore point {snap.name} missing {req}")
+            try:
+                json.loads(req_path.read_text(encoding="utf-8"))
+            except (OSError, ValueError) as exc:
+                raise MigrationIntegrityError(f"corrupt restore point {snap.name}/{req}: {exc}") from exc
+
+
 def verify_vault_and_artifacts(staging_raw: Path) -> None:
     """Validate vault sealed hashes, extension catalog, artifacts files, and restore points."""
     vault_dir = staging_raw / "vault"
-    index_path = vault_dir / "sealed_index.json"
-    if index_path.is_file():
-        try:
-            raw = json.loads(index_path.read_text(encoding="utf-8"))
-            if not isinstance(raw, dict) or not isinstance(raw.get("assets", []), list):
-                raise ValueError("sealed_index.json must be an object with an assets list")
-        except (OSError, ValueError) as exc:
-            raise MigrationIntegrityError(f"corrupt vault/sealed_index.json: {exc}") from exc
-        required_fields = {
-            "asset_kind",
-            "asset_id",
-            "platform",
-            "file_count",
-            "total_bytes",
-            "content_sha256",
-            "sealed_at",
-        }
-        for entry in raw.get("assets", []):
-            if not isinstance(entry, dict):
-                raise MigrationIntegrityError("corrupt vault/sealed_index.json: asset entries must be objects")
-            missing = required_fields - entry.keys()
-            if missing:
-                raise MigrationIntegrityError(
-                    f"corrupt vault/sealed_index.json: asset entry missing fields {sorted(missing)}"
-                )
-            unknown = set(entry) - required_fields
-            if unknown:
-                raise MigrationIntegrityError(
-                    f"corrupt vault/sealed_index.json: asset entry has unknown fields {sorted(unknown)}"
-                )
-            if (
-                not isinstance(entry["platform"], (str, type(None)))
-                or not isinstance(entry["file_count"], int)
-                or isinstance(entry["file_count"], bool)
-                or entry["file_count"] < 0
-                or not isinstance(entry["total_bytes"], int)
-                or isinstance(entry["total_bytes"], bool)
-                or entry["total_bytes"] < 0
-                or not isinstance(entry["sealed_at"], str)
-                or not isinstance(entry["content_sha256"], str)
-            ):
-                raise MigrationIntegrityError("corrupt vault/sealed_index.json: asset entry has invalid field types")
-            kind = str(entry.get("asset_kind") or "")
-            asset_id = str(entry.get("asset_id") or "")
-            kind, asset_id = validate_sealed_asset_ref(vault_dir, kind, asset_id)
-            expected_hash = entry.get("content_sha256")
-            if not isinstance(expected_hash, str) or not expected_hash:
-                raise MigrationIntegrityError(
-                    f"sealed vault asset missing content_sha256: {kind}/{asset_id}"
-                )
-            asset_dir = (vault_dir / kind / asset_id).resolve()
-            if not asset_dir.is_dir():
-                raise MigrationIntegrityError(f"missing sealed vault asset directory: {kind}/{asset_id}")
-            files = sorted(p for p in asset_dir.rglob("*") if p.is_file() and not p.is_symlink())
-            overall = hashlib.sha256()
-            for fpath in files:
-                rel = fpath.relative_to(asset_dir).as_posix()
-                fhash = hashlib.sha256(fpath.read_bytes()).hexdigest()
-                overall.update(f"{rel}:{fhash}\n".encode("utf-8"))
-            if overall.hexdigest() != expected_hash:
-                raise MigrationIntegrityError(f"vault asset hash mismatch: {kind}/{asset_id}")
-
-    ext_cat = vault_dir / "extensions" / "extensions_catalog.json"
-    if ext_cat.is_file():
-        try:
-            data = json.loads(ext_cat.read_text(encoding="utf-8"))
-            if not isinstance(data, dict) or not isinstance(data.get("items", []), list):
-                raise ValueError("invalid schema")
-            required_ext = {
-                "asset_id",
-                "chromium_extension_id",
-                "name",
-                "version",
-                "manifest_version",
-                "content_sha256",
-                "created_at",
-            }
-            for item in data.get("items", []):
-                if not isinstance(item, dict):
-                    raise ValueError("extension items must be objects")
-                missing = required_ext - item.keys()
-                if missing:
-                    raise ValueError(f"extension item missing fields {sorted(missing)}")
-        except (OSError, ValueError) as exc:
-            raise MigrationIntegrityError(f"corrupt extensions_catalog.json: {exc}") from exc
-
-    art_idx = staging_raw / "artifacts" / "artifacts_index.json"
-    if art_idx.is_file():
-        try:
-            data = json.loads(art_idx.read_text(encoding="utf-8"))
-            if not isinstance(data, dict):
-                raise ValueError("artifacts_index.json must be an object")
-            items = data.get("items", [])
-            if not isinstance(items, list):
-                raise ValueError("items must be list")
-            required_art = {
-                "artifact_id",
-                "profile_id",
-                "direction",
-                "filename",
-                "size_bytes",
-                "sha256",
-                "created_at",
-            }
-            for item in items:
-                if not isinstance(item, dict):
-                    raise ValueError("artifact items must be objects")
-                missing = required_art - item.keys()
-                if missing:
-                    raise ValueError(f"artifact item missing fields {sorted(missing)}")
-                unknown = set(item) - required_art
-                if unknown:
-                    raise ValueError(f"artifact item has unknown fields {sorted(unknown)}")
-                if (
-                    not isinstance(item["direction"], str)
-                    or item["direction"] not in {"upload", "download"}
-                    or not isinstance(item["size_bytes"], int)
-                    or isinstance(item["size_bytes"], bool)
-                    or item["size_bytes"] < 0
-                    or not isinstance(item["sha256"], str)
-                    or not isinstance(item["created_at"], str)
-                    or not isinstance(item["filename"], str)
-                ):
-                    raise ValueError("artifact item has invalid field types")
-                validate_profile_id(str(item["profile_id"]))
-                validate_flat_name(str(item["artifact_id"]), label="artifact_id")
-                validate_flat_name(str(item["filename"]), label="artifact filename")
-                subdir = "uploads" if item["direction"] == "upload" else "downloads"
-                fpath = (
-                    staging_raw
-                    / "artifacts"
-                    / str(item["profile_id"])
-                    / subdir
-                    / f"{item['artifact_id']}_{item['filename']}"
-                )
-                if not fpath.is_file():
-                    raise MigrationIntegrityError(f"missing artifact file: {fpath.name}")
-        except (OSError, KeyError, TypeError, ValueError) as exc:
-            if isinstance(exc, MigrationIntegrityError):
-                raise
-            raise MigrationIntegrityError(f"corrupt artifacts_index.json: {exc}") from exc
-
-    snaps_dir = staging_raw / "storage" / "snapshots"
-    if snaps_dir.is_dir():
-        for snap in sorted(snaps_dir.iterdir()):
-            if not snap.is_dir():
-                continue
-            manifest_path = snap / "manifest.json"
-            if not manifest_path.is_file():
-                # Safety snapshots such as `pre-reset-*` are opaque profile trees
-                # produced by the product; they are migrated verbatim, not as
-                # schema-versioned restore points.
-                logger.info("migrating opaque snapshot tree without manifest: %s", snap.name)
-                continue
-            for req in ("manifest.json", "state_checkpoint.json"):
-                req_path = snap / req
-                if not req_path.is_file():
-                    raise MigrationIntegrityError(f"restore point {snap.name} missing {req}")
-                try:
-                    json.loads(req_path.read_text(encoding="utf-8"))
-                except (OSError, ValueError) as exc:
-                    raise MigrationIntegrityError(f"corrupt restore point {snap.name}/{req}: {exc}") from exc
+    _validate_sealed_index(vault_dir)
+    _validate_extensions_catalog(vault_dir)
+    _validate_artifacts_index(staging_raw)
+    _validate_restore_point_manifests(staging_raw)
 
 
 def normalize_profile_stopped(

@@ -31,9 +31,9 @@
 
 <!-- /规范 -->
 
-- [ ] AC-0001：CLI `migrate --source-archive` 遇到未知键或字段类型错误的索引时以退出码 1 失败，stderr 含 `unknown fields` / `invalid field types` 稳定原因，且桌面数据根未被创建。
-- [ ] AC-0002：拆分校验 helper 后，`sealed_index.json` 与 `artifacts_index.json` 的未知键、类型错误、合法归档行为与 t0355 完全一致（既有 49 条迁移单测全通过）。
-- [ ] AC-0003：迁移主校验入口 `verify_vault_and_artifacts` 不再包含两份索引的逐字段校验细节（委托 helper），新增代码通过全量门禁。
+- [x] AC-0001：CLI `migrate --source-archive` 遇到未知键或字段类型错误的索引时以退出码 1 失败，stderr 含 `unknown fields` / `invalid field types` 稳定原因，且桌面数据根未被创建。
+- [x] AC-0002：拆分校验 helper 后，`sealed_index.json` 与 `artifacts_index.json` 的未知键、类型错误、合法归档行为与 t0355 完全一致（既有 49 条迁移单测全通过）。
+- [x] AC-0003：迁移主校验入口 `verify_vault_and_artifacts` 不再包含两份索引的逐字段校验细节（委托 helper），新增代码通过全量门禁。
 
 ### 可测试性声明
 
