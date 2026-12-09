@@ -40,6 +40,10 @@ DEFAULT_STATIC_DIR = ROOT / "src" / "frontend" / "dist"
 DEFAULT_BACKEND_DIR = ROOT / "src" / "backend" / "cbrowser"
 DEFAULT_REQUIREMENTS = ROOT / "config" / "docker" / "api_runtime" / "requirements.txt"
 SHELL_SOURCE = ROOT / "src" / "desktop" / "shell" / "main.swift"
+MENUBAR_ICONS = (
+    ROOT / "src" / "desktop" / "resources" / "menubar-template.png",
+    ROOT / "src" / "desktop" / "resources" / "menubar-template@2x.png",
+)
 INFO_TEMPLATE = ROOT / "src" / "desktop" / "Info.plist.template"
 BUILD_STAMP = "desktop_build.json"
 _IGNORE = shutil.ignore_patterns("__pycache__", "*.pyc", ".DS_Store")
@@ -247,6 +251,10 @@ def build_desktop_app(
     else:
         raise BuildError("compile_window_shell=False requires shell_binary")
 
+    for icon in MENUBAR_ICONS:
+        if not icon.is_file():
+            raise BuildError(f"menubar template icon missing: {icon}")
+        shutil.copy2(icon, resources / icon.name)
     copy_frontend(Path(static_dir), resources / "static")
     copy_backend(Path(backend_dir), resources / "backend" / "cbrowser")
 

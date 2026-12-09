@@ -63,6 +63,8 @@ def test_build_assembles_bundle_layout_and_version_stamp(tmp_path: Path) -> None
     assert (app / "Contents" / "Info.plist").is_file()
     assert (app / "Contents" / "Resources" / "static" / "index.html").is_file()
     assert (app / "Contents" / "Resources" / "backend" / "cbrowser" / "__init__.py").is_file()
+    assert (app / "Contents" / "Resources" / "menubar-template.png").is_file()
+    assert (app / "Contents" / "Resources" / "menubar-template@2x.png").is_file()
 
     info = (app / "Contents" / "Info.plist").read_text(encoding="utf-8")
     assert "<string>9.9.9</string>" in info

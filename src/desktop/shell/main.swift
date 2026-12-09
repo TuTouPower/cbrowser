@@ -52,14 +52,63 @@ final class DesktopAppDelegate: NSObject, NSApplicationDelegate, WKNavigationDel
     private var loadAttempts = 0
     private var terminating = false
     private var credentialPath: String?
+    private var statusItem: NSStatusItem?
     private var firstRun = false
     private var firstRunNoticeShown = false
 
     func applicationDidFinishLaunching(_ notification: Notification) {
         installMenu()
+        installStatusItem()
         makeWindow()
         startBackend()
     }
+
+    private func installStatusItem() {
+        let item = NSStatusBar.system.statusItem(withLength: NSStatusItem.variableLength)
+        if let button = item.button {
+            // Bundled 18pt template image (falls back to an SF Symbol when the
+            // resource is missing, e.g. running the shell unbundled).
+            var image = Bundle.main.image(forResource: "menubar-template")
+            if image == nil {
+                image = NSImage(systemSymbolName: "fingerprint", accessibilityDescription: appDisplayName)
+            }
+            image?.size = NSSize(width: 18, height: 18)
+            image?.isTemplate = true
+            button.image = image
+            button.toolTip = appDisplayName
+        }
+        let menu = NSMenu()
+        let restartItem = NSMenuItem(title: "重启", action: #selector(restartApplication(_:)), keyEquivalent: "r")
+        restartItem.target = self
+        menu.addItem(restartItem)
+        let quitItem = NSMenuItem(title: "退出", action: #selector(quitApplication(_:)), keyEquivalent: "q")
+        quitItem.target = self
+        menu.addItem(quitItem)
+        item.menu = menu
+        statusItem = item
+    }
+
+    @objc private func quitApplication(_ sender: Any?) {
+        NSApp.terminate(nil)
+    }
+
+    @objc private func restartApplication(_ sender: Any?) {
+        // Schedule the relaunch before terminating: a detached helper
+        // survives this process, waits for the backend to release its port,
+        // then opens a fresh instance (`open -n` bypasses activation reuse).
+        let bundlePath = Bundle.main.bundlePath
+        let helper = Process()
+        helper.executableURL = URL(fileURLWithPath: "/bin/sh")
+        helper.arguments = ["-c", "sleep 1; exec /usr/bin/open -n '\(bundlePath)'"]
+        do {
+            try helper.run()
+        } catch {
+            NSLog("restart helper failed: \(error.localizedDescription)")
+            return
+        }
+        NSApp.terminate(nil)
+    }
+
 
     private var appDisplayName: String {
         (Bundle.main.object(forInfoDictionaryKey: "CFBundleDisplayName") as? String)
