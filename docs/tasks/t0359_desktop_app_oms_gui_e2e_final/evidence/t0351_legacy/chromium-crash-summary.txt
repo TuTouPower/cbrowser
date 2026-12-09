@@ -1,0 +1,42 @@
+crash_time: 2026-12-09 01:03:32.00 +0800
+exception: {'codes': '0x0000000000000001, 0x00000001174f2b84', 'rawCodes': [1, 4686031748], 'type': 'EXC_BREAKPOINT', 'signal': 'SIGTRAP'}
+termination: {'flags': 0, 'code': 5, 'namespace': 'SIGNAL', 'indicator': 'Trace/BPT trap: 5', 'byProc': 'exc handler', 'byPid': 65457}
+faulting_frames:
+  0: ChromeMain +67242260
+  1: ChromeMain +125306280
+  2: ChromeMain +125305040
+  3: ChromeMain +43898900
+  4: ChromeMain +54544440
+  5: ChromeMain +92187048
+  6: ChromeMain +92028856
+  7: ChromeMain +92163160
+  8: ChromeMain +92489656
+  9: ChromeMain +2383264
+  10: ChromeMain +92487488
+  11: __CFRUNLOOP_IS_CALLING_OUT_TO_A_SOURCE0_PERFORM_FUNCTION__ +28
+  12: __CFRunLoopDoSource0 +172
+  13: __CFRunLoopDoSources0 +232
+  14: __CFRunLoopRun +820
+  15: _CFRunLoopRunSpecificWithOptions +532
+  16: RunCurrentEventLoopInMode +320
+  17: ReceiveNextEventCommon +272
+  18: _BlockUntilNextEventMatchingListInMode +48
+  19: _DPSBlockUntilNextEventMatchingListInMode +228
+  20: _DPSNextEvent +576
+  21: -[NSApplication(NSEventRouting) _nextEventMatchingEventMask:untilDate:inMode:dequeue:] +688
+  22: -[NSApplication(NSEventRouting) nextEventMatchingMask:untilDate:inMode:dequeue:] +72
+  23: ChromeMain +86363208
+  24: ChromeMain +2383264
+  25: ChromeMain +86363024
+  26: -[NSApplication run] +368
+  27: ChromeMain +92491368
+  28: ChromeMain +92485780
+  29: ChromeMain +92165428
+  30: ChromeMain +91915168
+  31: ChromeMain +43788708
+  32: ChromeMain +43774028
+  33: ChromeMain +73462012
+  34: ChromeMain +73453412
+  35: ChromeMain +628
+  36: main +288
+  37: start +6992

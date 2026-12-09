@@ -1,0 +1,17 @@
+GUI interaction evidence notes (summary, not a verbatim driver transcript)
+
+The screenshots 13-26 are the authoritative observations. They were produced by
+cua-driver 0.73.0 against `/Applications/CBrowser.app` 2.0.4 (build 906) on an
+agent virtual display: launch_app, get_window_state/AX actions, pixel clicks on
+the matching screenshots, type_text, and the native Quit menu. This file does not
+claim exact coordinates or process IDs for every action; earlier drafts did and
+were withdrawn because they could not be reconciled with the screenshots.
+
+What the screenshots independently show:
+- 24/25: login card and post-login management shell.
+- 13/14/15/16: migrated OMS-MacOS-E2E running, managed extension, language settings, loopback site.
+- 17/18/19: new-environment dialog, empty-name validation, created row.
+- 20/26: new environment browser loads the loopback site; in-page link click reaches /clicked.
+- 21: capture-preview result and persisted thumbnail.
+- 22: after quit/relaunch the environment is Stopped and the preview is still rendered.
+- 23: delete confirmation result and filtered-empty list.

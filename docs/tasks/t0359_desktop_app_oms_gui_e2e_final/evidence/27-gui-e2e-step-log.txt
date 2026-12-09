@@ -1,0 +1,23 @@
+# t0359 Real macOS GUI E2E Step Log (CBrowser.app 2.0.4 build 906, cua-driver)
+
+Symlink verified:
+/Applications/CBrowser.app -> <WORKTREE>/dist_native/CBrowser.app
+Version stamp: version=2.0.4, build_number=906, git_commit=5f682b2f, git_dirty=true
+
+Driver: cua-driver 0.73.0, agent virtual display 1440x900.
+Earlier attempts were blocked by macOS lock screen (`CGSSessionScreenIsLocked`); the run resumed after the user unlocked the desktop.
+
+Steps executed through the desktop GUI:
+
+01. Login interface: launched the app with an isolated temporary data root on the same symlinked bundle; the login card showed the admin-token field. Entered the generated credential and unlocked into the management shell (`24-gui-login-screen.png`, `25-gui-login-authenticated.png`).
+02. Migrated data: returned to the regular data root; the environment list showed 10 migrated environments (Windows rows marked `Not runnable (Windows)`, `OMS-MacOS-E2E` runnable). Started `OMS-MacOS-E2E` from its card; it reached `Running` on the first attempt (`13-gui-migrated-running.png`).
+03. Migrated browser: the native Chromium restored `chrome://extensions` and showed the managed Bitwarden extension (`14-gui-migrated-extensions.png`); `chrome://settings/languages` showed the retained language settings (`16-gui-migrated-settings.png`). The migrated profile has no Bookmarks file (`书签（如有）` not applicable).
+04. Site access: navigated the migrated browser to the host loopback test site and confirmed `T0359 migrated profile can access this site` (`15-gui-migrated-site-access.png`).
+05. Create validation: opened `New environment`, submitted an empty name, and observed the inline `Name is required` / `Please fix the highlighted fields` validation (`18-gui-create-validation.png`).
+06. Create/edit: created `T0359-GUI-Final` and captured the pre-edit list row (`19-gui-created-env.png`), then edited it to `T0359-GUI-Edited` and saved.
+07. Start + page interaction: started the new environment, loaded the loopback test site, and clicked the in-page `Click target` link; navigation changed to `/clicked` (`20-gui-new-env-site.png`, `26-gui-page-click.png`).
+08. Preview: switched to Card view, filtered to the environment, clicked `Capture preview`, and observed the `Preview captured` notification with the site thumbnail (`21-gui-preview-captured.png`).
+09. Stop + restart persistence: clicked `Stop`; quit the app through the native `CBrowser` menu; relaunched `/Applications/CBrowser.app`; filtered to the environment in Card view and confirmed `Stopped` plus the persisted preview PNG (`22-gui-restart-preview-persisted.png`).
+10. Delete cleanup: clicked `Delete`, confirmed `Delete environment T0359-GUI-Edited?`, and observed `T0359-GUI-Edited deleted` with the filter returning no rows (`23-gui-deleted-cleanup.png`). The desktop data root returned to the original 10 migrated environments.
+11. Docker coexistence: while the desktop app ran, Docker `cbrowser-core` health returned 200 on `56661`, listed 10 migrated environments, and the desktop used its own random loopback port and separate `~/Library/Application Support/cbrowser` data root; both sides kept their own data.
+12. Clean exit: quit the CBrowser instance and removed the temporary login data root. Driver interaction notes: `28-gui-interaction-notes.txt`; historical t0351/build-904 material is isolated under `evidence/t0351_legacy/`.

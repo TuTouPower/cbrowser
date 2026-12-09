@@ -1,0 +1,77 @@
+{
+  "run_id": "f22b7e18e453",
+  "status": "completed",
+  "source_kind": "docker_volumes",
+  "source_ref": "cbrowser-core",
+  "desktop_data_root": "~/Library/Application Support/cbrowser",
+  "migrated_profiles": 10,
+  "skipped_profiles": 0,
+  "migrated_groups": 0,
+  "migrated_proxies": 172,
+  "migrated_restore_points": 0,
+  "migrated_extensions": 2,
+  "migrated_artifacts": 2,
+  "migrated_import_bindings": 0,
+  "cleaned_singleton_files": 24,
+  "wal_tail_frames_discarded": 0,
+  "bytes_transferred": 3374596436,
+  "unrunnable_profiles": [
+    {
+      "profile_id": "e2d42b01-1ad2-407e-a603-f906c4e573dc",
+      "name": "US-zkc",
+      "fingerprint_platform": "windows",
+      "reason": "Platform 'windows' cannot run natively on macOS desktop"
+    },
+    {
+      "profile_id": "e136e72c-14ce-4f88-a4c8-3f7d01a6a34d",
+      "name": "Turkey-eca",
+      "fingerprint_platform": "windows",
+      "reason": "Platform 'windows' cannot run natively on macOS desktop"
+    },
+    {
+      "profile_id": "c9a0f33a-941a-44a6-9c62-5bbc807c275e",
+      "name": "US-fae",
+      "fingerprint_platform": "windows",
+      "reason": "Platform 'windows' cannot run natively on macOS desktop"
+    },
+    {
+      "profile_id": "ce833037-c8a0-4e85-836d-ba76936a4863",
+      "name": "Japan-ttp",
+      "fingerprint_platform": "windows",
+      "reason": "Platform 'windows' cannot run natively on macOS desktop"
+    },
+    {
+      "profile_id": "c63b2d70-8ab7-462e-82f7-09791414dd9b",
+      "name": "US-thd",
+      "fingerprint_platform": "windows",
+      "reason": "Platform 'windows' cannot run natively on macOS desktop"
+    },
+    {
+      "profile_id": "0ce87315-7296-4eea-9c87-6ef10143b004",
+      "name": "US-ads",
+      "fingerprint_platform": "windows",
+      "reason": "Platform 'windows' cannot run natively on macOS desktop"
+    },
+    {
+      "profile_id": "7ca97c07-ed0a-4fd6-a431-c32bcace490d",
+      "name": "188",
+      "fingerprint_platform": "windows",
+      "reason": "Platform 'windows' cannot run natively on macOS desktop"
+    },
+    {
+      "profile_id": "9df653d2-aca7-4b96-b24c-63b189376d58",
+      "name": "176",
+      "fingerprint_platform": "windows",
+      "reason": "Platform 'windows' cannot run natively on macOS desktop"
+    },
+    {
+      "profile_id": "prf_9e90e24e8786",
+      "name": "173  ",
+      "fingerprint_platform": "windows",
+      "reason": "Platform 'windows' cannot run natively on macOS desktop"
+    }
+  ],
+  "conflicts": [],
+  "rollback_guidance": "Source Docker volumes and archives were left untouched. To switch back to Docker:\n  1. Quit the macOS cbrowser desktop app so its ports and browsers are stopped.\n  2. Start the Docker single-core stack: docker compose -f compose.core.yaml up -d\n  3. Open the Docker deployment endpoint (default http://127.0.0.1:56661).",
+  "completed_at": "2026-12-08T16:41:17.880849Z"
+}

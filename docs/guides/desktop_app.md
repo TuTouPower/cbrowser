@@ -15,7 +15,7 @@ npm --prefix src/frontend run build
 python3 scripts/build_desktop_app.py --output dist_native
 ```
 
-- 默认产出 `dist_native/cbrowser.app`，同时写入版本标识 `Contents/Resources/desktop_build.json`（版本号、构建号、Git commit、构建时间、架构、Python 版本）。
+- 默认产出 `dist_native/CBrowser.app`，同时写入版本标识 `Contents/Resources/desktop_build.json`（版本号、构建号、Git commit、构建时间、架构、Python 版本）。
 - 构建脚本从 `config/docker/api_runtime/requirements.txt`（`uv.lock` 导出的 API 依赖组）安装运行时依赖，并把解释器前缀复制到 `Contents/Resources/python`，因此应用包自带可重定位的 Python 运行时。
 - 静态前端、`cbrowser` 包、Swift 窗口壳分别落在 `Contents/Resources/static`、`Contents/Resources/backend` 与 `Contents/MacOS/CbrowserDesktop`。
 - 构建结束执行 adhoc `codesign`。本期不做开发者签名与 Apple 公证，首次启动可能需要在「系统设置 -> 隐私与安全性」中允许打开。
@@ -24,10 +24,10 @@ python3 scripts/build_desktop_app.py --output dist_native
 ## 3. 安装为应用目录符号链接
 
 ```bash
-python3 scripts/desktop_app.py install --app dist_native/cbrowser.app
+python3 scripts/desktop_app.py install --app dist_native/CBrowser.app
 ```
 
-- 默认写入 `/Applications/cbrowser.app`；当前用户无 `/Applications` 写权限时回退 `~/Applications`。
+- 默认写入 `/Applications/CBrowser.app`；当前用户无 `/Applications` 写权限时回退 `~/Applications`。
 - 应用目录中只是指向构建目录的符号链接，不复制应用包。可用 `--applications-dir` 指定其他目录。
 - 同名项已存在时默认拒绝；确认要替换时加 `--replace`。`--replace` 只替换本工具创建的链接（目标含 `desktop_build.json` 构建戳）；指向其他目标的符号链接需额外 `--force`。若同名项是真实应用包，命令始终拒绝删除，需人工处理。
 - 查看状态与目标：
@@ -44,7 +44,7 @@ python3 scripts/desktop_app.py status
 
 ```bash
 python3 scripts/build_desktop_app.py --output dist_native
-python3 scripts/desktop_app.py install --app dist_native/cbrowser.app --replace
+python3 scripts/desktop_app.py install --app dist_native/CBrowser.app --replace
 ```
 
 符号链接被原子替换后，下次通过应用目录入口启动即为新版本。`status` 会显示链接指向的构建目录与 `desktop_build.json` 中的版本号。

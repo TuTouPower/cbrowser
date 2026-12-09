@@ -39,7 +39,7 @@ def _fake_backend(tmp_path: Path) -> Path:
     return backend
 
 
-def _assemble(tmp_path: Path, *, bundle_name: str = "cbrowser", version: str = "9.9.9") -> Path:
+def _assemble(tmp_path: Path, *, bundle_name: str = "CBrowser", version: str = "9.9.9") -> Path:
     return build_desktop_app.build_desktop_app(
         output_dir=tmp_path / "out",
         version=version,
@@ -58,7 +58,7 @@ def _assemble(tmp_path: Path, *, bundle_name: str = "cbrowser", version: str = "
 def test_build_assembles_bundle_layout_and_version_stamp(tmp_path: Path) -> None:
     app = _assemble(tmp_path)
 
-    assert app.name == "cbrowser.app"
+    assert app.name == "CBrowser.app"
     assert (app / "Contents" / "MacOS" / "CbrowserDesktop").is_file()
     assert (app / "Contents" / "Info.plist").is_file()
     assert (app / "Contents" / "Resources" / "static" / "index.html").is_file()
@@ -68,6 +68,7 @@ def test_build_assembles_bundle_layout_and_version_stamp(tmp_path: Path) -> None
     assert "<string>9.9.9</string>" in info
     assert "<string>42</string>" in info
     assert "com.cbrowser.desktop" in info
+    assert info.count("<string>CBrowser</string>") == 2
 
     stamp = json.loads((app / "Contents" / "Resources" / "desktop_build.json").read_text(encoding="utf-8"))
     assert stamp["version"] == "9.9.9"
@@ -110,7 +111,7 @@ def test_build_compiles_swift_shell_and_signs_bundle(tmp_path: Path) -> None:
         output_dir=tmp_path / "out",
         version="1.2.3",
         build_number="7",
-        bundle_name="cbrowser",
+        bundle_name="CBrowser",
         static_dir=_fake_static(tmp_path),
         backend_dir=_fake_backend(tmp_path),
         install_python=False,
@@ -133,3 +134,7 @@ def test_read_version_matches_pyproject() -> None:
     with (build_desktop_app.ROOT / "pyproject.toml").open("rb") as handle:
         expected = tomllib.load(handle)["project"]["version"]
     assert build_desktop_app.read_version() == expected
+
+
+def test_default_bundle_name_is_cbrowser_capitalized() -> None:
+    assert build_desktop_app.DEFAULT_BUNDLE_NAME == "CBrowser"

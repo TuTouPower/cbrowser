@@ -1,0 +1,14 @@
+AC-0003 / AC-0002 coexistence verification (2026-12-09, CBrowser.app 2.0.4 build 906)
+
+Ordered sequence:
+1. build: anchor_commit `5f682b2f946330834088aabd12ee78d55c1a9064`; build_stamp version=2.0.4 build_number=906 git_commit=5f682b2f git_dirty=true; previous installed version 2.0.3 (build 905); replaced_build `dist_native/CBrowser.app`.
+2. install: `/Applications/CBrowser.app -> <WORKTREE>/dist_native/CBrowser.app`; `desktop_app.py status` reports version 2.0.4.
+3. uninstall: exit 0; `uninstall_link_exists: no` (observed immediately after the command; the link was later reinstalled for the GUI run below).
+4. data retention across uninstall: desktop data files before=32331 after=32331; state checkpoint SHA-256 before=after=`1c5406ce283770cfab997326592d94c328e654717306173decfad72003eaca03`.
+5. purge guard: `purge-data` without `--yes` exit=2; data root retained.
+6. reinstall: exit 0; link target version=2.0.4 (present during the GUI acceptance run).
+7. coexistence: desktop app ran on its own random loopback port (runtime descriptor `port=60808`, `import_port=60809`) with the separate `~/Library/Application Support/cbrowser` data root; Docker `cbrowser-core` health 200 on `56661` and 10 profiles stayed listable.
+8. Docker restart: `cbrowser-core` restarted; health returned 200 and 10 migrated profiles remained available; the desktop data root was not touched by the Docker restart.
+
+docker_profiles_total: 10
+desktop_data_root: ~/Library/Application Support/cbrowser (profiles=10 after test cleanup)
