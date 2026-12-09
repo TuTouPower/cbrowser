@@ -1,8 +1,8 @@
 # 项目交接记录（Handoff）
 
-- 更新时间：2026-12-10T02:22:00+08:00
+- 更新时间：2026-12-10T02:56:00+08:00
 - 当前分支：`main`
-- 交出时 `head_commit`：`0c74ccc8a48c685358452dd32bd390846c62d5d3`（`0c74ccc8`）
+- 交出时 `head_commit`：`35a7eea6`（已推送 `origin/main`）
 
 ## 本轮已完成工作摘要
 
@@ -13,14 +13,16 @@
 
 ## 当前工作区与门禁状态
 
-- `src/backend/**` 与 `schemas/openapi/cbrowser_v1.json` 保持零改动；工作树保留全部前端与设计规范未提交变更（74 个已追踪文件修改 + `MotionPrimitives.tsx` / `MotionPrimitives.test.tsx` 2 个新增文件），路由、存储键、REST/SSE/CBSF-CBAU 协议、IME 保护、`data-testid` 与 ARIA 契约 100% 保持不变。
+- 已提交并推送：`35a7eea6 refactor(frontend): 全仓交互与视觉体系深化`（75 文件，含 `MotionPrimitives.tsx` / `MotionPrimitives.test.tsx` 新增），工作树干净。
+- `cbrowser-core:2.0.0` 镜像已用新 `src/frontend/dist` 重建，`docker compose -f compose.core.yaml up -d` 重启完成；`http://127.0.0.1:56661` 首页 200，服务端资源哈希与本地 dist 一致（`index-Ch8ii6dm.js` / `index-BYw8tmb1.css`），既有沙箱 `cbrowser-sandbox-0096-700abc` 未中断。
+- `src/backend/**` 与 `schemas/openapi/cbrowser_v1.json` 保持零改动；路由、存储键、REST/SSE/CBSF-CBAU 协议、IME 保护、`data-testid` 与 ARIA 契约 100% 保持不变。
 - 前端与文档门禁全部通过：
     - `npm --prefix src/frontend run design:lint`：`0 error / 0 warning`（130 个源文件 + 7 个公共资源文件零违规）。
     - `npm --prefix src/frontend run design:check`、`check:api`、`test:types`：全部通过。
     - 全局动效与样式反模式扫描：`h-screen` / `min-h-screen`、`transition-all`、`ease-in` / `ease-in-out`、`border-outline-subtle`、`bg-primary` 均为 `0` 处违规。
-    - 前端 Vitest 组件与功能测试：UI/组件/工作台 98 个测试文件 `787 / 787` 用例全部通过（含 `src/shared/api` 共 `865` 条前端用例，满足 `>= 800` 门禁基线）。
-    - 生产构建与新鲜度校验：`npm --prefix src/frontend run build`（含 `write_frontend_build_stamp.py` 与 `verify_frontend_dist.py --check-freshness`）及 `npm --prefix src/frontend run build:clean-slate` 全部通过。
+    - 前端 Vitest 全量：112 个测试文件 `865 / 865` 用例通过（满足 `>= 800` 门禁基线）。
+    - 生产构建与新鲜度校验：`npm --prefix src/frontend run build`（含 `write_frontend_build_stamp.py` 与 `verify_frontend_dist.py --check-freshness`）通过。
 
 ## 下一步建议
 
-1. 在浏览器或容器环境中预览新版前端交互与深浅色光学层次，确认视觉与手感符合预期后按需提交工作树变更。
+1. 在浏览器中打开 `http://127.0.0.1:56661`，逐页确认深浅色光学层次与动效手感；发现问题以新 task 承接。
