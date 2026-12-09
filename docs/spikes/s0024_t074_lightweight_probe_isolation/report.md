@@ -1,9 +1,9 @@
 ---
 slug: "t074_lightweight_probe_isolation"
-status: "completed"
-sid: "s0024"
 created_at: "2026-11-16T19:29:15+08:00"
 created_at_source: "git-backfill"
+status: "completed"
+sid: "s0024"
 ---
 
 # Spike report

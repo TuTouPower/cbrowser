@@ -1,9 +1,9 @@
 ---
 slug: "gpu_platform_capability"
-status: "completed"
-sid: "s0026"
 created_at: "2026-11-18T20:20:31+08:00"
 created_at_source: "git-backfill"
+status: "completed"
+sid: "s0026"
 ---
 
 # Spike report: 固定引擎 GPU 自动派生与平台能力矩阵核实

@@ -27,6 +27,8 @@ front matter 只经 `task.py` 修改；reviewer 只写对应 `review_*.md`。
 
 执行期记录关键步骤、决策、验证、阻塞和用户批准的新轮次上限。
 
+创建期不预测实施步骤。只记有追溯价值的内容；无事项时写“无”。
+
 - 2026-12-08：体检确认单核 `render_profile_fontconfig_xml` 只保留白名单与 CJK 裁剪，t087 的 `_segoe_variable_scan_rules()` 未迁移。TDD 先写 `tests/unit/test_t0347_windows_variable_font_instances.py`，3 例红。
 - 实现：新增 `_segoe_variable_scan_rules_xml()` 并在 `platform == "windows"` 时插入 `<match target="scan">` 规则；`render_profile_fontconfig_xml` 增加 `platform` 关键字。生产调用点 `docker_backend.py` 传 `prof.fingerprint_platform`；`guest_daemon.py` 的 `prepare-profile` 增加 `--font-platform` 并透传，保持单一渲染器契约。
 - 验证：定向 3 例过；`tests/unit` + `tests/integration` 621 passed / 34 subtests；模板契约 408 passed, 1 skipped；`git diff --check` 与 `md_format.py --check` 干净。

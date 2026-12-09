@@ -389,6 +389,33 @@ def _missing_heading_sequence(
             missing.append(f"{'#' * expected[0]} {expected[1]}")
     return missing
 
+
+PROJECT_HANDOFF_PATH = "docs/handoff.md"
+TASK_SPEC_GLOB = "docs/tasks/*/task.md"
+
+
+def is_managed_markdown(path: str) -> bool:
+    parts = path.split("/")
+    return path == PROJECT_HANDOFF_PATH or (
+        len(parts) == 4 and parts[:2] == ["docs", "tasks"]
+        and ctx.TASK_BRANCH_RE.fullmatch(parts[2]) is not None and parts[-1] == "task.md"
+    )
+
+
+def managed_markdown_issue(path: str, content: bytes) -> str | None:
+    """校验受管 Markdown 的基础内容，供提交门禁与健康检查共用。"""
+    try:
+        text = content.decode("utf-8")
+    except UnicodeDecodeError:
+        return f"{path} 不是有效的 UTF-8 文档"
+    if path == PROJECT_HANDOFF_PATH:
+        return None if text.strip() else f"{path} 内容为空"
+    missing = _missing_heading_sequence(text, ctx.DRAFT_SPEC_REQUIRED_HEADINGS)
+    if missing:
+        return f"{path} 缺必需标题、标题层级错误或顺序错误：" + "、".join(missing)
+    return None
+
+
 def _extract_markdown_section(text: str, level: int, title: str) -> str | None:
     """提取指定标题到下一个同级或更高层级标题之间的正文（fence 规则委托 ctx.FenceState）。"""
     lines = text.splitlines()
@@ -428,26 +455,37 @@ def extract_h2_section_lines(
     """提取精确二级小节（`## ...`）正文行，围栏规则统一委托 ctx.FenceState。
 
     keep_code_and_quotes=True（提示词渲染用）：仅忽略围栏内伪 H2，保留围栏、缩进代码与引用正文；
-    keep_code_and_quotes=False（审阅证据解析用）：跳过围栏代码、缩进代码与引用块。
+    keep_code_and_quotes=False（审阅证据解析用）：跳过围栏代码、块起始的缩进代码与引用块；
+    紧跟列表项/段落的缩进行是续行，不按代码块丢弃（与 review.visible_markdown_lines 同口径）。
     """
     wanted = heading.removeprefix("## ").strip()
     section: list[str] = []
     collecting = False
     fence = ctx.FenceState()
+    at_block_start = True
     for line in text.splitlines():
         if fence.feed(line):
+            if fence.marker is None and not keep_code_and_quotes:
+                at_block_start = True
             if collecting and keep_code_and_quotes:
                 section.append(line)
             continue
-        if not keep_code_and_quotes and (
-            _INDENTED_CODE_RE.match(line) or line.lstrip().startswith(">")
-        ):
-            continue
+        if not keep_code_and_quotes:
+            indented = _INDENTED_CODE_RE.match(line) is not None
+            quoted = line.lstrip().startswith(">")
+            if indented and at_block_start:
+                continue
+            if quoted:
+                at_block_start = True
+                continue
+            at_block_start = not line.strip()
         match = H2_HEADING_RE.fullmatch(line)
         if match:
             if collecting:
                 break
             collecting = match.group(1).strip() == wanted
+            if not keep_code_and_quotes:
+                at_block_start = True
             continue
         if collecting:
             section.append(line)

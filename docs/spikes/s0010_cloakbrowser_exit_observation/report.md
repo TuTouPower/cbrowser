@@ -1,9 +1,9 @@
 ---
 slug: "cloakbrowser_exit_observation"
-status: "completed"
-sid: "s0010"
 created_at: "2026-10-28T17:33:41+08:00"
 created_at_source: "git-backfill"
+status: "completed"
+sid: "s0010"
 ---
 
 # Spike report

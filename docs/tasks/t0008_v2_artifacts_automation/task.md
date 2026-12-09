@@ -8,7 +8,7 @@
 
 ### 范围
 
-- Artifact Service/Repository/API、Supervisor Browser Agent UDS 转发、下载事件入库、frontend artifacts/automation 与对应测试；浏览器用户数据和 Artifact 存储分离。原AC-003/004转t014，原AC-005转t013；本task保留文件/CDP闭环，不重复承载剪贴板输入与复制重置。
+- Artifact Service/Repository/API、Supervisor Browser Agent UDS 转发、下载事件入库、frontend artifacts/automation 与对应测试；浏览器用户数据和 Artifact 存储分离。原AC-0003/004转t014，原AC-0005转t013；本task保留文件/CDP闭环，不重复承载剪贴板输入与复制重置。
 
 ### 非范围
 

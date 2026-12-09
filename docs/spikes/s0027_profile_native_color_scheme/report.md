@@ -1,9 +1,9 @@
 ---
 slug: "profile_native_color_scheme"
-status: "completed"
-sid: "s0027"
 created_at: "2026-11-21T09:23:26+08:00"
 created_at_source: "git-backfill"
+status: "completed"
+sid: "s0027"
 ---
 
 # Spike report: 固定 CloakBrowser 原生配色与运行配置联动

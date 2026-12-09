@@ -1,9 +1,9 @@
 ---
 slug: "cdp_active_tab_capture_probe"
-status: "completed"
-sid: "s0016"
 created_at: "2026-11-08T04:10:34+08:00"
 created_at_source: "git-backfill"
+status: "completed"
+sid: "s0016"
 ---
 
 # s0016 CDP 活动标签页识别与 Page.captureScreenshot 副作用 spike 报告

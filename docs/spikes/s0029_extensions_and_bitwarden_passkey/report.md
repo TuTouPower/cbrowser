@@ -1,9 +1,9 @@
 ---
 slug: "extensions_and_bitwarden_passkey"
-status: "completed"
-sid: "s0029"
 created_at: "2026-11-23T05:21:19+08:00"
 created_at_source: "git-backfill"
+status: "completed"
+sid: "s0029"
 ---
 
 # Spike report: 固定 146 引擎受控多扩展、ID 连续性与 Bitwarden Passkey

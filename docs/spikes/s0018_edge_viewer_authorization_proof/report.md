@@ -1,9 +1,9 @@
 ---
 slug: "edge_viewer_authorization_proof"
-status: "completed"
-sid: "s0018"
 created_at: "2026-11-14T02:39:20+08:00"
 created_at_source: "git-backfill"
+status: "completed"
+sid: "s0018"
 ---
 
 # Spike report

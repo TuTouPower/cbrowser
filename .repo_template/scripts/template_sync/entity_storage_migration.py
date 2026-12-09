@@ -14,6 +14,7 @@ import json
 import os
 import re
 import shutil
+from collections.abc import Callable
 from dataclasses import dataclass, field
 from pathlib import Path
 from typing import Any
@@ -112,13 +113,25 @@ _STATUS_HISTORY_LINE_RE = re.compile(
 )
 _BUG_PHENOMENON_RE = re.compile(r"^[ \t]*-[ \t]*现象[ \t]*[:：]")
 _BUG_ROOT_CAUSE_RE = re.compile(r"^[ \t]*-[ \t]*根因[ \t]*[:：]")
-_AC_3DIGIT_RE = re.compile(r"\bAC-(?!000\b)([0-9]{3})(?![0-9])")
+_AC_3DIGIT_RE = re.compile(r"(?<![A-Za-z0-9_])AC-(?!000(?![0-9]))([0-9]{3})(?![0-9])")
 _FINDING_TAG_3TO4_RE = re.compile(
-    r"(?<![A-Za-z0-9_])t(?!000\b|0000\b)([0-9]{3,4})_(code|test|gen)_f(?!000\b|0000\b)([0-9]{3,4})(?![0-9])"
+    r"(?<![A-Za-z0-9_])t(?!000_|0000_)([0-9]{3,4})_(code|test|gen)_f(?!000(?![0-9])|0000(?![0-9]))([0-9]{3,4})(?![0-9])"
 )
-_TID_3DIGIT_RE = re.compile(r"(?<![A-Za-z0-9_])t(?!000\b)([0-9]{3})(?![0-9])")
-_DID_3DIGIT_RE = re.compile(r"(?<![A-Za-z0-9_])d(?!000\b)([0-9]{3})(?![0-9])")
-_PID_3OR4_RE = re.compile(r"(?<![A-Za-z0-9_])p(?!000\b|0000\b)([0-9]{3,4})(?![0-9])")
+_TID_3DIGIT_RE = re.compile(r"(?<![A-Za-z0-9_])t(?!000(?![0-9]))([0-9]{3})(?![0-9])")
+_DID_3DIGIT_RE = re.compile(r"(?<![A-Za-z0-9_])d(?!000(?![0-9]))([0-9]{3})(?![0-9])")
+_PID_3OR4_RE = re.compile(r"(?<![A-Za-z0-9_])p(?!000(?![0-9])|0000(?![0-9]))([0-9]{3,4})(?![0-9])")
+# branch/worktree 等字符串内的 tNNN_ 前缀（含下划线），保护 t000_ 占位。
+_TID_PATH_3TO4_RE = re.compile(r"(?<![A-Za-z0-9_])t(?!000_|0000_)([0-9]{3})_")
+# spike 正文里的 finding 引用 dNNN/dNNNN；ASCII 边界，汉字紧邻也能命中。
+_FINDING_REF_RE = re.compile(r"(?<![A-Za-z0-9_])(d[0-9]{3,})(?![0-9])")
+_MARKDOWN_REF_DEF_RE = re.compile(r"^[ \t]*\[[^\]]+\]:[ \t]+\S")
+_PROTECTED_LINK_OR_PATH_RE = re.compile(
+    r"\]\(\s*<?[^)>\s]+(?:[?#][^)>\s]*)?>?(?:\s+(?:\"[^\"]*\"|'[^']*'))?\s*\)"
+    r"|<https?://[^>]+>|<mailto:[^>]+>"
+    r"|https?://[^\s<>)\]`\"'\u0080-\uffff]+|mailto:[^\s<>)\]`\"'\u0080-\uffff]+"
+    r"|(?<![A-Za-z0-9_./-])\.\.?/[A-Za-z0-9_./-]+"
+    r"|(?<![A-Za-z0-9_./-])[A-Za-z0-9_.-]+(?:/[A-Za-z0-9_.-]+)+\.[A-Za-z0-9]{1,10}(?![A-Za-z0-9_.-])"
+)
 
 
 class MigrationError(ctx.SyncError):
@@ -161,6 +174,23 @@ def _rewrite_outside_fences(text: str, transform) -> str:
     return "".join(out)
 
 
+def _rewrite_prose_segments(line: str, transform: Callable[[str], str]) -> str:
+    """仅改写单行中的普通正文片段，原样保护 Markdown 链接目标、外链 URL 与文件路径 token。"""
+    if _MARKDOWN_REF_DEF_RE.match(line):
+        return line
+    parts: list[str] = []
+    pos = 0
+    for match in _PROTECTED_LINK_OR_PATH_RE.finditer(line):
+        start, end = match.span()
+        if start > pos:
+            parts.append(transform(line[pos:start]))
+        parts.append(match.group(0))
+        pos = end
+    if pos < len(line):
+        parts.append(transform(line[pos:]))
+    return "".join(parts)
+
+
 def _upgrade_finding_tags(line: str) -> str:
     def _sub(match: re.Match[str]) -> str:
         tnum = int(match.group(1))
@@ -170,7 +200,7 @@ def _upgrade_finding_tags(line: str) -> str:
             return match.group(0)
         return f"t{tnum:04d}_{axis}_f{fnum:04d}"
 
-    return _FINDING_TAG_3TO4_RE.sub(_sub, line)
+    return _rewrite_prose_segments(line, lambda seg: _FINDING_TAG_3TO4_RE.sub(_sub, seg))
 
 
 def _render_front_matter(fm: dict, body: str) -> str:
@@ -794,7 +824,7 @@ def _parse_legacy_pending_content(
 def _validate_spike_findings_references(
     report_text: str, source_label: str, consumer: Path, finding_nums: set[int]
 ) -> None:
-    finding_refs = set(re.findall(r"\b(d\d{3,})\b", report_text))
+    finding_refs = set(_FINDING_REF_RE.findall(report_text))
     finding_refs.update(re.findall(r"docs/findings/(d\d{3,})_[a-z0-9_]+", report_text))
     for did in sorted(finding_refs):
         num = int(did[1:])
@@ -822,7 +852,7 @@ def _validate_spike_closed_evidence(
     )
     if not has_conclusion:
         raise MigrationError(f"{source_label}: report.md 缺少实质结论与闭环证据")
-    finding_refs = set(re.findall(r"\b(d\d{3,})\b", report_text))
+    finding_refs = set(_FINDING_REF_RE.findall(report_text))
     finding_refs.update(re.findall(r"docs/findings/(d\d{3,})_[a-z0-9_]+", report_text))
     if not finding_refs:
         raise MigrationError(
@@ -1408,34 +1438,38 @@ def _rewrite_progress_body_text(
     path_mappings: list[tuple[str, str, bool]],
     consumer: Path,
 ) -> str:
+    relocated = update_exact_path_references(
+        body, doc_rel=doc_rel, final_doc_rel=final_doc_rel,
+        path_mappings=path_mappings, consumer=consumer,
+    )
+
+    def _rewrite_fix_cell(seg: str) -> str:
+        seg = _PID_3OR4_RE.sub(
+            lambda m: p_to_t.get(f"p{m.group(1)}", p_to_t.get(f"p{int(m.group(1)):04d}", m.group(0))),
+            seg,
+        )
+        return _TID_3DIGIT_RE.sub(lambda m: f"t{int(m.group(1)):04d}", seg)
+
     def _transform_line(line: str) -> str:
         updated = _upgrade_finding_tags(line)
         if updated.lstrip().startswith("|") and "|" in updated:
             cells = updated.split("|")
             if len(cells) >= 7:
-                fix_cell = cells[5]
-                fix_cell = _PID_3OR4_RE.sub(
-                    lambda m: p_to_t.get(f"p{m.group(1)}", p_to_t.get(f"p{int(m.group(1)):04d}", m.group(0))),
-                    fix_cell,
-                )
-                fix_cell = _TID_3DIGIT_RE.sub(lambda m: f"t{int(m.group(1)):04d}", fix_cell)
-                cells[5] = fix_cell
+                cells[5] = _rewrite_prose_segments(cells[5], _rewrite_fix_cell)
                 updated = "|".join(cells)
         return updated
 
-    step1 = _rewrite_outside_fences(body, _transform_line)
-    return update_exact_path_references(
-        step1, doc_rel=doc_rel, final_doc_rel=final_doc_rel,
-        path_mappings=path_mappings, consumer=consumer,
-    )
+    return _rewrite_outside_fences(relocated, _transform_line)
 
 
 def _normalize_ac_3to4(line: str) -> str:
-    return _AC_3DIGIT_RE.sub(lambda m: f"AC-{int(m.group(1)):04d}", line)
+    return _rewrite_prose_segments(
+        line, lambda seg: _AC_3DIGIT_RE.sub(lambda m: f"AC-{int(m.group(1)):04d}", seg)
+    )
 
 
 def _upgrade_ac_ids(text: str) -> str:
-    """三位 AC 编号统一升四位（围栏内原样保留）。"""
+    """三位 AC 编号统一升四位（围栏、链接目标、外链与文件路径原样保留）。"""
     return _rewrite_outside_fences(text, _normalize_ac_3to4)
 
 
@@ -1447,13 +1481,14 @@ def _rewrite_task_spec_text(
     path_mappings: list[tuple[str, str, bool]],
     consumer: Path,
 ) -> str:
-    return update_exact_path_references(
-        _upgrade_ac_ids(text),
+    relocated = update_exact_path_references(
+        text,
         doc_rel=doc_rel,
         final_doc_rel=final_doc_rel,
         path_mappings=path_mappings,
         consumer=consumer,
     )
+    return _upgrade_ac_ids(relocated)
 
 
 def _rewrite_review_report(text: str) -> str:
@@ -1677,7 +1712,7 @@ def _upgrade_existing_task(
         val = str(fm_old.get(str_key, ""))
         if str_key in ("branch", "worktree") and val:
             val = re.sub(
-                r"(?<![A-Za-z0-9_])t(?!000\b|0000\b)([0-9]{3})_",
+                _TID_PATH_3TO4_RE,
                 lambda m: f"t{int(m.group(1)):04d}_",
                 val,
             )
@@ -1855,7 +1890,7 @@ def _upgrade_ledger_text(raw: str) -> str:
         for key in ("branch", "worktree", "base_branch"):
             if isinstance(obj.get(key), str) and obj[key]:
                 updated = re.sub(
-                    r"(?<![A-Za-z0-9_])t(?!000\b|0000\b)([0-9]{3})_",
+                    _TID_PATH_3TO4_RE,
                     lambda m: f"t{int(m.group(1)):04d}_",
                     obj[key],
                 )
@@ -2053,9 +2088,12 @@ def build_migration_plan(
 
         new_body = _rewrite_outside_fences(
             new_body,
-            lambda ln: _TID_3DIGIT_RE.sub(
-                lambda m: f"t{int(m.group(1)):04d}",
-                _DID_3DIGIT_RE.sub(_upgrade_did_in_spike, ln),
+            lambda ln: _rewrite_prose_segments(
+                ln,
+                lambda seg: _TID_3DIGIT_RE.sub(
+                    lambda m: f"t{int(m.group(1)):04d}",
+                    _DID_3DIGIT_RE.sub(_upgrade_did_in_spike, seg),
+                ),
             ),
         )
         report_content = _render_front_matter(fm, new_body)

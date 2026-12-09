@@ -1,9 +1,9 @@
 ---
 slug: "selkies_221_extension_points"
-status: "completed"
-sid: "s0020"
 created_at: "2026-11-14T06:48:47+08:00"
 created_at_source: "git-backfill"
+status: "completed"
+sid: "s0020"
 ---
 
 # Spike report

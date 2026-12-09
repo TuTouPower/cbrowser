@@ -1,9 +1,9 @@
 ---
 slug: "design_system_toolchain"
-status: "completed"
-sid: "s0015"
 created_at: "2026-11-06T17:12:23+08:00"
 created_at_source: "git-backfill"
+status: "completed"
+sid: "s0015"
 ---
 
 # s0015：设计系统工具链契约核实（t0036）

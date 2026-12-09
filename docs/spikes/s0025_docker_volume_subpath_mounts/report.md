@@ -1,9 +1,9 @@
 ---
 slug: "docker_volume_subpath_mounts"
-status: "completed"
-sid: "s0025"
 created_at: "2026-11-18T10:02:45+08:00"
 created_at_source: "git-backfill"
+status: "completed"
+sid: "s0025"
 ---
 
 # Spike report: Docker volume subpath 挂载的 SDK 序列化与 daemon 语义

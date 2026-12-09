@@ -1,9 +1,9 @@
 ---
 slug: "stream_on_demand_reattach"
-status: "completed"
-sid: "s0030"
 created_at: "2026-11-28T13:07:33+08:00"
 created_at_source: "git-backfill"
+status: "completed"
+sid: "s0030"
 ---
 
 # Spike s0030：按需 Stream 停止重建后复用浏览器通道与首帧时延

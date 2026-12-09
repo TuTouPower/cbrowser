@@ -8,7 +8,7 @@
 
 ### 范围
 
-- 从t008原AC-003/004拆出ClipboardBridge（只处理本机剪贴板权限、页面焦点和拒绝提示，传输沿用 Selkies 官方剪贴板消息，不自建同步协议或 Agent clipboard RPC）、Profile clipboard_sync 到 Selkies 剪贴板策略的映射与服务端锁定、浏览器会话权限/状态提示与OpenAPI生成类型；保留官方IME键盘提交路径，不改变Profile复制重置与文件/CDP服务。
+- 从t008原AC-0003/004拆出ClipboardBridge（只处理本机剪贴板权限、页面焦点和拒绝提示，传输沿用 Selkies 官方剪贴板消息，不自建同步协议或 Agent clipboard RPC）、Profile clipboard_sync 到 Selkies 剪贴板策略的映射与服务端锁定、浏览器会话权限/状态提示与OpenAPI生成类型；保留官方IME键盘提交路径，不改变Profile复制重置与文件/CDP服务。
 
 ### 非范围
 
@@ -40,7 +40,7 @@
 
 ## 上下文区
 
-- 来源：docs/v2_architecture_plan.md、t008原AC-003/004/005（2026-10-27拆分，保持原需求，不复用t008被移出编号）
+- 来源：docs/v2_architecture_plan.md、t008原AC-0003/004/005（2026-10-27拆分，保持原需求，不复用t008被移出编号）
 - 2026-10-30 计划修订同步：8.4 剪贴板策略（Selkies 2.1.0 enable_clipboard 为 true/in/out/false，enable_binary_clipboard 默认 true，`|locked` 禁止客户端修改；main 当前均未设置）；范围收窄 ClipboardBridge，新增 AC-0005。
 
 ### 有意不测

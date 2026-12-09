@@ -6,6 +6,7 @@ import os
 import re
 import sys
 from collections import Counter, OrderedDict
+from collections.abc import Collection
 from dataclasses import dataclass
 from datetime import datetime
 from pathlib import Path
@@ -181,39 +182,74 @@ def task_record(fm: dict, *, directory: str, source: str) -> dict:
     record["dir"] = directory
     return record
 
-def _validate_task_records(tasks: list[dict]) -> list[dict]:
-    dup = [tid for tid, n in Counter(t["tid"] for t in tasks).items() if n > 1]
+def _corrupt_task_record(directory: str, error: Exception) -> dict:
+    tid, _, slug = Path(directory).name.partition("_")
+    return {
+        "tid": tid, "slug": slug, "dir": directory, "title": f"({ctx.PROGRESS_FILE} 损坏)",
+        "status": "corrupt", "note": f"{directory} 数据损坏：{error}",
+    }
+
+
+def _validate_task_records(tasks: list[dict], *, report_corrupt: bool = False) -> list[dict]:
+    dup = {tid for tid, n in Counter(t["tid"] for t in tasks).items() if n > 1}
     if dup:
-        raise ctx.TaskDataError(f"重复 tid：{sorted(dup)}")
+        if not report_corrupt:
+            raise ctx.TaskDataError(f"重复 tid：{sorted(dup)}")
+        paths_by_tid = {tid: [] for tid in dup}
+        for task in tasks:
+            if task["tid"] in dup:
+                paths_by_tid[task["tid"]].append(task["dir"])
+        tasks = [task for task in tasks if task["tid"] not in dup]
+        tasks.extend(
+            _corrupt_task_record(paths[0], ctx.TaskDataError(f"重复 tid {tid}：{', '.join(paths)}"))
+            for tid, paths in paths_by_tid.items()
+        )
     tasks.sort(key=lambda t: int(ctx.TID_RE.match(t["tid"]).group(1)))
     return tasks
+
+
+def _include_task_directory(
+    name: str, template_name: str, excluded_tids: Collection[str], *, report_corrupt: bool,
+) -> bool:
+    return (
+        name != template_name and name.partition("_")[0] not in excluded_tids
+        and (not report_corrupt or ctx.TASK_BRANCH_RE.fullmatch(name) is not None)
+    )
+
 
 def _scan_tasks_in_directory(
     tasks_dir: Path,
     *,
     template_name: str = "task_template",
     overrides: dict[Path, str] | None = None,
+    excluded_tids: Collection[str] = (),
+    report_corrupt: bool = False,
 ) -> list[dict]:
     tasks = []
     if not tasks_dir.is_dir():
         return []
     for directory in sorted(tasks_dir.iterdir()):
-        if not directory.is_dir() or directory.name == template_name:
+        if not _include_task_directory(directory.name, template_name, excluded_tids, report_corrupt=report_corrupt):
+            continue
+        if not directory.is_dir():
             continue
         note_md = directory / ctx.PROGRESS_FILE
-        if overrides and note_md in overrides:
-            raw_text = overrides[note_md]
-        elif note_md.is_file():
-            raw_text = note_md.read_text(encoding="utf-8")
-        else:
-            raise ctx.TaskDataError(f"{note_md.parent}: 缺 {ctx.PROGRESS_FILE}")
-        fm, _ = parse_front_matter_text(raw_text, source=str(note_md))
-        tasks.append(task_record(
-            fm,
-            directory=f"docs/tasks/{directory.name}",
-            source=str(note_md),
-        ))
-    return _validate_task_records(tasks)
+        rel = f"docs/tasks/{directory.name}"
+        try:
+            if overrides and note_md in overrides:
+                raw_text = overrides[note_md]
+            else:
+                if not note_md.is_file():
+                    raise ctx.TaskDataError(f"{note_md.parent}: 缺 {ctx.PROGRESS_FILE}")
+                raw_text = note_md.read_text(encoding="utf-8")
+            fm, _ = parse_front_matter_text(raw_text, source=str(note_md))
+            task = task_record(fm, directory=rel, source=str(note_md))
+        except (ctx.TaskDataError, OSError, UnicodeError) as error:
+            if not report_corrupt:
+                raise
+            task = _corrupt_task_record(rel, ctx.TaskDataError(f"{note_md}: {error}"))
+        tasks.append(task)
+    return _validate_task_records(tasks, report_corrupt=report_corrupt)
 
 def scan_tasks(
     *,
@@ -225,10 +261,14 @@ def scan_tasks(
         repo.tasks_dir, template_name=repo.template_dir.name, overrides=overrides,
     )
 
-def scan_tasks_in_worktree(root: Path) -> list[dict]:
+def scan_tasks_in_worktree(
+    root: Path, *, template_name: str = "task_template",
+    excluded_tids: Collection[str] = (), report_corrupt: bool = False,
+) -> list[dict]:
     """扫描另一登记 worktree 的 task 状态，不修改 task.py 全局路径。"""
     return _scan_tasks_in_directory(
-        root / "docs" / "tasks",
+        root / "docs" / "tasks", template_name=template_name,
+        excluded_tids=excluded_tids, report_corrupt=report_corrupt,
     )
 
 def git_text_at_ref(
@@ -263,7 +303,32 @@ def _load_tasks_at_commit(
     if cached is not None:
         return cached
 
-    display_ref = ref_label or commit_sha
+    documents = _read_task_documents_at_commit(
+        commit_sha, display_ref=ref_label or commit_sha, root=root, repo=repo,
+        template_name=template_name,
+    )
+    tasks = _validate_task_records([task for task, _, _ in documents])
+    snapshot = CommitTaskSnapshot(
+        commit_sha=commit_sha,
+        tasks=tuple(tasks),
+        task_by_tid={task["tid"]: task for task in tasks},
+        document_by_tid={task["tid"]: (fm, body) for task, fm, body in documents},
+    )
+    cache_store.set_commit(repo_key, commit_sha, snapshot)
+    return snapshot
+
+
+def _read_task_documents_at_commit(
+    commit_sha: str,
+    *,
+    display_ref: str,
+    template_name: str,
+    root: Path | None = None,
+    repo: ctx.RepoContext | None = None,
+    excluded_tids: Collection[str] = (),
+    report_corrupt: bool = False,
+) -> list[tuple[dict, dict, str]]:
+    """批量读取指定提交中的 task 状态，可略过不参与本次投影的 tid。"""
     r = _git(
         [
             "ls-tree", "-r", "-z", "--end-of-options", commit_sha, "--",
@@ -291,49 +356,37 @@ def _load_tasks_at_commit(
                 name = rest.split("/", 1)[0]
                 discovered_dirs.add(name)
 
-    needed_notes: list[tuple[str, str, str]] = []
+    needed_notes: list[tuple[str, str, str | None]] = []
     for name in sorted(discovered_dirs):
-        if name == template_name:
+        if not _include_task_directory(name, template_name, excluded_tids, report_corrupt=report_corrupt):
             continue
         directory = f"docs/tasks/{name}"
         progress_path = f"{directory}/{ctx.PROGRESS_FILE}"
         oid = tree_blobs.get(progress_path)
-        if not oid:
-            raise ctx.TaskDataError(f"{display_ref}:{directory}: 缺 {ctx.PROGRESS_FILE}")
         needed_notes.append((directory, progress_path, oid))
 
-    oids = [oid for _, _, oid in needed_notes]
+    oids = [oid for _, _, oid in needed_notes if oid is not None]
     blob_map = batch_cat_file(oids, root=root, repo=repo)
 
-    tasks: list[dict] = []
-    task_by_tid: dict[str, dict] = {}
-    document_by_tid: dict[str, tuple[dict, str]] = {}
-
+    documents = []
     for directory, progress_path, oid in needed_notes:
-        raw_content = blob_map.get(oid)
-        if raw_content is None:
-            raise ctx.TaskDataError(f"{display_ref}:{directory}: 缺 {ctx.PROGRESS_FILE}")
-        text = raw_content.decode("utf-8", errors="replace")
-        fm, body = parse_front_matter_text(text, source=f"{display_ref}:{progress_path}")
-        record = task_record(
-            fm,
-            directory=directory,
-            source=f"{display_ref}:{progress_path}",
-        )
-        tid = record["tid"]
-        tasks.append(record)
-        task_by_tid[tid] = record
-        document_by_tid[tid] = (fm, body)
-
-    validated_tasks = _validate_task_records(tasks)
-    snapshot = CommitTaskSnapshot(
-        commit_sha=commit_sha,
-        tasks=tuple(validated_tasks),
-        task_by_tid={t["tid"]: t for t in validated_tasks},
-        document_by_tid=document_by_tid,
-    )
-    cache_store.set_commit(repo_key, commit_sha, snapshot)
-    return snapshot
+        source = f"{display_ref}:{progress_path}"
+        try:
+            raw_content = blob_map.get(oid) if oid is not None else None
+            if raw_content is None:
+                raise ctx.TaskDataError(f"{display_ref}:{directory}: 缺 {ctx.PROGRESS_FILE}")
+            try:
+                text = raw_content.decode("utf-8")
+            except UnicodeDecodeError as error:
+                raise ctx.TaskDataError(f"{source}: 不是有效的 UTF-8 文档") from error
+            fm, body = parse_front_matter_text(text, source=source)
+            record = task_record(fm, directory=directory, source=source)
+        except ctx.TaskDataError as error:
+            if not report_corrupt:
+                raise
+            record, fm, body = _corrupt_task_record(directory, error), {}, ""
+        documents.append((record, fm, body))
+    return documents
 
 
 def scan_tasks_at_ref(
@@ -425,39 +478,30 @@ def load_owner_task_at_ref(
             tree_blobs[p] = parts[2]
 
     prefix = "docs/tasks/"
-    for path in sorted(paths):
-        if not path.startswith(prefix):
-            continue
-        rest = path[len(prefix):]
-        if "/" not in rest:
-            continue
-        name = rest.split("/", 1)[0]
-        if name == template_name:
-            continue
-        if not name.startswith(f"{tid}_"):
-            continue
-        directory = f"docs/tasks/{name}"
-        note_path = f"{directory}/{ctx.PROGRESS_FILE}"
-        if note_path not in paths:
-            raise ctx.TaskDataError(f"{ref}:{directory}: 缺 {ctx.PROGRESS_FILE}")
-        oid = tree_blobs.get(note_path)
-        if not oid:
-            raise ctx.TaskDataError(f"{ref}:{directory}: 缺 {ctx.PROGRESS_FILE}")
-        raw_map = batch_cat_file([oid], root=root, repo=repo)
-        raw = raw_map.get(oid)
-        if raw is None:
-            raise ctx.TaskDataError(f"{ref}:{directory}: 缺 {ctx.PROGRESS_FILE}")
-        text = raw.decode("utf-8", errors="replace")
-        fm, body = parse_front_matter_text(
-            text, source=f"{ref}:{note_path}"
-        )
-        record = task_record(
-            fm, directory=directory, source=f"{ref}:{note_path}"
-        )
-        if commit_sha is not None:
-            cache_store.set_owner(repo_key, commit_sha, tid, (record, fm, body))
-        return record
-    raise ctx.TaskNotFoundError(f"{ref}: 缺自身 task {tid}")
+    owner_dirs = {
+        path[len(prefix):].split("/", 1)[0]
+        for path in paths
+        if path.startswith(f"{prefix}{tid}_") and "/" in path[len(prefix):]
+    }
+    owner_dirs.discard(template_name)
+    if not owner_dirs:
+        raise ctx.TaskNotFoundError(f"{ref}: 缺自身 task {tid}")
+    if len(owner_dirs) > 1:
+        raise ctx.TaskDataError(f"{ref}: 重复 tid {tid}：{', '.join(sorted(owner_dirs))}")
+    directory = f"{prefix}{owner_dirs.pop()}"
+    note_path = f"{directory}/{ctx.PROGRESS_FILE}"
+    oid = tree_blobs.get(note_path)
+    if oid is None:
+        raise ctx.TaskDataError(f"{ref}:{directory}: 缺 {ctx.PROGRESS_FILE}")
+    raw = batch_cat_file([oid], root=root, repo=repo).get(oid)
+    if raw is None:
+        raise ctx.TaskDataError(f"{ref}:{directory}: 缺 {ctx.PROGRESS_FILE}")
+    text = raw.decode("utf-8", errors="replace")
+    fm, body = parse_front_matter_text(text, source=f"{ref}:{note_path}")
+    record = task_record(fm, directory=directory, source=f"{ref}:{note_path}")
+    if commit_sha is not None:
+        cache_store.set_owner(repo_key, commit_sha, tid, (record, fm, body))
+    return record
 
 
 def task_effective_state(
@@ -538,8 +582,7 @@ def discover_effective_bundle(
     """
     tasks: dict[str, dict] = {}
     sources: dict[str, dict] = {}
-    cache = CommitSnapshotCache()
-    for tid, task, source, read_at in _discover_effective_entries(repo=repo, cache=cache):
+    for tid, task, source, read_at in _discover_effective_entries(repo=repo):
         if not allow_corrupt and task.get("status") == "corrupt":
             raise ctx.TaskDataError(task.get("note") or f"{tid} 状态损坏（来源 {source}）")
         tasks[tid] = task
@@ -752,23 +795,25 @@ def load_review_templates(spec_source_sha: str, *, repo: ctx.RepoContext) -> dic
     return contents
 
 
-def _discover_effective_entries(
-    *, repo: ctx.RepoContext, cache: CommitSnapshotCache,
-) -> list[tuple[str, dict, str, str | None]]:
+def _discover_effective_entries(*, repo: ctx.RepoContext) -> list[tuple[str, dict, str, str | None]]:
     """(tid, task, source, read_at) 列表，按 worktree → 未合并分支 → main 优先级。"""
     require_primary_worktree(repo=repo)
     effective = {task["tid"]: task for task in scan_tasks(repo=repo)}
     sources: dict[str, tuple[str, str | None]] = {
         tid: ("main", None) for tid in effective
     }
+    primary_tids = set(effective)
+    branch_drafts: dict[str, tuple[dict, str, str]] = {}
 
     for branch in _unmerged_task_branches(repo=repo):
         owner_tid = ctx.TASK_BRANCH_RE.fullmatch(branch).group(1)
         try:
-            branch_task = load_owner_task_at_ref(owner_tid, branch, repo=repo, cache=cache)
-        except ctx.TaskNotFoundError:
-            # 从未合并链尾分叉出的新分支在 finish 提交前，其 git tree 尚不含主干新建的 owner_tid。
-            continue
+            sha = _resolve_commit_sha(f"refs/heads/{branch}", label=f"分支 {branch!r}", repo=repo)
+            documents = _read_task_documents_at_commit(
+                sha, display_ref=branch, repo=repo, template_name=repo.template_dir.name,
+                excluded_tids=primary_tids - {owner_tid}, report_corrupt=True,
+            )
+            branch_tasks = _validate_task_records([task for task, _, _ in documents], report_corrupt=True)
         except ctx.TaskDataError as error:
             effective[owner_tid] = {
                 "tid": owner_tid,
@@ -778,6 +823,13 @@ def _discover_effective_entries(
                 "note": f"未合并分支 {branch} 数据损坏：{error}",
             }
             sources[owner_tid] = ("branch", branch)
+            continue
+        for side_task in branch_tasks:
+            if side_task["tid"] != owner_tid and side_task["status"] in {"draft", "corrupt"}:
+                branch_drafts.setdefault(side_task["tid"], (side_task, "branch", branch))
+        branch_task = find_task(owner_tid, branch_tasks)
+        if branch_task is None:
+            # 链尾从未合并分支分叉时，首次 finish 前可能还未提交自身 task。
             continue
         main_task = effective.get(owner_tid)
         # rewind 保留的分支状态过时：main 已显式回 todo 时，分支 active/dropped 不覆盖。
@@ -793,6 +845,7 @@ def _discover_effective_entries(
         sources[owner_tid] = ("branch", branch)
 
     primary = primary_worktree_path(repo=repo)
+    worktree_drafts: dict[str, tuple[dict, str, str]] = {}
     for path_text, branch in worktree_paths(repo=repo).items():
         path = Path(path_text).resolve()
         if path == primary or not path.is_dir():
@@ -804,8 +857,11 @@ def _discover_effective_entries(
         # 单个 worktree 的 progress.md 损坏（agent 写一半崩溃）标记为显式 corrupt 状态，
         # 不伪装为正常 active，观察入口可见而调度/写操作阻断（A05）。
         try:
-            tasks = scan_tasks_in_worktree(path)
-            task = next((item for item in tasks if item["tid"] == owner_tid), None)
+            tasks = scan_tasks_in_worktree(
+                path, template_name=repo.template_dir.name,
+                excluded_tids=primary_tids - {owner_tid}, report_corrupt=True,
+            )
+            task = find_task(owner_tid, tasks)
         except (OSError, ctx.TaskDataError) as error:
             effective[owner_tid] = {
                 "tid": owner_tid,
@@ -816,6 +872,9 @@ def _discover_effective_entries(
             }
             sources[owner_tid] = ("worktree", str(path))
             continue
+        for side_task in tasks:
+            if side_task["tid"] != owner_tid and side_task["status"] in {"draft", "corrupt"}:
+                worktree_drafts.setdefault(side_task["tid"], (side_task, "worktree", str(path)))
         if task is None:
             effective[owner_tid] = {
                 "tid": owner_tid,
@@ -828,6 +887,12 @@ def _discover_effective_entries(
             continue
         effective[owner_tid] = task
         sources[owner_tid] = ("worktree", str(path))
+
+    # 旁支只补主仓没有的草稿；分支绑定的自身 task 仍由上面的规则决定。
+    for tid, (draft, source, read_at) in (branch_drafts | worktree_drafts).items():
+        if tid not in effective:
+            effective[tid] = draft
+            sources[tid] = (source, read_at)
     return [(tid, task, *sources[tid]) for tid, task in effective.items()]
 
 def load_task(
@@ -890,11 +955,12 @@ def _resolve_primary_commit(
     return primary, sha
 
 
-def _owner_bundle_at_ref(
+def load_task_document_at_ref(
     tid: str, ref_sha: str, *, root: Path | None = None,
     repo: ctx.RepoContext,
     cache: CommitSnapshotCache | None = None,
 ) -> tuple[dict, dict, str]:
+    """读取固定提交下指定条目的状态和正文。"""
     target = root or repo.root
     repo_key = _cache_key(target, repo.template_dir.name)
     cache_store = cache if cache is not None else CommitSnapshotCache()
@@ -938,7 +1004,7 @@ def load_task_todo_baseline(
     缺失、状态不符和数据损坏明确报错，不回退到代码 anchor。
     """
     primary_branch, primary_sha = _resolve_primary_commit(root=root, repo=repo)
-    task, fm, body = _owner_bundle_at_ref(tid, primary_sha, root=root, repo=repo)
+    task, fm, body = load_task_document_at_ref(tid, primary_sha, root=root, repo=repo)
     if fm.get("status") != "todo":
         raise ctx.TaskDataError(
             f"{tid} 在主干 {primary_branch!r} ({primary_sha[:12]}) 中 "

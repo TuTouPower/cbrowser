@@ -1,9 +1,9 @@
 ---
 slug: "proxy_sdk_privacy_egress"
-status: "completed"
-sid: "s0022"
 created_at: "2026-11-15T23:41:27+08:00"
 created_at_source: "git-backfill"
+status: "completed"
+sid: "s0022"
 ---
 
 # Spike report: s0022 CloakBrowser SDK `proxy=` 与容器代理传输隔离验证

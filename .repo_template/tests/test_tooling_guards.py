@@ -184,6 +184,17 @@ def test_extract_h2_section_lines_single_source():
     assert "> 引用行" in rendered and "## 围栏伪标题" in rendered and "不应包含" not in rendered
 
 
+def test_extract_h2_section_lines_keeps_list_continuation():
+    """列表续行（4 空格）不是缩进代码块，审阅证据解析应保留（Issue #105 同口径）。"""
+    from repo_task import review
+
+    md = "## 目标节\n- item\n    reviewed_scope: 0123456789abcdef\n## 下一节\n"
+    assert review.extract_h2_lines(md, "## 目标节") == [
+        "- item",
+        "    reviewed_scope: 0123456789abcdef",
+    ]
+
+
 def test_validate_core_assets_reuses_member_core_validator(monkeypatch):
     """#69：integration._validate_core_assets 第二层直接委托 _validate_member_core_from_tips，共享核心资产文件名判定。"""
     from repo_task import integration, monitoring
@@ -222,3 +233,23 @@ def test_spikes_complete_and_supersede_share_entry_validator(tmp_path, monkeypat
 
     with pytest.raises(SystemExit, match="替代目标元数据非法.*slug 与预期不符"):
         spikes_cli.main(["--root", str(repo), "supersede", "s0001", "--by", "s0002", "--reason", "upgrade"])
+
+
+# --- Issue #105：reviewed_scope 必须是独立顶格段落，避免被格式化器缩进误判 ---
+
+PROMPTS_DIR = TESTS_DIR.parent / "docs" / "review_prompts"
+
+
+@pytest.mark.parametrize("name", ["code_prompt.txt", "test_prompt.txt", "general_prompt.txt"])
+def test_output_format_has_standalone_reviewed_scope_line(name):
+    section = rrp.extract_section(
+        (PROMPTS_DIR / name).read_text(encoding="utf-8"), "## 输出格式"
+    )
+    assert section
+    assert "\n\nreviewed_scope: {review_scope_fingerprint}\n\n" in section
+
+
+def test_share_prompt_requires_standalone_top_level_reviewed_scope():
+    text = (PROMPTS_DIR / "share_prompt.txt").read_text(encoding="utf-8")
+    assert "\n\nreviewed_scope: {review_scope_fingerprint}\n\n" in text
+    assert "独立成段" in text and "顶格" in text

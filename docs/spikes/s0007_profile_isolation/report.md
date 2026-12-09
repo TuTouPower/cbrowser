@@ -1,9 +1,9 @@
 ---
 slug: "profile_isolation"
-status: "completed"
-sid: "s0007"
 created_at: "2026-10-27T19:30:05+08:00"
 created_at_source: "git-backfill"
+status: "completed"
+sid: "s0007"
 ---
 
 > 范围更新：本报告保留对应实验快照及历史限制。用户随后明确豁免公网与原生Linux x86_64执行；当前有效门禁见t0001/scope_adjustment.md及架构计划“执行调整”。未运行项不计为测试通过。

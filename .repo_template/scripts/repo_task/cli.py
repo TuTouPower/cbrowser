@@ -176,23 +176,23 @@ def main():
 
     # 3. 只读查询、规划与看板（6 个）
     listing = sub.add_parser("list", help="列出 task（默认返回有效状态；支持重复 --status）")
-    listing.add_argument("--status", action="append", choices=ctx.VALID_STATUSES,
+    listing.add_argument("--status", action="append", choices=ctx.LIST_STATUSES,
                          help="按状态过滤（可重复指定）")
     listing.add_argument("--ref", help="仅读取指定本地分支快照")
     listing.add_argument("--json", action="store_true", help="机器可读导出到 stdout（不落盘）")
     listing.set_defaults(func=cmd_list)
 
-    show = sub.add_parser("show", help="显示 task front matter")
+    show = sub.add_parser("show", help="显示 task front matter（主仓可定位旁支草稿）")
     show.add_argument("tid")
     show.add_argument("--ref")
     show.set_defaults(func=cmd_show)
 
     plan = sub.add_parser(
         "plan",
-        help="本波并发链推荐（只读；含 title 与可复制 /task-run）",
+        help="本波并发链推荐（只读；含 title 与可复制 /task-todo-run）",
         description=(
             "按当前调度状态重算本波并发链。链首为 active 表示接续运行中 "
-            "（task-run 进已有 worktree）；runnable 表示新启动。"
+            "（task-todo-run 进已有 worktree）；runnable 表示新启动。"
             "状态变化后重跑得下一批。"
         ),
     )
@@ -212,7 +212,7 @@ def main():
     plan.add_argument(
         "--copy",
         action="store_true",
-        help="只输出可粘贴的 /task-run 行（active 链首附 # 接续 active）",
+        help="只输出可粘贴的 /task-todo-run 行（active 链首附 # 接续 active）",
     )
     plan.add_argument("--json", action="store_true", help="JSON 输出")
     plan.set_defaults(func=cmd_plan)

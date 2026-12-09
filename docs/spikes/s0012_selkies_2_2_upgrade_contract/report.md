@@ -1,9 +1,9 @@
 ---
 slug: "selkies_2_2_upgrade_contract"
-status: "completed"
-sid: "s0012"
 created_at: "2026-11-05T20:16:55+08:00"
 created_at_source: "git-backfill"
+status: "completed"
+sid: "s0012"
 ---
 
 # s0012 Selkies 2.1.0 → 2.2.1 升级契约 spike 报告

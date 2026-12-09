@@ -1,9 +1,9 @@
 ---
 slug: "lan_access_and_edge_rebuild"
-status: "completed"
-sid: "s0017"
 created_at: "2026-11-08T11:24:54+08:00"
 created_at_source: "git-backfill"
+status: "completed"
+sid: "s0017"
 ---
 
 # Spike report: s0017 局域网访问与边缘重建实测

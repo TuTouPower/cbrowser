@@ -1,9 +1,9 @@
 ---
 slug: "fingerprint_platform_fonts"
-status: "completed"
-sid: "s0014"
 created_at: "2026-11-06T13:22:40+08:00"
 created_at_source: "git-backfill"
+status: "completed"
+sid: "s0014"
 ---
 
 # Spike s0014：指纹平台与平台专有字体集

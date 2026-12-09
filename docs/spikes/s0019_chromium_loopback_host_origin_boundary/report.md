@@ -1,9 +1,9 @@
 ---
 slug: "chromium_loopback_host_origin_boundary"
-status: "completed"
-sid: "s0019"
 created_at: "2026-11-14T02:39:20+08:00"
 created_at_source: "git-backfill"
+status: "completed"
+sid: "s0019"
 ---
 
 # Spike report

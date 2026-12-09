@@ -8,7 +8,7 @@
 
 ### 范围
 
-- 从t008原AC-005拆出Profile复制/重置独立交付，写Profile服务/API、Supervisor必要文件复制协调、frontend profiles确认流程及OpenAPI生成类型；不改剪贴板、CDP或媒体协议。
+- 从t008原AC-0005拆出Profile复制/重置独立交付，写Profile服务/API、Supervisor必要文件复制协调、frontend profiles确认流程及OpenAPI生成类型；不改剪贴板、CDP或媒体协议。
 
 ### 非范围
 
@@ -39,7 +39,7 @@
 
 ## 上下文区
 
-- 来源：docs/v2_architecture_plan.md、t008原AC-003/004/005（2026-10-27拆分，保持原需求，不复用t008被移出编号）
+- 来源：docs/v2_architecture_plan.md、t008原AC-0003/004/005（2026-10-27拆分，保持原需求，不复用t008被移出编号）
 
 ### 有意不测
 

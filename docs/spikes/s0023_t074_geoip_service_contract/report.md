@@ -1,9 +1,9 @@
 ---
 slug: "t074_geoip_service_contract"
-status: "completed"
-sid: "s0023"
 created_at: "2026-11-16T19:29:15+08:00"
 created_at_source: "git-backfill"
+status: "completed"
+sid: "s0023"
 ---
 
 # Spike report
