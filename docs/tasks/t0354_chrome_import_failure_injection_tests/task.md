@@ -26,9 +26,9 @@
 
 <!-- /规范 -->
 
-- [ ] AC-0001：既有环境失败与取消两条回滚用例具备判别性——将 `_rollback_existing` 替换为 no-op 后，用例断言的失败残留（导入的 Bookmarks/状态）实际出现，证明原断言不是恒真。
-- [ ] AC-0002：畸形 NDJSON 以 `invalid_bundle` 失败且不残留 profile/binding；`_swap_into_place` 抛 `OSError` 时作业返回 `disk_full` 且原目标 sentinel 不变；失败后 workspace/fence 清理。
-- [ ] AC-0003：`Storage.setCookies` 返回 `{}` 时按 host/name/path 读回核对：未落盘 Cookie 记 `failed`，实际落盘 Cookie 记 `imported`，不得把静默拒绝计为导入成功。
+- [x] AC-0001：既有环境失败与取消两条回滚用例具备判别性——将 `_rollback_existing` 替换为 no-op 后，用例断言的失败残留（导入的 Bookmarks/状态）实际出现，证明原断言不是恒真。
+- [x] AC-0002：畸形 NDJSON 以 `invalid_bundle` 失败且不残留 profile/binding；`_swap_into_place` 抛 `OSError` 时作业返回 `disk_full` 且原目标 sentinel 不变；失败后 workspace/fence 清理。
+- [x] AC-0003：`Storage.setCookies` 返回 `{}` 时按 host/name/path 读回核对：未落盘 Cookie 记 `failed`，实际落盘 Cookie 记 `imported`，不得把静默拒绝计为导入成功。
 
 ### 可测试性声明
 
@@ -67,7 +67,7 @@
 ### 风险与回退
 
 - 风险：读回核对增加一次 CDP 调用；大 Cookie 集合导入变慢。
-- 回退：读回只在 `success` 缺失时执行，真实成功路径仍单次调用。
+- 回退：每批 Cookie 在写入后只做一次 `Storage.getCookies` 读回，不为每条 Cookie 单独拉取整罐。
 
 ### 依赖与约束
 

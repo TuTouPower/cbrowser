@@ -127,6 +127,9 @@ class CoordinatorCdpInjector:
         # ``open_cdp_tunnel`` is a browser-level endpoint: page-scoped commands
         # such as ``Network.setCookie`` return -32601 there. ``Storage.setCookies``
         # is the browser-level equivalent and is available without a page session.
+        # Chrome returns ``{}`` both on success and on a silent rejection, so read
+        # the cookie jar once after the batch and verify host/name/path locally.
+        rows: list[dict[str, Any]] = []
         for raw in records:
             try:
                 row = _cookie_row(raw)
@@ -134,14 +137,38 @@ class CoordinatorCdpInjector:
                 outcome.fail(exc.reason)
                 continue
             try:
-                result = await self._send(bridge, "Storage.setCookies", {"cookies": [_cookie_param(row)]})
+                result = await self._send(
+                    bridge, "Storage.setCookies", {"cookies": [_cookie_param(row)]}
+                )
             except ImportAbort as exc:
                 outcome.fail(exc.reason)
                 continue
             if result.get("success") is False:
                 outcome.fail(REASON_INJECT_FAILED)
-            else:
+                continue
+            rows.append(row)
+        if not rows:
+            return
+        try:
+            listing = await self._send(bridge, "Storage.getCookies", {})
+        except ImportAbort as exc:
+            outcome.fail(exc.reason, len(rows))
+            return
+        present = {
+            (
+                str(cookie.get("domain") or "").lstrip("."),
+                cookie.get("name"),
+                cookie.get("path"),
+            )
+            for cookie in listing.get("cookies") or ()
+            if isinstance(cookie, dict)
+        }
+        for row in rows:
+            key = (str(row["host_key"]).lstrip("."), row["name"], row["path"])
+            if key in present:
                 outcome.ok()
+            else:
+                outcome.fail(REASON_INJECT_FAILED)
 
     async def _inject_local_storage(
         self, bridge: Any, records: Iterator[dict[str, Any]], outcome: TypeOutcome

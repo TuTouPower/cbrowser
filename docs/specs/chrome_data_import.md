@@ -1,7 +1,7 @@
 ---
 slug: chrome_data_import
 status: active
-tasks: [t0177, t0352, t0353]
+tasks: [t0177, t0352, t0353, t0354]
 ---
 # 需求规范：Chrome 数据导入为隔离环境 (chrome_data_import)
 

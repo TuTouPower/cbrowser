@@ -253,7 +253,12 @@ class ChromeImportEngine:
             self._cancel_check(job)
 
             async with self.coordinator.profile_lifecycle_lock(pid):
-                previous = await asyncio.to_thread(self._swap_into_place, stage, target_dir, workspace)
+                try:
+                    previous = await asyncio.to_thread(
+                        self._swap_into_place, stage, target_dir, workspace
+                    )
+                except OSError as exc:
+                    raise ImportAbort("target swap failed", reason=REASON_DISK_FULL) from exc
             if request.target == "new":
                 created_profile_id = self._create_new_profile(
                     pid, request, header, platform, font_set_id, seed
