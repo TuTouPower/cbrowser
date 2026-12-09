@@ -1,0 +1,9 @@
+# Task spec
+
+## 背景
+
+- 现象：桌面端软件（`src/desktop/shell/main.swift` 的 AppKit+WKWebView 壳）登录页 access token 字段无法粘贴口令（用户原话「这个桌面端软件，我想粘贴一个密码进去，为什么不让？就那个 access token」）；预期 ⌘V 将剪贴板口令填入登录字段并可提交登录。Docker Web UI 无此报告，问题限于桌面壳。
+- 影响：桌面端冷启动管理员口令为随机生成并存于 `auth/admin_password` 文件，用户须复制粘贴登录，⌘V 失效时几乎无法登录。同一 WKWebView 壳内全部文本输入同等受影响，已确认位点：登录双入口 `LoginPage.tsx:93-102`（`login-password`）、`CleanSlateApp.tsx:210-218`（`cs-login-password`）、代理密码 `ProxyFormDialog.tsx:620-633` 及壳内其他文本字段（复现中 text 与 password 字段行为一致）。
+- 根因：产品缺陷（桌面壳菜单缺失）。`main.swift:128-142` 的 `installMenu()` 仅设 Quit 菜单，无标准 Edit 菜单（undo/redo/cut/copy/paste/selectAll）。macOS 硬件 ⌘V 由 AppKit 经 mainMenu `performKeyEquivalent` 匹配后以 `paste:` 送第一响应者，无菜单项则无承接。已验证链路（`.scratch/paste_repro/` 最小 WKWebView 复刻，两模式对照）：quit-only 模式 `mainMenu_hasCmdV=false` 且 `performKeyEquivalent matched=false`、粘贴值为空，打字正常；with-edit 模式 `matched=true` 且粘贴成功；`paste:` 直达 WKWebView 亦成功。非前端缺陷：`LoginPage`、共享 `Input`（`shared/ui/Input.tsx:59-85`）、`CleanSlateApp`、`ProxyFormDialog` 均无 `onPaste`/`readOnly`/paste 拦截，受控 `onChange` 正常接收默认粘贴；无全局 paste/keydown/contextmenu 拦截登录路径（`NativeSurfaceCanvas` 的画布 `onPaste` 拒绝属远程会话 `clipboard_mode` 既定隔离，不在范围，修复后需回归）。同类扫描：全仓仅一处 `NSApp.mainMenu`/`installMenu`（`main.swift`），单点修复覆盖全部已确认位点。未验证缺口：用户具体手势未知（⌘V/Ctrl+V/右键），硬件 ⌘V 在真实 `.app` 的端到端行为未在本环境驱动验证（`CGEvent.postToPid` 无辅助功能 TCC 被静默丢弃，合成 `NSEvent.sendEvent` 不等同硬件分发），右键上下文菜单粘贴路径未验，修复验收须覆盖三路径。
+- 测试缺口：`LoginPage.test.tsx` 仅 `fireEvent.change` 填值（jsdom 无真实 paste 事件、无 WKWebView/菜单层）；桌面测试（`test_t0349_desktop_build.py` 等）对 `main.swift` 菜单零断言；t0359 GUI 验收以合成打字输入口令，绕过粘贴路径。补测：(1) 单元/静态层断言壳 mainMenu 含标准 Edit 项（`paste:`/`copy:`/`cut:`/`selectAll:`/`undo:`/`redo:` 及键位、nil target 走 first responder），随桌面构建测试对 `main.swift` 内容断言；(2) 前端组件层补 login 双入口 password 字段 paste 事件（`clipboardData`）后值与提交断言；(3) [deploy] 真机 `.app` 验收 ⌘V 粘贴口令登录、文本字段、代理密码字段，及右键粘贴与打字对照。
+- 线索：`.scratch/paste_repro/README.md`（含复现程序 `main.swift`、对照日志 `quit-only.log`/`with-edit.log` 及未驱动路径如实记录）
