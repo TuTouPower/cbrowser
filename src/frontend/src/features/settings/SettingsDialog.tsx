@@ -18,6 +18,7 @@ import { Banner, Button, Dialog, Select, StatusBadge } from "../../shared/ui";
 import { ExtensionLibrarySection } from "../extensions/ExtensionLibrarySection";
 import { useFontSetsQuery } from "../profiles/useProfilesQuery";
 import { IdleSleepSettingsSection } from "./IdleSleepSettingsSection";
+import { LanAccessSettingsSection } from "./LanAccessSettingsSection";
 import { formatFontSetDisplayName } from "./SettingsPage";
 import { useDesktopCapabilities } from "../desktop/useDesktopCapabilities";
 
@@ -229,6 +230,9 @@ export function SettingsDialog({
                 <p className="font-ui text-body-sm text-on-surface-muted">
                   {t("desktopNetworkNote")}
                 </p>
+                <div className="border-t border-outline pt-md">
+                  <LanAccessSettingsSection />
+                </div>
               </>
             ) : (
               <p className="font-ui text-body-sm text-on-surface-muted">

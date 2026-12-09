@@ -1,0 +1,11 @@
+{
+  "tid": "t0363",
+  "status": "done",
+  "delivery_mode": "direct",
+  "base_sha": "c9b18f96d1fdca86a3721ccd90e151dc73226733",
+  "tests": "红测修复前 desktop 用例失败；修复后 `npm --prefix src/frontend test -- run t0349_desktop_settings LanAccessSettingsSection t0349_desktop_ui` 6 files / 27 passed（含类型检查）；`npm run design:lint` 0 error / 0 warning，`design:check` 干净；`uv run pytest .repo_template/tests -q -m contract` 408 passed, 1 skipped",
+  "blackbox": "未执行 `CBROWSER_RUN_E2E=1 scripts/run_gates.sh`（运行时镜像 env 未配置且该套件走 Docker Web UI，不覆盖桌面弹窗渲染）；以运行中后端 capabilities `runtime_mode=desktop` 实测、修复后相关前端用例全绿与打包后 bundle 含开关字符串覆盖",
+  "review": "无（delivery_mode=direct，跳过独立审阅）",
+  "follow_up_tasks": [],
+  "findings": []
+}

@@ -1,6 +1,6 @@
 import { beforeAll, beforeEach, describe, expect, it, vi } from "vitest";
 import "@testing-library/jest-dom/vitest";
-import { render, screen } from "@testing-library/react";
+import { fireEvent, render, screen, waitFor } from "@testing-library/react";
 import { MemoryRouter } from "react-router";
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import { I18nProvider, en } from "../../i18n";
@@ -24,11 +24,26 @@ const DESKTOP: RuntimeCapabilitiesResponse = {
   ip_protection_level: "browser_args_only",
 };
 
-function stub(level: string = DESKTOP.ip_protection_level) {
-  const capabilities = { ...DESKTOP, ip_protection_level: level };
+function stub(level: string = DESKTOP.ip_protection_level, mode: string = DESKTOP.runtime_mode) {
+  const capabilities = { ...DESKTOP, runtime_mode: mode, ip_protection_level: level };
+  let state: Record<string, unknown> = {
+    theme: "dark",
+    locale: "en",
+    idle_sleep_enabled: true,
+    idle_sleep_minutes: 15,
+    allow_lan_access: true,
+  };
+  const settingsUpdate = vi.fn(async (patch: Record<string, unknown>) => {
+    state = { ...state, ...patch };
+    return { ...state };
+  });
   return {
     system: { capabilities: vi.fn(async () => capabilities) },
     health: { check: vi.fn(async () => undefined) },
+    settings: {
+      get: vi.fn(async () => ({ ...state })),
+      update: settingsUpdate,
+    },
     fontSets: {
       list: vi.fn(async () => ({
         items: [],
@@ -36,6 +51,7 @@ function stub(level: string = DESKTOP.ip_protection_level) {
       })),
     },
     extensions: { list: vi.fn(async () => ({ items: [] })) },
+    settingsUpdate,
   };
 }
 
@@ -88,5 +104,23 @@ describe("t0349 desktop settings", () => {
     const badge = await screen.findByTestId("settings-ip-protection");
     expect(badge).toHaveTextContent(en.ipProtectionContainerNetns);
     expect(badge).not.toHaveTextContent(en.ipProtectionBrowserArgsOnly);
+  });
+
+  it("shows the LAN access toggle in the settings dialog on desktop (t0363)", async () => {
+    const client = stub();
+    renderSettings(client);
+    const toggle = await screen.findByRole("switch", { name: en.lanAccessToggleLabel });
+    expect(screen.getByTestId("settings-lan-access")).toBeInTheDocument();
+    expect(toggle).toHaveAttribute("aria-checked", "true");
+
+    fireEvent.click(toggle);
+    await waitFor(() => expect(client.settingsUpdate).toHaveBeenCalledWith({ allow_lan_access: false }));
+  });
+
+  it("hides the LAN access toggle in the settings dialog outside desktop (t0363)", async () => {
+    renderSettings(stub(DESKTOP.ip_protection_level, "container"));
+    await screen.findByTestId("settings-dialog");
+    expect(screen.queryByTestId("settings-lan-access")).not.toBeInTheDocument();
+    expect(screen.queryByRole("switch", { name: en.lanAccessToggleLabel })).not.toBeInTheDocument();
   });
 });
