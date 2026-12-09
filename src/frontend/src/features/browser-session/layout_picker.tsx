@@ -1,7 +1,14 @@
 import { useState } from "react";
+import { motion } from "motion/react";
 import { Check, ChevronDown } from "lucide-react";
 import { useI18n } from "../../i18n";
-import { Button, Popover } from "../../shared/ui";
+import {
+  Button,
+  Popover,
+  SPRING_CRISP,
+  SPRING_SNAPPY,
+  cn,
+} from "../../shared/ui";
 import {
   arrangements,
   buildLayout,
@@ -119,10 +126,14 @@ export function LayoutPicker({
         >
           <LayoutGlyph layout={layout} small />
           <span className="hidden sm:inline">{t("wbLayout")}</span>
-          <ChevronDown
+          <motion.span
             aria-hidden="true"
-            className="size-(--component-icon-sm-size)"
-          />
+            animate={{ rotate: open ? 180 : 0 }}
+            transition={SPRING_CRISP}
+            className="inline-flex shrink-0"
+          >
+            <ChevronDown className="size-(--component-icon-sm-size)" />
+          </motion.span>
         </Button>
       }
     >
@@ -131,20 +142,38 @@ export function LayoutPicker({
         className="flex flex-1 flex-col gap-sm overflow-hidden"
       >
         {category !== "common" ? (
-          <div className="flex gap-xs">
-            {(["y", "x"] as Axis[]).map((axis) => (
-              <Button
-                size="sm"
-                key={axis}
-                aria-pressed={category === axis}
-                onClick={() => setCategory(axis)}
-              >
-                {t(axis === "y" ? "wbRows" : "wbColumns")}
-              </Button>
-            ))}
+          <div className="inline-flex self-start rounded-md bg-surface-subtle p-2xs shadow-card">
+            {(["y", "x"] as Axis[]).map((axis) => {
+              const active = category === axis;
+              return (
+                <button
+                  type="button"
+                  key={axis}
+                  aria-pressed={active}
+                  onClick={() => setCategory(axis)}
+                  className={cn(
+                    "tactile-press relative inline-flex h-control-sm cursor-pointer items-center justify-center rounded-sm px-sm font-ui text-label-sm transition-colors",
+                    active
+                      ? "text-on-surface"
+                      : "text-on-surface-muted hover:text-on-surface",
+                  )}
+                >
+                  {active ? (
+                    <motion.span
+                      layoutId="wb-layout-axis-pill"
+                      transition={SPRING_SNAPPY}
+                      className="pointer-events-none absolute inset-none rounded-sm bg-surface-raised shadow-pill"
+                    />
+                  ) : null}
+                  <span className="relative z-10">
+                    {t(axis === "y" ? "wbRows" : "wbColumns")}
+                  </span>
+                </button>
+              );
+            })}
           </div>
         ) : null}
-        <div className="grid max-h-dropdown-list grid-cols-2 gap-sm overflow-y-auto sm:grid-cols-3">
+        <div className="scroll-fade-y grid max-h-dropdown-list grid-cols-2 gap-sm overflow-y-auto p-2xs sm:grid-cols-3">
           {cards.map((preset) => {
             const candidate = buildLayout(ids, preset.axis, preset.groups);
             const chosen = samePositions(candidate, layout);
@@ -156,7 +185,12 @@ export function LayoutPicker({
                 key={preset.axis + preset.groups.join("-")}
                 aria-pressed={chosen}
                 aria-label={label}
-                className={`flex flex-col gap-xs rounded-md border p-sm text-left text-label-sm hover:bg-surface-hover focus-visible:outline-2 focus-visible:outline-focus ${chosen ? "border-accent bg-accent-soft" : "border-outline bg-surface"}`}
+                className={cn(
+                  "tactile-press flex cursor-pointer flex-col gap-xs rounded-md p-sm text-left text-label-sm shadow-card transition-colors focus-visible:outline-2 focus-visible:outline-focus",
+                  chosen
+                    ? "bg-accent-soft ring-1 ring-accent"
+                    : "bg-surface hover:bg-surface-hover",
+                )}
                 onClick={() => apply(candidate)}
               >
                 <LayoutGlyph layout={candidate} />
@@ -165,7 +199,7 @@ export function LayoutPicker({
                   {chosen ? (
                     <Check
                       aria-hidden="true"
-                      className="size-(--component-icon-sm-size) shrink-0"
+                      className="size-(--component-icon-sm-size) shrink-0 text-accent"
                     />
                   ) : null}
                 </span>

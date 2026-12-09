@@ -1,10 +1,17 @@
 import { useRef, useState } from "react";
+import { motion } from "motion/react";
 import { ArrowDown, ArrowUp, Upload, X } from "lucide-react";
 import { ExtensionIcon } from "../extensions/ExtensionIcon";
 import { useI18n } from "../../i18n";
 import { useApiClient } from "../../shared/api/client_context";
 import type { ExtensionAssetResponse } from "../../shared/api/types";
-import { Banner, Button } from "../../shared/ui";
+import {
+  Banner,
+  Button,
+  EASE_OUT_QUINT,
+  Presence,
+  SPRING_SNAPPY,
+} from "../../shared/ui";
 import {
   useExtensionsQuery,
   useUploadExtensionMutation,
@@ -85,7 +92,7 @@ export function ProfileExtensionsSelector({
     >
       <p
         data-testid="profile-form-extensions-privacy-note"
-        className="font-ui text-label-sm text-on-surface-muted"
+        className="font-ui text-label-sm text-pretty text-on-surface-muted"
       >
         {t("formExtensionsPrivacyCompact")}
       </p>
@@ -113,7 +120,7 @@ export function ProfileExtensionsSelector({
           >
             <Upload
               aria-hidden="true"
-              className="size-(--component-icon-sm-size)"
+              className="size-(--component-icon-sm-size) shrink-0"
             />
             <span>
               {uploadMutation.isPending
@@ -143,7 +150,7 @@ export function ProfileExtensionsSelector({
       {extensionIds.length === 0 ? (
         <div
           data-testid="profile-form-free-extensions-hint"
-          className="rounded-md border border-outline bg-surface-subtle px-md py-sm font-ui text-body-sm text-on-surface-muted"
+          className="rounded-md bg-surface-subtle px-md py-sm font-ui text-body-sm text-on-surface-muted shadow-card"
         >
           {t("formExtensionsFreeModeHint")}
         </div>
@@ -152,75 +159,87 @@ export function ProfileExtensionsSelector({
           data-testid="profile-form-selected-extensions"
           className="flex flex-col gap-xs"
         >
-          {extensionIds.map((assetId, idx) => {
-            const asset = byId.get(assetId);
-            return (
-              <li
-                key={assetId}
-                data-testid={`profile-selected-ext-${assetId}`}
-                className="flex items-center justify-between gap-sm rounded-md border border-outline bg-surface-subtle px-md py-sm"
-              >
-                <div className="flex flex-1 items-center gap-sm overflow-hidden">
-                  <ExtensionIcon
-                    hasIcon={asset?.has_icon}
-                    iconUrl={asset?.icon_url}
-                    size="md"
-                  />
-                  <div className="flex-1 overflow-hidden">
-                    <div className="truncate font-ui text-body-sm text-on-surface">
-                      {asset ? `${asset.name} v${asset.version}` : assetId}
-                    </div>
-                    <div className="truncate font-mono text-mono-md text-on-surface-muted">
-                      {asset ? asset.chromium_id : assetId}
+          <Presence mode="popLayout" initial={false}>
+            {extensionIds.map((assetId, idx) => {
+              const asset = byId.get(assetId);
+              return (
+                <motion.li
+                  key={assetId}
+                  layout="position"
+                  initial={{ opacity: 0, y: -4, filter: "blur(3px)" }}
+                  animate={{ opacity: 1, y: 0, filter: "blur(0px)" }}
+                  exit={{
+                    opacity: 0,
+                    scale: 0.98,
+                    filter: "blur(2px)",
+                    transition: { duration: 0.13, ease: EASE_OUT_QUINT },
+                  }}
+                  transition={SPRING_SNAPPY}
+                  data-testid={`profile-selected-ext-${assetId}`}
+                  className="flex items-center justify-between gap-sm rounded-md bg-surface-subtle px-md py-sm shadow-card"
+                >
+                  <div className="flex flex-1 items-center gap-sm overflow-hidden">
+                    <ExtensionIcon
+                      hasIcon={asset?.has_icon}
+                      iconUrl={asset?.icon_url}
+                      size="md"
+                    />
+                    <div className="flex-1 overflow-hidden">
+                      <div className="truncate font-ui text-body-sm text-on-surface">
+                        {asset ? `${asset.name} v${asset.version}` : assetId}
+                      </div>
+                      <div className="truncate font-mono text-mono-md text-on-surface-muted">
+                        {asset ? asset.chromium_id : assetId}
+                      </div>
                     </div>
                   </div>
-                </div>
-                <div className="flex shrink-0 items-center gap-xs">
-                  <Button
-                    type="button"
-                    variant="ghost"
-                    size="sm"
-                    aria-label={t("formExtensionsMoveUp")}
-                    data-testid={`ext-move-up-${assetId}`}
-                    disabled={idx === 0}
-                    onClick={() => move(idx, -1)}
-                  >
-                    <ArrowUp
-                      aria-hidden="true"
-                      className="size-(--component-icon-sm-size)"
-                    />
-                  </Button>
-                  <Button
-                    type="button"
-                    variant="ghost"
-                    size="sm"
-                    aria-label={t("formExtensionsMoveDown")}
-                    data-testid={`ext-move-down-${assetId}`}
-                    disabled={idx === extensionIds.length - 1}
-                    onClick={() => move(idx, 1)}
-                  >
-                    <ArrowDown
-                      aria-hidden="true"
-                      className="size-(--component-icon-sm-size)"
-                    />
-                  </Button>
-                  <Button
-                    type="button"
-                    variant="ghost"
-                    size="sm"
-                    aria-label={t("formExtensionsRemove")}
-                    data-testid={`ext-remove-${assetId}`}
-                    onClick={() => removeAt(idx)}
-                  >
-                    <X
-                      aria-hidden="true"
-                      className="size-(--component-icon-sm-size)"
-                    />
-                  </Button>
-                </div>
-              </li>
-            );
-          })}
+                  <div className="flex shrink-0 items-center gap-xs">
+                    <Button
+                      type="button"
+                      variant="ghost"
+                      size="sm"
+                      aria-label={t("formExtensionsMoveUp")}
+                      data-testid={`ext-move-up-${assetId}`}
+                      disabled={idx === 0}
+                      onClick={() => move(idx, -1)}
+                    >
+                      <ArrowUp
+                        aria-hidden="true"
+                        className="size-(--component-icon-sm-size) shrink-0"
+                      />
+                    </Button>
+                    <Button
+                      type="button"
+                      variant="ghost"
+                      size="sm"
+                      aria-label={t("formExtensionsMoveDown")}
+                      data-testid={`ext-move-down-${assetId}`}
+                      disabled={idx === extensionIds.length - 1}
+                      onClick={() => move(idx, 1)}
+                    >
+                      <ArrowDown
+                        aria-hidden="true"
+                        className="size-(--component-icon-sm-size) shrink-0"
+                      />
+                    </Button>
+                    <Button
+                      type="button"
+                      variant="ghost"
+                      size="sm"
+                      aria-label={t("formExtensionsRemove")}
+                      data-testid={`ext-remove-${assetId}`}
+                      onClick={() => removeAt(idx)}
+                    >
+                      <X
+                        aria-hidden="true"
+                        className="size-(--component-icon-sm-size) shrink-0"
+                      />
+                    </Button>
+                  </div>
+                </motion.li>
+              );
+            })}
+          </Presence>
         </ul>
       )}
 
@@ -233,49 +252,61 @@ export function ProfileExtensionsSelector({
             data-testid="profile-form-available-extensions"
             className="flex flex-col gap-xs"
           >
-            {available.map((asset) => {
-              const cidConflict = selectedChromiumIds.has(asset.chromium_id);
-              return (
-                <li
-                  key={asset.id}
-                  data-testid={`profile-available-ext-${asset.id}`}
-                  className="flex items-center justify-between gap-sm rounded-md border border-outline-subtle bg-surface px-md py-sm"
-                >
-                  <div className="flex flex-1 items-center gap-sm overflow-hidden">
-                    <ExtensionIcon
-                      hasIcon={asset.has_icon}
-                      iconUrl={asset.icon_url}
-                      size="md"
-                    />
-                    <div className="flex-1 overflow-hidden">
-                      <div className="truncate font-ui text-body-sm text-on-surface">
-                        {asset.name} v{asset.version}
-                      </div>
-                      <div className="truncate font-mono text-mono-md text-on-surface-muted">
-                        {asset.chromium_id}
+            <Presence mode="popLayout" initial={false}>
+              {available.map((asset) => {
+                const cidConflict = selectedChromiumIds.has(asset.chromium_id);
+                return (
+                  <motion.li
+                    key={asset.id}
+                    layout="position"
+                    initial={{ opacity: 0, y: 4, filter: "blur(3px)" }}
+                    animate={{ opacity: 1, y: 0, filter: "blur(0px)" }}
+                    exit={{
+                      opacity: 0,
+                      scale: 0.98,
+                      filter: "blur(2px)",
+                      transition: { duration: 0.13, ease: EASE_OUT_QUINT },
+                    }}
+                    transition={SPRING_SNAPPY}
+                    data-testid={`profile-available-ext-${asset.id}`}
+                    className="flex items-center justify-between gap-sm rounded-md bg-surface px-md py-sm shadow-card"
+                  >
+                    <div className="flex flex-1 items-center gap-sm overflow-hidden">
+                      <ExtensionIcon
+                        hasIcon={asset.has_icon}
+                        iconUrl={asset.icon_url}
+                        size="md"
+                      />
+                      <div className="flex-1 overflow-hidden">
+                        <div className="truncate font-ui text-body-sm text-on-surface">
+                          {asset.name} v{asset.version}
+                        </div>
+                        <div className="truncate font-mono text-mono-md text-on-surface-muted">
+                          {asset.chromium_id}
+                        </div>
                       </div>
                     </div>
-                  </div>
-                  <Button
-                    type="button"
-                    variant="secondary"
-                    size="sm"
-                    data-testid={`ext-attach-${asset.id}`}
-                    disabled={cidConflict || !asset.integrity.ok}
-                    title={
-                      cidConflict ? t("formExtensionsConflictId") : undefined
-                    }
-                    onClick={() => attach(asset)}
-                  >
-                    <span>
-                      {cidConflict
-                        ? t("formExtensionsConflictId")
-                        : t("formExtensionsAttach")}
-                    </span>
-                  </Button>
-                </li>
-              );
-            })}
+                    <Button
+                      type="button"
+                      variant="secondary"
+                      size="sm"
+                      data-testid={`ext-attach-${asset.id}`}
+                      disabled={cidConflict || !asset.integrity.ok}
+                      title={
+                        cidConflict ? t("formExtensionsConflictId") : undefined
+                      }
+                      onClick={() => attach(asset)}
+                    >
+                      <span>
+                        {cidConflict
+                          ? t("formExtensionsConflictId")
+                          : t("formExtensionsAttach")}
+                      </span>
+                    </Button>
+                  </motion.li>
+                );
+              })}
+            </Presence>
           </ul>
         </div>
       )}

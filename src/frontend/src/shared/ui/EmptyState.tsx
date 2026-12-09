@@ -15,12 +15,23 @@ export function EmptyState({
   return (
     <div
       data-testid="empty-state"
-      className="flex flex-col items-center justify-center gap-md rounded-lg border border-outline bg-surface px-xl py-2xl text-center"
+      className="flex flex-col items-center justify-center gap-md rounded-lg bg-surface px-xl py-2xl text-center shadow-card"
     >
-      <div className="text-on-surface-muted">{icon ?? <Inbox aria-hidden="true" className="size-(--component-icon-2xl-size)" />}</div>
-      <h2 className="font-ui text-headline-md text-on-surface">{title}</h2>
+      <div className="text-on-surface-muted">
+        {icon ?? (
+          <Inbox
+            aria-hidden="true"
+            className="size-(--component-icon-2xl-size) shrink-0"
+          />
+        )}
+      </div>
+      <h2 className="font-ui text-headline-md text-balance text-on-surface">
+        {title}
+      </h2>
       {description && (
-        <p className="max-w-panel font-ui text-body-sm text-on-surface-muted">{description}</p>
+        <p className="max-w-panel font-ui text-body-sm text-pretty text-on-surface-muted">
+          {description}
+        </p>
       )}
       {action}
     </div>

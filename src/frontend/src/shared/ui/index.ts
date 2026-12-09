@@ -49,3 +49,20 @@ export type {
   CollectionPaginationProps,
   PaginationToken,
 } from "./CollectionPagination";
+export {
+  IS_JSDOM,
+  Presence,
+  SPRING_SNAPPY,
+  SPRING_GENTLE,
+  SPRING_CRISP,
+  EASE_OUT_QUINT,
+  POPOVER_ENTER_TRANSITION,
+  POPOVER_EXIT_TRANSITION,
+  useControllableOpen,
+  useElementHeight,
+  SmoothHeight,
+  RollingNumber,
+  useCopyFeedback,
+  CopyFeedbackButton,
+} from "./MotionPrimitives";
+export type { CopyFeedbackButtonProps } from "./MotionPrimitives";

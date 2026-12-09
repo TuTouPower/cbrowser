@@ -1,10 +1,14 @@
 import { useState } from "react";
 import { Link, useLocation, useParams } from "react-router";
+import { motion } from "motion/react";
 import { AlertCircle } from "lucide-react";
 import {
   Banner,
   Button,
+  EASE_OUT_QUINT,
   GroupChip,
+  Presence,
+  SPRING_SNAPPY,
   StatusBadge,
   Tooltip,
   useToast,
@@ -82,6 +86,7 @@ export function ProfileDetailPage() {
       ? ((startMutation.error ?? stopMutation.error)?.message ??
         t("runtimeStateUnknown"))
       : null;
+
   if (profileLoadError) {
     return (
       <div
@@ -113,7 +118,7 @@ export function ProfileDetailPage() {
     >
       <header className="flex flex-wrap items-center gap-md">
         <div className="flex items-center gap-xs">
-          <h1 className="font-ui text-headline-md text-on-surface">
+          <h1 className="font-ui text-headline-md text-balance text-on-surface">
             {profile?.name ?? ""}
           </h1>
           {profile?.notes && (
@@ -121,11 +126,11 @@ export function ProfileDetailPage() {
               <span
                 data-testid="profile-detail-note-trigger"
                 aria-label={profile.notes}
-                className="inline-flex cursor-help items-center text-on-surface-muted hover:text-on-surface"
+                className="inline-flex shrink-0 cursor-help items-center text-on-surface-muted hover:text-on-surface"
               >
                 <AlertCircle
                   aria-hidden="true"
-                  className="size-(--component-icon-md-size)"
+                  className="size-(--component-icon-md-size) shrink-0"
                 />
               </span>
             </Tooltip>
@@ -163,7 +168,7 @@ export function ProfileDetailPage() {
           <Link
             data-testid="profile-detail-open-session"
             to={`/session/${profileId}`}
-            className="rounded-md border border-outline px-md py-sm font-ui text-label-md text-on-surface hover:bg-surface-hover"
+            className="tactile-press inline-flex h-(--component-button-primary-height) items-center justify-center rounded-md bg-surface-subtle px-md font-ui text-label-md text-on-surface shadow-card hover:bg-surface-hover focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-focus"
           >
             {t("detailOpenSession")}
           </Link>
@@ -198,6 +203,7 @@ export function ProfileDetailPage() {
           {t("detailEditParams")}
         </Button>
       </header>
+
       {!platformRunnable && (
         <Banner tone="warning" testId="profile-detail-platform-unrunnable">
           {t("desktopPlatformNotRunnable", {
@@ -230,34 +236,66 @@ export function ProfileDetailPage() {
 
       <nav
         data-testid="profile-detail-tabs"
-        className="flex gap-sm border-b border-outline"
+        className="inline-flex w-fit flex-wrap items-center gap-2xs rounded-lg bg-surface-subtle p-xs shadow-card"
       >
-        {TABS.map((tab) => (
-          <Link
-            key={tab.key}
-            data-testid={`profile-tab-${tab.key}`}
-            to={`/profiles/${profileId}/${tab.key}`}
-            className="rounded-md px-md py-sm font-ui text-label-md text-on-surface hover:bg-surface-hover"
-          >
-            {t(tab.label)}
-          </Link>
-        ))}
+        {TABS.map((tab) => {
+          const isActive = activeTab === tab.key;
+          return (
+            <Link
+              key={tab.key}
+              data-testid={`profile-tab-${tab.key}`}
+              aria-current={isActive ? "page" : undefined}
+              to={`/profiles/${profileId}/${tab.key}`}
+              className={`tactile-press relative rounded-md px-md py-sm font-ui text-label-md focus-visible:outline-2 focus-visible:outline-focus ${
+                isActive
+                  ? "text-on-surface"
+                  : "text-on-surface-muted hover:text-on-surface"
+              }`}
+            >
+              {isActive ? (
+                <motion.span
+                  layoutId="profile-detail-active-tab"
+                  transition={SPRING_SNAPPY}
+                  className="absolute inset-none rounded-md bg-surface shadow-pill"
+                />
+              ) : null}
+              <span className="relative z-10">{t(tab.label)}</span>
+            </Link>
+          );
+        })}
       </nav>
 
-      {activeTab === "config" ? (
-        <ConfigTab profileId={profileId} />
-      ) : (
-        <>
-          <SharedProfileBanners profileId={profileId} />
-          {activeTab === "files" ? (
-            <ProfileFilesTab profileId={profileId} />
-          ) : activeTab === "automation" ? (
-            <ProfileAutomationTab profileId={profileId} />
+      <Presence mode="popLayout" initial={false}>
+        <motion.div
+          key={activeTab}
+          initial={{ opacity: 0, y: 4, filter: "blur(3px)" }}
+          animate={{ opacity: 1, y: 0, filter: "blur(0px)" }}
+          exit={{
+            opacity: 0,
+            y: -3,
+            filter: "blur(2px)",
+            transition: { duration: 0.13, ease: EASE_OUT_QUINT },
+          }}
+          transition={{ duration: 0.17, ease: EASE_OUT_QUINT }}
+          className="flex flex-col gap-lg"
+        >
+          {activeTab === "config" ? (
+            <ConfigTab profileId={profileId} />
           ) : (
-            <MaintenanceTab profileId={profileId} />
+            <>
+              <SharedProfileBanners profileId={profileId} />
+              {activeTab === "files" ? (
+                <ProfileFilesTab profileId={profileId} />
+              ) : activeTab === "automation" ? (
+                <ProfileAutomationTab profileId={profileId} />
+              ) : (
+                <MaintenanceTab profileId={profileId} />
+              )}
+            </>
           )}
-        </>
-      )}
+        </motion.div>
+      </Presence>
+
       <ProfileEditDialog
         open={editOpen}
         profile={profile ?? null}

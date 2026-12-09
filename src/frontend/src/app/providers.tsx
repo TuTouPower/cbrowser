@@ -1,5 +1,6 @@
 import { useEffect, useState, type ReactNode } from "react";
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
+import { MotionConfig } from "motion/react";
 import { AuthProvider, useAuth } from "../features/auth/useAuth";
 import { I18nProvider } from "../i18n";
 import { ThemeProvider } from "../theme";
@@ -69,23 +70,25 @@ export function AppProviders({
   );
 
   return (
-    <QueryClientProvider client={queryClient}>
-      <ApiClientContext.Provider value={apiClient}>
-        <AuthProvider client={apiClient}>
-          <I18nProvider>
-            <ThemeProvider>
-              <ToastProvider>
-                <SettingsSync />
-                <SessionFocusProvider>
-                  <AuthenticatedSseBridge sseClient={sseClient} />
-                  {children}
-                </SessionFocusProvider>
-              </ToastProvider>
-            </ThemeProvider>
-          </I18nProvider>
-        </AuthProvider>
-      </ApiClientContext.Provider>
-    </QueryClientProvider>
+    <MotionConfig reducedMotion="user">
+      <QueryClientProvider client={queryClient}>
+        <ApiClientContext.Provider value={apiClient}>
+          <AuthProvider client={apiClient}>
+            <I18nProvider>
+              <ThemeProvider>
+                <ToastProvider>
+                  <SettingsSync />
+                  <SessionFocusProvider>
+                    <AuthenticatedSseBridge sseClient={sseClient} />
+                    {children}
+                  </SessionFocusProvider>
+                </ToastProvider>
+              </ThemeProvider>
+            </I18nProvider>
+          </AuthProvider>
+        </ApiClientContext.Provider>
+      </QueryClientProvider>
+    </MotionConfig>
   );
 }
 

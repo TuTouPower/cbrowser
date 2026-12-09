@@ -8,7 +8,10 @@ import {
 } from "../../shared/ui";
 import { useI18n, type TranslationKey } from "../../i18n";
 import { proxyProbeErrorLabelKey } from "../../shared/presentation";
-import type { ProfileCreateRequest, ProxyResponse } from "../../shared/api/types";
+import type {
+  ProfileCreateRequest,
+  ProxyResponse,
+} from "../../shared/api/types";
 import {
   resolveClientEffectiveTimezone,
   type EffectiveTimezoneSource,
@@ -35,7 +38,9 @@ function buildProxySelectOption(
       label: proxy.name,
       suffixTitle: okLabel,
       suffix: (
-        <span className="font-mono text-label-sm text-success">{okLabel}</span>
+        <span className="font-mono text-label-sm text-success tabular-nums">
+          {okLabel}
+        </span>
       ),
     };
   }
@@ -118,8 +123,8 @@ export function ProfileNetworkSection({
   ];
 
   return (
-    <section className="flex flex-col gap-md rounded-md border border-outline bg-surface p-md">
-      <h2 className="font-ui text-headline-md text-on-surface">
+    <section className="flex flex-col gap-md rounded-lg bg-surface p-lg shadow-card">
+      <h2 className="font-ui text-headline-md text-balance text-on-surface">
         {t("formSectionNetwork")}
       </h2>
       <div className="grid grid-cols-1 gap-md @[24rem]:grid-cols-2 @[36rem]:grid-cols-3">

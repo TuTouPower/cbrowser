@@ -1,6 +1,14 @@
 import { useState } from "react";
 import { useNavigate } from "react-router";
-import { Banner, Button } from "../../shared/ui";
+import { motion } from "motion/react";
+import {
+  Banner,
+  Button,
+  EASE_OUT_QUINT,
+  Presence,
+  SPRING_SNAPPY,
+  SmoothHeight,
+} from "../../shared/ui";
 import { useI18n } from "../../i18n";
 import { useApiClient } from "../../shared/api/client_context";
 import { ApiError } from "../../shared/api/client";
@@ -65,21 +73,30 @@ export function MaintenanceTab({ profileId }: { profileId: string }) {
   };
 
   return (
-    <div
-      data-testid="profile-maintenance-tab"
-      className="flex flex-col gap-md"
-    >
-      {error && (
-        <Banner tone="danger" testId="profile-maintenance-error">
-          {error}
-        </Banner>
-      )}
+    <div data-testid="profile-maintenance-tab" className="flex flex-col gap-md">
+      <SmoothHeight>
+        <Presence initial={false}>
+          {error ? (
+            <motion.div
+              key="maintenance-error"
+              initial={{ opacity: 0, y: -4, filter: "blur(3px)" }}
+              animate={{ opacity: 1, y: 0, filter: "blur(0px)" }}
+              exit={{ opacity: 0, y: -4, filter: "blur(2px)" }}
+              transition={{ duration: 0.15, ease: EASE_OUT_QUINT }}
+            >
+              <Banner tone="danger" testId="profile-maintenance-error">
+                {error}
+              </Banner>
+            </motion.div>
+          ) : null}
+        </Presence>
+      </SmoothHeight>
 
       <section
         data-testid="profile-maintenance-duplicate"
-        className="flex flex-col gap-sm rounded-md border border-outline bg-surface p-md"
+        className="flex flex-col gap-sm rounded-lg bg-surface p-lg shadow-card"
       >
-        <h2 className="font-ui text-headline-md text-on-surface">
+        <h2 className="font-ui text-headline-md text-balance text-on-surface">
           {t("maintenanceDuplicateTitle")}
         </h2>
         <div className="flex flex-wrap gap-sm">
@@ -99,7 +116,7 @@ export function MaintenanceTab({ profileId }: { profileId: string }) {
           </Button>
         </div>
         {running && (
-          <p className="font-ui text-label-sm text-on-surface-muted">
+          <p className="font-ui text-label-sm text-pretty text-on-surface-muted">
             {t("maintenanceDuplicateRunningDisabled")}
           </p>
         )}
@@ -107,12 +124,12 @@ export function MaintenanceTab({ profileId }: { profileId: string }) {
 
       <section
         data-testid="profile-maintenance-reset"
-        className="flex flex-col gap-sm rounded-md border border-outline bg-surface p-md"
+        className="flex flex-col gap-sm rounded-lg bg-surface p-lg shadow-card"
       >
-        <h2 className="font-ui text-headline-md text-on-surface">
+        <h2 className="font-ui text-headline-md text-balance text-on-surface">
           {t("maintenanceResetTitle")}
         </h2>
-        <ul className="flex flex-col gap-xs font-ui text-body-sm text-on-surface-muted">
+        <ul className="flex flex-col gap-xs font-ui text-body-sm text-pretty text-on-surface-muted">
           <li>{t("maintenanceResetClear")}</li>
           <li>{t("maintenanceResetKeep")}</li>
         </ul>
@@ -125,33 +142,48 @@ export function MaintenanceTab({ profileId }: { profileId: string }) {
           >
             {t("maintenanceResetRequest")}
           </Button>
-          {confirmingReset && (
-            <>
-              <Button
-                variant="danger"
-                disabled={resetMutation.isPending}
-                data-testid="profile-maintenance-reset-confirm"
-                onClick={() => void handleResetConfirm()}
+          <Presence initial={false}>
+            {confirmingReset ? (
+              <motion.div
+                key="reset-confirm-actions"
+                initial={{ opacity: 0, x: -6, scale: 0.96, filter: "blur(3px)" }}
+                animate={{ opacity: 1, x: 0, scale: 1, filter: "blur(0px)" }}
+                exit={{
+                  opacity: 0,
+                  x: -4,
+                  scale: 0.96,
+                  filter: "blur(2px)",
+                  transition: { duration: 0.12, ease: EASE_OUT_QUINT },
+                }}
+                transition={SPRING_SNAPPY}
+                className="flex flex-wrap items-center gap-sm"
               >
-                {t("maintenanceResetConfirm")}
-              </Button>
-              <Button
-                variant="secondary"
-                data-testid="profile-maintenance-reset-cancel"
-                onClick={() => setConfirmingReset(false)}
-              >
-                {t("cancel")}
-              </Button>
-            </>
-          )}
+                <Button
+                  variant="danger"
+                  disabled={resetMutation.isPending}
+                  data-testid="profile-maintenance-reset-confirm"
+                  onClick={() => void handleResetConfirm()}
+                >
+                  {t("maintenanceResetConfirm")}
+                </Button>
+                <Button
+                  variant="secondary"
+                  data-testid="profile-maintenance-reset-cancel"
+                  onClick={() => setConfirmingReset(false)}
+                >
+                  {t("cancel")}
+                </Button>
+              </motion.div>
+            ) : null}
+          </Presence>
         </div>
       </section>
 
       <section
         data-testid="profile-maintenance-delete"
-        className="flex flex-col gap-sm rounded-md border border-outline bg-surface p-md"
+        className="flex flex-col gap-sm rounded-lg bg-surface p-lg shadow-card"
       >
-        <h2 className="font-ui text-headline-md text-on-surface">
+        <h2 className="font-ui text-headline-md text-balance text-on-surface">
           {t("maintenanceDeleteTitle")}
         </h2>
         <div className="flex flex-wrap items-center gap-sm">
@@ -163,31 +195,46 @@ export function MaintenanceTab({ profileId }: { profileId: string }) {
           >
             {t("delete")}
           </Button>
-          {confirmingDelete && (
-            <>
-              <span className="font-ui text-body-sm text-on-surface">
-                {t("maintenanceDeleteConfirm")}
-              </span>
-              <Button
-                variant="danger"
-                disabled={running || deleteMutation.isPending}
-                data-testid="profile-maintenance-delete-confirm"
-                onClick={() => void handleDelete()}
+          <Presence initial={false}>
+            {confirmingDelete ? (
+              <motion.div
+                key="delete-confirm-actions"
+                initial={{ opacity: 0, x: -6, scale: 0.96, filter: "blur(3px)" }}
+                animate={{ opacity: 1, x: 0, scale: 1, filter: "blur(0px)" }}
+                exit={{
+                  opacity: 0,
+                  x: -4,
+                  scale: 0.96,
+                  filter: "blur(2px)",
+                  transition: { duration: 0.12, ease: EASE_OUT_QUINT },
+                }}
+                transition={SPRING_SNAPPY}
+                className="flex flex-wrap items-center gap-sm"
               >
-                {t("delete")}
-              </Button>
-              <Button
-                variant="secondary"
-                data-testid="profile-maintenance-delete-cancel"
-                onClick={() => setConfirmingDelete(false)}
-              >
-                {t("cancel")}
-              </Button>
-            </>
-          )}
+                <span className="font-ui text-body-sm text-on-surface">
+                  {t("maintenanceDeleteConfirm")}
+                </span>
+                <Button
+                  variant="danger"
+                  disabled={running || deleteMutation.isPending}
+                  data-testid="profile-maintenance-delete-confirm"
+                  onClick={() => void handleDelete()}
+                >
+                  {t("delete")}
+                </Button>
+                <Button
+                  variant="secondary"
+                  data-testid="profile-maintenance-delete-cancel"
+                  onClick={() => setConfirmingDelete(false)}
+                >
+                  {t("cancel")}
+                </Button>
+              </motion.div>
+            ) : null}
+          </Presence>
         </div>
         {running && (
-          <p className="font-ui text-label-sm text-on-surface-muted">
+          <p className="font-ui text-label-sm text-pretty text-on-surface-muted">
             {t("maintenanceDeleteRunningDisabled")}
           </p>
         )}

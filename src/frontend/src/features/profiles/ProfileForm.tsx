@@ -5,15 +5,20 @@ import {
   type FormEvent,
   type ReactNode,
 } from "react";
+import { motion } from "motion/react";
 import { AlertCircle, RefreshCw } from "lucide-react";
 import {
   Banner,
   Button,
   Checkbox,
+  EASE_OUT_QUINT,
   FieldLabel,
   Input,
+  Presence,
+  SPRING_CRISP,
   SearchableSelect,
   Select,
+  SmoothHeight,
   Tooltip,
   type SelectOption,
 } from "../../shared/ui";
@@ -49,7 +54,6 @@ export interface ProfileFormProps {
   submitAndRestartLabel?: string;
   isRunning?: boolean;
   isPending?: boolean;
-  /** t0349 AC-0004: the runtime's runnable platforms; one platform locks create mode. */
   runnablePlatforms?: readonly string[];
 }
 
@@ -81,8 +85,14 @@ function toFormValues(
       name: "",
       ...DEFAULT_PROFILE_CREATE_VALUES,
       fingerprint_platform: platform,
-      screen_width: platform === "macos" ? 1440 : DEFAULT_PROFILE_CREATE_VALUES.screen_width,
-      screen_height: platform === "macos" ? 900 : DEFAULT_PROFILE_CREATE_VALUES.screen_height,
+      screen_width:
+        platform === "macos"
+          ? 1440
+          : DEFAULT_PROFILE_CREATE_VALUES.screen_width,
+      screen_height:
+        platform === "macos"
+          ? 900
+          : DEFAULT_PROFILE_CREATE_VALUES.screen_height,
       locale: initialLocale,
       fingerprint_seed:
         DEFAULT_PROFILE_CREATE_VALUES.fingerprint_seed ?? randomValidSeed(),
@@ -161,11 +171,11 @@ function FieldHelp({ field, text }: { field: string; text: string }) {
       <button
         type="button"
         aria-label={t("formShowHelp", { field })}
-        className="inline-flex cursor-help items-center text-on-surface-muted hover:text-on-surface focus-visible:outline-2 focus-visible:outline-focus"
+        className="tactile-press inline-flex shrink-0 cursor-help items-center rounded-sm text-on-surface-muted hover:text-on-surface focus-visible:outline-2 focus-visible:outline-focus"
       >
         <AlertCircle
           aria-hidden="true"
-          className="size-(--component-icon-sm-size)"
+          className="size-(--component-icon-sm-size) shrink-0"
         />
       </button>
     </Tooltip>
@@ -186,8 +196,10 @@ function Section({
       ? "grid grid-cols-1 gap-md @[24rem]:grid-cols-2"
       : "grid grid-cols-1 gap-md @[24rem]:grid-cols-2 @[36rem]:grid-cols-3";
   return (
-    <section className="flex flex-col gap-md rounded-md border border-outline bg-surface p-md">
-      <h2 className="font-ui text-headline-md text-on-surface">{title}</h2>
+    <section className="flex flex-col gap-md rounded-lg bg-surface p-lg shadow-card">
+      <h2 className="font-ui text-headline-md text-balance text-on-surface">
+        {title}
+      </h2>
       <div className={gridClass}>{children}</div>
     </section>
   );
@@ -250,8 +262,6 @@ export function ProfileForm({
   const groups = groupsData ?? EMPTY_GROUPS;
   const proxies = proxiesData ?? EMPTY_PROXIES;
 
-  // Only create mode locks the platform: a migrated windows environment
-  // must stay on windows so the user can see why it cannot run here.
   const lockedCreatePlatform =
     mode === "create" &&
     runnablePlatforms !== undefined &&
@@ -264,11 +274,12 @@ export function ProfileForm({
   const [values, setValues] = useState<ProfileFormValues>(() =>
     toFormValues(initial, lockedCreatePlatform),
   );
-  // Capabilities arrive after the first render. If the user has not touched
-  // the platform yet, apply the single runnable platform without discarding
-  // any other edits.
   useEffect(() => {
-    if (mode !== "create" || lockedCreatePlatform === null || platformTouched.current) {
+    if (
+      mode !== "create" ||
+      lockedCreatePlatform === null ||
+      platformTouched.current
+    ) {
       return;
     }
     setValues((prev) =>
@@ -277,8 +288,10 @@ export function ProfileForm({
         : ({
             ...prev,
             fingerprint_platform: lockedCreatePlatform,
-            screen_width: lockedCreatePlatform === "macos" ? 1440 : prev.screen_width,
-            screen_height: lockedCreatePlatform === "macos" ? 900 : prev.screen_height,
+            screen_width:
+              lockedCreatePlatform === "macos" ? 1440 : prev.screen_width,
+            screen_height:
+              lockedCreatePlatform === "macos" ? 900 : prev.screen_height,
           } as ProfileFormValues),
     );
   }, [lockedCreatePlatform, mode]);
@@ -297,6 +310,7 @@ export function ProfileForm({
   const [newGroupName, setNewGroupName] = useState("");
   const [groupError, setGroupError] = useState<string | null>(null);
   const [submitting, setSubmitting] = useState(false);
+  const [reseedSpins, setReseedSpins] = useState(0);
   const submitDisabled = submitting || isPending;
 
   const setField = <K extends keyof ProfileFormValues>(
@@ -359,8 +373,7 @@ export function ProfileForm({
   };
 
   const nameInvalid = !values.name.trim();
-  const showSaveAndRestart =
-    mode === "edit" && Boolean(onSubmitAndRestart);
+  const showSaveAndRestart = mode === "edit" && Boolean(onSubmitAndRestart);
 
   return (
     <form
@@ -377,14 +390,23 @@ export function ProfileForm({
             value={values.name}
             onChange={(event) => setField("name", event.target.value)}
           />
-          {showErrors && nameInvalid && (
-            <p
-              data-testid="profile-form-name-error"
-              className="font-ui text-label-sm text-on-surface"
-            >
-              {t("formNameRequired")}
-            </p>
-          )}
+          <SmoothHeight>
+            <Presence initial={false}>
+              {showErrors && nameInvalid ? (
+                <motion.p
+                  key="name-error"
+                  data-testid="profile-form-name-error"
+                  initial={{ opacity: 0, y: -3 }}
+                  animate={{ opacity: 1, y: 0 }}
+                  exit={{ opacity: 0, y: -3 }}
+                  transition={{ duration: 0.14, ease: EASE_OUT_QUINT }}
+                  className="font-ui text-label-sm text-danger"
+                >
+                  {t("formNameRequired")}
+                </motion.p>
+              ) : null}
+            </Presence>
+          </SmoothHeight>
         </Row>
         <Row label={t("formGroup")}>
           <div data-testid="profile-form-group">
@@ -404,50 +426,56 @@ export function ProfileForm({
               className="w-full"
             />
           </div>
-          {creatingGroup && (
-            <div className="flex items-center gap-sm">
-              <Input
-                aria-label={t("formNewGroup")}
-                value={newGroupName}
-                onChange={(event) => {
-                  setNewGroupName(event.target.value);
-                  setGroupError(null);
-                }}
-              />
-              <Button
-                disabled={createGroupMutation.isPending}
-                onClick={async () => {
-                  const name = newGroupName.trim();
-                  if (!name) {
-                    setGroupError(t("formNameRequired"));
-                    return;
-                  }
-                  setGroupError(null);
-                  try {
-                    const created = await createGroupMutation.mutateAsync({
-                      name,
-                      color: "slate",
-                      sort_order: 0,
-                    });
-                    setField("group_id", created.id);
-                    setCreatingGroup(false);
-                    setNewGroupName("");
-                  } catch (err: unknown) {
-                    setGroupError(
-                      err instanceof Error ? err.message : t("failedToCreateGroup"),
-                    );
-                  }
-                }}
-              >
-                {t("groupSave")}
-              </Button>
+          <SmoothHeight>
+            <div className="flex flex-col gap-xs">
+              {creatingGroup && (
+                <div className="flex items-center gap-sm pt-xs">
+                  <Input
+                    aria-label={t("formNewGroup")}
+                    value={newGroupName}
+                    onChange={(event) => {
+                      setNewGroupName(event.target.value);
+                      setGroupError(null);
+                    }}
+                  />
+                  <Button
+                    disabled={createGroupMutation.isPending}
+                    onClick={async () => {
+                      const name = newGroupName.trim();
+                      if (!name) {
+                        setGroupError(t("formNameRequired"));
+                        return;
+                      }
+                      setGroupError(null);
+                      try {
+                        const created = await createGroupMutation.mutateAsync({
+                          name,
+                          color: "slate",
+                          sort_order: 0,
+                        });
+                        setField("group_id", created.id);
+                        setCreatingGroup(false);
+                        setNewGroupName("");
+                      } catch (err: unknown) {
+                        setGroupError(
+                          err instanceof Error
+                            ? err.message
+                            : t("failedToCreateGroup"),
+                        );
+                      }
+                    }}
+                  >
+                    {t("groupSave")}
+                  </Button>
+                </div>
+              )}
+              {groupError && (
+                <Banner tone="danger" testId="profile-form-group-error">
+                  {groupError}
+                </Banner>
+              )}
             </div>
-          )}
-          {groupError && (
-            <Banner tone="danger" testId="profile-form-group-error">
-              {groupError}
-            </Banner>
-          )}
+          </SmoothHeight>
         </Row>
         <Row label={t("formNotes")}>
           <Input
@@ -477,7 +505,8 @@ export function ProfileForm({
                 const nextPlatform = normalizePlatform(value);
                 setValues((prev) => {
                   const isDefaultResolution =
-                    (prev.screen_width === 1920 && prev.screen_height === 1080) ||
+                    (prev.screen_width === 1920 &&
+                      prev.screen_height === 1080) ||
                     (prev.screen_width === 1440 && prev.screen_height === 900);
                   return {
                     ...prev,
@@ -519,11 +548,11 @@ export function ProfileForm({
                   type="button"
                   data-testid="profile-form-seed-hint"
                   aria-label={t("formSeedRangeHint")}
-                  className="inline-flex cursor-help items-center text-on-surface-muted hover:text-on-surface focus-visible:outline-2 focus-visible:outline-focus"
+                  className="tactile-press inline-flex shrink-0 cursor-help items-center rounded-sm text-on-surface-muted hover:text-on-surface focus-visible:outline-2 focus-visible:outline-focus"
                 >
                   <AlertCircle
                     aria-hidden="true"
-                    className="size-(--component-icon-sm-size)"
+                    className="size-(--component-icon-sm-size) shrink-0"
                   />
                 </button>
               </Tooltip>
@@ -531,13 +560,22 @@ export function ProfileForm({
                 type="button"
                 data-testid="profile-form-reseed"
                 aria-label={t("formReseed")}
-                onClick={() => setField("fingerprint_seed", randomValidSeed())}
-                className="inline-flex cursor-pointer items-center text-on-surface-muted hover:text-on-surface focus-visible:outline-2 focus-visible:outline-focus"
+                onClick={() => {
+                  setField("fingerprint_seed", randomValidSeed());
+                  setReseedSpins((n) => n + 1);
+                }}
+                className="tactile-press inline-flex shrink-0 cursor-pointer items-center rounded-sm text-on-surface-muted hover:text-on-surface focus-visible:outline-2 focus-visible:outline-focus"
               >
-                <RefreshCw
-                  aria-hidden="true"
-                  className="size-(--component-icon-sm-size)"
-                />
+                <motion.span
+                  animate={{ rotate: reseedSpins * 180 }}
+                  transition={SPRING_CRISP}
+                  className="inline-flex shrink-0"
+                >
+                  <RefreshCw
+                    aria-hidden="true"
+                    className="size-(--component-icon-sm-size) shrink-0"
+                  />
+                </motion.span>
               </button>
             </>
           }
@@ -554,7 +592,7 @@ export function ProfileForm({
                 setField("fingerprint_seed", parsed);
               }
             }}
-            className="no-spin w-seed font-mono"
+            className="no-spin w-seed font-mono tabular-nums"
           />
           <span data-testid="profile-form-seed" className="sr-only">
             {values.fingerprint_seed ?? ""}
@@ -588,9 +626,11 @@ export function ProfileForm({
               onChange={(event) =>
                 setField("screen_width", Number(event.target.value))
               }
-              className="no-spin font-mono"
+              className="no-spin font-mono tabular-nums"
             />
-            <span className="font-mono text-mono-md text-on-surface-muted">×</span>
+            <span className="font-mono text-mono-md text-on-surface-muted">
+              ×
+            </span>
             <Input
               type="number"
               aria-label={t("heightPx")}
@@ -598,7 +638,7 @@ export function ProfileForm({
               onChange={(event) =>
                 setField("screen_height", Number(event.target.value))
               }
-              className="no-spin font-mono"
+              className="no-spin font-mono tabular-nums"
             />
           </div>
         </Row>
@@ -606,9 +646,9 @@ export function ProfileForm({
 
       <details
         data-testid="profile-form-advanced"
-        className="rounded-md border border-outline bg-surface p-md"
+        className="rounded-lg bg-surface p-lg shadow-card"
       >
-        <summary className="cursor-pointer font-ui text-headline-md text-on-surface">
+        <summary className="cursor-pointer select-none font-ui text-headline-md text-on-surface">
           {t("formSectionAdvanced")}
         </summary>
         <div className="mt-md flex flex-col gap-md">
@@ -625,7 +665,7 @@ export function ProfileForm({
               />
             ))}
           </div>
-          <div className="flex flex-col gap-sm border-t border-outline-subtle pt-md">
+          <div className="flex flex-col gap-sm border-t border-outline pt-md">
             <div data-testid="profile-form-allow-extensions">
               <BoolRow
                 label={t("formAllowExtensions")}
@@ -634,24 +674,28 @@ export function ProfileForm({
                 onChange={(checked) => setField("allow_extensions", checked)}
               />
             </div>
-            {values.allow_extensions ? (
-              <ProfileExtensionsSelector
-                extensionIds={values.extension_ids ?? []}
-                onChange={(nextIds) => setField("extension_ids", nextIds)}
-              />
-            ) : null}
+            <SmoothHeight>
+              {values.allow_extensions ? (
+                <ProfileExtensionsSelector
+                  extensionIds={values.extension_ids ?? []}
+                  onChange={(nextIds) => setField("extension_ids", nextIds)}
+                />
+              ) : null}
+            </SmoothHeight>
           </div>
         </div>
       </details>
 
-      {showErrors && nameInvalid && (
-        <div
-          data-testid="profile-form-error"
-          className="font-ui text-label-sm text-on-surface"
-        >
-          {t("formValidationError")}
-        </div>
-      )}
+      <SmoothHeight>
+        {showErrors && nameInvalid ? (
+          <div
+            data-testid="profile-form-error"
+            className="font-ui text-label-sm text-danger"
+          >
+            {t("formValidationError")}
+          </div>
+        ) : null}
+      </SmoothHeight>
 
       {mode === "create" ? (
         <div className="flex justify-end gap-sm">

@@ -1,5 +1,12 @@
 import { useEffect, useState } from "react";
-import { Banner, Dialog } from "../../shared/ui";
+import { motion } from "motion/react";
+import {
+  Banner,
+  Dialog,
+  Presence,
+  SPRING_SNAPPY,
+  SmoothHeight,
+} from "../../shared/ui";
 import { useI18n } from "../../i18n";
 import { useApiClient } from "../../shared/api/client_context";
 import type {
@@ -121,11 +128,23 @@ export function ProfileEditDialog({
       onOpenChange={handleOpenChange}
     >
       <div data-testid="env-edit-dialog" className="flex flex-col gap-md">
-        {saveError ? (
-          <Banner tone="danger" testId="env-edit-error">
-            {saveError}
-          </Banner>
-        ) : null}
+        <SmoothHeight>
+          <Presence initial={false}>
+            {saveError ? (
+              <motion.div
+                key="save-error"
+                initial={{ opacity: 0, y: -4 }}
+                animate={{ opacity: 1, y: 0 }}
+                exit={{ opacity: 0, y: -4 }}
+                transition={SPRING_SNAPPY}
+              >
+                <Banner tone="danger" testId="env-edit-error">
+                  {saveError}
+                </Banner>
+              </motion.div>
+            ) : null}
+          </Presence>
+        </SmoothHeight>
         {effectiveInitial ? (
           <ProfileForm
             key={effectiveInitial.id}

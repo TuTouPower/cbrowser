@@ -1,4 +1,10 @@
-import type { HTMLAttributes, ReactNode, TdHTMLAttributes, ThHTMLAttributes } from "react";
+import type {
+  HTMLAttributes,
+  ReactNode,
+  Ref,
+  TdHTMLAttributes,
+  ThHTMLAttributes,
+} from "react";
 import { cn } from "./cn";
 
 export function Table({
@@ -8,7 +14,10 @@ export function Table({
 }: HTMLAttributes<HTMLTableElement>) {
   return (
     <table
-      className={cn("w-full border-collapse rounded-lg bg-surface text-on-surface", className)}
+      className={cn(
+        "w-full border-collapse overflow-hidden rounded-lg bg-surface text-on-surface shadow-card",
+        className,
+      )}
       {...rest}
     >
       {children}
@@ -33,7 +42,11 @@ export function TableBody({
   className,
   ...rest
 }: HTMLAttributes<HTMLTableSectionElement>) {
-  return <tbody className={cn(className)} {...rest}>{children}</tbody>;
+  return (
+    <tbody className={cn(className)} {...rest}>
+      {children}
+    </tbody>
+  );
 }
 
 export function TableHead({
@@ -59,12 +72,17 @@ export function TableRow({
   children,
   selected,
   className,
+  ref,
   ...rest
-}: HTMLAttributes<HTMLTableRowElement> & { selected?: boolean }) {
+}: HTMLAttributes<HTMLTableRowElement> & {
+  selected?: boolean;
+  ref?: Ref<HTMLTableRowElement>;
+}) {
   return (
     <tr
+      ref={ref}
       className={cn(
-        "h-(--component-table-row-height) border-b border-outline hover:bg-surface-hover",
+        "h-(--component-table-row-height) border-b border-outline transition-colors duration-150 ease-out-quint last:border-b-0 hover:bg-surface-hover",
         selected && "bg-accent-soft",
         className,
       )}
@@ -87,6 +105,16 @@ export function TableCell({
   );
 }
 
-export function MonoValue({ children }: { children: ReactNode }) {
-  return <span className="font-mono text-mono-md">{children}</span>;
+export function MonoValue({
+  children,
+  className,
+}: {
+  children: ReactNode;
+  className?: string;
+}) {
+  return (
+    <span className={cn("font-mono text-mono-md tabular-nums", className)}>
+      {children}
+    </span>
+  );
 }

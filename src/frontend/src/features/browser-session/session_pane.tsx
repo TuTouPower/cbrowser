@@ -8,6 +8,7 @@ import {
   type JSX,
 } from "react";
 import { useNavigate } from "react-router";
+import { motion } from "motion/react";
 import {
   Ellipsis,
   GripVertical,
@@ -25,7 +26,16 @@ import type {
   ProfileResponse,
   ProfileRuntimeResponse,
 } from "../../shared/api/types";
-import { Banner, Button, DropdownMenu, IconButton } from "../../shared/ui";
+import {
+  Banner,
+  Button,
+  DropdownMenu,
+  IconButton,
+  Presence,
+  SPRING_CRISP,
+  SPRING_SNAPPY,
+  cn,
+} from "../../shared/ui";
 import {
   useApplyConfigRestart,
   useProfileQuery,
@@ -374,7 +384,7 @@ export function SessionPane({
           style={split ? { containerType: "size" } : undefined}
           data-stage={stage}
           className={`relative flex min-w-none flex-1 overflow-hidden bg-stage ${
-            focusMode || split ? "p-2xs" : "rounded-md border border-outline"
+            focusMode || split ? "p-2xs" : "rounded-md shadow-card"
           }`}
         >
           <div
@@ -387,29 +397,47 @@ export function SessionPane({
           >
             {canvasNode}
           </div>
-          {setDesiredStateMutation.isError ? (
-            <div className="pointer-events-none absolute inset-x-none top-none z-10 flex justify-center p-md">
-              <div className="pointer-events-auto max-w-panel">
-                <Banner tone="danger" testId={sessId("launch", "error")}>
-                  {t("sessionStartFailed", {
-                    error:
-                      setDesiredStateMutation.error instanceof Error
-                        ? setDesiredStateMutation.error.message
-                        : t("runtimeStateUnknown"),
-                  })}
-                </Banner>
-              </div>
-            </div>
-          ) : null}
-          {applyErrorMessage ? (
-            <div className="pointer-events-none absolute inset-x-none top-none z-10 flex justify-center p-md">
-              <div className="pointer-events-auto max-w-panel">
-                <Banner tone="danger" testId={sessId("apply", "error")}>
-                  {t("displayApplyFailed", { error: applyErrorMessage })}
-                </Banner>
-              </div>
-            </div>
-          ) : null}
+          <Presence initial={false}>
+            {setDesiredStateMutation.isError ? (
+              <motion.div
+                key="launch-error"
+                initial={{ opacity: 0, y: -8, scale: 0.98 }}
+                animate={{ opacity: 1, y: 0, scale: 1 }}
+                exit={{ opacity: 0, y: -6, scale: 0.98 }}
+                transition={SPRING_SNAPPY}
+                className="pointer-events-none absolute inset-x-none top-none z-10 flex justify-center p-md"
+              >
+                <div className="pointer-events-auto max-w-panel rounded-md shadow-lg">
+                  <Banner tone="danger" testId={sessId("launch", "error")}>
+                    {t("sessionStartFailed", {
+                      error:
+                        setDesiredStateMutation.error instanceof Error
+                          ? setDesiredStateMutation.error.message
+                          : t("runtimeStateUnknown"),
+                    })}
+                  </Banner>
+                </div>
+              </motion.div>
+            ) : null}
+          </Presence>
+          <Presence initial={false}>
+            {applyErrorMessage ? (
+              <motion.div
+                key="apply-error"
+                initial={{ opacity: 0, y: -8, scale: 0.98 }}
+                animate={{ opacity: 1, y: 0, scale: 1 }}
+                exit={{ opacity: 0, y: -6, scale: 0.98 }}
+                transition={SPRING_SNAPPY}
+                className="pointer-events-none absolute inset-x-none top-none z-10 flex justify-center p-md"
+              >
+                <div className="pointer-events-auto max-w-panel rounded-md shadow-lg">
+                  <Banner tone="danger" testId={sessId("apply", "error")}>
+                    {t("displayApplyFailed", { error: applyErrorMessage })}
+                  </Banner>
+                </div>
+              </motion.div>
+            ) : null}
+          </Presence>
           {stage !== "connected" ? (
             <SessionStagePanelConnected
               compact={split && !enlarged}
@@ -459,12 +487,15 @@ export function SessionPane({
           draggable
           onDragStart={onDragHeaderStart}
           onDragEnd={onDragHeaderEnd}
-          className="flex shrink-0 items-center gap-xs overflow-hidden border-b border-outline bg-surface px-xs py-2xs"
+          className={cn(
+            "flex shrink-0 items-center gap-xs overflow-hidden border-b border-outline px-xs py-2xs transition-colors",
+            active ? "bg-surface-raised" : "bg-surface",
+          )}
         >
           <GripVertical
             data-testid="wb-pane-drag-handle"
             aria-hidden="true"
-            className="size-(--component-icon-xs-size) shrink-0 cursor-grab text-on-surface-muted"
+            className="size-(--component-icon-xs-size) shrink-0 cursor-grab text-on-surface-muted active:cursor-grabbing"
           />
           <button
             type="button"
@@ -473,33 +504,55 @@ export function SessionPane({
             aria-pressed={active}
             aria-label={active ? `${name} · ${t("wbActive")}` : name}
             onClick={onActivate}
-            className="flex min-w-none flex-1 cursor-pointer items-center gap-xs overflow-hidden text-left font-ui text-label-sm text-on-surface"
+            className={cn(
+              "tactile-press flex min-w-none flex-1 cursor-pointer items-center gap-xs overflow-hidden rounded-sm px-2xs py-2xs text-left font-ui text-label-sm transition-colors hover:bg-surface-hover",
+              active ? "text-on-surface" : "text-on-surface-muted",
+            )}
           >
             <span
               aria-hidden="true"
               className={statusDotClass(statusTone)}
             />
             <span className="truncate">{name}</span>
-            {session.audioMuted ? (
-              <VolumeX
-                data-testid="wb-pane-muted-badge"
-                aria-hidden="true"
-                className="size-(--component-icon-xs-size) shrink-0 text-on-surface-muted"
-              />
-            ) : null}
-            {runtime?.config_pending ? (
-              <span
-                data-testid="wb-pane-pending-badge"
-                aria-hidden="true"
-                className="size-(--component-group-chip-size) shrink-0 rounded-full bg-warning"
-              />
-            ) : null}
+            <Presence initial={false}>
+              {session.audioMuted ? (
+                <motion.span
+                  key="muted"
+                  initial={{ opacity: 0, scale: 0.7 }}
+                  animate={{ opacity: 1, scale: 1 }}
+                  exit={{ opacity: 0, scale: 0.7 }}
+                  transition={SPRING_CRISP}
+                  className="inline-flex shrink-0"
+                >
+                  <VolumeX
+                    data-testid="wb-pane-muted-badge"
+                    aria-hidden="true"
+                    className="size-(--component-icon-xs-size) shrink-0 text-warning"
+                  />
+                </motion.span>
+              ) : null}
+            </Presence>
+            <Presence initial={false}>
+              {runtime?.config_pending ? (
+                <motion.span
+                  key="pending"
+                  data-testid="wb-pane-pending-badge"
+                  aria-hidden="true"
+                  initial={{ opacity: 0, scale: 0.6 }}
+                  animate={{ opacity: 1, scale: 1 }}
+                  exit={{ opacity: 0, scale: 0.6 }}
+                  transition={SPRING_CRISP}
+                  className="size-(--component-group-chip-size) shrink-0 rounded-full bg-warning"
+                />
+              ) : null}
+            </Presence>
           </button>
           <IconButton
             data-testid="wb-pane-enlarge"
             label={t(enlarged ? "wbRestore" : "wbEnlarge")}
             title={t(enlarged ? "wbRestore" : "wbEnlarge")}
             onClick={onEnlarge}
+            className={enlarged ? "bg-accent-subtle text-accent hover:bg-accent-subtle" : ""}
           >
             {enlarged ? (
               <Minimize2

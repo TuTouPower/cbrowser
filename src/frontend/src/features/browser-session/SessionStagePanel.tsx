@@ -1,7 +1,14 @@
 import type { JSX } from "react";
+import { motion } from "motion/react";
 import { CircleX, LoaderCircle } from "lucide-react";
 import { useI18n, type TranslationKey } from "../../i18n";
-import { Banner, Button, MonoValue } from "../../shared/ui";
+import {
+  Banner,
+  Button,
+  MonoValue,
+  RollingNumber,
+  SPRING_SNAPPY,
+} from "../../shared/ui";
 import {
   SESS_STAGE_ACTION,
   SESS_STAGE_PANEL,
@@ -133,10 +140,15 @@ export function SessionStagePanel(props: SessionStagePanelProps): JSX.Element {
         data-testid={SESS_STAGE_PANEL}
         className="pointer-events-none absolute inset-none flex items-center justify-center p-xs"
       >
-        <div className="flex min-w-none max-w-full items-center gap-sm">
+        <motion.div
+          initial={{ opacity: 0, scale: 0.96 }}
+          animate={{ opacity: 1, scale: 1 }}
+          transition={SPRING_SNAPPY}
+          className="flex min-w-none max-w-full items-center gap-sm rounded-full bg-surface-raised px-md py-xs shadow-pill"
+        >
           <LoaderCircle
             aria-hidden="true"
-            className="size-(--component-icon-md-size) shrink-0 animate-pulse text-accent"
+            className="size-(--component-icon-md-size) shrink-0 animate-spin text-accent"
           />
           <span
             data-testid={SESS_STAGE_TITLE}
@@ -145,7 +157,7 @@ export function SessionStagePanel(props: SessionStagePanelProps): JSX.Element {
           >
             {t(titleKey)}
           </span>
-        </div>
+        </motion.div>
       </div>
     );
   }
@@ -171,14 +183,22 @@ export function SessionStagePanel(props: SessionStagePanelProps): JSX.Element {
       data-testid={SESS_STAGE_PANEL}
       className={`pointer-events-none absolute inset-none flex items-center justify-center ${props.compact ? "p-xs" : "p-lg"}`}
     >
-      <div className={`pointer-events-auto flex max-h-full w-full max-w-panel flex-col overflow-y-auto rounded-lg border border-outline bg-surface ${props.compact ? "gap-xs p-xs" : "gap-md p-lg"}`}>
+      <motion.div
+        initial={{ opacity: 0, scale: 0.97, y: 6 }}
+        animate={{ opacity: 1, scale: 1, y: 0 }}
+        transition={SPRING_SNAPPY}
+        className={`pointer-events-auto flex max-h-full w-full max-w-panel flex-col overflow-y-auto rounded-xl bg-surface-raised shadow-xl ${props.compact ? "gap-xs p-sm" : "gap-md p-lg"}`}
+      >
         <div className="flex items-center gap-sm">
           {isError ? (
-            <CircleX aria-hidden="true" className="size-(--component-icon-md-size) shrink-0 text-danger" />
+            <CircleX
+              aria-hidden="true"
+              className="size-(--component-icon-md-size) shrink-0 text-danger"
+            />
           ) : (
             <LoaderCircle
               aria-hidden="true"
-              className="size-(--component-icon-md-size) shrink-0 animate-pulse text-accent"
+              className="size-(--component-icon-md-size) shrink-0 animate-spin text-accent"
             />
           )}
           <h2
@@ -193,32 +213,40 @@ export function SessionStagePanel(props: SessionStagePanelProps): JSX.Element {
           <Banner tone="danger">{diagnostics.errorMessage}</Banner>
         )}
 
-        {!props.compact && <dl
-          data-testid={sessId("stage", "diagnostics")}
-          className="flex flex-col gap-xs rounded-md border border-outline bg-surface-subtle px-md py-sm"
-        >
-          {rows.length === 0 ? (
-            <div className="flex justify-between gap-sm">
-              <dt className="font-ui text-label-sm text-on-surface-muted">
-                {t("sessObservedState")}
-              </dt>
-              <dd>
-                <MonoValue>{t(titleKey)}</MonoValue>
-              </dd>
-            </div>
-          ) : (
-            rows.map((row) => (
-              <div key={row.labelKey} className="flex justify-between gap-sm">
+        {!props.compact && (
+          <dl
+            data-testid={sessId("stage", "diagnostics")}
+            className="flex flex-col gap-xs rounded-lg bg-surface-subtle px-md py-sm shadow-card"
+          >
+            {rows.length === 0 ? (
+              <div className="flex justify-between gap-sm">
                 <dt className="font-ui text-label-sm text-on-surface-muted">
-                  {t(row.labelKey)}
+                  {t("sessObservedState")}
                 </dt>
                 <dd>
-                  <MonoValue>{row.value}</MonoValue>
+                  <MonoValue>{t(titleKey)}</MonoValue>
                 </dd>
               </div>
-            ))
-          )}
-        </dl>}
+            ) : (
+              rows.map((row) => (
+                <div key={row.labelKey} className="flex justify-between gap-sm">
+                  <dt className="font-ui text-label-sm text-on-surface-muted">
+                    {t(row.labelKey)}
+                  </dt>
+                  <dd>
+                    <MonoValue>
+                      {typeof row.value === "number" ? (
+                        <RollingNumber value={row.value} />
+                      ) : (
+                        row.value
+                      )}
+                    </MonoValue>
+                  </dd>
+                </div>
+              ))
+            )}
+          </dl>
+        )}
 
         <div data-testid={SESS_STAGE_ACTION} className="flex flex-wrap gap-sm">
           {actions.length === 0 ? (
@@ -242,7 +270,7 @@ export function SessionStagePanel(props: SessionStagePanelProps): JSX.Element {
             ))
           )}
         </div>
-      </div>
+      </motion.div>
     </div>
   );
 }

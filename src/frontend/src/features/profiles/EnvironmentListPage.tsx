@@ -1,5 +1,6 @@
 import { useCallback, useEffect, useMemo, useState } from "react";
 import { useNavigate } from "react-router";
+import { motion } from "motion/react";
 import { useI18n } from "../../i18n";
 import { useApiClient } from "../../shared/api/client_context";
 import type {
@@ -10,6 +11,9 @@ import {
   Banner,
   Button,
   CollectionPagination,
+  EASE_OUT_QUINT,
+  Presence,
+  SPRING_SNAPPY,
   usePersistentPageSize,
   useToast,
 } from "../../shared/ui";
@@ -56,10 +60,6 @@ import {
 } from "./useProfilesQuery";
 import { useDesktopCapabilities } from "../desktop/useDesktopCapabilities";
 
-/** t098: build the row runtime view from the collection row's own
- * runtime projection — the list never issues a per-profile runtime
- * request, and a row without a projection stays runtime-less (the
- * explicit unknown), never a synthesized state. */
 function projectionToRuntime(
   item: ProfileCollectionItem,
 ): ProfileRuntimeResponse | undefined {
@@ -97,9 +97,6 @@ export function EnvironmentListPage() {
     "cbrowser.environments.page_size",
     50,
   );
-  // Server-side paging; the page resets whenever any filter or pageSize
-  // changes, so a filtered view never strands on an empty page. Header
-  // select-all below is page-scoped by definition.
   const [page, setPage] = useState(1);
   useEffect(() => {
     setPage(1);
@@ -116,8 +113,6 @@ export function EnvironmentListPage() {
   const [importOpen, setImportOpen] = useState(false);
   const [editingRow, setEditingRow] = useState<EnvironmentRow | null>(null);
   const [groupsOpen, setGroupsOpen] = useState(false);
-  // t078: single/batch deletion share one centered modal; the target
-  // set is frozen here when the dialog opens.
   const [deleteTargets, setDeleteTargets] =
     useState<DeleteDialogTarget[] | null>(null);
 
@@ -134,11 +129,6 @@ export function EnvironmentListPage() {
     },
     client,
   );
-  // t076 review f006: filter options and the move menu read the
-  // bounded candidate endpoints, never the whole group/proxy tables.
-  // The selected filter value is fetched on its own when it falls
-  // outside the first candidate page (e.g. a bookmarked filter URL),
-  // so the select keeps showing it.
   const groupsQuery = useGroupCandidatesQuery("", 50, client);
   const proxiesQuery = useProxyCandidatesQuery("", 50, client);
   const selectedGroupId =
@@ -185,10 +175,6 @@ export function EnvironmentListPage() {
     );
   });
 
-  // t076 AC-001: search/filter/sort already ran server-side against the
-  // full set; the rows below are exactly the current page.
-  // t076 review f006: the row's group/proxy names travel with the
-  // collection page — no whole-table lookup to name a row.
   const visibleRows: EnvironmentRow[] = profiles.map((item) => ({
     profile: item,
     runtime: runtimeById.get(item.id),
@@ -242,12 +228,13 @@ export function EnvironmentListPage() {
     rows: visibleRows,
     clearSelection,
   });
-  // t094 AC-007: track the submitted batch job and render progress/summary
-  // with the same read model the proxy probe page uses.
   const [activeBatchJobId, setActiveBatchJobId] = useState<string | null>(null);
   const activeBatchJob = useProfileBatchJobQuery(activeBatchJobId, client).data;
   const runBatch = useCallback(
-    (action: "start" | "stop" | "moveToGroup", options?: { groupId?: string | null }) => {
+    (
+      action: "start" | "stop" | "moveToGroup",
+      options?: { groupId?: string | null },
+    ) => {
       void run(action, options).then((id) => {
         if (id) setActiveBatchJobId(id);
       });
@@ -277,8 +264,6 @@ export function EnvironmentListPage() {
     setDeleteTargets(deleteTargetsFromRows(rows));
   }, []);
 
-  // t111: succeeded targets leave the selection; their progress remains
-  // in the non-blocking status strip even when the row leaves the view.
   const doneKey = useMemo(
     () =>
       [...deletion.operationByProfile.entries()]
@@ -360,7 +345,6 @@ export function EnvironmentListPage() {
           );
           break;
         case "delete":
-          // t078: 单删打开居中模态，确认前不发删除请求。
           openDeleteDialog([row]);
           break;
       }
@@ -387,7 +371,6 @@ export function EnvironmentListPage() {
   const profilesError = profilesQuery.isError
     ? (profilesQuery.error?.message ?? t("runtimeStateUnknown"))
     : null;
-  // P2: groups/proxies 聚合进列表错误态，避免静默空列表。
   const groupsError = groupsQuery.isError
     ? (groupsQuery.error?.message ?? t("runtimeStateUnknown"))
     : null;
@@ -402,10 +385,7 @@ export function EnvironmentListPage() {
   };
 
   return (
-    <div
-      data-testid="env-list-page"
-      className="flex flex-col gap-lg p-lg"
-    >
+    <div data-testid="env-list-page" className="flex flex-1 flex-col gap-lg p-lg">
       <EnvironmentListToolbar
         filters={filters}
         setFilter={setFilter}
@@ -418,14 +398,31 @@ export function EnvironmentListPage() {
         proxies={proxies}
         onClearFilters={clearFilters}
       />
-      {listError && (
-        <Banner tone="danger" testId="env-list-error">
-          <span>{listError}</span>
-          <Button size="sm" data-testid="env-list-retry" onClick={reloadList}>
-            {t("retryAction")}
-          </Button>
-        </Banner>
-      )}
+
+      <Presence initial={false}>
+        {listError ? (
+          <motion.div
+            key="env-list-error"
+            initial={{ opacity: 0, y: -6, filter: "blur(3px)" }}
+            animate={{ opacity: 1, y: 0, filter: "blur(0px)" }}
+            exit={{
+              opacity: 0,
+              y: -4,
+              filter: "blur(2px)",
+              transition: { duration: 0.13, ease: EASE_OUT_QUINT },
+            }}
+            transition={SPRING_SNAPPY}
+          >
+            <Banner tone="danger" testId="env-list-error">
+              <span>{listError}</span>
+              <Button size="sm" data-testid="env-list-retry" onClick={reloadList}>
+                {t("retryAction")}
+              </Button>
+            </Banner>
+          </motion.div>
+        ) : null}
+      </Presence>
+
       {profilesQuery.isPending ? (
         <p className="font-ui text-body-md text-on-surface-muted">
           {t("loading")}
@@ -464,156 +461,200 @@ export function EnvironmentListPage() {
         />
       )}
 
-      {deletion.sessions.length > 0 && (
-        <div
-          data-testid="env-delete-progress"
-          className="batch-job-status"
-          role="status"
-        >
-          {deletion.sessions.map((session, index) => {
-            const view = deletion.views.find(
-              (item) => item.session.key === session.key,
-            );
-            const operations = view?.operations ?? [];
-            const failed = operations.filter(
-              (op) => op.stage === "failed",
-            );
-            const terminal =
-              operations.length > 0 &&
-              operations.every(
-                (op) => op.stage === "done" || op.stage === "failed",
+      <Presence initial={false}>
+        {deletion.sessions.length > 0 ? (
+          <motion.div
+            key="env-delete-progress"
+            initial={{ opacity: 0, y: 6, filter: "blur(3px)" }}
+            animate={{ opacity: 1, y: 0, filter: "blur(0px)" }}
+            exit={{
+              opacity: 0,
+              y: 4,
+              filter: "blur(2px)",
+              transition: { duration: 0.13, ease: EASE_OUT_QUINT },
+            }}
+            transition={SPRING_SNAPPY}
+            data-testid="env-delete-progress"
+            className="batch-job-status"
+            role="status"
+          >
+            {deletion.sessions.map((session, index) => {
+              const view = deletion.views.find(
+                (item) => item.session.key === session.key,
               );
-            const stateLabel =
-              session.state === "submitting"
-                ? t("envDeleteSubmitting")
-                : session.state === "rejected"
-                  ? t("envDeleteRejected")
-                  : session.state === "unknown"
-                    ? t("envDeleteUnknown")
-                    : view?.queryError
+              const operations = view?.operations ?? [];
+              const failed = operations.filter((op) => op.stage === "failed");
+              const terminal =
+                operations.length > 0 &&
+                operations.every(
+                  (op) => op.stage === "done" || op.stage === "failed",
+                );
+              const stateLabel =
+                session.state === "submitting"
+                  ? t("envDeleteSubmitting")
+                  : session.state === "rejected"
+                    ? t("envDeleteRejected")
+                    : session.state === "unknown"
                       ? t("envDeleteUnknown")
-                      : operations.length === 0
-                        ? t("envDeleteAcceptedState")
-                      : terminal
-                        ? t("envDeleteResultTitle")
-                        : `${t("envDeleteInProgress")} · ${t(
-                            operations[0]!.stage === "stopping"
-                              ? "envDeleteStageStopping"
-                              : operations[0]!.stage === "cleaning"
-                                ? "envDeleteStageCleaning"
-                                : "envDeleteStageAccepted",
-                          )}`;
-            return (
-              <div
-                key={session.key}
-                data-testid={`env-delete-session-${index}`}
-                className="flex flex-wrap items-center gap-sm"
-              >
-                <span>
-                  {t("envDeleteBatchSummary", {
-                    count: session.targets.length,
-                  })}
-                </span>
-                <span data-testid={`env-delete-session-state-${index}`}>
-                  {stateLabel}
-                </span>
-                <span data-testid={`env-delete-session-targets-${index}`}>
-                  {session.targets.map((target) => target.name).join(", ")}
-                </span>
-                {session.error && (
-                  <span
-                    data-testid={`env-delete-session-error-${index}`}
-                    className="text-danger"
-                  >
-                    {session.error}
-                  </span>
-                )}
-                {view?.timedOut && (
-                  <span data-testid={`env-delete-session-timeout-${index}`}>
-                    {t("envDeleteTimeout")}
-                  </span>
-                )}
-                {!terminal && (
-                  <span className="text-on-surface-muted">
-                    {t("envDeleteBackgroundNote")}
-                  </span>
-                )}
-                <Button
-                  size="sm"
-                  data-testid={`env-delete-refresh-${index}`}
-                  onClick={() => deletion.refresh(session.key)}
+                      : view?.queryError
+                        ? t("envDeleteUnknown")
+                        : operations.length === 0
+                          ? t("envDeleteAcceptedState")
+                          : terminal
+                            ? t("envDeleteResultTitle")
+                            : `${t("envDeleteInProgress")} · ${t(
+                                operations[0]!.stage === "stopping"
+                                  ? "envDeleteStageStopping"
+                                  : operations[0]!.stage === "cleaning"
+                                    ? "envDeleteStageCleaning"
+                                    : "envDeleteStageAccepted",
+                              )}`;
+              return (
+                <div
+                  key={session.key}
+                  data-testid={`env-delete-session-${index}`}
+                  className="flex flex-wrap items-center gap-sm tabular-nums"
                 >
-                  {t("envDeleteRefreshStatus")}
-                </Button>
-                {failed.map((op) => (
+                  <span>
+                    {t("envDeleteBatchSummary", {
+                      count: session.targets.length,
+                    })}
+                  </span>
+                  <span data-testid={`env-delete-session-state-${index}`}>
+                    {stateLabel}
+                  </span>
+                  <span data-testid={`env-delete-session-targets-${index}`}>
+                    {session.targets.map((target) => target.name).join(", ")}
+                  </span>
+                  {session.error && (
+                    <span
+                      data-testid={`env-delete-session-error-${index}`}
+                      className="text-danger"
+                    >
+                      {session.error}
+                    </span>
+                  )}
+                  {view?.timedOut && (
+                    <span data-testid={`env-delete-session-timeout-${index}`}>
+                      {t("envDeleteTimeout")}
+                    </span>
+                  )}
+                  {!terminal && (
+                    <span className="text-on-surface-muted">
+                      {t("envDeleteBackgroundNote")}
+                    </span>
+                  )}
                   <Button
-                    key={op.id}
                     size="sm"
-                    data-testid={`env-delete-session-retry-${op.profile_id}`}
-                    onClick={() => deletion.retry(op.id)}
+                    data-testid={`env-delete-refresh-${index}`}
+                    onClick={() => deletion.refresh(session.key)}
                   >
-                    {t("retryAction")}
+                    {t("envDeleteRefreshStatus")}
                   </Button>
-                ))}
-                {terminal && (
-                  <Button
-                    size="sm"
-                    data-testid={`env-delete-dismiss-${index}`}
-                    onClick={() => deletion.dismiss(session.key)}
-                  >
-                    {t("envDeleteDismiss")}
-                  </Button>
-                )}
-              </div>
-            );
-          })}
-        </div>
-      )}
+                  {failed.map((op) => (
+                    <Button
+                      key={op.id}
+                      size="sm"
+                      data-testid={`env-delete-session-retry-${op.profile_id}`}
+                      onClick={() => deletion.retry(op.id)}
+                    >
+                      {t("retryAction")}
+                    </Button>
+                  ))}
+                  {terminal && (
+                    <Button
+                      size="sm"
+                      data-testid={`env-delete-dismiss-${index}`}
+                      onClick={() => deletion.dismiss(session.key)}
+                    >
+                      {t("envDeleteDismiss")}
+                    </Button>
+                  )}
+                </div>
+              );
+            })}
+          </motion.div>
+        ) : null}
+      </Presence>
 
-      {activeBatchJob && (
-        <div data-testid="env-batch-job-status" className="batch-job-status" role="status">
-          {activeBatchJob.state === "running"
-            ? t("envBatchJobProgress", {
-                processed: activeBatchJob.processed,
-                total: activeBatchJob.total,
-              })
-            : activeBatchJob.failed === 0
-              ? t("envBatchJobDone", {
-                  ok: activeBatchJob.completed,
+      <Presence initial={false}>
+        {activeBatchJob ? (
+          <motion.div
+            key="env-batch-job-status"
+            initial={{ opacity: 0, y: 6, filter: "blur(3px)" }}
+            animate={{ opacity: 1, y: 0, filter: "blur(0px)" }}
+            exit={{
+              opacity: 0,
+              y: 4,
+              filter: "blur(2px)",
+              transition: { duration: 0.13, ease: EASE_OUT_QUINT },
+            }}
+            transition={SPRING_SNAPPY}
+            data-testid="env-batch-job-status"
+            className="batch-job-status tabular-nums"
+            role="status"
+          >
+            {activeBatchJob.state === "running"
+              ? t("envBatchJobProgress", {
+                  processed: activeBatchJob.processed,
                   total: activeBatchJob.total,
                 })
-              : t("envBatchJobPartial", {
-                  ok: activeBatchJob.completed,
-                  failed: activeBatchJob.failed,
-                })}
-        </div>
-      )}
+              : activeBatchJob.failed === 0
+                ? t("envBatchJobDone", {
+                    ok: activeBatchJob.completed,
+                    total: activeBatchJob.total,
+                  })
+                : t("envBatchJobPartial", {
+                    ok: activeBatchJob.completed,
+                    failed: activeBatchJob.failed,
+                  })}
+          </motion.div>
+        ) : null}
+      </Presence>
 
       {(selected.size > 0 || total > 0) && (
         <div
           data-testid="env-bottom-dock"
           className="sticky bottom-none z-20 mt-auto flex flex-col gap-sm bg-background pt-xs"
         >
-          {selected.size > 0 && (
-            <BatchActionBar
-              count={selected.size}
-              onStart={() => runBatch("start")}
-              onStop={() => runBatch("stop")}
-              moveControl={
-                <MoveGroupMenu
-                  groups={groups}
+          <Presence initial={false}>
+            {selected.size > 0 ? (
+              <motion.div
+                key="env-batch-bar-wrap"
+                initial={{ opacity: 0, y: 10, scale: 0.98, filter: "blur(4px)" }}
+                animate={{ opacity: 1, y: 0, scale: 1, filter: "blur(0px)" }}
+                exit={{
+                  opacity: 0,
+                  y: 8,
+                  scale: 0.98,
+                  filter: "blur(3px)",
+                  transition: { duration: 0.13, ease: EASE_OUT_QUINT },
+                }}
+                transition={SPRING_SNAPPY}
+              >
+                <BatchActionBar
+                  count={selected.size}
+                  onStart={() => runBatch("start")}
+                  onStop={() => runBatch("stop")}
+                  moveControl={
+                    <MoveGroupMenu
+                      groups={groups}
+                      pending={pending}
+                      onMove={handleMove}
+                    />
+                  }
+                  onDelete={() =>
+                    openDeleteDialog(
+                      visibleRows.filter((row) =>
+                        selected.has(row.profile.id),
+                      ),
+                    )
+                  }
                   pending={pending}
-                  onMove={handleMove}
                 />
-              }
-              onDelete={() =>
-                openDeleteDialog(
-                  visibleRows.filter((row) => selected.has(row.profile.id)),
-                )
-              }
-              pending={pending}
-            />
-          )}
+              </motion.div>
+            ) : null}
+          </Presence>
           {total > 0 && (
             <CollectionPagination
               testIdPrefix="env-list"

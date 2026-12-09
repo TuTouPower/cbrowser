@@ -1,25 +1,16 @@
 import { useEffect, useId, useMemo, useRef, useState } from "react";
 import * as PopoverPrimitive from "@radix-ui/react-popover";
+import { motion } from "motion/react";
 import { Check, ChevronDown } from "lucide-react";
 import {
   SearchField,
   isImeComposing,
   preventDismissWhileImeComposing,
 } from "./Input";
+import { SPRING_CRISP } from "./MotionPrimitives";
 import type { SelectOption } from "./Select";
 import { cn } from "./cn";
 
-/**
- * Searchable combobox for growing collections (proxies, environments,
- * groups, countries, cities): built on `@radix-ui/react-popover` +
- * `aria-activedescendant` virtual highlight so DOM focus stays strictly
- * on the search `<input>` across candidate unmounts, list re-renders,
- * pointer hover, and CJK IME composition (t132 / p210).
- *
- * Commit semantics match `Select`: `onOptionSelect` fires on every
- * explicit pick (including re-picking the current value), while
- * `onValueChange` fires only when the value actually changes.
- */
 export interface SearchableSelectProps {
   value?: string;
   onValueChange?: (value: string) => void;
@@ -170,7 +161,7 @@ export function SearchableSelect({
             }
           }}
           className={cn(
-            "flex h-(--component-select-height) items-center justify-between gap-sm rounded-md border border-outline bg-surface px-md font-ui text-body-md text-on-surface",
+            "tactile-press flex h-(--component-select-height) items-center justify-between gap-sm rounded-md bg-surface px-md font-ui text-body-md text-on-surface shadow-card hover:bg-surface-hover",
             "focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-focus disabled:opacity-50",
             className,
           )}
@@ -186,17 +177,27 @@ export function SearchableSelect({
           {selectedOption?.suffix ? (
             <span className="shrink-0">{selectedOption.suffix}</span>
           ) : null}
-          <ChevronDown
-            aria-hidden="true"
-            className="size-(--component-icon-md-size) shrink-0"
-          />
+          <motion.span
+            animate={{ rotate: open ? 180 : 0 }}
+            transition={SPRING_CRISP}
+            className="inline-flex shrink-0 text-on-surface-muted"
+          >
+            <ChevronDown
+              aria-hidden="true"
+              className="size-(--component-icon-md-size) shrink-0"
+            />
+          </motion.span>
         </button>
       </PopoverPrimitive.Anchor>
       <PopoverPrimitive.Portal>
         <PopoverPrimitive.Content
           align="start"
-          sideOffset={4}
-          style={{ minWidth: "var(--radix-popover-trigger-width)" }}
+          sideOffset={6}
+          style={{
+            minWidth: "var(--radix-popover-trigger-width)",
+            transformOrigin: "var(--radix-popover-content-transform-origin)",
+            animation: "radix-pop-in 165ms var(--ease-out-quint)",
+          }}
           onOpenAutoFocus={(event) => {
             event.preventDefault();
             searchRef.current?.focus();
@@ -221,7 +222,7 @@ export function SearchableSelect({
             }
             interactedOutsideRef.current = true;
           }}
-          className="z-50 flex max-h-available-height min-w-select flex-col overflow-hidden rounded-lg border border-outline bg-surface-raised text-on-surface shadow-lg focus:outline-none"
+          className="z-50 flex max-h-available-height min-w-select flex-col overflow-hidden rounded-lg bg-surface-raised text-on-surface shadow-lg focus:outline-none"
         >
           <div className="border-b border-outline p-sm">
             <SearchField
@@ -271,10 +272,9 @@ export function SearchableSelect({
             role="listbox"
             aria-label={ariaLabel}
             onMouseDown={(event) => {
-              // Keep DOM focus anchored on the search <input> when clicking scrollbar or list padding.
               event.preventDefault();
             }}
-            className="max-h-available-height flex-1 overflow-y-auto p-sm"
+            className="max-h-available-height flex-1 overflow-y-auto p-xs"
           >
             {filtered.map((option, index) => {
               const isSelected = option.value === value;
@@ -289,7 +289,6 @@ export function SearchableSelect({
                   aria-labelledby={labelId}
                   data-highlighted={isHighlighted ? "" : undefined}
                   onPointerDown={(event) => {
-                    // Never steal DOM focus from the search <input>.
                     event.preventDefault();
                     pickedByMouseUpRef.current = false;
                   }}
@@ -316,13 +315,13 @@ export function SearchableSelect({
                     }
                     commitOption(option);
                   }}
-                  className="relative flex h-(--component-menu-item-height) cursor-default select-none items-center justify-between gap-sm rounded-sm pl-xl pr-sm font-ui text-body-md outline-none data-[highlighted]:bg-surface-hover"
+                  className="relative flex h-(--component-menu-item-height) cursor-default select-none items-center justify-between gap-sm rounded-md pl-xl pr-sm font-ui text-body-md outline-none transition-colors duration-100 data-[highlighted]:bg-surface-hover"
                 >
                   {isSelected ? (
-                    <span className="absolute left-sm">
+                    <span className="absolute left-sm text-accent">
                       <Check
                         aria-hidden="true"
-                        className="size-(--component-icon-sm-size)"
+                        className="size-(--component-icon-sm-size) shrink-0"
                       />
                     </span>
                   ) : null}

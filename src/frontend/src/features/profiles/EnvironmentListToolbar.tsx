@@ -1,7 +1,11 @@
+import { motion } from "motion/react";
 import { Download, FolderCog, LayoutGrid, List, Plus } from "lucide-react";
 import { useI18n } from "../../i18n";
 import {
   Button,
+  EASE_OUT_QUINT,
+  Presence,
+  SPRING_SNAPPY,
   SearchField,
   SearchableSelect,
   Select,
@@ -25,8 +29,6 @@ export interface EnvironmentListToolbarProps {
   onNew: () => void;
   onImport: () => void;
   onManageGroups: () => void;
-  /** t076 review f006: filter options come from the bounded candidate
-   * endpoints — only id and name are needed here. */
   groups: Array<{ id: string; name: string }>;
   proxies: Array<{ id: string; name: string }>;
   onClearFilters: () => void;
@@ -140,15 +142,30 @@ export function EnvironmentListToolbar({
             options={sortOptions}
           />
         </div>
-        {isFiltered(filters) && (
-          <Button
-            data-testid="env-clear-filters"
-            size="sm"
-            onClick={onClearFilters}
-          >
-            {t("envClearFilters")}
-          </Button>
-        )}
+        <Presence initial={false}>
+          {isFiltered(filters) ? (
+            <motion.div
+              key="env-clear-filters"
+              initial={{ opacity: 0, scale: 0.95, filter: "blur(3px)" }}
+              animate={{ opacity: 1, scale: 1, filter: "blur(0px)" }}
+              exit={{
+                opacity: 0,
+                scale: 0.95,
+                filter: "blur(2px)",
+                transition: { duration: 0.12, ease: EASE_OUT_QUINT },
+              }}
+              transition={{ duration: 0.16, ease: EASE_OUT_QUINT }}
+            >
+              <Button
+                data-testid="env-clear-filters"
+                size="sm"
+                onClick={onClearFilters}
+              >
+                {t("envClearFilters")}
+              </Button>
+            </motion.div>
+          ) : null}
+        </Presence>
       </div>
 
       <div className="ml-auto flex items-center gap-sm">
@@ -157,7 +174,10 @@ export function EnvironmentListToolbar({
           variant="secondary"
           onClick={onImport}
         >
-          <Download aria-hidden="true" className="size-(--component-icon-md-size)" />
+          <Download
+            aria-hidden="true"
+            className="size-(--component-icon-md-size) shrink-0"
+          />
           <span>{t("envImportChrome")}</span>
         </Button>
         <Button
@@ -165,24 +185,37 @@ export function EnvironmentListToolbar({
           variant="secondary"
           onClick={onManageGroups}
         >
-          <FolderCog aria-hidden="true" className="size-(--component-icon-md-size)" />
+          <FolderCog
+            aria-hidden="true"
+            className="size-(--component-icon-md-size) shrink-0"
+          />
           <span>{t("envManageGroups")}</span>
         </Button>
 
-        <div className="flex items-center gap-2xs rounded-md border border-outline bg-surface p-2xs">
+        <div className="flex items-center gap-2xs rounded-md bg-surface-subtle p-2xs shadow-card">
           <button
             type="button"
             data-testid="env-layout-list"
             aria-label={t("envLayoutList")}
             title={t("envLayoutList")}
             onClick={() => setLayout("list")}
-            className={`inline-flex size-(--container-control-sm) items-center justify-center rounded-sm transition-colors ${
+            className={`tactile-press relative inline-flex size-(--container-control-sm) items-center justify-center rounded-sm focus-visible:outline-2 focus-visible:outline-focus ${
               layout === "list"
-                ? "bg-accent text-on-accent"
-                : "text-on-surface-muted hover:bg-surface-hover hover:text-on-surface"
+                ? "text-on-accent"
+                : "text-on-surface-muted hover:text-on-surface"
             }`}
           >
-            <List aria-hidden="true" className="size-(--component-icon-md-size)" />
+            {layout === "list" ? (
+              <motion.span
+                layoutId="env-layout-toggle-pill"
+                transition={SPRING_SNAPPY}
+                className="absolute inset-none rounded-sm bg-accent shadow-pill"
+              />
+            ) : null}
+            <List
+              aria-hidden="true"
+              className="relative z-10 size-(--component-icon-md-size) shrink-0"
+            />
           </button>
           <button
             type="button"
@@ -190,22 +223,31 @@ export function EnvironmentListToolbar({
             aria-label={t("envLayoutCard")}
             title={t("envLayoutCard")}
             onClick={() => setLayout("card")}
-            className={`inline-flex size-(--container-control-sm) items-center justify-center rounded-sm transition-colors ${
+            className={`tactile-press relative inline-flex size-(--container-control-sm) items-center justify-center rounded-sm focus-visible:outline-2 focus-visible:outline-focus ${
               layout === "card"
-                ? "bg-accent text-on-accent"
-                : "text-on-surface-muted hover:bg-surface-hover hover:text-on-surface"
+                ? "text-on-accent"
+                : "text-on-surface-muted hover:text-on-surface"
             }`}
           >
-            <LayoutGrid aria-hidden="true" className="size-(--component-icon-md-size)" />
+            {layout === "card" ? (
+              <motion.span
+                layoutId="env-layout-toggle-pill"
+                transition={SPRING_SNAPPY}
+                className="absolute inset-none rounded-sm bg-accent shadow-pill"
+              />
+            ) : null}
+            <LayoutGrid
+              aria-hidden="true"
+              className="relative z-10 size-(--component-icon-md-size) shrink-0"
+            />
           </button>
         </div>
 
-        <Button
-          data-testid="env-new"
-          variant="primary"
-          onClick={onNew}
-        >
-          <Plus aria-hidden="true" className="size-(--component-icon-md-size)" />
+        <Button data-testid="env-new" variant="primary" onClick={onNew}>
+          <Plus
+            aria-hidden="true"
+            className="size-(--component-icon-md-size) shrink-0"
+          />
           <span>{t("envNew")}</span>
         </Button>
       </div>

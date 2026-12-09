@@ -1,5 +1,13 @@
 import { useRef, useState } from "react";
-import { Banner, Button, Dialog } from "../../shared/ui";
+import { motion } from "motion/react";
+import {
+  Banner,
+  Button,
+  Dialog,
+  Presence,
+  SPRING_SNAPPY,
+  SmoothHeight,
+} from "../../shared/ui";
 import { useI18n } from "../../i18n";
 import { useApiClient } from "../../shared/api/client_context";
 import { newIdempotencyKey } from "../../shared/api/client";
@@ -79,7 +87,7 @@ export function ProfileCreateDialog({
     } catch (err) {
       const reason = err instanceof Error ? err.message : String(err);
       setCreateError(
-        t("profileCreateStartFailed", { id: createdId, error: reason })
+        t("profileCreateStartFailed", { id: createdId, error: reason }),
       );
       return;
     }
@@ -106,7 +114,9 @@ export function ProfileCreateDialog({
         );
       } catch (err) {
         const reason =
-          err instanceof Error ? err.message : String(err ?? t("failedToCreateProfile"));
+          err instanceof Error
+            ? err.message
+            : String(err ?? t("failedToCreateProfile"));
         setCreateError(`${t("failedToCreateProfile")}: ${reason}`);
         return;
       }
@@ -124,7 +134,7 @@ export function ProfileCreateDialog({
           const reason = err instanceof Error ? err.message : String(err);
           setCreatedId(created.id);
           setCreateError(
-            t("profileCreateStartFailed", { id: created.id, error: reason })
+            t("profileCreateStartFailed", { id: created.id, error: reason }),
           );
           return;
         }
@@ -146,11 +156,23 @@ export function ProfileCreateDialog({
       size="lg"
     >
       <div data-testid="env-new-dialog" className="flex flex-col gap-md">
-        {createError ? (
-          <Banner tone="danger" testId="env-new-error">
-            {createError}
-          </Banner>
-        ) : null}
+        <SmoothHeight>
+          <Presence initial={false}>
+            {createError ? (
+              <motion.div
+                key="create-error"
+                initial={{ opacity: 0, y: -4 }}
+                animate={{ opacity: 1, y: 0 }}
+                exit={{ opacity: 0, y: -4 }}
+                transition={SPRING_SNAPPY}
+              >
+                <Banner tone="danger" testId="env-new-error">
+                  {createError}
+                </Banner>
+              </motion.div>
+            ) : null}
+          </Presence>
+        </SmoothHeight>
         {createdId ? (
           <div className="flex justify-end gap-sm">
             <Button

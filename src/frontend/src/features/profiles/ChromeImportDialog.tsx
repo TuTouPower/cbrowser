@@ -1,5 +1,5 @@
-import { useEffect, useState } from "react";
-import { Check, Copy, Download } from "lucide-react";
+import { useState } from "react";
+import { Download } from "lucide-react";
 import { useI18n } from "../../i18n";
 import { useApiClient } from "../../shared/api/client_context";
 import type { ApiClient } from "../../shared/api/client";
@@ -8,10 +8,13 @@ import {
   Banner,
   Button,
   Checkbox,
+  CopyFeedbackButton,
   Dialog,
   FieldLabel,
   Input,
   Select,
+  SmoothHeight,
+  useCopyFeedback,
   type SelectOption,
 } from "../../shared/ui";
 import {
@@ -64,7 +67,7 @@ function ChromeImportDialogBody({
   const [command, setCommand] = useState<string | null>(null);
   const [expiresAt, setExpiresAt] = useState<string | null>(null);
   const [error, setError] = useState<string | null>(null);
-  const [copied, setCopied] = useState(false);
+  const { copied, triggerCopy } = useCopyFeedback(2000);
   const copySupported = canWriteClipboard();
 
   const profileOptions: SelectOption[] =
@@ -84,14 +87,9 @@ function ChromeImportDialogBody({
       ? newName.trim().length > 0 && directEgressConfirmed
       : profileId.length > 0);
 
-  useEffect(() => {
-    setCopied(false);
-  }, [command]);
-
   const generate = async () => {
     if (!canGenerate) return;
     setError(null);
-    setCopied(false);
     try {
       const issued = await issueToken.mutateAsync({});
       setExpiresAt(issued.expires_at);
@@ -116,17 +114,6 @@ function ChromeImportDialogBody({
           error: err instanceof Error ? err.message : String(err),
         }),
       );
-    }
-  };
-
-  const copy = async () => {
-    if (!command || !canWriteClipboard()) return;
-    try {
-      await navigator.clipboard.writeText(command);
-      setCopied(true);
-      window.setTimeout(() => setCopied(false), 2000);
-    } catch {
-      setCopied(false);
     }
   };
 
@@ -161,7 +148,6 @@ function ChromeImportDialogBody({
                 setTargetMode(next);
                 if (next === "new") setRebind(false);
                 setCommand(null);
-                setCopied(false);
               }}
               options={modeOptions}
             />
@@ -208,7 +194,6 @@ function ChromeImportDialogBody({
                 onValueChange={(value) => {
                   setProfileId(value);
                   setCommand(null);
-                  setCopied(false);
                 }}
                 options={profileOptions}
                 placeholder={
@@ -222,56 +207,58 @@ function ChromeImportDialogBody({
           )}
         </div>
 
-        <div className="flex flex-col gap-sm">
-          {targetMode === "new" ? (
+        <SmoothHeight>
+          <div className="flex flex-col gap-sm">
+            {targetMode === "new" ? (
+              <label className="flex items-center gap-sm font-ui text-body-sm text-on-surface">
+                <Checkbox
+                  checked={directEgressConfirmed}
+                  onCheckedChange={(value) => {
+                    setDirectEgressConfirmed(value);
+                    setCommand(null);
+                  }}
+                  label={t("importDirectEgress")}
+                />
+                <span>{t("importDirectEgress")}</span>
+              </label>
+            ) : null}
             <label className="flex items-center gap-sm font-ui text-body-sm text-on-surface">
               <Checkbox
-                checked={directEgressConfirmed}
+                checked={includeHistory}
                 onCheckedChange={(value) => {
-                  setDirectEgressConfirmed(value);
+                  setIncludeHistory(value);
                   setCommand(null);
                 }}
-                label={t("importDirectEgress")}
+                label={t("importIncludeHistory")}
               />
-              <span>{t("importDirectEgress")}</span>
+              <span>{t("importIncludeHistory")}</span>
             </label>
-          ) : null}
-          <label className="flex items-center gap-sm font-ui text-body-sm text-on-surface">
-            <Checkbox
-              checked={includeHistory}
-              onCheckedChange={(value) => {
-                setIncludeHistory(value);
-                setCommand(null);
-              }}
-              label={t("importIncludeHistory")}
-            />
-            <span>{t("importIncludeHistory")}</span>
-          </label>
-          <label className="flex items-center gap-sm font-ui text-body-sm text-on-surface">
-            <Checkbox
-              checked={includePasswords}
-              onCheckedChange={(value) => {
-                setIncludePasswords(value);
-                setCommand(null);
-              }}
-              label={t("importIncludePasswords")}
-            />
-            <span>{t("importIncludePasswords")}</span>
-          </label>
-          {targetMode === "existing" ? (
             <label className="flex items-center gap-sm font-ui text-body-sm text-on-surface">
               <Checkbox
-                checked={rebind}
+                checked={includePasswords}
                 onCheckedChange={(value) => {
-                  setRebind(value);
+                  setIncludePasswords(value);
                   setCommand(null);
                 }}
-                label={t("importRebind")}
+                label={t("importIncludePasswords")}
               />
-              <span>{t("importRebind")}</span>
+              <span>{t("importIncludePasswords")}</span>
             </label>
-          ) : null}
-        </div>
+            {targetMode === "existing" ? (
+              <label className="flex items-center gap-sm font-ui text-body-sm text-on-surface">
+                <Checkbox
+                  checked={rebind}
+                  onCheckedChange={(value) => {
+                    setRebind(value);
+                    setCommand(null);
+                  }}
+                  label={t("importRebind")}
+                />
+                <span>{t("importRebind")}</span>
+              </label>
+            ) : null}
+          </div>
+        </SmoothHeight>
 
         <div className="flex items-center gap-sm">
           <Button
@@ -282,72 +269,67 @@ function ChromeImportDialogBody({
           >
             <Download
               aria-hidden="true"
-              className="size-(--component-icon-md-size)"
+              className="size-(--component-icon-md-size) shrink-0"
             />
             <span>
               {command ? t("importRegenerate") : t("importGenerate")}
             </span>
           </Button>
           {expiresAt ? (
-            <span className="font-mono text-mono-md text-on-surface-muted">
+            <span className="font-mono text-mono-md text-on-surface-muted tabular-nums">
               {t("importTokenExpiry", { time: expiresAt })}
             </span>
           ) : null}
         </div>
 
-        {error ? (
-          <Banner tone="danger" testId="chrome-import-error">
-            {error}
-          </Banner>
-        ) : null}
+        <SmoothHeight>
+          <div className="flex flex-col gap-md">
+            {error ? (
+              <Banner tone="danger" testId="chrome-import-error">
+                {error}
+              </Banner>
+            ) : null}
 
-        {command ? (
-          <div className="flex flex-col gap-sm">
-            <div className="flex items-center justify-between gap-sm">
-              <h3 className="font-ui text-label-md text-on-surface">
-                {t("importCommandTitle")}
-              </h3>
-              {copySupported ? (
-                <Button
-                  data-testid="chrome-import-copy"
-                  size="sm"
-                  variant="secondary"
-                  onClick={() => void copy()}
+            {command ? (
+              <div className="flex flex-col gap-sm">
+                <div className="flex items-center justify-between gap-sm">
+                  <h3 className="font-ui text-label-md text-on-surface">
+                    {t("importCommandTitle")}
+                  </h3>
+                  {copySupported ? (
+                    <CopyFeedbackButton
+                      data-testid="chrome-import-copy"
+                      size="sm"
+                      copied={copied}
+                      copyLabel={t("importCopyCommand")}
+                      copiedLabel={t("importCopied")}
+                      onClick={() => void triggerCopy(command)}
+                    />
+                  ) : null}
+                </div>
+                <pre
+                  data-testid="chrome-import-command"
+                  className={`copy-sweep overflow-x-auto rounded-md bg-surface-subtle p-md font-mono text-mono-md text-on-surface shadow-card ${
+                    copied ? "copy-sweep-active" : ""
+                  }`}
                 >
-                  {copied ? (
-                    <Check
-                      aria-hidden="true"
-                      className="size-(--component-icon-sm-size)"
-                    />
-                  ) : (
-                    <Copy
-                      aria-hidden="true"
-                      className="size-(--component-icon-sm-size)"
-                    />
-                  )}
-                  <span>{copied ? t("importCopied") : t("importCopyCommand")}</span>
-                </Button>
-              ) : null}
-            </div>
-            <pre
-              data-testid="chrome-import-command"
-              className="overflow-x-auto rounded-md border border-outline bg-surface-subtle p-md font-mono text-mono-md text-on-surface"
-            >
-              <code>{command}</code>
-            </pre>
-            <p className="font-ui text-body-sm text-on-surface-muted">
-              {t("importCommandHint", { path: IMPORT_TOKEN_FILE })}
-            </p>
-            {!copySupported ? (
-              <p
-                data-testid="chrome-import-copy-unavailable"
-                className="font-ui text-body-sm text-warning"
-              >
-                {t("importCopyUnavailable")}
-              </p>
+                  <code>{command}</code>
+                </pre>
+                <p className="font-ui text-body-sm text-pretty text-on-surface-muted">
+                  {t("importCommandHint", { path: IMPORT_TOKEN_FILE })}
+                </p>
+                {!copySupported ? (
+                  <p
+                    data-testid="chrome-import-copy-unavailable"
+                    className="font-ui text-body-sm text-warning"
+                  >
+                    {t("importCopyUnavailable")}
+                  </p>
+                ) : null}
+              </div>
             ) : null}
           </div>
-        ) : null}
+        </SmoothHeight>
       </div>
     </Dialog>
   );

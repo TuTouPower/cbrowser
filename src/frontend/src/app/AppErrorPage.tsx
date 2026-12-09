@@ -19,13 +19,13 @@ export function AppErrorPage({ onReload, onBack }: AppErrorPageProps) {
     <div
       data-testid="app-error-page"
       role="alert"
-      className="flex min-h-screen items-center justify-center bg-surface p-md"
+      className="flex min-h-dvh items-center justify-center bg-background p-md"
     >
-      <div className="flex w-full max-w-panel flex-col gap-md rounded-lg border border-outline bg-surface-subtle p-lg">
-        <h1 className="font-ui text-headline-md text-on-surface">
+      <div className="flex w-full max-w-panel flex-col gap-md rounded-xl bg-surface p-lg shadow-lg">
+        <h1 className="font-ui text-headline-md text-balance text-on-surface">
           {t("errorBoundaryTitle")}
         </h1>
-        <p className="font-ui text-body-sm text-on-surface-muted">
+        <p className="font-ui text-body-sm text-pretty text-on-surface-muted">
           {t("errorBoundaryDescription")}
         </p>
         <div className="flex flex-wrap gap-sm">

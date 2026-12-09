@@ -1,4 +1,5 @@
 import { useRef, useState } from "react";
+import { motion } from "motion/react";
 import {
   Download,
   FolderArchive,
@@ -9,7 +10,15 @@ import {
 } from "lucide-react";
 import { useI18n } from "../../i18n";
 import { useApiClient } from "../../shared/api/client_context";
-import { Banner, Button, EmptyState, IconButton } from "../../shared/ui";
+import {
+  Banner,
+  Button,
+  EASE_OUT_QUINT,
+  EmptyState,
+  IconButton,
+  Presence,
+  SPRING_SNAPPY,
+} from "../../shared/ui";
 import {
   useArtifactsQuery,
   useDeleteArtifactMutation,
@@ -78,25 +87,38 @@ export function ProfileFilesTab({ profileId }: { profileId: string }) {
   return (
     <div data-testid="profile-files-tab" className="flex flex-col gap-md">
       <div className="flex items-center justify-between gap-md">
-        <h2 className="flex items-center gap-sm font-ui text-headline-md text-on-surface">
-          <FolderArchive aria-hidden="true" className="size-(--component-icon-lg-size) text-accent" />
+        <h2 className="flex items-center gap-sm font-ui text-headline-md text-balance text-on-surface">
+          <FolderArchive
+            aria-hidden="true"
+            className="size-(--component-icon-lg-size) shrink-0 text-accent"
+          />
           {t("profileFiles")}
         </h2>
         <div className="flex items-center gap-sm">
-          <div className="flex items-center gap-2xs rounded-md border border-outline bg-surface p-2xs">
+          <div className="flex items-center gap-2xs rounded-md bg-surface-subtle p-2xs shadow-card">
             <button
               type="button"
               data-testid="files-layout-list"
               aria-label={t("envLayoutList")}
               title={t("envLayoutList")}
               onClick={() => setLayout("list")}
-              className={`inline-flex size-(--container-control-sm) items-center justify-center rounded-sm transition-colors ${
+              className={`tactile-press relative inline-flex size-(--container-control-sm) items-center justify-center rounded-sm focus-visible:outline-2 focus-visible:outline-focus ${
                 layout === "list"
-                  ? "bg-accent text-on-accent"
-                  : "text-on-surface-muted hover:bg-surface-hover hover:text-on-surface"
+                  ? "text-on-accent"
+                  : "text-on-surface-muted hover:text-on-surface"
               }`}
             >
-              <List aria-hidden="true" className="size-(--component-icon-md-size)" />
+              {layout === "list" ? (
+                <motion.span
+                  layoutId="files-layout-toggle-pill"
+                  transition={SPRING_SNAPPY}
+                  className="absolute inset-none rounded-sm bg-accent shadow-pill"
+                />
+              ) : null}
+              <List
+                aria-hidden="true"
+                className="relative z-10 size-(--component-icon-md-size) shrink-0"
+              />
             </button>
             <button
               type="button"
@@ -104,13 +126,23 @@ export function ProfileFilesTab({ profileId }: { profileId: string }) {
               aria-label={t("envLayoutCard")}
               title={t("envLayoutCard")}
               onClick={() => setLayout("card")}
-              className={`inline-flex size-(--container-control-sm) items-center justify-center rounded-sm transition-colors ${
+              className={`tactile-press relative inline-flex size-(--container-control-sm) items-center justify-center rounded-sm focus-visible:outline-2 focus-visible:outline-focus ${
                 layout === "card"
-                  ? "bg-accent text-on-accent"
-                  : "text-on-surface-muted hover:bg-surface-hover hover:text-on-surface"
+                  ? "text-on-accent"
+                  : "text-on-surface-muted hover:text-on-surface"
               }`}
             >
-              <LayoutGrid aria-hidden="true" className="size-(--component-icon-md-size)" />
+              {layout === "card" ? (
+                <motion.span
+                  layoutId="files-layout-toggle-pill"
+                  transition={SPRING_SNAPPY}
+                  className="absolute inset-none rounded-sm bg-accent shadow-pill"
+                />
+              ) : null}
+              <LayoutGrid
+                aria-hidden="true"
+                className="relative z-10 size-(--component-icon-md-size) shrink-0"
+              />
             </button>
           </div>
           <input
@@ -128,7 +160,10 @@ export function ProfileFilesTab({ profileId }: { profileId: string }) {
             onClick={() => inputRef.current?.click()}
             disabled={uploadMutation.isPending}
           >
-            <Upload aria-hidden="true" className="size-(--component-icon-sm-size)" />
+            <Upload
+              aria-hidden="true"
+              className="size-(--component-icon-sm-size) shrink-0"
+            />
             {uploadMutation.isPending ? t("uploading") : t("uploadAFile")}
           </Button>
         </div>
@@ -143,14 +178,14 @@ export function ProfileFilesTab({ profileId }: { profileId: string }) {
         <div
           data-testid="artifact-success"
           role="status"
-          className="rounded-md border border-outline bg-surface-subtle px-md py-sm font-ui text-body-sm text-on-surface"
+          className="rounded-md bg-surface-subtle px-md py-sm font-ui text-body-sm text-on-surface shadow-card tabular-nums"
         >
           {notice}
         </div>
       )}
 
       {artifacts.isLoading ? (
-        <div className="rounded-lg border border-outline bg-surface px-md py-2xl text-center font-ui text-body-sm text-on-surface-muted">
+        <div className="rounded-lg bg-surface px-md py-2xl text-center font-ui text-body-sm text-on-surface-muted shadow-card">
           {t("loading")}
         </div>
       ) : artifacts.error ? (
@@ -161,40 +196,122 @@ export function ProfileFilesTab({ profileId }: { profileId: string }) {
         <EmptyState
           title={t("profileFiles")}
           description={t("noFilesYet")}
-          icon={<FolderArchive aria-hidden="true" className="size-(--component-icon-2xl-size)" />}
+          icon={
+            <FolderArchive
+              aria-hidden="true"
+              className="size-(--component-icon-2xl-size) shrink-0"
+            />
+          }
         />
       ) : layout === "card" ? (
         <div
           data-testid="artifact-card-grid"
           className="grid grid-cols-1 gap-md md:grid-cols-2 lg:grid-cols-3"
         >
-          {(artifacts.data ?? []).map((artifact) => (
-            <div
-              key={artifact.id}
-              data-testid="artifact-item"
-              className="flex flex-col justify-between gap-sm rounded-lg border border-outline bg-surface p-md"
-            >
-              <div className="min-w-none">
-                <div className="truncate font-ui text-body-md text-on-surface">
-                  {artifact.name}
+          <Presence mode="popLayout" initial={false}>
+            {(artifacts.data ?? []).map((artifact) => (
+              <motion.div
+                key={artifact.id}
+                layout="position"
+                initial={{ opacity: 0, scale: 0.97, filter: "blur(3px)" }}
+                animate={{ opacity: 1, scale: 1, filter: "blur(0px)" }}
+                exit={{
+                  opacity: 0,
+                  scale: 0.96,
+                  filter: "blur(3px)",
+                  transition: { duration: 0.14, ease: EASE_OUT_QUINT },
+                }}
+                transition={SPRING_SNAPPY}
+                data-testid="artifact-item"
+                className="flex flex-col justify-between gap-sm rounded-lg bg-surface p-md shadow-card transition-shadow duration-150 ease-out-quint hover:shadow-lg"
+              >
+                <div className="min-w-none">
+                  <div className="truncate font-ui text-body-md text-on-surface">
+                    {artifact.name}
+                  </div>
+                  <div className="mt-xs truncate font-mono text-mono-md text-on-surface-muted tabular-nums">
+                    {artifact.kind === "download"
+                      ? t("downloadedByBrowser")
+                      : t("uploaded")}
+                    {" · "}
+                    {formatSize(artifact.size)}
+                  </div>
                 </div>
-                <div className="mt-xs truncate font-mono text-mono-md text-on-surface-muted">
-                  {artifact.kind === "download"
-                    ? t("downloadedByBrowser")
-                    : t("uploaded")}
-                  {" · "}
-                  {formatSize(artifact.size)}
+                <div className="flex items-center justify-end gap-xs">
+                  <a
+                    data-testid="artifact-download"
+                    href={client.artifacts.downloadUrl(profileId, artifact.id)}
+                    download={artifact.name}
+                    aria-label={t("downloadToComputer")}
+                    className="tactile-press inline-flex h-(--component-icon-button-height) w-(--component-icon-button-width) shrink-0 items-center justify-center rounded-md bg-surface text-on-surface hover:bg-surface-hover focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-focus"
+                  >
+                    <Download
+                      aria-hidden="true"
+                      className="size-(--component-icon-md-size) shrink-0"
+                    />
+                  </a>
+                  <IconButton
+                    data-testid="artifact-delete"
+                    label={t("removeFromProfile")}
+                    onClick={() => void remove(artifact.id)}
+                    disabled={deleteMutation.isPending}
+                  >
+                    <Trash2
+                      aria-hidden="true"
+                      className="size-(--component-icon-md-size) shrink-0"
+                    />
+                  </IconButton>
                 </div>
-              </div>
-              <div className="flex items-center justify-end gap-xs">
+              </motion.div>
+            ))}
+          </Presence>
+        </div>
+      ) : (
+        <ul className="overflow-hidden rounded-lg bg-surface shadow-card">
+          <Presence mode="popLayout" initial={false}>
+            {(artifacts.data ?? []).map((artifact) => (
+              <motion.li
+                key={artifact.id}
+                layout="position"
+                initial={{ opacity: 0, y: -4, filter: "blur(3px)" }}
+                animate={{ opacity: 1, y: 0, filter: "blur(0px)" }}
+                exit={{
+                  opacity: 0,
+                  scale: 0.98,
+                  filter: "blur(2px)",
+                  transition: { duration: 0.13, ease: EASE_OUT_QUINT },
+                }}
+                transition={SPRING_SNAPPY}
+                data-testid="artifact-item"
+                className="flex items-center gap-md border-b border-outline bg-surface px-md py-sm transition-colors duration-150 ease-out-quint last:border-b-0 hover:bg-surface-hover"
+              >
+                <div className="min-w-none flex-1">
+                  <div className="truncate font-ui text-body-md text-on-surface">
+                    {artifact.name}
+                  </div>
+                  <div className="truncate font-mono text-mono-md text-on-surface-muted tabular-nums">
+                    {artifact.kind === "download"
+                      ? t("downloadedByBrowser")
+                      : t("uploaded")}
+                    {" · "}
+                    {formatSize(artifact.size)}
+                    {" · "}
+                    {new Date(artifact.created_at).toLocaleString()}
+                    {" · "}
+                    {artifact.container_path ?? ""}
+                  </div>
+                </div>
                 <a
                   data-testid="artifact-download"
                   href={client.artifacts.downloadUrl(profileId, artifact.id)}
                   download={artifact.name}
                   aria-label={t("downloadToComputer")}
-                  className="inline-flex h-(--component-icon-button-height) w-(--component-icon-button-width) shrink-0 items-center justify-center rounded-md bg-surface text-on-surface hover:bg-surface-hover focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-focus"
+                  className="tactile-press inline-flex h-(--component-icon-button-height) w-(--component-icon-button-width) shrink-0 items-center justify-center rounded-md bg-surface text-on-surface hover:bg-surface-hover focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-focus"
                 >
-                  <Download aria-hidden="true" className="size-(--component-icon-md-size)" />
+                  <Download
+                    aria-hidden="true"
+                    className="size-(--component-icon-md-size) shrink-0"
+                  />
                 </a>
                 <IconButton
                   data-testid="artifact-delete"
@@ -202,55 +319,14 @@ export function ProfileFilesTab({ profileId }: { profileId: string }) {
                   onClick={() => void remove(artifact.id)}
                   disabled={deleteMutation.isPending}
                 >
-                  <Trash2 aria-hidden="true" className="size-(--component-icon-md-size)" />
+                  <Trash2
+                    aria-hidden="true"
+                    className="size-(--component-icon-md-size) shrink-0"
+                  />
                 </IconButton>
-              </div>
-            </div>
-          ))}
-        </div>
-      ) : (
-        <ul className="overflow-hidden rounded-lg border border-outline">
-          {(artifacts.data ?? []).map((artifact) => (
-            <li
-              key={artifact.id}
-              data-testid="artifact-item"
-              className="flex items-center gap-md border-b border-outline bg-surface px-md py-sm last:border-b-0 hover:bg-surface-hover"
-            >
-              <div className="min-w-none flex-1">
-                <div className="truncate font-ui text-body-md text-on-surface">
-                  {artifact.name}
-                </div>
-                <div className="truncate font-mono text-mono-md text-on-surface-muted">
-                  {artifact.kind === "download"
-                    ? t("downloadedByBrowser")
-                    : t("uploaded")}
-                  {" · "}
-                  {formatSize(artifact.size)}
-                  {" · "}
-                  {new Date(artifact.created_at).toLocaleString()}
-                  {" · "}
-                  {artifact.container_path ?? ""}
-                </div>
-              </div>
-              <a
-                data-testid="artifact-download"
-                href={client.artifacts.downloadUrl(profileId, artifact.id)}
-                download={artifact.name}
-                aria-label={t("downloadToComputer")}
-                className="inline-flex h-(--component-icon-button-height) w-(--component-icon-button-width) shrink-0 items-center justify-center rounded-md bg-surface text-on-surface hover:bg-surface-hover focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-focus"
-              >
-                <Download aria-hidden="true" className="size-(--component-icon-md-size)" />
-              </a>
-              <IconButton
-                data-testid="artifact-delete"
-                label={t("removeFromProfile")}
-                onClick={() => void remove(artifact.id)}
-                disabled={deleteMutation.isPending}
-              >
-                <Trash2 aria-hidden="true" className="size-(--component-icon-md-size)" />
-              </IconButton>
-            </li>
-          ))}
+              </motion.li>
+            ))}
+          </Presence>
         </ul>
       )}
     </div>

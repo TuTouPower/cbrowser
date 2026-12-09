@@ -15,18 +15,6 @@ import {
 import { cn } from "../../shared/ui/cn";
 import { filterTimezones } from "./profile_locale";
 
-/**
- * Timezone combobox (t053): type to filter IANA timezones, or open it and
- * scroll the full list; fully keyboard-operable. The first option is
- * "auto" (null timezone: follow the egress IP). Common timezones stay
- * pinned at the top of the list.
- *
- * t077 AC-004: the candidate list renders in a Radix Popover portal
- * (anchored to the input) instead of an absolute box inside the
- * Dialog's scroll container, which used to clip it at low viewport
- * heights. The panel flips and stays inside the available viewport
- * height; the input keeps its own keyboard/mouse semantics.
- */
 export interface TimezoneComboboxProps {
   value: string | null;
   displayValue?: string | null;
@@ -56,8 +44,6 @@ export function TimezoneCombobox({
   const [query, setQuery] = useState(closedDisplay);
   const [activeIndex, setActiveIndex] = useState(0);
 
-  // Keep the input in sync with the form value when it changes from
-  // outside (e.g. a profile is loaded or proxy changes); while open, the user owns it.
   useEffect(() => {
     if (!open) {
       setQuery(closedDisplay);
@@ -81,10 +67,6 @@ export function TimezoneCombobox({
     return list;
   }, [query, t]);
 
-  // The highlight always returns to the first candidate whenever the
-  // candidate list itself changes — not only when its length changes,
-  // so retyping into a same-sized but different list cannot leave the
-  // highlight on a row the user never meant (t053_code_f003).
   useEffect(() => {
     setActiveIndex(0);
   }, [options]);
@@ -103,9 +85,6 @@ export function TimezoneCombobox({
     setOpen(false);
   };
 
-  // Radix asks to close on Escape, outside pointerdown, or outside
-  // focus. Mirror the input's own close path: hide and restore the
-  // committed value.
   const handleOpenChange = (next: boolean) => {
     if (next) {
       setOpen(true);
@@ -182,7 +161,7 @@ export function TimezoneCombobox({
             aria-autocomplete="list"
             autoComplete="off"
             data-ime-composing={composing ? "true" : undefined}
-            className="h-(--component-input-height) w-full rounded-md border border-outline bg-surface px-md font-ui text-body-md text-on-surface placeholder:text-on-surface-subtle focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-focus disabled:opacity-50"
+            className="h-(--component-input-height) w-full rounded-md bg-surface px-md font-ui text-body-md text-on-surface shadow-card transition-[box-shadow,background-color] duration-150 ease-out-quint placeholder:text-on-surface-subtle focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-focus disabled:opacity-50"
             value={open ? query : closedDisplay}
             placeholder={t("formTimezoneAuto")}
             onFocus={() => {
@@ -220,15 +199,8 @@ export function TimezoneCombobox({
         <PopoverPrimitive.Content
           side="bottom"
           align="start"
-          sideOffset={4}
+          sideOffset={6}
           collisionPadding={8}
-          // The input is the anchor but deliberately not a Popover
-          // Trigger: a Trigger toggles on click and would fight the
-          // input's own focus-to-open. Clicks on the input must not
-          // dismiss the menu either (there is no trigger to exempt
-          // them), so outside pointerdowns inside the wrapper are
-          // prevented here. Closing never moves focus: it stays in
-          // the input, where the user's keyboard flow continues.
           onEscapeKeyDown={preventDismissWhileImeComposing}
           onPointerDownOutside={(event) => {
             const outsideTarget = (event.detail?.originalEvent?.target ??
@@ -243,8 +215,12 @@ export function TimezoneCombobox({
           onCloseAutoFocus={(event) => {
             event.preventDefault();
           }}
-          className="z-50 max-h-available-height overflow-y-auto rounded-lg border border-outline bg-surface-raised text-on-surface shadow-lg"
-          style={{ width: "var(--radix-popover-trigger-width)" }}
+          className="z-50 max-h-available-height overflow-y-auto rounded-lg bg-surface-raised p-xs text-on-surface shadow-lg"
+          style={{
+            width: "var(--radix-popover-trigger-width)",
+            transformOrigin: "var(--radix-popover-content-transform-origin)",
+            animation: "radix-pop-in 160ms var(--ease-out-quint)",
+          }}
         >
           <div
             id={listboxId}
@@ -266,7 +242,7 @@ export function TimezoneCombobox({
                     testId ? `${testId}-option-${option.key}` : undefined
                   }
                   className={cn(
-                    "cursor-default select-none px-md py-sm font-ui text-body-md",
+                    "cursor-default select-none rounded-md px-md py-sm font-ui text-body-md transition-colors duration-100",
                     index === activeIndex && "bg-surface-hover",
                   )}
                   onMouseDown={(event) => {

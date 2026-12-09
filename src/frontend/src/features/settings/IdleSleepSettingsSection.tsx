@@ -1,5 +1,6 @@
 import { useEffect, useState } from "react";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
+import { motion } from "motion/react";
 import { useI18n } from "../../i18n";
 import type { ApiClient } from "../../shared/api/client";
 import { useApiClient } from "../../shared/api/client_context";
@@ -7,7 +8,16 @@ import type {
   UserSettingsResponse,
   UserSettingsUpdateRequest,
 } from "../../shared/api/types";
-import { Banner, Button, FieldLabel, Input, Switch } from "../../shared/ui";
+import {
+  Banner,
+  Button,
+  EASE_OUT_QUINT,
+  FieldLabel,
+  Input,
+  Presence,
+  SmoothHeight,
+  Switch,
+} from "../../shared/ui";
 
 export const settingsKeys = {
   all: ["settings"] as const,
@@ -110,7 +120,7 @@ export function IdleSleepSettingsSection() {
           <span className="font-ui text-label-md text-on-surface">
             {t("idleSleepToggleLabel")}
           </span>
-          <p className="font-ui text-body-sm text-on-surface-muted">
+          <p className="font-ui text-body-sm text-pretty text-on-surface-muted">
             {t("idleSleepDescription")}
           </p>
         </div>
@@ -149,7 +159,7 @@ export function IdleSleepSettingsSection() {
                   void handleSaveMinutes();
                 }
               }}
-              className="no-spin w-seed font-mono"
+              className="no-spin w-seed font-mono tabular-nums"
             />
             <span className="font-ui text-body-sm text-on-surface-muted">
               {t("idleSleepMinutesUnit")}
@@ -167,21 +177,30 @@ export function IdleSleepSettingsSection() {
           {t("idleSleepMinutesSave")}
         </Button>
 
-        {savedFlag && !errorMsg ? (
-          <span
-            data-testid="settings-idle-sleep-saved"
-            className="font-ui text-label-sm text-on-surface-muted"
-          >
-            {t("idleSleepSaved")}
-          </span>
-        ) : null}
+        <Presence initial={false}>
+          {savedFlag && !errorMsg ? (
+            <motion.span
+              key="idle-sleep-saved"
+              data-testid="settings-idle-sleep-saved"
+              initial={{ opacity: 0, scale: 0.94, filter: "blur(2px)" }}
+              animate={{ opacity: 1, scale: 1, filter: "blur(0px)" }}
+              exit={{ opacity: 0, scale: 0.94, filter: "blur(2px)" }}
+              transition={{ duration: 0.15, ease: EASE_OUT_QUINT }}
+              className="font-ui text-label-sm text-success"
+            >
+              {t("idleSleepSaved")}
+            </motion.span>
+          ) : null}
+        </Presence>
       </div>
 
-      {errorMsg ? (
-        <Banner tone="danger" testId="settings-idle-sleep-error">
-          {errorMsg}
-        </Banner>
-      ) : null}
+      <SmoothHeight>
+        {errorMsg ? (
+          <Banner tone="danger" testId="settings-idle-sleep-error">
+            {errorMsg}
+          </Banner>
+        ) : null}
+      </SmoothHeight>
     </div>
   );
 }

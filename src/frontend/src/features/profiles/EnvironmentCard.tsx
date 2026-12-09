@@ -1,7 +1,14 @@
-import { useState } from "react";
+import { useState, type Ref } from "react";
 import { AlertCircle } from "lucide-react";
 import { useI18n } from "../../i18n";
-import { Checkbox, ConfigPendingNotice, GroupChip, StatusBadge, Tooltip } from "../../shared/ui";
+import {
+  Checkbox,
+  ConfigPendingNotice,
+  GroupChip,
+  StatusBadge,
+  Tooltip,
+  cn,
+} from "../../shared/ui";
 import { formatRelativeTime } from "./formatRelativeTime";
 import {
   DirectNetwork,
@@ -26,6 +33,7 @@ export function EnvironmentCard({
   applyPending,
   deletionStatus,
   runnable = true,
+  ref,
 }: {
   row: EnvironmentRow;
   selected: boolean;
@@ -36,6 +44,7 @@ export function EnvironmentCard({
   applyPending?: boolean;
   deletionStatus?: DeletionRowStatus;
   runnable?: boolean;
+  ref?: Ref<HTMLDivElement>;
 }) {
   const { t } = useI18n();
   const effectiveRunnable = runnable && !row.profile.unrunnable_on_host;
@@ -59,8 +68,12 @@ export function EnvironmentCard({
 
   return (
     <div
+      ref={ref}
       data-testid={`env-card-${id}`}
-      className="flex flex-col gap-sm rounded-lg border border-outline bg-surface p-md"
+      className={cn(
+        "flex flex-col gap-sm rounded-lg bg-surface p-md shadow-card transition-[box-shadow,background-color] duration-150 ease-out-quint hover:shadow-lg",
+        selected && "bg-accent-soft ring-2 ring-accent",
+      )}
     >
       <div
         data-testid={`env-card-preview-${id}`}
@@ -78,8 +91,8 @@ export function EnvironmentCard({
         ) : null}
       </div>
       <div className="flex flex-wrap items-center justify-between gap-sm">
-        <div className="flex items-center gap-xs">
-          <span className="font-ui text-body-md text-on-surface">
+        <div className="flex min-w-none items-center gap-xs">
+          <span className="truncate font-ui text-body-md text-on-surface">
             {row.profile.name}
           </span>
           {row.profile.notes && (
@@ -87,17 +100,17 @@ export function EnvironmentCard({
               <span
                 data-testid={`env-note-trigger-${id}`}
                 aria-label={row.profile.notes}
-                className="inline-flex cursor-help items-center text-on-surface-muted hover:text-on-surface"
+                className="inline-flex shrink-0 cursor-help items-center text-on-surface-muted hover:text-on-surface"
               >
                 <AlertCircle
                   aria-hidden="true"
-                  className="size-(--component-icon-sm-size)"
+                  className="size-(--component-icon-sm-size) shrink-0"
                 />
               </span>
             </Tooltip>
           )}
         </div>
-        <span data-testid={`env-select-${id}`}>
+        <span data-testid={`env-select-${id}`} className="shrink-0">
           <Checkbox
             checked={selected}
             onCheckedChange={(checked) => onToggle(id, checked)}
@@ -146,7 +159,7 @@ export function EnvironmentCard({
           {platformLabel}
         </span>
         {tzLabel && (
-          <span className="font-ui text-label-sm text-on-surface-muted">
+          <span className="truncate font-ui text-label-sm text-on-surface-muted">
             · {tzLabel}
           </span>
         )}
@@ -160,7 +173,7 @@ export function EnvironmentCard({
           </span>
         )}
       </div>
-      <span className="font-ui text-label-sm text-on-surface-muted">
+      <span className="font-ui text-label-sm text-on-surface-muted tabular-nums">
         {running
           ? t("envRunningFor", {
               time: formatRelativeTime(row.runtime?.last_started_at),
@@ -169,7 +182,11 @@ export function EnvironmentCard({
               time: formatRelativeTime(row.runtime?.last_stopped_at),
             })}
       </span>
-      <EnvironmentRowActions row={row} onAction={onAction} runnable={effectiveRunnable} />
+      <EnvironmentRowActions
+        row={row}
+        onAction={onAction}
+        runnable={effectiveRunnable}
+      />
     </div>
   );
 }

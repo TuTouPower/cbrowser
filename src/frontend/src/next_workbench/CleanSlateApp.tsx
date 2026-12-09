@@ -7,6 +7,14 @@
  */
 
 import { useEffect, useMemo, useState, type FormEvent } from "react";
+import { motion } from "motion/react";
+import {
+  Presence,
+  RollingNumber,
+  SPRING_SNAPPY,
+  SmoothHeight,
+  cn,
+} from "../shared/ui";
 import {
   DualModeCloneDialog,
   ProxyDiagnosticBadge,
@@ -200,11 +208,14 @@ export function CleanSlateApp({ apiClient, initialAuthenticated = false }: Clean
     return (
       <main
         data-testid="cs-login-screen"
-        className="flex min-h-screen w-full items-center justify-center bg-background p-lg text-on-surface"
+        className="flex min-h-dvh w-full items-center justify-center bg-background p-lg text-on-surface"
       >
-        <form
+        <motion.form
+          initial={{ opacity: 0, y: 8 }}
+          animate={{ opacity: 1, y: 0 }}
+          transition={SPRING_SNAPPY}
           onSubmit={(ev) => void handleLogin(ev)}
-          className="flex w-full max-w-dialog-sm flex-col gap-md rounded-xl border border-outline bg-surface p-xl shadow-lg"
+          className="flex w-full max-w-dialog-sm flex-col gap-md rounded-xl bg-surface-raised p-xl shadow-lg"
         >
           <h1 className="text-headline-md font-semibold text-on-surface">cbrowser</h1>
           <input
@@ -214,27 +225,39 @@ export function CleanSlateApp({ apiClient, initialAuthenticated = false }: Clean
             value={passwordInput}
             onChange={(e) => setPasswordInput(e.target.value)}
             placeholder={locale === "zh" ? "请输入管理员密码" : "Enter admin password"}
-            className="rounded-md border border-outline bg-surface-subtle px-md py-sm text-on-surface"
+            className="rounded-md bg-surface px-md py-sm text-on-surface shadow-card transition-colors focus-visible:outline-2 focus-visible:outline-focus"
           />
-          {authError && (
-            <p role="alert" className="text-body-sm text-danger">
-              {authError}
-            </p>
-          )}
+          <SmoothHeight>
+            <Presence initial={false}>
+              {authError ? (
+                <motion.p
+                  key="auth-error"
+                  role="alert"
+                  initial={{ opacity: 0, y: -4 }}
+                  animate={{ opacity: 1, y: 0 }}
+                  exit={{ opacity: 0, y: -4 }}
+                  transition={SPRING_SNAPPY}
+                  className="text-body-sm text-danger"
+                >
+                  {authError}
+                </motion.p>
+              ) : null}
+            </Presence>
+          </SmoothHeight>
           <button
             type="submit"
             data-testid="cs-login-submit"
-            className="rounded-md bg-primary px-md py-sm text-on-accent"
+            className="tactile-press cursor-pointer rounded-md bg-accent px-md py-sm font-medium text-on-accent shadow-pill transition-colors hover:bg-accent-hover"
           >
             {locale === "zh" ? "登录控制中枢" : "Sign In"}
           </button>
-        </form>
+        </motion.form>
       </main>
     );
   }
 
   return (
-    <div data-testid="cs-app-shell" className="flex h-screen w-full overflow-hidden bg-background text-on-surface">
+    <div data-testid="cs-app-shell" className="flex h-dvh w-full overflow-hidden bg-background text-on-surface">
       <aside
         data-testid="cs-sidebar"
         className="flex flex-col justify-between border-r border-outline bg-sidebar p-md"
@@ -246,7 +269,7 @@ export function CleanSlateApp({ apiClient, initialAuthenticated = false }: Clean
               type="button"
               data-testid="cs-sidebar-collapse"
               onClick={() => setSidebarCollapsed((c) => !c)}
-              className="rounded-sm border border-outline bg-surface px-xs py-2xs text-label-sm text-on-surface-muted"
+              className="tactile-press cursor-pointer rounded-sm bg-surface px-xs py-2xs text-label-sm text-on-surface-muted shadow-card transition-colors hover:bg-surface-hover"
             >
               {sidebarCollapsed ? "»" : "«"}
             </button>
@@ -259,19 +282,32 @@ export function CleanSlateApp({ apiClient, initialAuthenticated = false }: Clean
                 ["proxies", locale === "zh" ? "代理库" : "Proxies"],
                 ["workbench", locale === "zh" ? "多窗工作台" : "Workbench"],
               ] as const
-            ).map(([key, label]) => (
-              <button
-                key={key}
-                type="button"
-                data-testid={`cs-nav-${key}`}
-                onClick={() => setNav(key)}
-                className={`rounded-md px-md py-sm text-left text-label-md ${
-                  nav === key ? "bg-accent-soft text-accent" : "text-on-surface hover:bg-surface-hover"
-                }`}
-              >
-                {sidebarCollapsed ? label.slice(0, 1) : label}
-              </button>
-            ))}
+            ).map(([key, label]) => {
+              const active = nav === key;
+              return (
+                <button
+                  key={key}
+                  type="button"
+                  data-testid={`cs-nav-${key}`}
+                  onClick={() => setNav(key)}
+                  className={cn(
+                    "tactile-press relative cursor-pointer rounded-md px-md py-sm text-left text-label-md transition-colors",
+                    active ? "text-accent" : "text-on-surface hover:bg-surface-hover",
+                  )}
+                >
+                  {active ? (
+                    <motion.span
+                      layoutId="cs-nav-active-pill"
+                      transition={SPRING_SNAPPY}
+                      className="pointer-events-none absolute inset-none rounded-md bg-accent-soft shadow-pill"
+                    />
+                  ) : null}
+                  <span className="relative z-10">
+                    {sidebarCollapsed ? label.slice(0, 1) : label}
+                  </span>
+                </button>
+              );
+            })}
           </nav>
         </div>
 
@@ -279,21 +315,32 @@ export function CleanSlateApp({ apiClient, initialAuthenticated = false }: Clean
           type="button"
           data-testid="cs-open-settings"
           onClick={() => setSettingsOpen(true)}
-          className="rounded-md border border-outline bg-surface px-md py-sm text-label-md text-on-surface hover:bg-surface-hover"
+          className="tactile-press cursor-pointer rounded-md bg-surface px-md py-sm text-label-md text-on-surface shadow-card transition-colors hover:bg-surface-hover"
         >
           {sidebarCollapsed ? "⚙" : locale === "zh" ? "系统设置" : "Settings"}
         </button>
       </aside>
 
       <main className="flex flex-1 flex-col overflow-hidden bg-surface">
-        {statusNotice && (
-          <div className="border-b border-outline bg-accent-soft px-md py-xs text-body-sm text-accent">
-            {statusNotice}
-          </div>
-        )}
+        <SmoothHeight>
+          <Presence initial={false}>
+            {statusNotice ? (
+              <motion.div
+                key="status-notice"
+                initial={{ opacity: 0, y: -4 }}
+                animate={{ opacity: 1, y: 0 }}
+                exit={{ opacity: 0, y: -4 }}
+                transition={SPRING_SNAPPY}
+                className="border-b border-outline bg-accent-soft px-md py-xs text-body-sm text-accent"
+              >
+                {statusNotice}
+              </motion.div>
+            ) : null}
+          </Presence>
+        </SmoothHeight>
 
         {nav === "environments" && (
-          <section data-testid="cs-view-environments" className="flex flex-1 flex-col gap-md overflow-y-auto p-lg">
+          <section data-testid="cs-view-environments" className="scroll-fade-y flex flex-1 flex-col gap-md overflow-y-auto p-lg">
             <div className="flex flex-wrap items-center justify-between gap-sm">
               <input
                 type="search"
@@ -302,7 +349,7 @@ export function CleanSlateApp({ apiClient, initialAuthenticated = false }: Clean
                 value={searchQuery}
                 onChange={(e) => setSearchQuery(e.target.value)}
                 placeholder={locale === "zh" ? "搜索环境名称或备注…" : "Search environments…"}
-                className="rounded-md border border-outline bg-surface-subtle px-md py-xs text-on-surface"
+                className="rounded-md bg-surface-raised px-md py-xs text-on-surface shadow-card transition-colors focus-visible:outline-2 focus-visible:outline-focus"
               />
               <form onSubmit={(ev) => void handleCreateProfile(ev)} className="flex items-center gap-xs">
                 <input
@@ -312,12 +359,12 @@ export function CleanSlateApp({ apiClient, initialAuthenticated = false }: Clean
                   value={newProfileName}
                   onChange={(e) => setNewProfileName(e.target.value)}
                   placeholder={locale === "zh" ? "新环境名称" : "New profile name"}
-                  className="rounded-md border border-outline bg-surface-subtle px-sm py-xs text-on-surface"
+                  className="rounded-md bg-surface-raised px-sm py-xs text-on-surface shadow-card transition-colors focus-visible:outline-2 focus-visible:outline-focus"
                 />
                 <button
                   type="submit"
                   data-testid="cs-env-create-btn"
-                  className="rounded-md bg-primary px-md py-xs text-on-accent"
+                  className="tactile-press cursor-pointer rounded-md bg-accent px-md py-xs font-medium text-on-accent shadow-pill transition-colors hover:bg-accent-hover"
                 >
                   {locale === "zh" ? "新建环境" : "Create"}
                 </button>
@@ -341,18 +388,18 @@ export function CleanSlateApp({ apiClient, initialAuthenticated = false }: Clean
                   <div
                     key={pid}
                     data-testid={`cs-env-row-${pid}`}
-                    className="flex items-center justify-between gap-md rounded-lg border border-outline bg-surface-raised px-md py-sm"
+                    className="flex items-center justify-between gap-md rounded-lg bg-surface-raised px-md py-sm shadow-card transition-colors hover:bg-surface-hover"
                   >
                     <div className="flex items-center gap-sm">
                       <span className="font-medium text-on-surface">{pname}</span>
-                      <span className="rounded-sm bg-surface-subtle px-xs py-2xs text-label-sm text-on-surface-muted">
+                      <span className="rounded-full bg-surface-subtle px-sm py-2xs text-label-sm text-on-surface-muted">
                         {state}
                       </span>
                       {pending && (
                         <button
                           type="button"
                           onClick={() => void client.submitIntent("apply_config_and_restart", [pid])}
-                          className="rounded-sm bg-warning-soft px-xs py-2xs text-label-sm text-warning"
+                          className="tactile-press cursor-pointer rounded-full bg-warning-soft px-sm py-2xs text-label-sm text-warning shadow-pill"
                         >
                           {locale === "zh" ? "配置待应用 · 重启" : "Apply & Restart"}
                         </button>
@@ -366,21 +413,21 @@ export function CleanSlateApp({ apiClient, initialAuthenticated = false }: Clean
                           setOpenWorkbenchIds((prev) => (prev.includes(pid) ? prev : [...prev.slice(0, 5), pid]));
                           setNav("workbench");
                         }}
-                        className="rounded-sm bg-primary px-sm py-xs text-label-sm text-on-accent"
+                        className="tactile-press cursor-pointer rounded-sm bg-accent px-sm py-xs text-label-sm font-medium text-on-accent shadow-pill transition-colors hover:bg-accent-hover"
                       >
                         {locale === "zh" ? "打开" : "Open"}
                       </button>
                       <button
                         type="button"
                         onClick={() => setCloneTarget({ id: pid, name: pname })}
-                        className="rounded-sm border border-outline bg-surface px-sm py-xs text-label-sm text-on-surface"
+                        className="tactile-press cursor-pointer rounded-sm bg-surface px-sm py-xs text-label-sm text-on-surface shadow-card transition-colors hover:bg-surface-hover"
                       >
                         {locale === "zh" ? "克隆" : "Clone"}
                       </button>
                       <button
                         type="button"
                         onClick={() => void client.submitIntent("delete_profile", [pid]).then(() => refreshAll())}
-                        className="rounded-sm border border-outline bg-surface px-sm py-xs text-label-sm text-danger"
+                        className="tactile-press cursor-pointer rounded-sm bg-surface px-sm py-xs text-label-sm text-danger shadow-card transition-colors hover:bg-surface-hover"
                       >
                         {locale === "zh" ? "删除" : "Delete"}
                       </button>
@@ -406,7 +453,7 @@ export function CleanSlateApp({ apiClient, initialAuthenticated = false }: Clean
         )}
 
         {nav === "proxies" && (
-          <section data-testid="cs-view-proxies" className="flex flex-1 flex-col gap-md overflow-y-auto p-lg">
+          <section data-testid="cs-view-proxies" className="scroll-fade-y flex flex-1 flex-col gap-md overflow-y-auto p-lg">
             <form onSubmit={(ev) => void handleCreateProxy(ev)} className="flex items-center gap-sm">
               <input
                 type="text"
@@ -415,12 +462,12 @@ export function CleanSlateApp({ apiClient, initialAuthenticated = false }: Clean
                 value={newProxyUrl}
                 onChange={(e) => setNewProxyUrl(e.target.value)}
                 placeholder="socks5://user:pass@host:port 或 host:port:user:pass"
-                className="flex-1 rounded-md border border-outline bg-surface-subtle px-md py-xs text-on-surface"
+                className="flex-1 rounded-md bg-surface-raised px-md py-xs text-on-surface shadow-card transition-colors focus-visible:outline-2 focus-visible:outline-focus"
               />
               <button
                 type="submit"
                 data-testid="cs-proxy-add-btn"
-                className="rounded-md bg-primary px-md py-xs text-on-accent"
+                className="tactile-press cursor-pointer rounded-md bg-accent px-md py-xs font-medium text-on-accent shadow-pill transition-colors hover:bg-accent-hover"
               >
                 {locale === "zh" ? "添加代理" : "Add Proxy"}
               </button>
@@ -446,12 +493,20 @@ export function CleanSlateApp({ apiClient, initialAuthenticated = false }: Clean
                 return (
                   <div
                     key={prxId}
-                    className="flex items-center justify-between gap-md rounded-lg border border-outline bg-surface-raised px-md py-sm"
+                    className="flex items-center justify-between gap-md rounded-lg bg-surface-raised px-md py-sm shadow-card transition-colors hover:bg-surface-hover"
                   >
                     <div className="flex flex-col gap-2xs">
                       <span className="font-mono text-body-sm text-on-surface">{String(prx.proxy_url ?? "")}</span>
-                      <span className="text-label-sm text-on-surface-muted">
-                        {locale === "zh" ? `被 ${usedCount} 个环境引用` : `Used by ${usedCount} profiles`}
+                      <span className="text-label-sm text-on-surface-muted tabular-nums">
+                        {locale === "zh" ? (
+                          <>
+                            被 <RollingNumber value={usedCount} /> 个环境引用
+                          </>
+                        ) : (
+                          <>
+                            Used by <RollingNumber value={usedCount} /> profiles
+                          </>
+                        )}
                       </span>
                     </div>
                     <div className="flex items-center gap-sm">
@@ -464,7 +519,7 @@ export function CleanSlateApp({ apiClient, initialAuthenticated = false }: Clean
                       <button
                         type="button"
                         onClick={() => void client.submitIntent("proxy_probe", [prxId])}
-                        className="rounded-sm border border-outline bg-surface px-sm py-xs text-label-sm text-on-surface"
+                        className="tactile-press cursor-pointer rounded-sm bg-surface px-sm py-xs text-label-sm text-on-surface shadow-card transition-colors hover:bg-surface-hover"
                       >
                         {locale === "zh" ? "测速" : "Probe"}
                       </button>
@@ -472,7 +527,7 @@ export function CleanSlateApp({ apiClient, initialAuthenticated = false }: Clean
                         type="button"
                         disabled={usedCount > 0}
                         onClick={() => void client.deleteProxy(prxId).then(() => refreshAll())}
-                        className="rounded-sm border border-outline bg-surface px-sm py-xs text-label-sm text-danger disabled:opacity-50"
+                        className="tactile-press cursor-pointer rounded-sm bg-surface px-sm py-xs text-label-sm text-danger shadow-card transition-colors hover:bg-surface-hover disabled:cursor-not-allowed disabled:opacity-50"
                       >
                         {locale === "zh" ? "删除" : "Delete"}
                       </button>
@@ -493,97 +548,113 @@ export function CleanSlateApp({ apiClient, initialAuthenticated = false }: Clean
         )}
       </main>
 
-      {settingsOpen && (
-        <div
-          role="dialog"
-          aria-label={locale === "zh" ? "系统设置" : "Settings"}
-          data-testid="cs-settings-dialog"
-          className="fixed inset-none flex items-center justify-center bg-overlay p-lg"
-        >
-          <div className="flex max-h-dialog-height w-full max-w-dialog-lg flex-col gap-md overflow-y-auto rounded-xl border border-outline bg-surface p-lg shadow-xl">
-            <div className="flex items-center justify-between">
-              <h2 className="text-headline-md font-semibold">{locale === "zh" ? "系统设置与时光机" : "Settings & Time Machine"}</h2>
-              <button
-                type="button"
-                data-testid="cs-settings-close"
-                onClick={() => setSettingsOpen(false)}
-                className="rounded-sm border border-outline px-sm py-xs text-on-surface"
-              >
-                {locale === "zh" ? "关闭" : "Close"}
-              </button>
-            </div>
-
-            <div className="flex flex-wrap items-center gap-md">
-              <label className="flex items-center gap-xs">
-                <span>{locale === "zh" ? "界面语言" : "Language"}</span>
-                <select
-                  aria-label="语言"
-                  value={locale}
-                  onChange={(e) => setLocale(e.target.value as UiLocale)}
-                  className="rounded-sm border border-outline bg-surface-subtle px-sm py-xs"
+      <Presence initial={false}>
+        {settingsOpen ? (
+          <motion.div
+            key="cs-settings-overlay"
+            role="dialog"
+            aria-label={locale === "zh" ? "系统设置" : "Settings"}
+            data-testid="cs-settings-dialog"
+            initial={{ opacity: 0 }}
+            animate={{ opacity: 1 }}
+            exit={{ opacity: 0 }}
+            transition={SPRING_SNAPPY}
+            className="fixed inset-none z-50 flex items-center justify-center bg-overlay p-lg"
+          >
+            <motion.div
+              initial={{ opacity: 0, scale: 0.96, y: 8 }}
+              animate={{ opacity: 1, scale: 1, y: 0 }}
+              exit={{ opacity: 0, scale: 0.97, y: 6 }}
+              transition={SPRING_SNAPPY}
+              className="scroll-fade-y flex max-h-dialog-height w-full max-w-dialog-lg flex-col gap-md overflow-y-auto rounded-xl bg-surface-raised p-lg shadow-xl"
+            >
+              <div className="flex items-center justify-between">
+                <h2 className="text-headline-md font-semibold">
+                  {locale === "zh" ? "系统设置与时光机" : "Settings & Time Machine"}
+                </h2>
+                <button
+                  type="button"
+                  data-testid="cs-settings-close"
+                  onClick={() => setSettingsOpen(false)}
+                  className="tactile-press cursor-pointer rounded-sm bg-surface px-sm py-xs text-on-surface shadow-card transition-colors hover:bg-surface-hover"
                 >
-                  <option value="zh">简体中文</option>
-                  <option value="en">English</option>
-                </select>
-              </label>
-              <label className="flex items-center gap-xs">
-                <span>{locale === "zh" ? "主题外观" : "Theme"}</span>
-                <select
-                  aria-label="主题"
-                  value={theme}
-                  onChange={(e) => setTheme(e.target.value as "light" | "dark")}
-                  className="rounded-sm border border-outline bg-surface-subtle px-sm py-xs"
-                >
-                  <option value="dark">Dark</option>
-                  <option value="light">Light</option>
-                </select>
-              </label>
-              <label className="flex items-center gap-xs">
-                <input
-                  type="checkbox"
-                  checked={idleSleepEnabled}
-                  onChange={(e) => setIdleSleepEnabled(e.target.checked)}
-                />
-                <span>{locale === "zh" ? "空闲自动休眠（分钟）" : "Idle Sleep (min)"}</span>
-                <input
-                  type="number"
-                  min={1}
-                  max={1440}
-                  value={idleSleepMinutes}
-                  onChange={(e) => setIdleSleepMinutes(Number(e.target.value) || 15)}
-                  className="w-seed rounded-sm border border-outline bg-surface-subtle px-xs py-2xs font-mono"
-                />
-              </label>
-              <button
-                type="button"
-                data-testid="cs-settings-save"
-                onClick={() => void handleSaveSettings()}
-                className="rounded-sm bg-primary px-md py-xs text-on-accent"
-              >
-                {locale === "zh" ? "保存设置" : "Save"}
-              </button>
-            </div>
-
-            {resources && (
-              <div className="rounded-md border border-outline bg-surface-subtle p-sm font-mono text-label-sm text-on-surface-muted">
-                RSS: {Math.round(Number(resources.process_rss_bytes ?? 0) / (1024 * 1024))} MiB · Disk Free:{" "}
-                {Math.round(Number(resources.disk_free_bytes ?? 0) / (1024 * 1024 * 1024))} GiB · Active Sandboxes:{" "}
-                {Number(resources.active_sandboxes ?? 0)}
+                  {locale === "zh" ? "关闭" : "Close"}
+                </button>
               </div>
-            )}
 
-            <TimeMachineRestorePanel
-              restorePoints={restorePoints}
-              onCreateSnapshot={() => {
-                void client.createRestorePoint().then(() => refreshAll());
-              }}
-              onRestoreSnapshot={(snapId) => {
-                void client.restoreFromPoint(snapId).then(() => refreshAll());
-              }}
-            />
-          </div>
-        </div>
-      )}
+              <div className="flex flex-wrap items-center gap-md">
+                <label className="flex items-center gap-xs">
+                  <span>{locale === "zh" ? "界面语言" : "Language"}</span>
+                  <select
+                    aria-label="语言"
+                    value={locale}
+                    onChange={(e) => setLocale(e.target.value as UiLocale)}
+                    className="rounded-sm bg-surface px-sm py-xs shadow-card"
+                  >
+                    <option value="zh">简体中文</option>
+                    <option value="en">English</option>
+                  </select>
+                </label>
+                <label className="flex items-center gap-xs">
+                  <span>{locale === "zh" ? "主题外观" : "Theme"}</span>
+                  <select
+                    aria-label="主题"
+                    value={theme}
+                    onChange={(e) => setTheme(e.target.value as "light" | "dark")}
+                    className="rounded-sm bg-surface px-sm py-xs shadow-card"
+                  >
+                    <option value="dark">Dark</option>
+                    <option value="light">Light</option>
+                  </select>
+                </label>
+                <label className="flex items-center gap-xs">
+                  <input
+                    type="checkbox"
+                    checked={idleSleepEnabled}
+                    onChange={(e) => setIdleSleepEnabled(e.target.checked)}
+                    className="accent-accent"
+                  />
+                  <span>{locale === "zh" ? "空闲自动休眠（分钟）" : "Idle Sleep (min)"}</span>
+                  <input
+                    type="number"
+                    min={1}
+                    max={1440}
+                    value={idleSleepMinutes}
+                    onChange={(e) => setIdleSleepMinutes(Number(e.target.value) || 15)}
+                    className="w-seed rounded-sm bg-surface px-xs py-2xs font-mono shadow-card tabular-nums"
+                  />
+                </label>
+                <button
+                  type="button"
+                  data-testid="cs-settings-save"
+                  onClick={() => void handleSaveSettings()}
+                  className="tactile-press cursor-pointer rounded-sm bg-accent px-md py-xs font-medium text-on-accent shadow-pill transition-colors hover:bg-accent-hover"
+                >
+                  {locale === "zh" ? "保存设置" : "Save"}
+                </button>
+              </div>
+
+              {resources && (
+                <div className="rounded-lg bg-surface p-sm font-mono text-label-sm text-on-surface-muted shadow-card tabular-nums">
+                  RSS: <RollingNumber value={Math.round(Number(resources.process_rss_bytes ?? 0) / (1024 * 1024))} /> MiB · Disk Free:{" "}
+                  <RollingNumber value={Math.round(Number(resources.disk_free_bytes ?? 0) / (1024 * 1024 * 1024))} /> GiB · Active Sandboxes:{" "}
+                  <RollingNumber value={Number(resources.active_sandboxes ?? 0)} />
+                </div>
+              )}
+
+              <TimeMachineRestorePanel
+                restorePoints={restorePoints}
+                onCreateSnapshot={() => {
+                  void client.createRestorePoint().then(() => refreshAll());
+                }}
+                onRestoreSnapshot={(snapId) => {
+                  void client.restoreFromPoint(snapId).then(() => refreshAll());
+                }}
+              />
+            </motion.div>
+          </motion.div>
+        ) : null}
+      </Presence>
     </div>
   );
 }

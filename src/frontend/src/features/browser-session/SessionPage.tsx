@@ -6,10 +6,16 @@ import {
   type PointerEvent as ReactPointerEvent,
 } from "react";
 import { useNavigate, useParams, useSearchParams } from "react-router";
+import { motion } from "motion/react";
 import { Minimize2 } from "lucide-react";
 import { useI18n, type TranslationKey } from "../../i18n";
 import { useApiClient } from "../../shared/api/client_context";
-import { Button } from "../../shared/ui";
+import {
+  Button,
+  EASE_OUT_QUINT,
+  Presence,
+  SPRING_SNAPPY,
+} from "../../shared/ui";
 import {
   useAllProfilesCollectionQuery,
   useFontSetsQuery,
@@ -64,7 +70,10 @@ function readDetailsOpen(): boolean {
 
 function useBelow1280(): boolean {
   const [below, setBelow] = useState(() => {
-    if (typeof window === "undefined" || typeof window.matchMedia !== "function") {
+    if (
+      typeof window === "undefined" ||
+      typeof window.matchMedia !== "function"
+    ) {
       return false;
     }
     return window.matchMedia("(max-width: 1279px)").matches;
@@ -90,7 +99,11 @@ interface UnifiedWorkbenchProps {
   onSelect: (ids: string[]) => void;
 }
 
-function UnifiedWorkbench({ model, onChange, onSelect }: UnifiedWorkbenchProps) {
+function UnifiedWorkbench({
+  model,
+  onChange,
+  onSelect,
+}: UnifiedWorkbenchProps) {
   const client = useApiClient();
   const { t } = useI18n();
   const below1280 = useBelow1280();
@@ -106,12 +119,19 @@ function UnifiedWorkbench({ model, onChange, onSelect }: UnifiedWorkbenchProps) 
 
   const isMultiPane = model.ids.length >= 2;
   const [detailsOpen, setDetailsOpen] = useState(readDetailsOpen);
-  const [diagnosticsById, setDiagnosticsById] = useState<Record<string, boolean>>({});
-  const [snapshots, setSnapshots] = useState<Record<string, PaneLiveSnapshot>>({});
+  const [diagnosticsById, setDiagnosticsById] = useState<
+    Record<string, boolean>
+  >({});
+  const [snapshots, setSnapshots] = useState<Record<string, PaneLiveSnapshot>>(
+    {},
+  );
   const [zoom, setZoom] = useState<string | null>(null);
   const [resizingPath, setResizingPath] = useState<string | null>(null);
   const [dragSourceId, setDragSourceId] = useState<string | null>(null);
-  const [landing, setLanding] = useState<{ id: string; side: DropSide } | null>(null);
+  const [landing, setLanding] = useState<{
+    id: string;
+    side: DropSide;
+  } | null>(null);
   const stageRef = useRef<HTMLDivElement>(null);
 
   const handleDetailsOpenChange = useCallback((next: boolean) => {
@@ -250,7 +270,9 @@ function UnifiedWorkbench({ model, onChange, onSelect }: UnifiedWorkbenchProps) 
             layoutPicker={layoutPicker}
             workbenchIds={isMultiPane ? model.ids : undefined}
             onFocusWorkbenchPane={activate}
-            onReplaceActivePane={(nextId) => handleReplacePane(activeId, nextId)}
+            onReplaceActivePane={(nextId) =>
+              handleReplacePane(activeId, nextId)
+            }
             confirmStop={isMultiPane}
             audioMuted={activeSnap?.audioMuted ?? false}
             diagnosticsOpen={activeDiagnosticsOpen}
@@ -272,25 +294,38 @@ function UnifiedWorkbench({ model, onChange, onSelect }: UnifiedWorkbenchProps) 
         ) : null}
       </div>
 
-      {enlargedId && !focusMode ? (
-        <div
-          data-testid="wb-enlarged-banner"
-          className="flex shrink-0 items-center justify-between gap-sm border-b border-outline bg-surface-subtle px-md py-xs font-ui text-label-sm text-on-surface"
-        >
-          <span>{t("wbEnlargedNotice", { name: enlargedName })}</span>
-          <Button
-            size="sm"
-            data-testid="wb-enlarged-restore"
-            onClick={() => setZoom(null)}
+      <Presence initial={false}>
+        {enlargedId && !focusMode ? (
+          <motion.div
+            key="wb-enlarged-banner"
+            initial={{ opacity: 0, y: -4 }}
+            animate={{ opacity: 1, y: 0 }}
+            exit={{
+              opacity: 0,
+              y: -4,
+              transition: { duration: 0.12, ease: EASE_OUT_QUINT },
+            }}
+            transition={SPRING_SNAPPY}
+            data-testid="wb-enlarged-banner"
+            className="flex shrink-0 items-center justify-between gap-sm border-b border-outline bg-surface-subtle px-md py-xs font-ui text-label-sm text-on-surface"
           >
-            <Minimize2
-              aria-hidden="true"
-              className="size-(--component-icon-sm-size)"
-            />
-            <span>{t("wbRestoreSplit")}</span>
-          </Button>
-        </div>
-      ) : null}
+            <span className="truncate">
+              {t("wbEnlargedNotice", { name: enlargedName })}
+            </span>
+            <Button
+              size="sm"
+              data-testid="wb-enlarged-restore"
+              onClick={() => setZoom(null)}
+            >
+              <Minimize2
+                aria-hidden="true"
+                className="size-(--component-icon-sm-size) shrink-0"
+              />
+              <span>{t("wbRestoreSplit")}</span>
+            </Button>
+          </motion.div>
+        ) : null}
+      </Presence>
 
       <div
         className={`relative flex min-h-none flex-1 ${
@@ -319,12 +354,20 @@ function UnifiedWorkbench({ model, onChange, onSelect }: UnifiedWorkbenchProps) 
                 aria-hidden={!visible}
                 inert={!visible}
                 style={rectStyle(paneRect)}
-                className={`absolute min-w-none overflow-hidden ${visible ? "" : "invisible"} ${isMultiPane && !focusMode ? "p-2xs" : ""}`}
+                className={`absolute min-w-none overflow-hidden ${
+                  visible ? "" : "invisible"
+                } ${isMultiPane && !focusMode ? "p-2xs" : ""}`}
               >
                 <div
-                  className={`h-full overflow-hidden ${resizingPath ? "pointer-events-none select-none " : ""}${
+                  className={`h-full overflow-hidden ${
+                    resizingPath ? "pointer-events-none select-none " : ""
+                  }${
                     isMultiPane && !focusMode
-                      ? `rounded-md border ${active ? "border-accent" : "border-outline"}`
+                      ? `rounded-md border transition-colors duration-150 ease-out-quint ${
+                          active
+                            ? "border-accent shadow-pill"
+                            : "border-outline"
+                        }`
                       : ""
                   }`}
                 >
@@ -431,7 +474,7 @@ function UnifiedWorkbench({ model, onChange, onSelect }: UnifiedWorkbenchProps) 
                         ? { width: "var(--spacing-sm)" }
                         : { height: "var(--spacing-sm)" }),
                     }}
-                    className={`absolute z-10 touch-none rounded-sm hover:bg-accent focus-visible:bg-accent ${
+                    className={`absolute z-10 touch-none rounded-sm transition-colors duration-150 ease-out-quint hover:bg-accent focus-visible:bg-accent ${
                       vertical
                         ? "-translate-x-1/2 cursor-col-resize"
                         : "-translate-y-1/2 cursor-row-resize"
@@ -477,26 +520,72 @@ function UnifiedWorkbench({ model, onChange, onSelect }: UnifiedWorkbenchProps) 
               data-testid="wb-drop-preview"
               aria-hidden="true"
               style={rectStyle(landingArea(landingRect, landing.side))}
-              className="pointer-events-none absolute z-30 flex items-center justify-center rounded-md border-2 border-accent bg-accent-soft font-ui text-label-md text-on-surface"
+              className="pointer-events-none absolute z-30 flex items-center justify-center rounded-md border-2 border-accent bg-accent-soft font-ui text-label-md text-on-surface shadow-lg transition-[left,top,width,height] duration-150 ease-out-quint"
             >
               {t(DROP_COMMANDS[landing.side])}
             </div>
           ) : null}
         </div>
 
-        {!focusMode && headerProfile && detailsOpen ? (
-          useOverlayDrawer ? (
-            <div
-              data-testid="sess-details-drawer"
-              className="absolute inset-none z-30 flex justify-end"
-            >
+        <Presence initial={false}>
+          {!focusMode && headerProfile && detailsOpen ? (
+            useOverlayDrawer ? (
               <div
-                data-testid="sess-details-backdrop"
-                aria-hidden="true"
-                className="absolute inset-none bg-overlay"
-                onClick={() => handleDetailsOpenChange(false)}
-              />
-              <div className="relative z-10 flex h-full shadow-lg">
+                key="sess-details-drawer"
+                data-testid="sess-details-drawer"
+                className="absolute inset-none z-30 flex justify-end"
+              >
+                <motion.div
+                  data-testid="sess-details-backdrop"
+                  aria-hidden="true"
+                  initial={{ opacity: 0 }}
+                  animate={{ opacity: 1 }}
+                  exit={{
+                    opacity: 0,
+                    transition: { duration: 0.14, ease: EASE_OUT_QUINT },
+                  }}
+                  transition={{ duration: 0.18, ease: EASE_OUT_QUINT }}
+                  className="absolute inset-none bg-overlay"
+                  onClick={() => handleDetailsOpenChange(false)}
+                />
+                <motion.div
+                  initial={{ x: 24, opacity: 0 }}
+                  animate={{ x: 0, opacity: 1 }}
+                  exit={{
+                    x: 20,
+                    opacity: 0,
+                    transition: { duration: 0.14, ease: EASE_OUT_QUINT },
+                  }}
+                  transition={SPRING_SNAPPY}
+                  className="relative z-10 flex h-full shadow-xl"
+                >
+                  <SessionDetailsPanel
+                    profile={headerProfile}
+                    runtime={activeRuntime}
+                    groups={groups}
+                    proxies={proxies}
+                    fontSets={fontSets}
+                    open={detailsOpen}
+                    showActiveIdentity
+                    onApplyConfig={() => activeSnap?.applyRestart()}
+                    applyPending={activeSnap?.applyPending}
+                  />
+                </motion.div>
+              </div>
+            ) : (
+              <motion.div
+                key="sess-details-dock"
+                data-testid="sess-details-dock"
+                initial={{ opacity: 0, x: 12 }}
+                animate={{ opacity: 1, x: 0 }}
+                exit={{
+                  opacity: 0,
+                  x: 10,
+                  transition: { duration: 0.13, ease: EASE_OUT_QUINT },
+                }}
+                transition={SPRING_SNAPPY}
+                className="flex shrink-0"
+              >
                 <SessionDetailsPanel
                   profile={headerProfile}
                   runtime={activeRuntime}
@@ -504,28 +593,14 @@ function UnifiedWorkbench({ model, onChange, onSelect }: UnifiedWorkbenchProps) 
                   proxies={proxies}
                   fontSets={fontSets}
                   open={detailsOpen}
-                  showActiveIdentity
+                  showActiveIdentity={isMultiPane}
                   onApplyConfig={() => activeSnap?.applyRestart()}
                   applyPending={activeSnap?.applyPending}
                 />
-              </div>
-            </div>
-          ) : (
-            <div data-testid="sess-details-dock" className="flex shrink-0">
-              <SessionDetailsPanel
-                profile={headerProfile}
-                runtime={activeRuntime}
-                groups={groups}
-                proxies={proxies}
-                fontSets={fontSets}
-                open={detailsOpen}
-                showActiveIdentity={isMultiPane}
-                onApplyConfig={() => activeSnap?.applyRestart()}
-                applyPending={activeSnap?.applyPending}
-              />
-            </div>
-          )
-        ) : null}
+              </motion.div>
+            )
+          ) : null}
+        </Presence>
       </div>
 
       {focusMode ? (
@@ -597,7 +672,5 @@ export function SessionPage() {
   );
 
   if (!model) return <SessionEntryPage onSelectWindows={select} />;
-  return (
-    <UnifiedWorkbench model={model} onChange={save} onSelect={select} />
-  );
+  return <UnifiedWorkbench model={model} onChange={save} onSelect={select} />;
 }

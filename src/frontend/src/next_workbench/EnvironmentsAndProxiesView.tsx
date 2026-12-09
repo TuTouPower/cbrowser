@@ -5,7 +5,9 @@
  * Uses strictly semantic design tokens with zero hardcoded colors.
  */
 
-import { useState } from "react";
+import { useId, useState } from "react";
+import { motion } from "motion/react";
+import { Presence, RollingNumber, SPRING_SNAPPY, cn } from "../shared/ui";
 import type { RestorePointSummary } from "./api_client";
 import { formatSleepDeferBadge, getCloneChoices, type UiLocale } from "./surface_canvas_decoder";
 
@@ -19,6 +21,7 @@ export function DualModeCloneDialog({
   readonly onConfirm: (mode: "template_new_identity" | "stateful_migration", newName: string) => void;
 }) {
   const choices = getCloneChoices(locale);
+  const modeGroupId = useId();
   const [selectedMode, setSelectedMode] = useState<"template_new_identity" | "stateful_migration">(
     "template_new_identity",
   );
@@ -29,7 +32,7 @@ export function DualModeCloneDialog({
       role="dialog"
       aria-label={locale === "zh" ? "克隆环境" : "Clone Environment"}
       data-testid="env-dual-clone-dialog"
-      className="flex flex-col gap-md rounded-lg border border-outline bg-surface p-md text-on-surface"
+      className="flex flex-col gap-md rounded-xl bg-surface-raised p-md text-on-surface shadow-lg"
     >
       <input
         type="text"
@@ -37,23 +40,42 @@ export function DualModeCloneDialog({
         data-testid="env-clone-name-input"
         value={newName}
         onChange={(e) => setNewName(e.target.value)}
-        className="rounded-sm border border-outline bg-surface-subtle px-sm py-xs text-on-surface"
+        className="rounded-md bg-surface px-sm py-xs text-on-surface shadow-card transition-colors focus-visible:outline-2 focus-visible:outline-focus"
       />
 
       <div className="grid grid-cols-2 gap-sm">
-        {choices.map((card) => (
-          <button
-            key={card.mode}
-            type="button"
-            data-testid={`env-clone-mode-${card.mode}`}
-            aria-pressed={selectedMode === card.mode}
-            onClick={() => setSelectedMode(card.mode)}
-            className="flex flex-col items-start gap-xs rounded-md border border-outline bg-surface-subtle p-sm text-left"
-          >
-            <span className="font-medium text-on-surface">{card.title}</span>
-            <span className="text-on-surface-muted">{card.description}</span>
-          </button>
-        ))}
+        {choices.map((card) => {
+          const active = selectedMode === card.mode;
+          return (
+            <button
+              key={card.mode}
+              type="button"
+              data-testid={`env-clone-mode-${card.mode}`}
+              aria-pressed={active}
+              onClick={() => setSelectedMode(card.mode)}
+              className={cn(
+                "tactile-press relative flex cursor-pointer flex-col items-start gap-xs rounded-lg p-sm text-left shadow-card transition-colors",
+                active
+                  ? "bg-accent-subtle"
+                  : "bg-surface hover:bg-surface-hover",
+              )}
+            >
+              {active ? (
+                <motion.span
+                  layoutId={`clone-mode-ring-${modeGroupId}`}
+                  transition={SPRING_SNAPPY}
+                  className="pointer-events-none absolute inset-none rounded-lg ring-1 ring-accent"
+                />
+              ) : null}
+              <span className="relative z-10 font-medium text-on-surface">
+                {card.title}
+              </span>
+              <span className="relative z-10 text-body-sm text-on-surface-muted">
+                {card.description}
+              </span>
+            </button>
+          );
+        })}
       </div>
 
       <div className="flex justify-end">
@@ -61,7 +83,7 @@ export function DualModeCloneDialog({
           type="button"
           data-testid="env-clone-submit"
           onClick={() => onConfirm(selectedMode, newName)}
-          className="rounded-sm bg-primary px-md py-xs text-on-accent"
+          className="tactile-press cursor-pointer rounded-md bg-accent px-md py-xs font-medium text-on-accent shadow-pill transition-colors hover:bg-accent-hover"
         >
           {locale === "zh" ? "确认克隆" : "Confirm Clone"}
         </button>
@@ -90,12 +112,23 @@ export function UnifiedIntentProgressBar({
   return (
     <div
       data-testid="unified-intent-bar"
-      className="flex items-center justify-between gap-md rounded-md border border-outline bg-surface-subtle px-md py-xs"
+      className="flex items-center justify-between gap-md rounded-lg bg-surface-raised px-md py-xs shadow-card"
     >
       {total > 0 && (
-        <span className="font-mono text-on-surface" data-testid="unified-intent-progress">
-          {processed}/{total}
-          {failed > 0 ? ` (${failed} failed)` : ""}
+        <span
+          className="font-mono text-on-surface tabular-nums"
+          data-testid="unified-intent-progress"
+        >
+          <RollingNumber value={processed} />/<RollingNumber value={total} />
+          {failed > 0 ? (
+            <>
+              {" ("}
+              <RollingNumber value={failed} />
+              {" failed)"}
+            </>
+          ) : (
+            ""
+          )}
         </span>
       )}
       {deferBadge && (
@@ -124,10 +157,25 @@ export function ProxyDiagnosticBadge({
   readonly locale?: UiLocale;
 }) {
   if (status === "pending") {
-    return <span className="text-on-surface-muted">{locale === "zh" ? "探测中…" : "Probing…"}</span>;
+    return (
+      <span className="text-on-surface-muted">
+        {locale === "zh" ? "探测中…" : "Probing…"}
+      </span>
+    );
   }
   if (status === "ok") {
-    return <span className="font-mono text-success">{latencyMs != null ? `${latencyMs}ms` : "OK"}</span>;
+    return (
+      <span className="font-mono text-success tabular-nums">
+        {latencyMs != null ? (
+          <>
+            <RollingNumber value={latencyMs} />
+            ms
+          </>
+        ) : (
+          "OK"
+        )}
+      </span>
+    );
   }
   if (status === "failed") {
     const zhLabels: Record<string, string> = {
@@ -143,14 +191,20 @@ export function ProxyDiagnosticBadge({
       egress_target_blocked: "Outbound Egress Blocked",
     };
     const dict = locale === "zh" ? zhLabels : enLabels;
-    const text = (failureKind && dict[failureKind]) || (locale === "zh" ? "测速失败" : "Probe Failed");
+    const text =
+      (failureKind && dict[failureKind]) ||
+      (locale === "zh" ? "测速失败" : "Probe Failed");
     return (
       <span className="text-danger" data-testid="proxy-diagnostic-failed">
         {text}
       </span>
     );
   }
-  return <span className="text-on-surface-muted">{locale === "zh" ? "未测速" : "Untested"}</span>;
+  return (
+    <span className="text-on-surface-muted">
+      {locale === "zh" ? "未测速" : "Untested"}
+    </span>
+  );
 }
 
 export function TimeMachineRestorePanel({
@@ -165,38 +219,47 @@ export function TimeMachineRestorePanel({
   return (
     <section
       data-testid="settings-timemachine-panel"
-      className="flex flex-col gap-sm rounded-md border border-outline bg-surface-subtle p-md"
+      className="flex flex-col gap-sm rounded-lg bg-surface-raised p-md shadow-card"
     >
       <div className="flex items-center justify-between">
-        <span className="font-medium text-on-surface">瞬时恢复点（写时复制零拷贝）</span>
+        <span className="font-medium text-on-surface">
+          瞬时恢复点（写时复制零拷贝）
+        </span>
         <button
           type="button"
           data-testid="settings-create-rp"
           onClick={onCreateSnapshot}
-          className="rounded-sm bg-primary px-sm py-xs text-on-accent"
+          className="tactile-press cursor-pointer rounded-md bg-accent px-sm py-xs font-medium text-on-accent shadow-pill transition-colors hover:bg-accent-hover"
         >
           立即创建恢复点
         </button>
       </div>
       <ul className="flex flex-col gap-xs">
-        {restorePoints.map((rp) => (
-          <li
-            key={rp.snapshot_id}
-            className="flex items-center justify-between rounded-sm border border-outline bg-surface px-sm py-xs"
-          >
-            <span className="font-mono text-on-surface">
-              {rp.created_at} · {rp.profile_count} 环境 · {rp.elapsed_ms}ms
-            </span>
-            <button
-              type="button"
-              data-testid={`settings-restore-${rp.snapshot_id}`}
-              onClick={() => onRestoreSnapshot(rp.snapshot_id)}
-              className="rounded-sm border border-outline px-sm py-xs text-on-surface"
+        <Presence initial={false} mode="popLayout">
+          {restorePoints.map((rp) => (
+            <motion.li
+              key={rp.snapshot_id}
+              layout="position"
+              initial={{ opacity: 0, y: 4 }}
+              animate={{ opacity: 1, y: 0 }}
+              exit={{ opacity: 0, scale: 0.98 }}
+              transition={SPRING_SNAPPY}
+              className="flex items-center justify-between rounded-md bg-surface px-sm py-xs shadow-card"
             >
-              秒级回退
-            </button>
-          </li>
-        ))}
+              <span className="font-mono text-on-surface tabular-nums">
+                {rp.created_at} · {rp.profile_count} 环境 · {rp.elapsed_ms}ms
+              </span>
+              <button
+                type="button"
+                data-testid={`settings-restore-${rp.snapshot_id}`}
+                onClick={() => onRestoreSnapshot(rp.snapshot_id)}
+                className="tactile-press cursor-pointer rounded-sm bg-surface-raised px-sm py-xs text-on-surface shadow-card transition-colors hover:bg-surface-hover"
+              >
+                秒级回退
+              </button>
+            </motion.li>
+          ))}
+        </Presence>
       </ul>
     </section>
   );

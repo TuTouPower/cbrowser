@@ -1,7 +1,14 @@
 import { useState } from "react";
 import { PanelsTopLeft } from "lucide-react";
 import { useI18n } from "../../i18n";
-import { Button, IconButton, Popover, SearchField } from "../../shared/ui";
+import {
+  Button,
+  IconButton,
+  Popover,
+  RollingNumber,
+  SearchField,
+  cn,
+} from "../../shared/ui";
 import type { ProfileCollectionItem } from "../../shared/api/types";
 
 interface Props {
@@ -43,12 +50,13 @@ export function WindowPicker({ profiles, selected, countBadge, onApply }: Props)
         aria-label={label}
         title={label}
         data-testid="wb-picker"
+        className="bg-accent-subtle text-accent hover:bg-accent-subtle"
       >
         <PanelsTopLeft
           aria-hidden="true"
           className="size-(--component-icon-sm-size)"
         />
-        <span>{countBadge}</span>
+        <RollingNumber value={countBadge} />
       </Button>
     ) : (
       <IconButton label={label} title={label} data-testid="wb-picker">
@@ -82,7 +90,7 @@ export function WindowPicker({ profiles, selected, countBadge, onApply }: Props)
           value={search}
           onChange={(e) => setSearch(e.target.value)}
         />
-        <div className="flex flex-1 flex-col gap-xs overflow-y-auto">
+        <div className="scroll-fade-y flex flex-1 flex-col gap-2xs overflow-y-auto">
           {matches.length === 0 ? (
             <p className="px-sm py-xs text-body-sm text-on-surface-muted">
               {t("wbNoMatch")}
@@ -90,15 +98,23 @@ export function WindowPicker({ profiles, selected, countBadge, onApply }: Props)
           ) : null}
           {matches.map((p) => {
             const checked = draft.includes(p.id);
+            const disabled = !checked && (!p.running || draft.length === 6);
             return (
               <label
                 key={p.id}
-                className="flex cursor-pointer items-center gap-sm rounded-md px-sm py-xs hover:bg-surface-hover"
+                className={cn(
+                  "tactile-press flex items-center gap-sm rounded-md px-sm py-xs transition-colors",
+                  disabled
+                    ? "cursor-not-allowed opacity-60"
+                    : "cursor-pointer hover:bg-surface-hover",
+                  checked && "bg-accent-subtle",
+                )}
               >
                 <input
                   type="checkbox"
                   checked={checked}
-                  disabled={!checked && (!p.running || draft.length === 6)}
+                  disabled={disabled}
+                  className="accent-accent"
                   onChange={() =>
                     setDraft((ids) =>
                       checked
@@ -107,11 +123,11 @@ export function WindowPicker({ profiles, selected, countBadge, onApply }: Props)
                     )
                   }
                 />
-                <span className="truncate text-body-sm" title={p.name}>
+                <span className="truncate text-body-sm text-on-surface" title={p.name}>
                   {p.name}
                 </span>
                 {!p.running ? (
-                  <span className="ml-auto shrink-0 text-label-sm text-on-surface-muted">
+                  <span className="ml-auto shrink-0 rounded-full bg-surface-subtle px-xs py-2xs text-label-sm text-on-surface-muted">
                     {t("wbInactive")}
                   </span>
                 ) : null}
@@ -122,7 +138,7 @@ export function WindowPicker({ profiles, selected, countBadge, onApply }: Props)
         <div className="flex items-center justify-between gap-sm border-t border-outline pt-sm">
           <span
             aria-live="polite"
-            className="text-label-sm text-on-surface-muted"
+            className="text-label-sm text-on-surface-muted tabular-nums"
           >
             {t("wbCount", { n: draft.length })}
           </span>

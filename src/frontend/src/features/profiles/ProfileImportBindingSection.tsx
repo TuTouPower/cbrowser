@@ -1,9 +1,18 @@
 import { useState } from "react";
+import { motion } from "motion/react";
 import { Download, Unlink } from "lucide-react";
 import { useI18n, type TranslationKey } from "../../i18n";
 import { useApiClient } from "../../shared/api/client_context";
 import type { ApiClient } from "../../shared/api/client";
-import { Banner, Button, useToast } from "../../shared/ui";
+import {
+  Banner,
+  Button,
+  EASE_OUT_QUINT,
+  Presence,
+  SPRING_SNAPPY,
+  SmoothHeight,
+  useToast,
+} from "../../shared/ui";
 import {
   useDeleteImportBindingMutation,
   useProfileImportBindingQuery,
@@ -75,16 +84,17 @@ export function ProfileImportBindingSection({
         ([a], [b]) => typeRank(a) - typeRank(b) || a.localeCompare(b),
       )
     : [];
-  const platformMismatch =
-    Boolean(value && platform && value.source_platform !== platform);
+  const platformMismatch = Boolean(
+    value && platform && value.source_platform !== platform,
+  );
 
   return (
     <section
       data-testid="profile-import-binding"
-      className="flex flex-col gap-md rounded-lg border border-outline bg-surface p-lg"
+      className="flex flex-col gap-md rounded-lg bg-surface p-lg shadow-card"
     >
       <div className="flex flex-wrap items-center justify-between gap-sm">
-        <h2 className="font-ui text-headline-md text-on-surface">
+        <h2 className="font-ui text-headline-md text-balance text-on-surface">
           {t("importBindingTitle")}
         </h2>
         <Button
@@ -95,7 +105,7 @@ export function ProfileImportBindingSection({
         >
           <Download
             aria-hidden="true"
-            className="size-(--component-icon-sm-size)"
+            className="size-(--component-icon-sm-size) shrink-0"
           />
           <span>{t("importBindingReimport")}</span>
         </Button>
@@ -136,7 +146,10 @@ export function ProfileImportBindingSection({
           </dl>
 
           {platformMismatch ? (
-            <Banner tone="warning" testId="profile-import-binding-platform-warning">
+            <Banner
+              tone="warning"
+              testId="profile-import-binding-platform-warning"
+            >
               {t("importBindingPlatformMismatch", {
                 source: value.source_platform,
                 target: platform ?? "-",
@@ -164,12 +177,12 @@ export function ProfileImportBindingSection({
                   <li
                     key={type}
                     data-testid={`profile-import-count-${type}`}
-                    className="flex flex-wrap items-baseline gap-sm rounded-md border border-outline bg-surface-subtle px-md py-sm"
+                    className="flex flex-wrap items-baseline gap-sm rounded-md bg-surface-subtle px-md py-sm shadow-card tabular-nums"
                   >
                     <span className="font-ui text-label-md text-on-surface">
                       {typeLabel(t, type)}
                     </span>
-                    <span className="font-mono text-mono-md text-on-surface-muted">
+                    <span className="font-mono text-mono-md text-on-surface-muted tabular-nums">
                       {t("importCountsSummary", {
                         imported: outcome.imported,
                         skipped: outcome.skipped,
@@ -182,7 +195,7 @@ export function ProfileImportBindingSection({
             )}
           </div>
 
-          <p className="font-ui text-body-sm text-on-surface-muted">
+          <p className="font-ui text-body-sm text-pretty text-on-surface-muted">
             {t("importBindingConflictHint")}
           </p>
 
@@ -192,47 +205,67 @@ export function ProfileImportBindingSection({
             </Banner>
           ) : null}
 
-          {confirming ? (
-            <div
-              data-testid="profile-import-binding-unbind-confirm-panel"
-              className="flex flex-wrap items-center gap-sm rounded-md border border-warning bg-warning-soft p-md"
-            >
-              <p className="flex-1 font-ui text-body-sm text-on-surface">
-                {t("importBindingUnbindConfirm")}
-              </p>
-              <Button
-                data-testid="profile-import-binding-unbind-confirm"
-                size="sm"
-                variant="danger"
-                disabled={unbind.isPending}
-                onClick={() => void handleUnbind()}
-              >
-                {t("importBindingUnbind")}
-              </Button>
-              <Button
-                data-testid="profile-import-binding-unbind-cancel"
-                size="sm"
-                onClick={() => setConfirming(false)}
-              >
-                {t("cancel")}
-              </Button>
-            </div>
-          ) : (
-            <div>
-              <Button
-                data-testid="profile-import-binding-unbind"
-                size="sm"
-                variant="secondary"
-                onClick={() => setConfirming(true)}
-              >
-                <Unlink
-                  aria-hidden="true"
-                  className="size-(--component-icon-sm-size)"
-                />
-                <span>{t("importBindingUnbind")}</span>
-              </Button>
-            </div>
-          )}
+          <SmoothHeight>
+            <Presence mode="popLayout" initial={false}>
+              {confirming ? (
+                <motion.div
+                  key="unbind-confirm"
+                  data-testid="profile-import-binding-unbind-confirm-panel"
+                  initial={{ opacity: 0, y: -4, filter: "blur(3px)" }}
+                  animate={{ opacity: 1, y: 0, filter: "blur(0px)" }}
+                  exit={{
+                    opacity: 0,
+                    y: -3,
+                    filter: "blur(2px)",
+                    transition: { duration: 0.12, ease: EASE_OUT_QUINT },
+                  }}
+                  transition={SPRING_SNAPPY}
+                  className="flex flex-wrap items-center gap-sm rounded-md border border-warning bg-warning-soft p-md shadow-pill"
+                >
+                  <p className="flex-1 font-ui text-body-sm text-pretty text-on-surface">
+                    {t("importBindingUnbindConfirm")}
+                  </p>
+                  <Button
+                    data-testid="profile-import-binding-unbind-confirm"
+                    size="sm"
+                    variant="danger"
+                    disabled={unbind.isPending}
+                    onClick={() => void handleUnbind()}
+                  >
+                    {t("importBindingUnbind")}
+                  </Button>
+                  <Button
+                    data-testid="profile-import-binding-unbind-cancel"
+                    size="sm"
+                    onClick={() => setConfirming(false)}
+                  >
+                    {t("cancel")}
+                  </Button>
+                </motion.div>
+              ) : (
+                <motion.div
+                  key="unbind-trigger"
+                  initial={{ opacity: 0 }}
+                  animate={{ opacity: 1 }}
+                  exit={{ opacity: 0 }}
+                  transition={{ duration: 0.14, ease: EASE_OUT_QUINT }}
+                >
+                  <Button
+                    data-testid="profile-import-binding-unbind"
+                    size="sm"
+                    variant="secondary"
+                    onClick={() => setConfirming(true)}
+                  >
+                    <Unlink
+                      aria-hidden="true"
+                      className="size-(--component-icon-sm-size) shrink-0"
+                    />
+                    <span>{t("importBindingUnbind")}</span>
+                  </Button>
+                </motion.div>
+              )}
+            </Presence>
+          </SmoothHeight>
         </>
       ) : (
         <p
@@ -266,7 +299,10 @@ function Detail({
   return (
     <div className="flex flex-col gap-2xs">
       <dt className="font-ui text-label-sm text-on-surface-muted">{label}</dt>
-      <dd className="font-mono text-mono-md text-on-surface" title={title}>
+      <dd
+        className="truncate font-mono text-mono-md text-on-surface tabular-nums"
+        title={title}
+      >
         {value}
       </dd>
     </div>
@@ -278,10 +314,7 @@ function typeRank(type: string): number {
   return index === -1 ? TYPE_ORDER.length : index;
 }
 
-function typeLabel(
-  t: (key: TranslationKey) => string,
-  type: string,
-): string {
+function typeLabel(t: (key: TranslationKey) => string, type: string): string {
   const key = TYPE_LABELS[type];
   return key ? t(key) : type;
 }

@@ -7,6 +7,7 @@
  */
 
 import { useState, type DragEvent, type KeyboardEvent } from "react";
+import { RollingNumber, cn } from "../shared/ui";
 import { canWriteClipboard } from "../shared/clipboard";
 import { NativeSurfaceCanvas, type ClipboardTier } from "./NativeSurfaceCanvas";
 
@@ -135,14 +136,14 @@ export function WorkbenchSessionPage({
   return (
     <div className="flex h-full w-full flex-col bg-surface text-on-surface" data-testid="sess-workbench-root">
       {!focusFullscreen && (
-        <header className="flex items-center justify-between border-b border-outline bg-surface-subtle px-md py-sm">
+        <header className="flex items-center justify-between border-b border-outline bg-surface-raised px-md py-sm">
           <div className="flex items-center gap-sm">
             <select
               aria-label="环境快速切换器"
               data-testid="sess-env-switcher"
               value={focusedId ?? ""}
               onChange={(e) => openOrFocusEnv(e.target.value)}
-              className="rounded-sm border border-outline bg-surface px-sm py-xs text-on-surface"
+              className="rounded-md bg-surface px-sm py-xs text-on-surface shadow-card transition-colors hover:bg-surface-hover focus-visible:outline-2 focus-visible:outline-focus"
             >
               <option value="" disabled>
                 选择或新增分屏环境…
@@ -157,7 +158,10 @@ export function WorkbenchSessionPage({
               {activeEnv ? activeEnv.name : "未选择环境"}
             </span>
             {activeEnv && (
-              <span className="rounded-sm border border-outline px-sm py-xs text-success" data-testid="sess-header-status">
+              <span
+                className="rounded-full bg-success-subtle px-sm py-2xs text-label-sm text-success shadow-pill"
+                data-testid="sess-header-status"
+              >
                 {activeEnv.observedState === "running" ? "环境运行中" : activeEnv.observedState}
               </span>
             )}
@@ -171,7 +175,7 @@ export function WorkbenchSessionPage({
                 data-testid="sess-clipboard-tier"
                 value={clipboardMode}
                 onChange={(e) => setClipboardMode(e.target.value as ClipboardTier)}
-                className="rounded-sm border border-outline bg-surface px-sm py-xs text-on-surface"
+                className="rounded-md bg-surface px-sm py-xs text-on-surface shadow-card transition-colors hover:bg-surface-hover focus-visible:outline-2 focus-visible:outline-focus"
               >
                 <option value="isolated">完全隔离</option>
                 <option value="paste_only">仅粘贴单次注入</option>
@@ -184,7 +188,7 @@ export function WorkbenchSessionPage({
                 type="button"
                 data-testid="sess-swap-panes"
                 onClick={swapFirstTwo}
-                className="rounded-sm border border-outline bg-surface px-sm py-xs text-on-surface"
+                className="tactile-press cursor-pointer rounded-md bg-surface px-sm py-xs text-on-surface shadow-card transition-colors hover:bg-surface-hover"
               >
                 交换窗格
               </button>
@@ -195,7 +199,12 @@ export function WorkbenchSessionPage({
                 type="button"
                 data-testid="sess-mute-toggle"
                 onClick={() => toggleMute(focusedId)}
-                className="rounded-sm border border-outline bg-surface px-sm py-xs text-on-surface"
+                className={cn(
+                  "tactile-press cursor-pointer rounded-md px-sm py-xs shadow-card transition-colors",
+                  mutedByProfile[focusedId]
+                    ? "bg-warning-subtle text-warning"
+                    : "bg-surface text-on-surface hover:bg-surface-hover",
+                )}
               >
                 {mutedByProfile[focusedId] ? "取消静音" : "本页静音"}
               </button>
@@ -205,7 +214,12 @@ export function WorkbenchSessionPage({
               type="button"
               data-testid="sess-details-toggle"
               onClick={() => setDetailsOpen((prev) => !prev)}
-              className="rounded-sm border border-outline bg-surface px-sm py-xs text-on-surface"
+              className={cn(
+                "tactile-press cursor-pointer rounded-md px-sm py-xs shadow-card transition-colors",
+                detailsOpen
+                  ? "bg-accent-subtle text-accent"
+                  : "bg-surface text-on-surface hover:bg-surface-hover",
+              )}
             >
               详情
             </button>
@@ -214,7 +228,7 @@ export function WorkbenchSessionPage({
               type="button"
               data-testid="sess-focus-enter"
               onClick={() => setFocusFullscreen(true)}
-              className="rounded-sm bg-primary px-sm py-xs text-on-accent"
+              className="tactile-press cursor-pointer rounded-md bg-accent px-sm py-xs font-medium text-on-accent shadow-pill transition-colors hover:bg-accent-hover"
             >
               全屏专注
             </button>
@@ -223,12 +237,12 @@ export function WorkbenchSessionPage({
       )}
 
       {focusFullscreen && (
-        <div className="flex items-center justify-end border-b border-outline bg-surface-subtle px-md py-xs">
+        <div className="flex items-center justify-end border-b border-outline bg-surface-raised px-md py-xs">
           <button
             type="button"
             data-testid="sess-focus-exit"
             onClick={() => setFocusFullscreen(false)}
-            className="rounded-sm border border-outline bg-surface px-sm py-xs text-on-surface"
+            className="tactile-press cursor-pointer rounded-md bg-surface px-sm py-xs text-on-surface shadow-card transition-colors hover:bg-surface-hover"
           >
             退出专注模式
           </button>
@@ -246,6 +260,7 @@ export function WorkbenchSessionPage({
               openIds.length === 2
                 ? { width: index === 0 ? `${primaryRatioPercent}%` : `${100 - primaryRatioPercent}%` }
                 : { flex: "1 1 0%" };
+            const isFocused = focusedId === pid;
 
             return (
               <div key={pid} className="flex h-full items-stretch" style={widthStyle}>
@@ -258,17 +273,25 @@ export function WorkbenchSessionPage({
                   onDragOver={(ev) => ev.preventDefault()}
                   onDrop={(ev) => handlePaneDrop(pid, ev)}
                   data-testid={`sess-pane-${pid}`}
-                  className="flex h-full flex-1 flex-col overflow-hidden rounded-sm border border-outline"
+                  className={cn(
+                    "flex h-full flex-1 flex-col overflow-hidden rounded-md border transition-colors",
+                    isFocused ? "border-accent" : "border-outline",
+                  )}
                 >
                   {!focusFullscreen && openIds.length > 1 && (
-                    <div className="flex items-center justify-between border-b border-outline bg-surface-subtle px-sm py-2xs text-label-sm">
+                    <div
+                      className={cn(
+                        "flex items-center justify-between border-b border-outline px-sm py-2xs text-label-sm transition-colors",
+                        isFocused ? "bg-surface-raised" : "bg-surface-subtle",
+                      )}
+                    >
                       <span className="truncate font-medium text-on-surface">{env.name}</span>
                       <button
                         type="button"
                         aria-label={`关闭窗格 ${env.name}`}
                         data-testid={`sess-close-pane-${pid}`}
                         onClick={() => closePane(pid)}
-                        className="rounded-sm px-xs text-on-surface-muted hover:bg-surface-hover"
+                        className="tactile-press cursor-pointer rounded-sm px-xs text-on-surface-muted transition-colors hover:bg-surface-hover"
                       >
                         ×
                       </button>
@@ -278,7 +301,7 @@ export function WorkbenchSessionPage({
                     profileId={pid}
                     remoteWidth={env.remoteWidth}
                     remoteHeight={env.remoteHeight}
-                    focused={focusedId === pid}
+                    focused={isFocused}
                     clipboardMode={clipboardMode}
                     audioMuted={Boolean(mutedByProfile[pid])}
                     wsUrl={buildWsUrl?.(pid)}
@@ -292,9 +315,9 @@ export function WorkbenchSessionPage({
                     aria-label="调整分屏比例"
                     data-testid="sess-split-divider"
                     onKeyDown={handleDividerKeyDown}
-                    className="mx-2xs flex cursor-col-resize items-center justify-center rounded-sm bg-surface-subtle px-2xs text-label-sm text-on-surface-muted hover:bg-surface-hover"
+                    className="tactile-press mx-2xs flex cursor-col-resize items-center justify-center rounded-sm bg-surface-subtle px-2xs text-label-sm text-on-surface-muted tabular-nums transition-colors hover:bg-surface-hover"
                   >
-                    {primaryRatioPercent}%
+                    <RollingNumber value={primaryRatioPercent} />%
                   </button>
                 )}
               </div>
@@ -305,11 +328,11 @@ export function WorkbenchSessionPage({
         {detailsOpen && !focusFullscreen && activeEnv && (
           <aside
             data-testid="sess-details-drawer"
-            className="flex w-details flex-col gap-sm overflow-y-auto border-l border-outline bg-surface-subtle p-md"
+            className="scroll-fade-y flex w-details flex-col gap-sm overflow-y-auto border-l border-outline bg-surface p-md"
           >
-            <div className="flex items-center justify-between gap-xs">
+            <div className="flex items-center justify-between gap-xs rounded-lg bg-surface-raised p-sm shadow-card">
               <div className="flex flex-col gap-2xs">
-                <span className="text-on-surface-muted">系统平台</span>
+                <span className="text-label-sm text-on-surface-muted">系统平台</span>
                 <span className="font-mono text-on-surface">{activeEnv.platformLabel}</span>
               </div>
               {copySupported ? (
@@ -317,15 +340,20 @@ export function WorkbenchSessionPage({
                   type="button"
                   data-testid="sess-copy-platform"
                   onClick={() => copyValue("platform", activeEnv.platformLabel)}
-                  className="rounded-sm border border-outline bg-surface px-xs py-2xs text-label-sm text-on-surface"
+                  className={cn(
+                    "tactile-press copy-sweep cursor-pointer rounded-sm bg-surface px-xs py-2xs text-label-sm shadow-card transition-colors hover:bg-surface-hover",
+                    copiedField === "platform"
+                      ? "copy-sweep-active text-accent"
+                      : "text-on-surface",
+                  )}
                 >
                   {copiedField === "platform" ? "已复制" : "复制"}
                 </button>
               ) : null}
             </div>
-            <div className="flex items-center justify-between gap-xs">
+            <div className="flex items-center justify-between gap-xs rounded-lg bg-surface-raised p-sm shadow-card">
               <div className="flex flex-col gap-2xs">
-                <span className="text-on-surface-muted">代理出口</span>
+                <span className="text-label-sm text-on-surface-muted">代理出口</span>
                 <span className="font-mono text-on-surface">{activeEnv.proxyLabel}</span>
               </div>
               {copySupported ? (
@@ -333,16 +361,21 @@ export function WorkbenchSessionPage({
                   type="button"
                   data-testid="sess-copy-proxy"
                   onClick={() => copyValue("proxy", activeEnv.proxyLabel)}
-                  className="rounded-sm border border-outline bg-surface px-xs py-2xs text-label-sm text-on-surface"
+                  className={cn(
+                    "tactile-press copy-sweep cursor-pointer rounded-sm bg-surface px-xs py-2xs text-label-sm shadow-card transition-colors hover:bg-surface-hover",
+                    copiedField === "proxy"
+                      ? "copy-sweep-active text-accent"
+                      : "text-on-surface",
+                  )}
                 >
                   {copiedField === "proxy" ? "已复制" : "复制"}
                 </button>
               ) : null}
             </div>
-            <div className="flex items-center justify-between gap-xs">
+            <div className="flex items-center justify-between gap-xs rounded-lg bg-surface-raised p-sm shadow-card">
               <div className="flex flex-col gap-2xs">
-                <span className="text-on-surface-muted">锁定物理分辨率</span>
-                <span className="font-mono text-on-surface">
+                <span className="text-label-sm text-on-surface-muted">锁定物理分辨率</span>
+                <span className="font-mono text-on-surface tabular-nums">
                   {activeEnv.remoteWidth}×{activeEnv.remoteHeight}
                 </span>
               </div>
@@ -351,7 +384,12 @@ export function WorkbenchSessionPage({
                   type="button"
                   data-testid="sess-copy-resolution"
                   onClick={() => copyValue("resolution", `${activeEnv.remoteWidth}x${activeEnv.remoteHeight}`)}
-                  className="rounded-sm border border-outline bg-surface px-xs py-2xs text-label-sm text-on-surface"
+                  className={cn(
+                    "tactile-press copy-sweep cursor-pointer rounded-sm bg-surface px-xs py-2xs text-label-sm shadow-card transition-colors hover:bg-surface-hover",
+                    copiedField === "resolution"
+                      ? "copy-sweep-active text-accent"
+                      : "text-on-surface",
+                  )}
                 >
                   {copiedField === "resolution" ? "已复制" : "复制"}
                 </button>

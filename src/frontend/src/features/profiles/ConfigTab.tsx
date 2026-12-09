@@ -1,11 +1,17 @@
 import { useState } from "react";
 import { useQueryClient } from "@tanstack/react-query";
+import { motion } from "motion/react";
 import { useI18n } from "../../i18n";
 import { useApiClient } from "../../shared/api/client_context";
 import type {
   ProfileCreateRequest,
   ProfileUpdateRequest,
 } from "../../shared/api/types";
+import {
+  EASE_OUT_QUINT,
+  Presence,
+  SmoothHeight,
+} from "../../shared/ui";
 import {
   profileKeys,
   useProfileQuery,
@@ -30,10 +36,7 @@ export function ConfigTab({ profileId }: { profileId: string }) {
   ) => {
     setSaveError(null);
     setSaveSuccess(false);
-    // t058 A24: the form already submits only the fields that changed,
-    // so the payload is forwarded as-is — no metadata/runtime split here.
     const data = values as ProfileUpdateRequest;
-    // P2: 保存失败 catch，避免 unhandled rejection；成功回显。
     let saved;
     try {
       saved = await updateMutation.mutateAsync({ id: profileId, data });
@@ -42,7 +45,6 @@ export function ConfigTab({ profileId }: { profileId: string }) {
       setSaveError(t("formSaveFailed", { error: reason }));
       return;
     }
-    // P1-12: 先用返回值写缓存，再 formKey+1 remount，不再回显旧值覆盖。
     queryClient.setQueryData(profileKeys.detail(profileId), saved);
     setSaveSuccess(true);
     setFormKey((key) => key + 1);
@@ -51,23 +53,36 @@ export function ConfigTab({ profileId }: { profileId: string }) {
   return (
     <div data-testid="profile-config-tab" className="flex flex-col gap-md">
       <SharedProfileBanners profileId={profileId} />
-      {saveError ? (
-        <div
-          data-testid="profile-config-save-error"
-          role="alert"
-          className="font-ui text-label-sm text-danger"
-        >
-          {saveError}
-        </div>
-      ) : null}
-      {saveSuccess ? (
-        <div
-          data-testid="profile-config-save-success"
-          className="font-ui text-label-sm text-on-surface"
-        >
-          {t("profileUpdatedSuccessfully")}
-        </div>
-      ) : null}
+      <SmoothHeight>
+        <Presence initial={false}>
+          {saveError ? (
+            <motion.div
+              key="save-error"
+              data-testid="profile-config-save-error"
+              role="alert"
+              initial={{ opacity: 0, y: -4, filter: "blur(3px)" }}
+              animate={{ opacity: 1, y: 0, filter: "blur(0px)" }}
+              exit={{ opacity: 0, y: -4, filter: "blur(2px)" }}
+              transition={{ duration: 0.16, ease: EASE_OUT_QUINT }}
+              className="rounded-md bg-danger-soft px-md py-sm font-ui text-label-sm text-danger shadow-pill"
+            >
+              {saveError}
+            </motion.div>
+          ) : saveSuccess ? (
+            <motion.div
+              key="save-success"
+              data-testid="profile-config-save-success"
+              initial={{ opacity: 0, y: -4, filter: "blur(3px)" }}
+              animate={{ opacity: 1, y: 0, filter: "blur(0px)" }}
+              exit={{ opacity: 0, y: -4, filter: "blur(2px)" }}
+              transition={{ duration: 0.16, ease: EASE_OUT_QUINT }}
+              className="rounded-md bg-success-soft px-md py-sm font-ui text-label-sm text-success shadow-pill"
+            >
+              {t("profileUpdatedSuccessfully")}
+            </motion.div>
+          ) : null}
+        </Presence>
+      </SmoothHeight>
       <ProfileImportBindingSection
         profileId={profileId}
         platform={profile?.fingerprint_platform}

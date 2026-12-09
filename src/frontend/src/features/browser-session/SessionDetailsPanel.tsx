@@ -1,4 +1,5 @@
 import { useEffect, useRef, useState, type JSX, type ReactNode } from "react";
+import { motion } from "motion/react";
 import { useI18n } from "../../i18n";
 import type {
   FontSetInfo,
@@ -8,7 +9,14 @@ import type {
   ProxyResponse,
 } from "../../shared/api/types";
 import { canWriteClipboard } from "../../shared/clipboard";
-import { Banner, ConfigPendingNotice, MonoValue } from "../../shared/ui";
+import {
+  Banner,
+  ConfigPendingNotice,
+  MonoValue,
+  Presence,
+  SPRING_CRISP,
+  cn,
+} from "../../shared/ui";
 import { proxyProbeErrorLabelKey } from "../../shared/presentation";
 import { ProfileFilesTab } from "../artifacts/ProfileFilesTab";
 import { formatFontSetDisplayName } from "../settings/SettingsPage";
@@ -76,17 +84,28 @@ function CopyableValue({
       aria-label={`${copyLabel}: ${value}`}
       title={copyLabel}
       onClick={() => onCopy(copyKey, value)}
-      className={`relative min-w-none cursor-pointer rounded-sm transition-colors hover:bg-surface-hover focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-focus ${className}`}
+      className={cn(
+        "tactile-press copy-sweep relative min-w-none cursor-pointer rounded-sm px-2xs transition-colors hover:bg-surface-hover focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-focus",
+        copied && "copy-sweep-active",
+        className,
+      )}
     >
       <span className={copied ? "invisible" : ""}>{children ?? value}</span>
-      {copied && (
-        <span
-          aria-live="polite"
-          className="absolute inset-none flex items-center justify-center rounded-sm bg-surface font-ui text-label-sm text-accent"
-        >
-          {copiedLabel}
-        </span>
-      )}
+      <Presence initial={false}>
+        {copied ? (
+          <motion.span
+            key="copied"
+            aria-live="polite"
+            initial={{ opacity: 0, scale: 0.9, filter: "blur(2px)" }}
+            animate={{ opacity: 1, scale: 1, filter: "blur(0px)" }}
+            exit={{ opacity: 0, scale: 0.92, filter: "blur(2px)" }}
+            transition={SPRING_CRISP}
+            className="absolute inset-none flex items-center justify-center rounded-sm bg-surface-raised font-ui text-label-sm text-accent shadow-pill"
+          >
+            {copiedLabel}
+          </motion.span>
+        ) : null}
+      </Presence>
     </button>
   );
 }
@@ -105,7 +124,9 @@ function ValueRow({
   const inner = mono ? (
     <MonoValue>{value}</MonoValue>
   ) : (
-    <span className="font-ui text-body-sm text-on-surface">{value}</span>
+    <span className="font-ui text-body-sm text-on-surface tabular-nums">
+      {value}
+    </span>
   );
   return (
     <div className="flex items-start justify-between gap-sm">
@@ -145,10 +166,10 @@ function Section({
   return (
     <section
       data-testid={sessId("details-section", id)}
-      className="flex flex-col gap-sm"
+      className="flex flex-col gap-sm rounded-lg bg-surface-raised p-sm shadow-card"
     >
       <h3 className="font-ui text-title-sm text-on-surface">{title}</h3>
-      <dl className="flex flex-col gap-sm">{rows}</dl>
+      <dl className="flex flex-col gap-xs">{rows}</dl>
       {extra}
     </section>
   );
@@ -252,7 +273,7 @@ export function SessionDetailsPanel(props: SessionDetailsPanelProps): JSX.Elemen
       {props.showActiveIdentity ? (
         <div
           data-testid="sess-details-active-target"
-          className="flex items-center justify-between gap-sm rounded-md border border-outline bg-surface-subtle px-sm py-xs"
+          className="flex items-center justify-between gap-sm rounded-md bg-surface-raised px-sm py-xs shadow-card"
         >
           <span className="font-ui text-label-sm text-on-surface-muted">
             {t("wbDetailsActiveTarget")}
@@ -262,7 +283,7 @@ export function SessionDetailsPanel(props: SessionDetailsPanelProps): JSX.Elemen
           </span>
         </div>
       ) : null}
-      <div className="flex flex-col gap-lg overflow-y-auto">
+      <div className="scroll-fade-y flex flex-col gap-md overflow-y-auto">
         <Section
           title={t("navEnvironments")}
           id="environment"
@@ -382,7 +403,7 @@ export function SessionDetailsPanel(props: SessionDetailsPanelProps): JSX.Elemen
 
         <section
           data-testid={sessId("details-section", "files")}
-          className="flex flex-col gap-sm"
+          className="flex flex-col gap-sm rounded-lg bg-surface-raised p-sm shadow-card"
         >
           <ProfileFilesTab profileId={profile.id} />
         </section>

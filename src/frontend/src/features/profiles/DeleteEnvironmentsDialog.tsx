@@ -2,10 +2,6 @@ import { useI18n } from "../../i18n";
 import { Button, Dialog } from "../../shared/ui";
 import type { EnvironmentRow } from "./EnvironmentTable";
 
-/** t111: confirmation only. The dialog closes as soon as the user
- * confirms; progress lives in the page's durable, non-blocking deletion
- * status strip and in the affected list rows. Nothing is sent before the
- * explicit confirm. */
 export interface DeleteDialogTarget {
   id: string;
   name: string;
@@ -50,11 +46,8 @@ export function DeleteEnvironmentsDialog({
       open={open}
       onOpenChange={onOpenChange}
     >
-      <div
-        data-testid="env-delete-dialog"
-        className="flex flex-col gap-md"
-      >
-        <p className="font-ui text-body-md text-on-surface">
+      <div data-testid="env-delete-dialog" className="flex flex-col gap-md">
+        <p className="font-ui text-body-md text-pretty text-on-surface tabular-nums">
           {targets.length === 1
             ? t("envDeleteConfirm", { name: targets[0]!.name })
             : t("envBatchDeleteConfirm", { count: targets.length })}
@@ -62,17 +55,17 @@ export function DeleteEnvironmentsDialog({
         {anyRunning && (
           <p
             data-testid="env-delete-running-note"
-            className="font-ui text-body-sm text-on-surface-muted"
+            className="font-ui text-body-sm text-pretty text-on-surface-muted"
           >
             {t("envDeleteRunningNote")}
           </p>
         )}
-        <ul className="flex flex-col gap-xs">
+        <ul className="flex max-h-dropdown-list flex-col gap-xs overflow-y-auto rounded-lg bg-surface-subtle p-sm shadow-card">
           {targets.map((target) => (
             <li
               key={target.id}
               data-testid={`env-delete-target-${target.id}`}
-              className="font-ui text-body-sm text-on-surface"
+              className="truncate rounded-md bg-surface px-sm py-2xs font-ui text-body-sm text-on-surface shadow-pill"
             >
               {target.name}
             </li>

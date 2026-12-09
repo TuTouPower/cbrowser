@@ -1,4 +1,5 @@
 import { useState, type JSX, type ReactNode } from "react";
+import { motion } from "motion/react";
 import {
   Activity,
   Maximize2,
@@ -19,6 +20,8 @@ import {
   ConfigPendingNotice,
   IconButton,
   Popover,
+  Presence,
+  SPRING_CRISP,
   StatusBadge,
   type StatusTone,
 } from "../../shared/ui";
@@ -128,7 +131,7 @@ export function SessionHeader(props: SessionHeaderProps): JSX.Element {
   return (
     <header
       data-testid={SESS_HEADER}
-      className="flex flex-wrap items-center gap-sm border-b border-outline bg-surface-raised px-sm py-xs"
+      className="relative z-10 flex flex-wrap items-center gap-sm border-b border-outline bg-surface-raised px-sm py-xs"
     >
       <EnvironmentSwitcher
         currentProfileId={profile.id}
@@ -166,12 +169,41 @@ export function SessionHeader(props: SessionHeaderProps): JSX.Element {
           data-testid={SESS_AUDIO_TOGGLE}
           aria-pressed={audioMuted}
           onClick={onAudioToggle}
+          className={audioMuted ? "bg-warning-subtle text-warning hover:bg-warning-subtle" : ""}
         >
-          {audioMuted ? (
-            <VolumeX aria-hidden="true" className="size-(--component-icon-md-size)" />
-          ) : (
-            <Volume2 aria-hidden="true" className="size-(--component-icon-md-size)" />
-          )}
+          <span className="relative inline-flex size-(--component-icon-md-size) items-center justify-center">
+            <Presence initial={false}>
+              {audioMuted ? (
+                <motion.span
+                  key="muted"
+                  initial={{ opacity: 0, scale: 0.72, filter: "blur(3px)" }}
+                  animate={{ opacity: 1, scale: 1, filter: "blur(0px)" }}
+                  exit={{ opacity: 0, scale: 0.72, filter: "blur(3px)" }}
+                  transition={SPRING_CRISP}
+                  className="absolute inset-none flex items-center justify-center"
+                >
+                  <VolumeX
+                    aria-hidden="true"
+                    className="size-(--component-icon-md-size)"
+                  />
+                </motion.span>
+              ) : (
+                <motion.span
+                  key="unmuted"
+                  initial={{ opacity: 0, scale: 0.72, filter: "blur(3px)" }}
+                  animate={{ opacity: 1, scale: 1, filter: "blur(0px)" }}
+                  exit={{ opacity: 0, scale: 0.72, filter: "blur(3px)" }}
+                  transition={SPRING_CRISP}
+                  className="absolute inset-none flex items-center justify-center"
+                >
+                  <Volume2
+                    aria-hidden="true"
+                    className="size-(--component-icon-md-size)"
+                  />
+                </motion.span>
+              )}
+            </Presence>
+          </span>
         </IconButton>
 
         <IconButton
@@ -183,6 +215,7 @@ export function SessionHeader(props: SessionHeaderProps): JSX.Element {
           data-testid={SESS_DIAG_TOGGLE}
           aria-pressed={diagnosticsOpen}
           onClick={onDiagnosticsToggle}
+          className={diagnosticsOpen ? "bg-accent-subtle text-accent hover:bg-accent-subtle" : ""}
         >
           <Activity aria-hidden="true" className="size-(--component-icon-md-size)" />
         </IconButton>
@@ -192,6 +225,7 @@ export function SessionHeader(props: SessionHeaderProps): JSX.Element {
           data-testid={SESS_DETAILS_TOGGLE}
           aria-pressed={detailsOpen}
           onClick={onDetailsToggle}
+          className={detailsOpen ? "bg-accent-subtle text-accent hover:bg-accent-subtle" : ""}
         >
           <PanelRight aria-hidden="true" className="size-(--component-icon-md-size)" />
         </IconButton>
@@ -201,6 +235,7 @@ export function SessionHeader(props: SessionHeaderProps): JSX.Element {
           data-testid={FOCUS_TOGGLE_ID}
           aria-pressed={focusMode}
           onClick={onFocusToggle}
+          className={focusMode ? "bg-accent-subtle text-accent hover:bg-accent-subtle" : ""}
         >
           <Maximize2 aria-hidden="true" className="size-(--component-icon-md-size)" />
         </IconButton>

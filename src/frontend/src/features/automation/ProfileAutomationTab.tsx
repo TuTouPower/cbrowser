@@ -1,51 +1,42 @@
-import { useState } from 'react';
-import { Check, Copy, Cpu } from 'lucide-react';
-import { useI18n } from '../../i18n';
-import { environmentStatusDescriptor } from '../../shared/presentation';
-import { useApiClient } from '../../shared/api/client_context';
-import { canWriteClipboard } from '../../shared/clipboard';
+import { Cpu } from "lucide-react";
+import { useI18n } from "../../i18n";
+import { environmentStatusDescriptor } from "../../shared/presentation";
+import { useApiClient } from "../../shared/api/client_context";
+import { canWriteClipboard } from "../../shared/clipboard";
 import {
   Banner,
   Button,
+  CopyFeedbackButton,
   MonoValue,
+  RollingNumber,
   StatusBadge,
-} from '../../shared/ui';
+  useCopyFeedback,
+} from "../../shared/ui";
 import {
   useProfileRuntimeQuery,
   useRestoreControlMutation,
-} from '../profiles/useProfilesQuery';
-import { useAutomationQuery } from './useAutomation';
+} from "../profiles/useProfilesQuery";
+import { useAutomationQuery } from "./useAutomation";
 
 function absoluteWebSocketUrl(path: string): string {
-  if (typeof window === 'undefined') return path;
-  const scheme = window.location.protocol === 'https:' ? 'wss' : 'ws';
+  if (typeof window === "undefined") return path;
+  const scheme = window.location.protocol === "https:" ? "wss" : "ws";
   return `${scheme}://${window.location.host}${path}`;
 }
 
 export function ProfileAutomationTab({ profileId }: { profileId: string }) {
   const { t } = useI18n();
   const client = useApiClient();
-  const [copied, setCopied] = useState(false);
+  const { copied, triggerCopy } = useCopyFeedback(2000);
   const automation = useAutomationQuery(profileId, client);
   const runtime = useProfileRuntimeQuery(profileId, client);
   const restoreControlMutation = useRestoreControlMutation(client);
 
   const endpoint = automation.data
     ? absoluteWebSocketUrl(automation.data.cdp_ws_path)
-    : '';
+    : "";
 
   const copySupported = canWriteClipboard();
-
-  const copyEndpoint = async () => {
-    if (!endpoint || !canWriteClipboard()) return;
-    try {
-      await navigator.clipboard.writeText(endpoint);
-      setCopied(true);
-      window.setTimeout(() => setCopied(false), 2000);
-    } catch {
-      setCopied(false);
-    }
-  };
 
   const runtimeDescriptor = environmentStatusDescriptor(
     automation.data?.runtime_observed_state,
@@ -61,55 +52,55 @@ export function ProfileAutomationTab({ profileId }: { profileId: string }) {
   return (
     <div data-testid="profile-automation-tab" className="flex flex-col gap-lg">
       <div>
-        <h2 className="flex items-center gap-sm font-ui text-headline-md text-on-surface">
-          <Cpu aria-hidden="true" className="size-(--component-icon-lg-size) text-accent" />
-          {t('automationPageTitle')}
+        <h2 className="flex items-center gap-sm font-ui text-headline-md text-balance text-on-surface">
+          <Cpu
+            aria-hidden="true"
+            className="size-(--component-icon-lg-size) shrink-0 text-accent"
+          />
+          {t("automationPageTitle")}
         </h2>
-        <p className="mt-xs font-ui text-body-sm text-on-surface-muted">
-          {t('automationPageHint')}
+        <p className="mt-xs font-ui text-body-sm text-pretty text-on-surface-muted">
+          {t("automationPageHint")}
         </p>
       </div>
 
       {automation.isLoading ? (
-        <div className="rounded-lg border border-outline bg-surface px-md py-2xl text-center font-ui text-body-sm text-on-surface-muted">
-          {t('loading')}
+        <div className="rounded-lg bg-surface px-md py-2xl text-center font-ui text-body-sm text-on-surface-muted shadow-card">
+          {t("loading")}
         </div>
       ) : automation.error ? (
         <Banner tone="danger" testId="automation-error">
-          {automation.error.message || t('failedToLoadAutomation')}
+          {automation.error.message || t("failedToLoadAutomation")}
         </Banner>
       ) : automation.data ? (
         <>
-          <section className="rounded-lg border border-outline bg-surface p-lg">
+          <section className="rounded-lg bg-surface p-lg shadow-card">
             <h3 className="mb-sm font-ui text-label-sm text-on-surface-muted">
-              {t('automationEndpoint')}
+              {t("automationEndpoint")}
             </h3>
             <div className="flex items-center gap-sm">
               <code
                 data-testid="automation-endpoint"
-                className="min-w-none flex-1 truncate rounded-md border border-outline bg-surface-subtle px-md py-sm font-mono text-mono-md text-accent"
+                className={`copy-sweep min-w-none flex-1 truncate rounded-md bg-surface-subtle px-md py-sm font-mono text-mono-md text-accent shadow-card ${
+                  copied ? "copy-sweep-active" : ""
+                }`}
               >
                 {endpoint}
               </code>
               {copySupported ? (
-                <Button
+                <CopyFeedbackButton
                   data-testid="automation-copy"
-                  variant="secondary"
                   size="sm"
-                  aria-label={t('copyEndpoint')}
-                  onClick={() => void copyEndpoint()}
-                >
-                  {copied ? (
-                    <Check aria-hidden="true" className="size-(--component-icon-sm-size)" />
-                  ) : (
-                    <Copy aria-hidden="true" className="size-(--component-icon-sm-size)" />
-                  )}
-                  {copied ? t('copied') : t('copy')}
-                </Button>
+                  aria-label={t("copyEndpoint")}
+                  copied={copied}
+                  copyLabel={t("copy")}
+                  copiedLabel={t("copied")}
+                  onClick={() => void triggerCopy(endpoint)}
+                />
               ) : null}
             </div>
-            <p className="mt-sm font-ui text-body-sm text-on-surface-muted">
-              {t('automationTokenHeader', {
+            <p className="mt-sm font-ui text-body-sm text-pretty text-on-surface-muted">
+              {t("automationTokenHeader", {
                 value: automation.data.token_header,
               })}
             </p>
@@ -117,34 +108,34 @@ export function ProfileAutomationTab({ profileId }: { profileId: string }) {
 
           <section
             data-testid="automation-status"
-            className="grid grid-cols-1 gap-md rounded-lg border border-outline bg-surface p-lg sm:grid-cols-3"
+            className="grid grid-cols-1 gap-md rounded-lg bg-surface p-lg shadow-card sm:grid-cols-3"
           >
             <div>
               <h3 className="mb-sm font-ui text-label-sm text-on-surface-muted">
-                {t('automationRuntimeState')}
+                {t("automationRuntimeState")}
               </h3>
               <StatusBadge tone={runtimeDescriptor.tone} label={stateLabel} />
             </div>
             <div>
               <h3 className="mb-sm font-ui text-label-sm text-on-surface-muted">
-                {t('automationRuntimeInstance')}
+                {t("automationRuntimeInstance")}
               </h3>
               <MonoValue>
-                {automation.data.runtime_instance_id || '—'}
+                {automation.data.runtime_instance_id || "—"}
               </MonoValue>
             </div>
             <div>
               <h3 className="mb-sm font-ui text-label-sm text-on-surface-muted">
-                {t('automationSupervisor')}
+                {t("automationSupervisor")}
               </h3>
               <StatusBadge
                 tone={
-                  automation.data.supervisor_configured ? 'running' : 'stopped'
+                  automation.data.supervisor_configured ? "running" : "stopped"
                 }
                 label={
                   automation.data.supervisor_configured
-                    ? t('automationSupervisorReady')
-                    : t('automationSupervisorMissing')
+                    ? t("automationSupervisorReady")
+                    : t("automationSupervisorMissing")
                 }
               />
             </div>
@@ -155,33 +146,35 @@ export function ProfileAutomationTab({ profileId }: { profileId: string }) {
       {control && (
         <section
           data-testid="automation-control-panel"
-          className="flex flex-col gap-sm rounded-lg border border-outline bg-surface p-lg"
+          className="flex flex-col gap-sm rounded-lg bg-surface p-lg shadow-card"
         >
           <h3 className="font-ui text-title-sm text-on-surface">
-            {t('controlTitle')}
+            {t("controlTitle")}
           </h3>
           <dl className="flex flex-col gap-sm font-ui text-body-sm">
             <div className="flex gap-sm">
-              <dt className="text-on-surface-muted">{t('controlTitle')}:</dt>
+              <dt className="text-on-surface-muted">{t("controlTitle")}:</dt>
               <dd
                 data-testid="automation-control-owner"
                 className="text-on-surface"
               >
-                {control.owner === 'agent'
-                  ? t('controlOwnerAgent')
-                  : t('controlOwnerUser')}
+                {control.owner === "agent"
+                  ? t("controlOwnerAgent")
+                  : t("controlOwnerUser")}
               </dd>
             </div>
             <div className="flex gap-sm">
               <dt className="text-on-surface-muted">
-                {t('controlGeneration')}:
+                {t("controlGeneration")}:
               </dt>
-              <dd className="text-on-surface">{control.generation}</dd>
+              <dd className="text-on-surface tabular-nums">
+                <RollingNumber value={control.generation} />
+              </dd>
             </div>
-            {control.owner === 'user' && control.handoff_reason && (
+            {control.owner === "user" && control.handoff_reason && (
               <div className="flex gap-sm">
                 <dt className="text-on-surface-muted">
-                  {t('controlHandoffReason')}:
+                  {t("controlHandoffReason")}:
                 </dt>
                 <dd className="text-on-surface">{control.handoff_reason}</dd>
               </div>
@@ -189,16 +182,13 @@ export function ProfileAutomationTab({ profileId }: { profileId: string }) {
             {(control.agent_instance_id || control.agent_session_id) && (
               <div className="flex gap-sm">
                 <dt className="text-on-surface-muted">
-                  {t('controlAgentIdentity')}:
+                  {t("controlAgentIdentity")}:
                 </dt>
                 <dd className="text-on-surface">
                   <MonoValue>
-                    {[
-                      control.agent_instance_id,
-                      control.agent_session_id,
-                    ]
+                    {[control.agent_instance_id, control.agent_session_id]
                       .filter(Boolean)
-                      .join(' / ')}
+                      .join(" / ")}
                   </MonoValue>
                 </dd>
               </div>
@@ -206,10 +196,10 @@ export function ProfileAutomationTab({ profileId }: { profileId: string }) {
           </dl>
           {control.pending_supervisor_close && (
             <Banner tone="warning">
-              {t('controlPendingSupervisorClose')}
+              {t("controlPendingSupervisorClose")}
             </Banner>
           )}
-          {control.owner === 'user' &&
+          {control.owner === "user" &&
             (control.agent_instance_id || control.agent_session_id) && (
               <Button
                 data-testid="automation-control-restore"
@@ -219,21 +209,21 @@ export function ProfileAutomationTab({ profileId }: { profileId: string }) {
                 disabled={restoreControlMutation.isPending}
               >
                 {restoreControlMutation.isPending
-                  ? t('controlRestoring')
-                  : t('controlRestore')}
+                  ? t("controlRestoring")
+                  : t("controlRestore")}
               </Button>
             )}
-          {control.owner === 'user' &&
+          {control.owner === "user" &&
             !control.agent_instance_id &&
             !control.agent_session_id && (
               <p className="font-ui text-body-sm text-on-surface-muted">
-                {t('controlNoRecordedAgent')}
+                {t("controlNoRecordedAgent")}
               </p>
             )}
           {restoreControlMutation.isError && (
             <Banner tone="danger" testId="automation-control-error">
               {restoreControlMutation.error?.message ||
-                t('controlFailedToRestore')}
+                t("controlFailedToRestore")}
             </Banner>
           )}
         </section>

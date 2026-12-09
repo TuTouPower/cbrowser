@@ -1,8 +1,10 @@
+import { motion } from "motion/react";
 import { LayoutGrid, List, Plus, Zap } from "lucide-react";
 import { useI18n } from "../../i18n";
 import {
   Button,
   IconButton,
+  SPRING_SNAPPY,
   SearchField,
   SearchableSelect,
   Select,
@@ -176,26 +178,36 @@ export function ProxyListToolbar({
           >
             <Zap
               aria-hidden="true"
-              className="size-(--component-icon-md-size)"
+              className="size-(--component-icon-md-size) shrink-0"
             />
           </IconButton>
         )}
 
         {onLayoutChange && (
-          <div className="flex items-center gap-2xs rounded-md border border-outline bg-surface p-2xs">
+          <div className="flex items-center gap-2xs rounded-md bg-surface-subtle p-2xs shadow-card">
             <button
               type="button"
               data-testid="proxy-layout-list"
               aria-label={t("envLayoutList")}
               title={t("envLayoutList")}
               onClick={() => onLayoutChange("list")}
-              className={`inline-flex size-(--container-control-sm) items-center justify-center rounded-sm transition-colors ${
+              className={`tactile-press relative inline-flex size-(--container-control-sm) items-center justify-center rounded-sm focus-visible:outline-2 focus-visible:outline-focus ${
                 layout === "list"
-                  ? "bg-accent text-on-accent"
-                  : "text-on-surface-muted hover:bg-surface-hover hover:text-on-surface"
+                  ? "text-on-accent"
+                  : "text-on-surface-muted hover:text-on-surface"
               }`}
             >
-              <List aria-hidden="true" className="size-(--component-icon-md-size)" />
+              {layout === "list" ? (
+                <motion.span
+                  layoutId="proxy-layout-toggle-pill"
+                  transition={SPRING_SNAPPY}
+                  className="absolute inset-none rounded-sm bg-accent shadow-pill"
+                />
+              ) : null}
+              <List
+                aria-hidden="true"
+                className="relative z-10 size-(--component-icon-md-size) shrink-0"
+              />
             </button>
             <button
               type="button"
@@ -203,19 +215,32 @@ export function ProxyListToolbar({
               aria-label={t("envLayoutCard")}
               title={t("envLayoutCard")}
               onClick={() => onLayoutChange("card")}
-              className={`inline-flex size-(--container-control-sm) items-center justify-center rounded-sm transition-colors ${
+              className={`tactile-press relative inline-flex size-(--container-control-sm) items-center justify-center rounded-sm focus-visible:outline-2 focus-visible:outline-focus ${
                 layout === "card"
-                  ? "bg-accent text-on-accent"
-                  : "text-on-surface-muted hover:bg-surface-hover hover:text-on-surface"
+                  ? "text-on-accent"
+                  : "text-on-surface-muted hover:text-on-surface"
               }`}
             >
-              <LayoutGrid aria-hidden="true" className="size-(--component-icon-md-size)" />
+              {layout === "card" ? (
+                <motion.span
+                  layoutId="proxy-layout-toggle-pill"
+                  transition={SPRING_SNAPPY}
+                  className="absolute inset-none rounded-sm bg-accent shadow-pill"
+                />
+              ) : null}
+              <LayoutGrid
+                aria-hidden="true"
+                className="relative z-10 size-(--component-icon-md-size) shrink-0"
+              />
             </button>
           </div>
         )}
 
         <Button data-testid="proxy-add" variant="primary" onClick={onAdd}>
-          <Plus aria-hidden="true" className="size-(--component-icon-md-size)" />
+          <Plus
+            aria-hidden="true"
+            className="size-(--component-icon-md-size) shrink-0"
+          />
           <span>{t("proxyAdd")}</span>
         </Button>
       </div>

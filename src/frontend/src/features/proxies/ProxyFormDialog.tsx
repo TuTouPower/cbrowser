@@ -1,13 +1,27 @@
-import { useCallback, useEffect, useState, type FormEvent, type ReactNode } from "react";
-import type { JSX } from "react";
+import {
+  useCallback,
+  useEffect,
+  useState,
+  type FormEvent,
+  type JSX,
+  type ReactNode,
+} from "react";
+import { motion } from "motion/react";
+import { ChevronDown } from "lucide-react";
 import {
   Banner,
   Button,
   Dialog,
+  EASE_OUT_QUINT,
   FieldLabel,
   Input,
+  Presence,
   RegionBadge,
+  RollingNumber,
+  SPRING_CRISP,
+  SPRING_SNAPPY,
   Select,
+  SmoothHeight,
   useToast,
   type SelectOption,
 } from "../../shared/ui";
@@ -87,8 +101,9 @@ function fieldsFromParsed(parsed: ParsedProxyFields): EndpointFields {
   };
 }
 
-/** Validate the advanced endpoint fields; null when they form an endpoint. */
-function parseEndpointFields(endpoint: EndpointFields): ParsedProxyFields | null {
+function parseEndpointFields(
+  endpoint: EndpointFields,
+): ParsedProxyFields | null {
   const portText = endpoint.port.trim();
   if (!/^\d+$/.test(portText)) return null;
   const port = Number(portText);
@@ -99,10 +114,10 @@ function parseEndpointFields(endpoint: EndpointFields): ParsedProxyFields | null
     scheme: endpoint.scheme,
     host: endpoint.host.trim(),
     port,
-    username: endpoint.username.trim() === "" ? null : endpoint.username.trim(),
+    username:
+      endpoint.username.trim() === "" ? null : endpoint.username.trim(),
     password: endpoint.password === "" ? null : endpoint.password,
   };
-  // Normalise through the shared parser (lowercase host, IPv6 compression).
   const result = parseProxyUrl(buildProxyUrl(candidate));
   return result.ok ? result.fields : null;
 }
@@ -114,15 +129,18 @@ function initialState(proxy: ProxyResponse | null): {
   nameTouched: boolean;
 } {
   if (!proxy) {
-    return { form: { ...EMPTY_FORM }, linkText: "", parsed: null, nameTouched: false };
+    return {
+      form: { ...EMPTY_FORM },
+      linkText: "",
+      parsed: null,
+      nameTouched: false,
+    };
   }
   const parsed = parseProxyUrl(proxy.proxy_url);
   const fields = parsed.ok ? parsed.fields : null;
   const form: FormState = {
     name: proxy.name,
-    endpoint: fields
-      ? fieldsFromParsed(fields)
-      : { ...EMPTY_FORM.endpoint },
+    endpoint: fields ? fieldsFromParsed(fields) : { ...EMPTY_FORM.endpoint },
     region_label: proxy.region_label ?? "",
     notes: proxy.notes ?? "",
   };
@@ -150,7 +168,8 @@ function validate(
     if (!linkError) errors.url = "proxyUrlInvalid";
   }
   if (form.endpoint.host.trim().length < 1) errors.host = "proxyHostRequired";
-  if (form.endpoint.host.trim().length > 512) errors.host = "proxyValidationError";
+  if (form.endpoint.host.trim().length > 512)
+    errors.host = "proxyValidationError";
   const port = form.endpoint.port.trim();
   const portNumber = Number(port);
   if (
@@ -167,9 +186,6 @@ function validate(
   if (form.region_label.trim().length > 255) {
     errors["region-label"] = "proxyValidationError";
   }
-  // Editing the endpoint of a password-protected proxy without re-entering
-  // the password would silently clear it (proxy_url replaces the endpoint
-  // wholesale): block until the password is re-entered or explicitly cleared.
   if (
     proxy !== null &&
     proxy.has_password &&
@@ -190,7 +206,6 @@ function nullable(value: string): string | null {
 function readableDetail(value: unknown): string | null {
   if (typeof value === "string" && value.length > 0) return value;
   if (Array.isArray(value)) {
-    // t056 A15: a 422 carries its field errors as a `details` list.
     const messages = value
       .map((item) => {
         if (item && typeof item === "object") {
@@ -207,7 +222,8 @@ function readableDetail(value: unknown): string | null {
     const record = value as Record<string, unknown>;
     for (const key of ["message", "details", "error", "reason"]) {
       const candidate = record[key];
-      if (typeof candidate === "string" && candidate.length > 0) return candidate;
+      if (typeof candidate === "string" && candidate.length > 0)
+        return candidate;
     }
     try {
       return JSON.stringify(value);
@@ -253,7 +269,9 @@ export function ProxyFormDialog(props: ProxyFormDialogProps): JSX.Element {
   const isEdit = proxy !== null;
 
   const [form, setForm] = useState<FormState>(() => initialState(proxy).form);
-  const [linkText, setLinkText] = useState<string>(() => initialState(proxy).linkText);
+  const [linkText, setLinkText] = useState<string>(
+    () => initialState(proxy).linkText,
+  );
   const [linkFocused, setLinkFocused] = useState(false);
   const [parsed, setParsed] = useState<ParsedProxyFields | null>(
     () => initialState(proxy).parsed,
@@ -298,7 +316,6 @@ export function ProxyFormDialog(props: ProxyFormDialogProps): JSX.Element {
     setBanner(null);
   }, [open, proxy]);
 
-  /** Re-derive the parsed endpoint + link display from advanced fields. */
   const syncFromEndpoint = (
     nextEndpoint: EndpointFields,
     nextForm: FormState,
@@ -338,8 +355,6 @@ export function ProxyFormDialog(props: ProxyFormDialogProps): JSX.Element {
     setLinkText(value);
     const result = parseProxyUrl(value);
     if (!result.ok) {
-      // Invalid input shows a field-level error and keeps the last
-      // successfully parsed endpoint (and its advanced fields) intact.
       setLinkError(true);
       return;
     }
@@ -359,8 +374,6 @@ export function ProxyFormDialog(props: ProxyFormDialogProps): JSX.Element {
 
   const onLinkFocus = () => {
     setLinkFocused(true);
-    // Editing shows the full link (with password) so a later parse keeps it;
-    // blurring switches back to the redacted display.
     if (parsed !== null) setLinkText(buildProxyUrl(parsed));
   };
 
@@ -388,7 +401,8 @@ export function ProxyFormDialog(props: ProxyFormDialogProps): JSX.Element {
     setBanner(null);
 
     const proxyUrl = buildProxyUrl(parsed);
-    const name = form.name.trim() === "" ? proxyDisplayName(parsed) : form.name.trim();
+    const name =
+      form.name.trim() === "" ? proxyDisplayName(parsed) : form.name.trim();
     try {
       if (proxy) {
         const data: ProxyUpdateRequest = {
@@ -424,8 +438,6 @@ export function ProxyFormDialog(props: ProxyFormDialogProps): JSX.Element {
     proxy,
   );
   const visibleErrors = showErrors ? errors : {};
-  // The link error is shown immediately on invalid input (not only after
-  // submit), mirroring the old paste-box behaviour.
   const urlErrorKey = linkError ? "proxyUrlInvalid" : visibleErrors.url;
 
   const fieldError = (key: FieldKey) => {
@@ -482,13 +494,17 @@ export function ProxyFormDialog(props: ProxyFormDialogProps): JSX.Element {
             </span>
           )}
           {proxy.egress_ip && (
-            <span className="font-ui text-body-sm text-on-surface">
+            <span className="font-mono text-mono-md text-on-surface tabular-nums">
               {proxy.egress_ip}
             </span>
           )}
           {proxy.latency_ms != null && (
-            <span className="font-ui text-body-sm text-success">
-              {`${proxy.latency_ms}ms`}
+            <span className="font-ui text-body-sm text-success tabular-nums">
+              <RollingNumber
+                value={proxy.latency_ms}
+                format={{ useGrouping: false }}
+                suffix="ms"
+              />
             </span>
           )}
         </span>
@@ -513,7 +529,11 @@ export function ProxyFormDialog(props: ProxyFormDialogProps): JSX.Element {
       }}
     >
       <div data-testid="proxy-form-dialog" className="flex flex-col gap-md">
-        <form onSubmit={handleSubmit} className="flex flex-col gap-md" noValidate>
+        <form
+          onSubmit={handleSubmit}
+          className="flex flex-col gap-md"
+          noValidate
+        >
           <FieldRow label={t("proxyFormUrl")}>
             <Input
               data-testid="proxy-form-url"
@@ -523,12 +543,18 @@ export function ProxyFormDialog(props: ProxyFormDialogProps): JSX.Element {
               onChange={(event) => onLinkChange(event.target.value)}
               onFocus={onLinkFocus}
               onBlur={onLinkBlur}
+              className="font-mono"
             />
-            {fieldError("url")}
+            <SmoothHeight>{fieldError("url")}</SmoothHeight>
           </FieldRow>
 
           <FieldRow label={t("proxyCountryStatus")}>
-            <div data-testid="proxy-form-country-status">{countryStatus}</div>
+            <div
+              data-testid="proxy-form-country-status"
+              className="rounded-md bg-surface-subtle px-md py-sm shadow-card"
+            >
+              {countryStatus}
+            </div>
           </FieldRow>
 
           <FieldRow label={t("proxyFormNotes")}>
@@ -540,148 +566,182 @@ export function ProxyFormDialog(props: ProxyFormDialogProps): JSX.Element {
             />
           </FieldRow>
 
-          <div className="flex flex-col gap-md">
+          <div className="flex flex-col gap-sm">
             <Button
               data-testid="proxy-form-advanced-toggle"
               size="sm"
               variant="secondary"
               aria-expanded={advancedOpen}
               onClick={() => setAdvancedOpen((prev) => !prev)}
+              className="w-fit"
             >
-              {t("proxyAdvancedSettings")}
-            </Button>
-            {advancedOpen && (
-              <div
-                data-testid="proxy-form-advanced"
-                className="flex flex-col gap-md"
+              <span>{t("proxyAdvancedSettings")}</span>
+              <motion.span
+                animate={{ rotate: advancedOpen ? 180 : 0 }}
+                transition={SPRING_CRISP}
+                className="inline-flex shrink-0"
               >
-                <FieldRow label={t("proxyFormName")}>
-                  <Input
-                    data-testid="proxy-form-name"
-                    aria-label={t("proxyFormName")}
-                    value={form.name}
-                    onChange={(event) =>
-                      setMetaField("name", event.target.value)
-                    }
-                  />
-                  {fieldError("name")}
-                </FieldRow>
+                <ChevronDown
+                  aria-hidden="true"
+                  className="size-(--component-icon-sm-size) shrink-0"
+                />
+              </motion.span>
+            </Button>
+            <SmoothHeight>
+              <Presence initial={false}>
+                {advancedOpen ? (
+                  <motion.div
+                    key="proxy-advanced-fields"
+                    data-testid="proxy-form-advanced"
+                    initial={{ opacity: 0, y: -4, filter: "blur(3px)" }}
+                    animate={{ opacity: 1, y: 0, filter: "blur(0px)" }}
+                    exit={{
+                      opacity: 0,
+                      y: -4,
+                      filter: "blur(2px)",
+                      transition: { duration: 0.13, ease: EASE_OUT_QUINT },
+                    }}
+                    transition={SPRING_SNAPPY}
+                    className="flex flex-col gap-md rounded-lg bg-surface-subtle p-md shadow-card"
+                  >
+                    <FieldRow label={t("proxyFormName")}>
+                      <Input
+                        data-testid="proxy-form-name"
+                        aria-label={t("proxyFormName")}
+                        value={form.name}
+                        onChange={(event) =>
+                          setMetaField("name", event.target.value)
+                        }
+                      />
+                      {fieldError("name")}
+                    </FieldRow>
 
-                <FieldRow label={t("proxyFormScheme")}>
-                  <div data-testid="proxy-form-scheme">
-                    <Select
-                      value={form.endpoint.scheme}
-                      onValueChange={(value) =>
-                        setEndpointField("scheme", value as ProxyScheme)
-                      }
-                      options={SCHEME_OPTIONS}
-                      ariaLabel={t("proxyFormScheme")}
-                    />
-                  </div>
-                </FieldRow>
+                    <FieldRow label={t("proxyFormScheme")}>
+                      <div data-testid="proxy-form-scheme">
+                        <Select
+                          value={form.endpoint.scheme}
+                          onValueChange={(value) =>
+                            setEndpointField("scheme", value as ProxyScheme)
+                          }
+                          options={SCHEME_OPTIONS}
+                          ariaLabel={t("proxyFormScheme")}
+                        />
+                      </div>
+                    </FieldRow>
 
-                <FieldRow label={t("proxyFormHost")}>
-                  <Input
-                    data-testid="proxy-form-host"
-                    aria-label={t("proxyFormHost")}
-                    value={form.endpoint.host}
-                    onChange={(event) =>
-                      setEndpointField("host", event.target.value)
-                    }
-                  />
-                  {fieldError("host")}
-                </FieldRow>
+                    <FieldRow label={t("proxyFormHost")}>
+                      <Input
+                        data-testid="proxy-form-host"
+                        aria-label={t("proxyFormHost")}
+                        value={form.endpoint.host}
+                        onChange={(event) =>
+                          setEndpointField("host", event.target.value)
+                        }
+                        className="font-mono"
+                      />
+                      {fieldError("host")}
+                    </FieldRow>
 
-                <FieldRow label={t("proxyFormPort")}>
-                  <Input
-                    data-testid="proxy-form-port"
-                    aria-label={t("proxyFormPort")}
-                    value={form.endpoint.port}
-                    onChange={(event) =>
-                      setEndpointField("port", event.target.value)
-                    }
-                  />
-                  {fieldError("port")}
-                </FieldRow>
+                    <FieldRow label={t("proxyFormPort")}>
+                      <Input
+                        data-testid="proxy-form-port"
+                        aria-label={t("proxyFormPort")}
+                        value={form.endpoint.port}
+                        onChange={(event) =>
+                          setEndpointField("port", event.target.value)
+                        }
+                        className="font-mono tabular-nums"
+                      />
+                      {fieldError("port")}
+                    </FieldRow>
 
-                <FieldRow label={t("proxyFormUsername")}>
-                  <Input
-                    data-testid="proxy-form-username"
-                    aria-label={t("proxyFormUsername")}
-                    value={form.endpoint.username}
-                    onChange={(event) =>
-                      setEndpointField("username", event.target.value)
-                    }
-                  />
-                  {fieldError("username")}
-                </FieldRow>
+                    <FieldRow label={t("proxyFormUsername")}>
+                      <Input
+                        data-testid="proxy-form-username"
+                        aria-label={t("proxyFormUsername")}
+                        value={form.endpoint.username}
+                        onChange={(event) =>
+                          setEndpointField("username", event.target.value)
+                        }
+                      />
+                      {fieldError("username")}
+                    </FieldRow>
 
-                <FieldRow label={t("proxyFormPassword")}>
-                  <Input
-                    data-testid="proxy-form-password"
-                    aria-label={t("proxyFormPassword")}
-                    type="password"
-                    value={form.endpoint.password}
-                    placeholder={
-                      isEdit && proxy?.has_password
-                        ? t("proxyPasswordSet")
-                        : undefined
-                    }
-                    onChange={(event) =>
-                      setEndpointField("password", event.target.value)
-                    }
-                  />
-                  {fieldError("password")}
-                  {isEdit && proxy?.has_password && (
-                    <Button
-                      data-testid="proxy-form-clear-password"
-                      size="sm"
-                      variant={clearPassword ? "danger" : "secondary"}
-                      aria-pressed={clearPassword}
-                      onClick={() => {
-                        setClearPassword(true);
-                        const nextEndpoint = { ...form.endpoint, password: "" };
-                        syncFromEndpoint(
-                          nextEndpoint,
-                          { ...form, endpoint: nextEndpoint },
-                          true,
-                        );
-                      }}
-                    >
-                      {t("proxyClearPassword")}
-                    </Button>
-                  )}
-                </FieldRow>
+                    <FieldRow label={t("proxyFormPassword")}>
+                      <Input
+                        data-testid="proxy-form-password"
+                        aria-label={t("proxyFormPassword")}
+                        type="password"
+                        value={form.endpoint.password}
+                        placeholder={
+                          isEdit && proxy?.has_password
+                            ? t("proxyPasswordSet")
+                            : undefined
+                        }
+                        onChange={(event) =>
+                          setEndpointField("password", event.target.value)
+                        }
+                      />
+                      {fieldError("password")}
+                      {isEdit && proxy?.has_password && (
+                        <Button
+                          data-testid="proxy-form-clear-password"
+                          size="sm"
+                          variant={clearPassword ? "danger" : "secondary"}
+                          aria-pressed={clearPassword}
+                          onClick={() => {
+                            setClearPassword(true);
+                            const nextEndpoint = {
+                              ...form.endpoint,
+                              password: "",
+                            };
+                            syncFromEndpoint(
+                              nextEndpoint,
+                              { ...form, endpoint: nextEndpoint },
+                              true,
+                            );
+                          }}
+                        >
+                          {t("proxyClearPassword")}
+                        </Button>
+                      )}
+                    </FieldRow>
 
-                <FieldRow label={t("proxyFormRegionLabel")}>
-                  <Input
-                    data-testid="proxy-form-region-label"
-                    aria-label={t("proxyFormRegionLabel")}
-                    value={form.region_label}
-                    onChange={(event) =>
-                      setMetaField("region_label", event.target.value)
-                    }
-                  />
-                  {fieldError("region-label")}
-                </FieldRow>
-              </div>
-            )}
+                    <FieldRow label={t("proxyFormRegionLabel")}>
+                      <Input
+                        data-testid="proxy-form-region-label"
+                        aria-label={t("proxyFormRegionLabel")}
+                        value={form.region_label}
+                        onChange={(event) =>
+                          setMetaField("region_label", event.target.value)
+                        }
+                      />
+                      {fieldError("region-label")}
+                    </FieldRow>
+                  </motion.div>
+                ) : null}
+              </Presence>
+            </SmoothHeight>
           </div>
 
-          {banner && (
-            <Banner tone="danger" testId="proxy-form-banner">
-              {banner}
-            </Banner>
-          )}
+          <SmoothHeight>
+            <div className="flex flex-col gap-xs">
+              {banner && (
+                <Banner tone="danger" testId="proxy-form-banner">
+                  {banner}
+                </Banner>
+              )}
 
-          {showErrors && Object.keys(errors).length > 0 && (
-            <div
-              data-testid="proxy-form-error"
-              className="font-ui text-label-sm text-danger"
-            >
-              {t("proxyFormError")}
+              {showErrors && Object.keys(errors).length > 0 && (
+                <div
+                  data-testid="proxy-form-error"
+                  className="font-ui text-label-sm text-danger"
+                >
+                  {t("proxyFormError")}
+                </div>
+              )}
             </div>
-          )}
+          </SmoothHeight>
 
           <div className="flex justify-end gap-sm">
             <Button

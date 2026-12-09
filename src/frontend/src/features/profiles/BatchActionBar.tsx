@@ -16,11 +16,6 @@ export function BatchActionBar({
   onStop: () => void;
   /** Only used when no moveControl is provided. */
   onMove?: () => void;
-  /**
-   * When provided, this control replaces the plain Move button — the
-   * move-group menu (t077) renders its own Popover trigger here so
-   * the menu anchors to the button.
-   */
   moveControl?: ReactNode;
   onDelete: () => void;
   pending: boolean;
@@ -29,9 +24,9 @@ export function BatchActionBar({
   return (
     <div
       data-testid="env-batch-bar"
-      className="flex flex-wrap items-center gap-sm rounded-xl border border-outline bg-surface-raised px-md py-sm shadow-lg"
+      className="flex flex-wrap items-center gap-sm rounded-xl bg-surface-raised px-md py-sm shadow-lg tabular-nums"
     >
-      <span className="font-ui text-label-md text-on-surface">
+      <span className="font-ui text-label-md text-on-surface tabular-nums">
         {t("envSelected", { count })}
       </span>
       <Button

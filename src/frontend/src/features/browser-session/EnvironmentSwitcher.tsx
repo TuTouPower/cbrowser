@@ -1,5 +1,6 @@
 import { useMemo, useState } from "react";
 import { Link } from "react-router";
+import { motion } from "motion/react";
 import { Check, ChevronDown } from "lucide-react";
 import { useI18n } from "../../i18n";
 import { useApiClient } from "../../shared/api/client_context";
@@ -9,7 +10,9 @@ import type {
 } from "../../shared/api/types";
 import {
   Popover,
+  SPRING_CRISP,
   SearchField,
+  cn,
   type StatusTone,
 } from "../../shared/ui";
 import { environmentStatusDescriptor } from "../../shared/presentation";
@@ -156,7 +159,10 @@ export function EnvironmentSwitcher({
             setOpen(false);
             onPick();
           }}
-          className="flex w-full cursor-pointer items-center justify-between gap-sm rounded-sm px-sm py-xs text-left font-ui text-body-md text-on-surface hover:bg-surface-hover focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-focus"
+          className={cn(
+            "tactile-press flex w-full cursor-pointer items-center justify-between gap-sm rounded-md px-sm py-xs text-left font-ui text-body-md transition-colors hover:bg-surface-hover focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-focus",
+            isCurrent ? "bg-accent-subtle text-accent" : "text-on-surface",
+          )}
         >
           <span className="relative flex min-w-none items-center gap-sm truncate">
             <span
@@ -188,7 +194,7 @@ export function EnvironmentSwitcher({
           type="button"
           data-testid={SESS_SWITCHER_TRIGGER}
           aria-label={t("sessSwitcher")}
-          className="inline-flex h-(--component-select-height) items-center gap-sm rounded-md border border-outline bg-surface px-md font-ui text-label-md text-on-surface hover:bg-surface-hover focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-focus"
+          className="tactile-press inline-flex h-(--component-select-height) cursor-pointer items-center gap-sm rounded-md bg-surface px-md font-ui text-label-md text-on-surface shadow-card transition-colors hover:bg-surface-hover focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-focus"
         >
           <span
             data-testid="sess-switcher-trigger-dot"
@@ -196,10 +202,14 @@ export function EnvironmentSwitcher({
             className={statusDotClass(currentItemStatus.tone)}
           />
           <span className="truncate">{current?.name ?? currentProfileId}</span>
-          <ChevronDown
+          <motion.span
             aria-hidden="true"
-            className="size-(--component-icon-sm-size) shrink-0 text-on-surface-muted"
-          />
+            animate={{ rotate: open ? 180 : 0 }}
+            transition={SPRING_CRISP}
+            className="inline-flex shrink-0 text-on-surface-muted"
+          >
+            <ChevronDown className="size-(--component-icon-sm-size)" />
+          </motion.span>
         </button>
       }
     >
@@ -220,11 +230,11 @@ export function EnvironmentSwitcher({
               {t("sessSwitcherEmpty")}
             </p>
           ) : (
-            <div className="flex flex-1 flex-col gap-sm overflow-y-auto">
+            <div className="scroll-fade-y flex flex-1 flex-col gap-sm overflow-y-auto">
               {workbenchItems.length > 0 ? (
                 <div
                   data-testid="sess-switcher-zone-workbench"
-                  className="flex flex-col gap-xs"
+                  className="flex flex-col gap-2xs"
                 >
                   <p
                     data-testid={SESS_SWITCHER_GROUP}
@@ -232,7 +242,7 @@ export function EnvironmentSwitcher({
                   >
                     {t("wbSwitcherInWorkbench")}
                   </p>
-                  <ul className="flex flex-col gap-xs">
+                  <ul className="flex flex-col gap-2xs">
                     {workbenchItems.map((profile) =>
                       renderActionRow(
                         profile,
@@ -246,7 +256,7 @@ export function EnvironmentSwitcher({
               {otherItems.length > 0 ? (
                 <div
                   data-testid="sess-switcher-zone-others"
-                  className="flex flex-col gap-xs border-t border-outline pt-xs"
+                  className="flex flex-col gap-2xs border-t border-outline pt-xs"
                 >
                   <p
                     data-testid={SESS_SWITCHER_GROUP}
@@ -254,7 +264,7 @@ export function EnvironmentSwitcher({
                   >
                     {t("wbSwitcherOtherEnvs")}
                   </p>
-                  <ul className="flex flex-col gap-xs">
+                  <ul className="flex flex-col gap-2xs">
                     {otherItems.map((profile) =>
                       renderActionRow(
                         profile,
@@ -272,21 +282,22 @@ export function EnvironmentSwitcher({
             {t("sessSwitcherEmpty")}
           </p>
         ) : (
-          <div className="flex flex-1 flex-col gap-sm overflow-y-auto">
+          <div className="scroll-fade-y flex flex-1 flex-col gap-sm overflow-y-auto">
             {sections.map((section) => (
-              <div key={section.key} className="flex flex-col gap-xs">
+              <div key={section.key} className="flex flex-col gap-2xs">
                 <p
                   data-testid={SESS_SWITCHER_GROUP}
                   className="px-sm font-ui text-label-sm text-on-surface-muted"
                 >
                   {section.label}
                 </p>
-                <ul className="flex flex-col gap-xs">
+                <ul className="flex flex-col gap-2xs">
                   {section.items.map((profile) => {
                     const itemStatus = currentStatus(
                       observedById.get(profile.id),
                       t,
                     );
+                    const isCurrent = profile.id === currentProfileId;
                     return (
                       <li key={profile.id} data-testid={SESS_SWITCHER_ITEM}>
                         <Link
@@ -294,7 +305,12 @@ export function EnvironmentSwitcher({
                           to={`/session/${encodeURIComponent(profile.id)}`}
                           onClick={() => setOpen(false)}
                           aria-label={`${profile.name} (${itemStatus.label})`}
-                          className="flex items-center gap-sm rounded-sm px-sm py-xs font-ui text-body-md text-on-surface hover:bg-surface-hover focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-focus"
+                          className={cn(
+                            "tactile-press flex items-center justify-between gap-sm rounded-md px-sm py-xs font-ui text-body-md transition-colors hover:bg-surface-hover focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-focus",
+                            isCurrent
+                              ? "bg-accent-subtle text-accent"
+                              : "text-on-surface",
+                          )}
                         >
                           <span className="relative flex min-w-none items-center gap-sm truncate">
                             <span
@@ -305,6 +321,12 @@ export function EnvironmentSwitcher({
                             <span className="truncate">{profile.name}</span>
                             <span className="sr-only">{itemStatus.label}</span>
                           </span>
+                          {isCurrent ? (
+                            <Check
+                              aria-hidden="true"
+                              className="size-(--component-icon-sm-size) shrink-0 text-accent"
+                            />
+                          ) : null}
                         </Link>
                       </li>
                     );

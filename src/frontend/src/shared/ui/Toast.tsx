@@ -7,7 +7,9 @@ import {
   useState,
   type ReactNode,
 } from "react";
+import { motion } from "motion/react";
 import { X } from "lucide-react";
+import { EASE_OUT_QUINT, Presence, SPRING_SNAPPY } from "./MotionPrimitives";
 
 interface ToastApi {
   show: (message: string) => void;
@@ -39,24 +41,41 @@ export function ToastProvider({ children }: { children: ReactNode }) {
         aria-label="Notifications"
         className="pointer-events-none fixed bottom-lg right-lg z-[60] flex flex-col gap-sm"
       >
-        {message && (
-          <div
-            data-testid="toast-item"
-            role="status"
-            aria-live="polite"
-            className="pointer-events-auto flex items-center gap-md rounded-lg border border-outline bg-surface-raised px-md py-sm font-ui text-body-sm text-on-surface shadow-lg"
-          >
-            <span>{message}</span>
-            <button
-              type="button"
-              aria-label="Dismiss notification"
-              onClick={dismiss}
-              className="rounded-sm p-xs hover:bg-surface-hover focus-visible:outline-2 focus-visible:outline-focus"
+        <Presence>
+          {message !== null ? (
+            <motion.div
+              key="active-toast"
+              layout="position"
+              data-testid="toast-item"
+              role="status"
+              aria-live="polite"
+              initial={{ opacity: 0, y: 10, scale: 0.96, filter: "blur(3px)" }}
+              animate={{ opacity: 1, y: 0, scale: 1, filter: "blur(0px)" }}
+              exit={{
+                opacity: 0,
+                y: 6,
+                scale: 0.97,
+                filter: "blur(2px)",
+                transition: { duration: 0.13, ease: EASE_OUT_QUINT },
+              }}
+              transition={SPRING_SNAPPY}
+              className="pointer-events-auto flex items-center gap-md rounded-lg bg-surface-raised px-md py-sm font-ui text-body-sm text-on-surface shadow-lg"
             >
-              <X aria-hidden="true" className="size-(--component-icon-sm-size)" />
-            </button>
-          </div>
-        )}
+              <span className="text-pretty">{message}</span>
+              <button
+                type="button"
+                aria-label="Dismiss notification"
+                onClick={dismiss}
+                className="tactile-press rounded-sm p-xs text-on-surface-muted hover:bg-surface-hover hover:text-on-surface focus-visible:outline-2 focus-visible:outline-focus"
+              >
+                <X
+                  aria-hidden="true"
+                  className="size-(--component-icon-sm-size) shrink-0"
+                />
+              </button>
+            </motion.div>
+          ) : null}
+        </Presence>
       </div>
     </ToastContext.Provider>
   );

@@ -1,7 +1,9 @@
 import { useCallback, useState } from "react";
+import { motion } from "motion/react";
 import { ChevronLeft, ChevronRight } from "lucide-react";
 import { useI18n } from "../../i18n";
 import { Button } from "./Button";
+import { SPRING_SNAPPY } from "./MotionPrimitives";
 import { Select, type SelectOption } from "./Select";
 
 export const COLLECTION_PAGE_SIZES = [20, 50, 100, 200] as const;
@@ -105,11 +107,11 @@ export function CollectionPagination({
         total,
       })}
       data-testid={`${testIdPrefix}-pager`}
-      className="flex flex-wrap items-center gap-md rounded-lg border border-outline bg-surface px-md py-sm font-ui text-body-sm text-on-surface"
+      className="flex flex-wrap items-center gap-md rounded-lg bg-surface px-md py-sm font-ui text-body-sm text-on-surface shadow-card tabular-nums"
     >
       <span
         data-testid={`${testIdPrefix}-page-status`}
-        className="text-on-surface-muted"
+        className="text-on-surface-muted tabular-nums"
       >
         {t("pageStatus", {
           page: safePage,
@@ -141,7 +143,7 @@ export function CollectionPagination({
         >
           <ChevronLeft
             aria-hidden="true"
-            className="size-(--component-icon-sm-size)"
+            className="size-(--component-icon-sm-size) shrink-0"
           />
           <span>{t("pagePrev")}</span>
         </Button>
@@ -155,13 +157,20 @@ export function CollectionPagination({
               aria-label={t("pageGoTo", { page: token })}
               aria-current={token === safePage ? "page" : undefined}
               onClick={() => onPageChange(token)}
-              className={`inline-flex h-(--container-control-sm) min-w-(--container-control-sm) cursor-pointer items-center justify-center rounded-md px-sm font-mono text-mono-md transition-colors focus-visible:outline-2 focus-visible:outline-focus ${
+              className={`tactile-press relative inline-flex h-(--container-control-sm) min-w-(--container-control-sm) cursor-pointer items-center justify-center rounded-md px-sm font-mono text-mono-md tabular-nums focus-visible:outline-2 focus-visible:outline-focus ${
                 token === safePage
-                  ? "bg-accent text-on-accent"
-                  : "border border-outline bg-surface text-on-surface hover:bg-surface-hover"
+                  ? "text-on-accent"
+                  : "bg-surface text-on-surface shadow-card hover:bg-surface-hover"
               }`}
             >
-              {token}
+              {token === safePage ? (
+                <motion.span
+                  layoutId={`${testIdPrefix}-active-page-pill`}
+                  transition={SPRING_SNAPPY}
+                  className="absolute inset-none rounded-md bg-accent shadow-pill"
+                />
+              ) : null}
+              <span className="relative z-10">{token}</span>
             </button>
           ) : (
             <span
@@ -183,7 +192,7 @@ export function CollectionPagination({
           <span>{t("pageNext")}</span>
           <ChevronRight
             aria-hidden="true"
-            className="size-(--component-icon-sm-size)"
+            className="size-(--component-icon-sm-size) shrink-0"
           />
         </Button>
       </div>

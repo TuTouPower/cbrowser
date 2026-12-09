@@ -81,8 +81,10 @@
   --spacing-lg: 16px;
   --spacing-xl: 24px;
   --spacing-2xl: 32px;
-  --shadow-lg: 0 12px 38px rgba(20, 30, 60, 0.2);
-  --shadow-xl: 0 20px 60px -12px rgba(23, 33, 68, 0.28);
+  --shadow-card: 0 0 0 1px rgba(20, 30, 60, 0.06), 0 2px 8px rgba(20, 30, 60, 0.04), 0 8px 24px rgba(20, 30, 60, 0.03);
+  --shadow-pill: 0 0 0 1px rgba(20, 30, 60, 0.05), 0 1px 3px rgba(20, 30, 60, 0.08);
+  --shadow-lg: 0 0 0 1px rgba(20, 30, 60, 0.07), 0 6px 16px rgba(20, 30, 60, 0.08), 0 14px 36px rgba(20, 30, 60, 0.12);
+  --shadow-xl: 0 0 0 1px rgba(20, 30, 60, 0.08), 0 8px 24px rgba(20, 30, 60, 0.08), 0 24px 64px -12px rgba(23, 33, 68, 0.26);
   --container-dialog: 32rem;
   --container-dialog-sm: 24rem;
   --container-dialog-md: 32rem;
@@ -297,6 +299,8 @@
   --color-surface-subtle: #262b34;
   --color-warning: #f7b53c;
   --color-warning-soft: #33270f;
-  --shadow-lg: 0 12px 38px rgba(0, 0, 0, 0.55);
-  --shadow-xl: 0 20px 60px -12px rgba(0, 0, 0, 0.65);
+  --shadow-card: inset 0 1px 0 rgba(255, 255, 255, 0.06), 0 0 0 1px rgba(255, 255, 255, 0.07), 0 4px 16px rgba(0, 0, 0, 0.36);
+  --shadow-pill: inset 0 1px 0 rgba(255, 255, 255, 0.1), 0 1px 3px rgba(0, 0, 0, 0.45);
+  --shadow-lg: inset 0 1px 0 rgba(255, 255, 255, 0.08), 0 0 0 1px rgba(255, 255, 255, 0.09), 0 12px 38px rgba(0, 0, 0, 0.56);
+  --shadow-xl: inset 0 1px 0 rgba(255, 255, 255, 0.1), 0 0 0 1px rgba(255, 255, 255, 0.1), 0 24px 64px -12px rgba(0, 0, 0, 0.68);
 }

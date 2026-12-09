@@ -20,6 +20,7 @@ import type {
   ProfileResponse,
   ProfileRuntimeResponse,
 } from "../../shared/api/types";
+import { environmentStatusDescriptor } from "../../shared/presentation";
 import {
   Button,
   Checkbox,
@@ -56,8 +57,6 @@ const DELETION_STAGE_LABEL: Record<string, TranslationKey> = {
 export interface EnvironmentRow {
   profile: ProfileResponse;
   runtime?: ProfileRuntimeResponse;
-  /** t076 review f006: only the row's display names travel with the
-   * collection page — the row never needs the whole group/proxy row. */
   group?: { id: string; name: string; color: GroupHue };
   proxy?: { id: string; name: string };
 }
@@ -72,13 +71,6 @@ export type EnvironmentAction =
   | "duplicate"
   | "delete";
 
-/**
- * t079 AC-002: environment status presentation comes from the single
- * shared mapping; a missing observed state is an explicit "unknown",
- * never a disguised "stopped". Re-exported under the historical name
- * for the card and detail page consumers.
- */
-import { environmentStatusDescriptor } from "../../shared/presentation";
 export const statusDescriptor = environmentStatusDescriptor;
 export type { StatusDescriptor } from "../../shared/presentation";
 
@@ -90,7 +82,12 @@ export function PlatformIcon({
   const value = platform ?? "windows";
   const Icon =
     value === "macos" ? Laptop : value === "linux" ? Monitor : AppWindow;
-  return <Icon aria-hidden="true" className="size-(--component-icon-md-size) text-on-surface-muted" />;
+  return (
+    <Icon
+      aria-hidden="true"
+      className="size-(--component-icon-md-size) shrink-0 text-on-surface-muted"
+    />
+  );
 }
 
 export function formatPlatformLabel(
@@ -137,7 +134,7 @@ export function EnvironmentRowActions({
   const transitional = starting || stopping;
   const canStop = running || starting;
   const id = row.profile.id;
-  const iconClass = "size-(--component-icon-sm-size)";
+  const iconClass = "size-(--component-icon-sm-size) shrink-0";
 
   return (
     <div className="flex flex-wrap items-center gap-xs">
@@ -201,11 +198,6 @@ export function EnvironmentRowActions({
       >
         <Copy aria-hidden="true" className={iconClass} />
       </IconButton>
-      {/* t078 AC-001: stop and delete are independent entries; delete
-       * is always present, fixed last (rightmost), and danger-styled.
-       * Deleting a running environment is a stop-then-delete on the
-       * server, so the button stays enabled in every state and its
-       * title says what will happen. */}
       {canStop && (
         <IconButton
           variant="warning"
@@ -243,9 +235,13 @@ export function DirectNetwork({ id }: { id: string }) {
   );
 }
 
-export function ProxyNetwork({ proxy }: { proxy: { id: string; name: string } }) {
+export function ProxyNetwork({
+  proxy,
+}: {
+  proxy: { id: string; name: string };
+}) {
   return (
-    <span className="font-ui text-body-sm text-on-surface">
+    <span className="truncate font-ui text-body-sm text-on-surface">
       {proxy.name}
     </span>
   );
@@ -271,7 +267,6 @@ export function EnvironmentTable({
   onAction: (action: EnvironmentAction, row: EnvironmentRow) => void;
   onApplyConfig: (id: string) => void;
   applyPendingId?: string | null;
-  /** t0349 AC-0004: platforms the current runtime can actually launch. */
   runnablePlatforms?: readonly string[];
   deletionStatusById?: Map<string, DeletionRowStatus>;
   sort?: EnvironmentSort;
@@ -304,9 +299,9 @@ export function EnvironmentTable({
   return (
     <div
       data-testid="env-table"
-      className="overflow-x-auto rounded-lg border border-outline"
+      className="overflow-x-auto rounded-lg bg-surface shadow-card"
     >
-      <Table>
+      <Table className="shadow-none">
         <TableHeader>
           <TableRow>
             <TableHead className="w-table-select">
@@ -324,23 +319,23 @@ export function EnvironmentTable({
                   type="button"
                   data-testid="env-sort-col-name"
                   onClick={cycleNameSort}
-                  className="inline-flex cursor-pointer items-center gap-xs font-mono text-mono-caps uppercase text-on-surface-muted transition-colors hover:text-on-surface focus-visible:outline-2 focus-visible:outline-focus"
+                  className="tactile-press inline-flex cursor-pointer items-center gap-xs rounded-sm font-mono text-mono-caps uppercase text-on-surface-muted hover:text-on-surface focus-visible:outline-2 focus-visible:outline-focus"
                 >
                   <span>{t("envColName")}</span>
                   {sort === "name" ? (
                     <ArrowUp
                       aria-hidden="true"
-                      className="size-(--component-icon-sm-size) text-accent"
+                      className="size-(--component-icon-sm-size) shrink-0 text-accent"
                     />
                   ) : sort === "name_desc" ? (
                     <ArrowDown
                       aria-hidden="true"
-                      className="size-(--component-icon-sm-size) text-accent"
+                      className="size-(--component-icon-sm-size) shrink-0 text-accent"
                     />
                   ) : (
                     <ArrowUpDown
                       aria-hidden="true"
-                      className="size-(--component-icon-sm-size)"
+                      className="size-(--component-icon-sm-size) shrink-0"
                     />
                   )}
                 </button>
@@ -357,18 +352,18 @@ export function EnvironmentTable({
                   type="button"
                   data-testid="env-sort-col-status"
                   onClick={cycleStatusSort}
-                  className="inline-flex cursor-pointer items-center gap-xs font-mono text-mono-caps uppercase text-on-surface-muted transition-colors hover:text-on-surface focus-visible:outline-2 focus-visible:outline-focus"
+                  className="tactile-press inline-flex cursor-pointer items-center gap-xs rounded-sm font-mono text-mono-caps uppercase text-on-surface-muted hover:text-on-surface focus-visible:outline-2 focus-visible:outline-focus"
                 >
                   <span>{t("envColStatus")}</span>
                   {sort === "status" ? (
                     <ArrowUp
                       aria-hidden="true"
-                      className="size-(--component-icon-sm-size) text-accent"
+                      className="size-(--component-icon-sm-size) shrink-0 text-accent"
                     />
                   ) : (
                     <ArrowUpDown
                       aria-hidden="true"
-                      className="size-(--component-icon-sm-size)"
+                      className="size-(--component-icon-sm-size) shrink-0"
                     />
                   )}
                 </button>
@@ -414,7 +409,7 @@ export function EnvironmentTable({
                 </TableCell>
                 <TableCell>
                   <div className="flex items-center gap-xs">
-                    <span className="font-ui text-body-md text-on-surface">
+                    <span className="truncate font-ui text-body-md text-on-surface">
                       {row.profile.name}
                     </span>
                     {row.profile.notes && (
@@ -422,11 +417,11 @@ export function EnvironmentTable({
                         <span
                           data-testid={`env-note-trigger-${id}`}
                           aria-label={row.profile.notes}
-                          className="inline-flex cursor-help items-center text-on-surface-muted hover:text-on-surface"
+                          className="inline-flex shrink-0 cursor-help items-center text-on-surface-muted hover:text-on-surface"
                         >
                           <AlertCircle
                             aria-hidden="true"
-                            className="size-(--component-icon-sm-size)"
+                            className="size-(--component-icon-sm-size) shrink-0"
                           />
                         </span>
                       </Tooltip>
@@ -466,7 +461,9 @@ export function EnvironmentTable({
                         title={t("desktopPlatformNotRunnableReason")}
                         className="rounded-sm bg-warning-soft px-xs py-2xs font-ui text-label-sm text-warning"
                       >
-                        {t("desktopPlatformNotRunnable", { platform: platformLabel })}
+                        {t("desktopPlatformNotRunnable", {
+                          platform: platformLabel,
+                        })}
                       </span>
                     )}
                   </div>
@@ -477,7 +474,9 @@ export function EnvironmentTable({
                     className="flex flex-wrap items-center gap-sm"
                   >
                     {observed === "error" ? (
-                      <Tooltip content={t("envErrorReason", { name: errorReason })}>
+                      <Tooltip
+                        content={t("envErrorReason", { name: errorReason })}
+                      >
                         <span data-testid={`env-error-tooltip-${id}`}>
                           <StatusBadge
                             tone={status.tone}
@@ -528,7 +527,11 @@ export function EnvironmentTable({
                   </div>
                 </TableCell>
                 <TableCell>
-                  <EnvironmentRowActions row={row} onAction={onAction} runnable={runnable} />
+                  <EnvironmentRowActions
+                    row={row}
+                    onAction={onAction}
+                    runnable={runnable}
+                  />
                 </TableCell>
               </TableRow>
             );

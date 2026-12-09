@@ -1,5 +1,6 @@
 import { useEffect, useState, type ReactNode } from "react";
 import { useNavigate } from "react-router";
+import { motion } from "motion/react";
 import {
   Clock,
   Globe,
@@ -14,7 +15,15 @@ import { useI18n, type TranslationKey } from "../../i18n";
 import { useTheme, type ThemePreference } from "../../theme";
 import { useAuth } from "../auth/useAuth";
 import { useApiClient } from "../../shared/api/client_context";
-import { Banner, Button, Dialog, Select, StatusBadge } from "../../shared/ui";
+import {
+  Banner,
+  Button,
+  Dialog,
+  RollingNumber,
+  SPRING_SNAPPY,
+  Select,
+  StatusBadge,
+} from "../../shared/ui";
 import { ExtensionLibrarySection } from "../extensions/ExtensionLibrarySection";
 import { useFontSetsQuery } from "../profiles/useProfilesQuery";
 import { IdleSleepSettingsSection } from "./IdleSleepSettingsSection";
@@ -45,10 +54,12 @@ function Block({
   children: ReactNode;
 }) {
   return (
-    <section className="flex flex-col gap-md rounded-lg border border-outline bg-surface-subtle p-lg">
+    <section className="flex flex-col gap-md rounded-lg bg-surface-subtle p-lg shadow-card">
       <div className="flex items-center gap-sm">
-        <span className="text-on-surface-muted">{icon}</span>
-        <h2 className="font-ui text-title-sm text-on-surface">{title}</h2>
+        <span className="shrink-0 text-on-surface-muted">{icon}</span>
+        <h2 className="font-ui text-title-sm text-balance text-on-surface">
+          {title}
+        </h2>
       </div>
       {children}
     </section>
@@ -120,7 +131,12 @@ export function SettingsDialog({
         className="grid grid-cols-1 gap-md md:grid-cols-2"
       >
         <Block
-          icon={<Palette aria-hidden="true" className="size-(--component-icon-lg-size)" />}
+          icon={
+            <Palette
+              aria-hidden="true"
+              className="size-(--component-icon-lg-size) shrink-0"
+            />
+          }
           title={t("appearance")}
         >
           <Select
@@ -132,27 +148,54 @@ export function SettingsDialog({
         </Block>
 
         <Block
-          icon={<Globe aria-hidden="true" className="size-(--component-icon-lg-size)" />}
+          icon={
+            <Globe
+              aria-hidden="true"
+              className="size-(--component-icon-lg-size) shrink-0"
+            />
+          }
           title={t("language")}
         >
-          <div className="flex gap-sm">
-            <Button
-              variant={locale === "en" ? "primary" : "secondary"}
-              onClick={() => setLocale("en")}
-            >
-              {t("languageEn")}
-            </Button>
-            <Button
-              variant={locale === "zh" ? "primary" : "secondary"}
-              onClick={() => setLocale("zh")}
-            >
-              {t("languageZh")}
-            </Button>
+          <div className="inline-flex w-fit items-center gap-2xs rounded-md bg-surface p-2xs shadow-card">
+            {(
+              [
+                ["en", "languageEn"],
+                ["zh", "languageZh"],
+              ] as const
+            ).map(([code, labelKey]) => {
+              const active = locale === code;
+              return (
+                <button
+                  key={code}
+                  type="button"
+                  onClick={() => setLocale(code)}
+                  className={`tactile-press relative inline-flex h-control-sm items-center justify-center rounded-sm px-md font-ui text-label-md focus-visible:outline-2 focus-visible:outline-focus ${
+                    active
+                      ? "text-on-accent"
+                      : "text-on-surface-muted hover:text-on-surface"
+                  }`}
+                >
+                  {active ? (
+                    <motion.span
+                      layoutId="settings-language-pill"
+                      transition={SPRING_SNAPPY}
+                      className="absolute inset-none rounded-sm bg-accent shadow-pill"
+                    />
+                  ) : null}
+                  <span className="relative z-10">{t(labelKey)}</span>
+                </button>
+              );
+            })}
           </div>
         </Block>
 
         <Block
-          icon={<ShieldCheck aria-hidden="true" className="size-(--component-icon-lg-size)" />}
+          icon={
+            <ShieldCheck
+              aria-hidden="true"
+              className="size-(--component-icon-lg-size) shrink-0"
+            />
+          }
           title={t("controlApiStatusTitle")}
         >
           <div className="flex flex-wrap items-center justify-between gap-sm">
@@ -178,25 +221,33 @@ export function SettingsDialog({
               size="sm"
               onClick={handleLogout}
             >
-              <LogOut aria-hidden="true" className="size-(--component-icon-sm-size)" />
+              <LogOut
+                aria-hidden="true"
+                className="size-(--component-icon-sm-size) shrink-0"
+              />
               <span>{t("logOut")}</span>
             </Button>
           </div>
         </Block>
 
         <Block
-          icon={<Network aria-hidden="true" className="size-(--component-icon-lg-size)" />}
+          icon={
+            <Network
+              aria-hidden="true"
+              className="size-(--component-icon-lg-size) shrink-0"
+            />
+          }
           title={t("networkAccess")}
         >
           <div className="flex flex-col gap-sm">
-            <div className="flex flex-wrap items-center justify-between gap-sm rounded-md border border-outline bg-surface p-md font-ui text-body-sm">
+            <div className="flex flex-wrap items-center justify-between gap-sm rounded-md bg-surface p-md font-ui text-body-sm shadow-card">
               <div className="flex flex-col gap-xs">
                 <span className="font-ui text-label-md text-on-surface-muted">
                   {t("currentAccessAddress")}
                 </span>
                 <span
                   data-testid="network-current-address"
-                  className="font-mono text-mono-md text-on-surface"
+                  className="font-mono text-mono-md text-on-surface tabular-nums"
                 >
                   {window.location.origin}
                 </span>
@@ -207,7 +258,7 @@ export function SettingsDialog({
                 </span>
                 <span
                   data-testid="network-current-port"
-                  className="font-mono text-mono-md text-on-surface"
+                  className="font-mono text-mono-md text-on-surface tabular-nums"
                 >
                   {window.location.port || "443"}
                 </span>
@@ -217,17 +268,20 @@ export function SettingsDialog({
               <>
                 <div
                   data-testid="settings-ip-protection"
-                  className="flex flex-wrap items-center justify-between gap-sm rounded-md border border-outline bg-surface p-md"
+                  className="flex flex-wrap items-center justify-between gap-sm rounded-md bg-surface p-md shadow-card"
                 >
                   <span className="font-ui text-label-md text-on-surface-muted">
                     {t("ipProtectionLevel")}
                   </span>
                   <StatusBadge
                     tone="transition"
-                    label={ipProtectionLabel(capabilities.ip_protection_level, t)}
+                    label={ipProtectionLabel(
+                      capabilities.ip_protection_level,
+                      t,
+                    )}
                   />
                 </div>
-                <p className="font-ui text-body-sm text-on-surface-muted">
+                <p className="font-ui text-body-sm text-pretty text-on-surface-muted">
                   {t("desktopNetworkNote")}
                 </p>
                 <div className="border-t border-outline pt-md">
@@ -235,7 +289,7 @@ export function SettingsDialog({
                 </div>
               </>
             ) : (
-              <p className="font-ui text-body-sm text-on-surface-muted">
+              <p className="font-ui text-body-sm text-pretty text-on-surface-muted">
                 {t("networkDeployTimeNote")}
               </p>
             )}
@@ -244,16 +298,26 @@ export function SettingsDialog({
 
         <div className="md:col-span-2">
           <Block
-            icon={<Clock aria-hidden="true" className="size-(--component-icon-lg-size)" />}
+            icon={
+              <Clock
+                aria-hidden="true"
+                className="size-(--component-icon-lg-size) shrink-0"
+              />
+            }
             title={t("idleSleepTitle")}
           >
             <IdleSleepSettingsSection />
           </Block>
         </div>
 
-        <div className="md:col-span-2">
+        <div className="flex flex-col gap-md md:col-span-2">
           <Block
-            icon={<Type aria-hidden="true" className="size-(--component-icon-lg-size)" />}
+            icon={
+              <Type
+                aria-hidden="true"
+                className="size-(--component-icon-lg-size) shrink-0"
+              />
+            }
             title={t("platformFontSets")}
           >
             {fontSetsError && (
@@ -267,7 +331,10 @@ export function SettingsDialog({
               </p>
             )}
             {fontSets && fontSets.length > 0 && (
-              <div data-testid="font-sets" className="grid grid-cols-1 gap-sm md:grid-cols-2">
+              <div
+                data-testid="font-sets"
+                className="grid grid-cols-1 gap-sm md:grid-cols-2"
+              >
                 {fontSets.map((fontSet) => {
                   const platformLabel =
                     fontSet.platform === "windows"
@@ -279,7 +346,7 @@ export function SettingsDialog({
                     <div
                       key={`${fontSet.platform}-${fontSet.set_id}`}
                       data-testid={`font-set-${fontSet.platform}-${fontSet.set_id}`}
-                      className="rounded-md border border-outline bg-surface p-md"
+                      className="rounded-md bg-surface p-md shadow-card"
                     >
                       <div className="mb-sm flex flex-wrap items-center justify-between gap-sm">
                         <div className="flex items-center gap-sm">
@@ -308,20 +375,21 @@ export function SettingsDialog({
                           <dt className="text-on-surface-muted">
                             {t("fontSetFileCount")}
                           </dt>
-                          <dd className="font-mono text-mono-md text-on-surface">
-                            {fontSet.file_count}
+                          <dd className="font-mono text-mono-md text-on-surface tabular-nums">
+                            <RollingNumber value={fontSet.file_count} />
                           </dd>
                         </div>
                         <div>
                           <dt className="text-on-surface-muted">
                             {t("fontSetUsedBy")}
                           </dt>
-                          <dd className="font-mono text-mono-md text-on-surface">
-                            {fontSet.used_by_count}
+                          <dd className="font-mono text-mono-md text-on-surface tabular-nums">
+                            <RollingNumber value={fontSet.used_by_count} />
                           </dd>
                         </div>
                       </dl>
-                      {!fontSet.integrity.ok && fontSet.integrity.problems?.length ? (
+                      {!fontSet.integrity.ok &&
+                      fontSet.integrity.problems?.length ? (
                         <ul
                           data-testid="font-set-problems"
                           className="mt-sm list-inside list-disc font-mono text-mono-md text-on-surface"
@@ -339,7 +407,12 @@ export function SettingsDialog({
           </Block>
 
           <Block
-            icon={<Puzzle aria-hidden="true" className="size-(--component-icon-lg-size)" />}
+            icon={
+              <Puzzle
+                aria-hidden="true"
+                className="size-(--component-icon-lg-size) shrink-0"
+              />
+            }
             title={t("extensionsLibraryTitle")}
           >
             <ExtensionLibrarySection />

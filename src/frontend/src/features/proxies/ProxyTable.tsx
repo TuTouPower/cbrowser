@@ -14,6 +14,7 @@ import {
   MonoValue,
   ProtocolChip,
   RegionBadge,
+  RollingNumber,
   Table,
   TableBody,
   TableCell,
@@ -30,13 +31,8 @@ export interface ProxyTableProps {
   onEdit: (proxy: ProxyResponse) => void;
   onDelete: (proxy: ProxyResponse) => void;
   onProbe: (proxy: ProxyResponse) => void;
-  /** t094: ids pending in the active server-owned probe job. */
   pendingProbeIds?: ReadonlySet<string>;
-  /** t094: while a probe job is running every row's test button is disabled. */
   probeJobRunning?: boolean;
-  /** t076 AC-004: the count comes from the backend union; the click
-   * resolves the detail (single -> navigate, many -> popover) in the
-   * page, so the table never derives used-by from current config. */
   onUsedByClick: (proxy: ProxyResponse) => void;
   sort?: ProxySort;
   onSortChange?: (next: ProxySort) => void;
@@ -96,9 +92,9 @@ export function ProxyTable({
   return (
     <div
       data-testid="proxy-table"
-      className="overflow-x-auto rounded-lg border border-outline"
+      className="overflow-x-auto rounded-lg bg-surface shadow-card"
     >
-      <Table>
+      <Table className="shadow-none">
         <TableHeader>
           <TableRow>
             <TableHead aria-sort={nameSortState}>
@@ -107,23 +103,23 @@ export function ProxyTable({
                   type="button"
                   data-testid="proxy-sort-col-name"
                   onClick={cycleNameSort}
-                  className="inline-flex cursor-pointer items-center gap-xs font-mono text-mono-caps uppercase text-on-surface-muted transition-colors hover:text-on-surface focus-visible:outline-2 focus-visible:outline-focus"
+                  className="tactile-press inline-flex cursor-pointer items-center gap-xs rounded-sm font-mono text-mono-caps uppercase text-on-surface-muted hover:text-on-surface focus-visible:outline-2 focus-visible:outline-focus"
                 >
                   <span>{t("proxyColName")}</span>
                   {sort === "name" ? (
                     <ArrowUp
                       aria-hidden="true"
-                      className="size-(--component-icon-sm-size) text-accent"
+                      className="size-(--component-icon-sm-size) shrink-0 text-accent"
                     />
                   ) : sort === "name_desc" ? (
                     <ArrowDown
                       aria-hidden="true"
-                      className="size-(--component-icon-sm-size) text-accent"
+                      className="size-(--component-icon-sm-size) shrink-0 text-accent"
                     />
                   ) : (
                     <ArrowUpDown
                       aria-hidden="true"
-                      className="size-(--component-icon-sm-size)"
+                      className="size-(--component-icon-sm-size) shrink-0"
                     />
                   )}
                 </button>
@@ -141,18 +137,18 @@ export function ProxyTable({
                   type="button"
                   data-testid="proxy-sort-col-status"
                   onClick={cycleStatusSort}
-                  className="inline-flex cursor-pointer items-center gap-xs font-mono text-mono-caps uppercase text-on-surface-muted transition-colors hover:text-on-surface focus-visible:outline-2 focus-visible:outline-focus"
+                  className="tactile-press inline-flex cursor-pointer items-center gap-xs rounded-sm font-mono text-mono-caps uppercase text-on-surface-muted hover:text-on-surface focus-visible:outline-2 focus-visible:outline-focus"
                 >
                   <span>{t("proxyColStatus")}</span>
                   {sort === "latency" || sort === "status" ? (
                     <ArrowUp
                       aria-hidden="true"
-                      className="size-(--component-icon-sm-size) text-accent"
+                      className="size-(--component-icon-sm-size) shrink-0 text-accent"
                     />
                   ) : (
                     <ArrowUpDown
                       aria-hidden="true"
-                      className="size-(--component-icon-sm-size)"
+                      className="size-(--component-icon-sm-size) shrink-0"
                     />
                   )}
                 </button>
@@ -166,18 +162,18 @@ export function ProxyTable({
                   type="button"
                   data-testid="proxy-sort-col-used-by"
                   onClick={cycleUsedBySort}
-                  className="inline-flex cursor-pointer items-center gap-xs font-mono text-mono-caps uppercase text-on-surface-muted transition-colors hover:text-on-surface focus-visible:outline-2 focus-visible:outline-focus"
+                  className="tactile-press inline-flex cursor-pointer items-center gap-xs rounded-sm font-mono text-mono-caps uppercase text-on-surface-muted hover:text-on-surface focus-visible:outline-2 focus-visible:outline-focus"
                 >
                   <span>{t("proxyColUsedBy")}</span>
                   {sort === "used_by" ? (
                     <ArrowDown
                       aria-hidden="true"
-                      className="size-(--component-icon-sm-size) text-accent"
+                      className="size-(--component-icon-sm-size) shrink-0 text-accent"
                     />
                   ) : (
                     <ArrowUpDown
                       aria-hidden="true"
-                      className="size-(--component-icon-sm-size)"
+                      className="size-(--component-icon-sm-size) shrink-0"
                     />
                   )}
                 </button>
@@ -203,7 +199,7 @@ export function ProxyTable({
               <TableRow key={id} data-testid={`proxy-row-${id}`}>
                 <TableCell>
                   <div className="flex items-center gap-xs">
-                    <span className="font-ui text-body-md text-on-surface">
+                    <span className="truncate font-ui text-body-md text-on-surface">
                       {proxy.name}
                     </span>
                     {proxy.notes && (
@@ -211,11 +207,11 @@ export function ProxyTable({
                         <span
                           data-testid={`proxy-note-trigger-${id}`}
                           aria-label={proxy.notes}
-                          className="inline-flex cursor-help items-center text-on-surface-muted hover:text-on-surface"
+                          className="inline-flex shrink-0 cursor-help items-center text-on-surface-muted hover:text-on-surface"
                         >
                           <AlertCircle
                             aria-hidden="true"
-                            className="size-(--component-icon-sm-size)"
+                            className="size-(--component-icon-sm-size) shrink-0"
                           />
                         </span>
                       </Tooltip>
@@ -254,11 +250,17 @@ export function ProxyTable({
                   ) : proxy.observation_status === "ok" ? (
                     <span
                       data-testid={`proxy-status-${id}`}
-                      className="font-ui text-body-sm text-success"
+                      className="font-ui text-body-sm text-success tabular-nums"
                     >
-                      {proxy.latency_ms != null
-                        ? `${proxy.latency_ms}ms`
-                        : t("proxyAvailable")}
+                      {proxy.latency_ms != null ? (
+                        <RollingNumber
+                          value={proxy.latency_ms}
+                          format={{ useGrouping: false }}
+                          suffix="ms"
+                        />
+                      ) : (
+                        t("proxyAvailable")
+                      )}
                     </span>
                   ) : proxy.observation_status === "failed" ? (
                     <span
@@ -278,7 +280,7 @@ export function ProxyTable({
                   {count === 0 ? (
                     <span
                       data-testid={`proxy-used-by-${id}`}
-                      className="font-ui text-body-sm text-on-surface-muted"
+                      className="font-ui text-body-sm text-on-surface-muted tabular-nums"
                     >
                       {label}
                     </span>
@@ -287,7 +289,7 @@ export function ProxyTable({
                       type="button"
                       data-testid={`proxy-used-by-${id}`}
                       onClick={() => onUsedByClick(proxy)}
-                      className="font-ui text-body-sm text-accent hover:underline"
+                      className="tactile-press rounded-sm font-ui text-body-sm text-accent tabular-nums hover:underline focus-visible:outline-2 focus-visible:outline-focus"
                     >
                       {label}
                     </button>
@@ -303,7 +305,7 @@ export function ProxyTable({
                     >
                       <Zap
                         aria-hidden="true"
-                        className="size-(--component-icon-md-size)"
+                        className="size-(--component-icon-md-size) shrink-0"
                       />
                     </IconButton>
                     <IconButton
@@ -313,7 +315,7 @@ export function ProxyTable({
                     >
                       <Pencil
                         aria-hidden="true"
-                        className="size-(--component-icon-md-size)"
+                        className="size-(--component-icon-md-size) shrink-0"
                       />
                     </IconButton>
                     {blocked ? (
@@ -327,7 +329,7 @@ export function ProxyTable({
                           >
                             <Trash2
                               aria-hidden="true"
-                              className="size-(--component-icon-md-size)"
+                              className="size-(--component-icon-md-size) shrink-0"
                             />
                           </IconButton>
                           <span
@@ -347,7 +349,7 @@ export function ProxyTable({
                       >
                         <Trash2
                           aria-hidden="true"
-                          className="size-(--component-icon-md-size)"
+                          className="size-(--component-icon-md-size) shrink-0"
                         />
                       </IconButton>
                     )}

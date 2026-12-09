@@ -13,7 +13,7 @@ export function RequireAuth({ children }: { children: ReactNode }) {
     return (
       <div
         data-testid="auth-loading"
-        className="h-screen flex items-center justify-center bg-background text-on-surface-muted text-sm"
+        className="flex h-dvh items-center justify-center bg-background font-ui text-body-sm text-on-surface-muted"
       >
         {t("loading")}
       </div>

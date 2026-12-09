@@ -1,3 +1,7 @@
+import { MotionGlobalConfig } from "motion/react";
+
+MotionGlobalConfig.skipAnimations = true;
+
 class ResizeObserverStub {
   observe() {}
   unobserve() {}

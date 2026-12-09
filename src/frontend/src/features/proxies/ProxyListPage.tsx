@@ -1,5 +1,6 @@
 import { useCallback, useEffect, useMemo, useState } from "react";
 import { useNavigate } from "react-router";
+import { motion } from "motion/react";
 import { AlertCircle, Pencil, Trash2, Zap } from "lucide-react";
 import { useI18n } from "../../i18n";
 import { ApiError } from "../../shared/api/client";
@@ -15,11 +16,15 @@ import {
   Banner,
   Button,
   CollectionPagination,
+  EASE_OUT_QUINT,
   EmptyState,
   IconButton,
   MonoValue,
+  Presence,
   ProtocolChip,
   RegionBadge,
+  RollingNumber,
+  SPRING_SNAPPY,
   Tooltip,
   usePersistentPageSize,
   useToast,
@@ -41,10 +46,7 @@ import { ProxyFormDialog } from "./ProxyFormDialog";
 import { ProxyListToolbar } from "./ProxyListToolbar";
 import { ProxyTable } from "./ProxyTable";
 import { ProxyUsedByPopover } from "./ProxyUsedByPopover";
-import {
-  useProxyFilters,
-  type ProxyFilters,
-} from "./useProxyFilters";
+import { useProxyFilters, type ProxyFilters } from "./useProxyFilters";
 import { useProxyLayout } from "./useProxyLayout";
 
 export function filterProxies(
@@ -88,8 +90,13 @@ function proxyInUseCount(error: unknown): number | null {
   if (error.errorCode !== "proxy_in_use") return null;
   const data = error.data as { details?: unknown } | null | undefined;
   for (const candidate of [error.details, data?.details]) {
-    if (candidate && typeof candidate === "object" && !Array.isArray(candidate)) {
-      const usedByCount = (candidate as { used_by_count?: unknown }).used_by_count;
+    if (
+      candidate &&
+      typeof candidate === "object" &&
+      !Array.isArray(candidate)
+    ) {
+      const usedByCount = (candidate as { used_by_count?: unknown })
+        .used_by_count;
       if (typeof usedByCount === "number") return usedByCount;
     }
   }
@@ -107,8 +114,16 @@ function ProxyStatusText({ proxy }: { proxy: ProxyResponse }) {
   }
   if (proxy.observation_status === "ok") {
     return (
-      <span className="font-ui text-body-sm text-success">
-        {proxy.latency_ms != null ? `${proxy.latency_ms}ms` : t("proxyAvailable")}
+      <span className="font-ui text-body-sm text-success tabular-nums">
+        {proxy.latency_ms != null ? (
+          <RollingNumber
+            value={proxy.latency_ms}
+            format={{ useGrouping: false }}
+            suffix="ms"
+          />
+        ) : (
+          t("proxyAvailable")
+        )}
       </span>
     );
   }
@@ -138,8 +153,6 @@ function usedByLabel(
     : t("proxyUsedByCount", { count });
 }
 
-/** t094: one line of job feedback — live progress while running, then a
- * success / partial-failure / total-failure summary once the job is done. */
 function probeJobStatusText(
   job: ProxyProbeJob,
   t: ReturnType<typeof useI18n>["t"],
@@ -171,8 +184,6 @@ export function ProxyListPage() {
     "cbrowser.proxies.page_size",
     50,
   );
-  // Server-side collection page; resets whenever any filter, sort or
-  // pageSize changes so a filtered view never strands on an empty page.
   const [page, setPage] = useState(1);
   useEffect(() => {
     setPage(1);
@@ -206,10 +217,6 @@ export function ProxyListPage() {
   const deleteMutation = useDeleteProxyMutation(client);
   const submitProbeJob = useSubmitProbeJobMutation(client);
 
-  // t094: the server owns the job. The page remembers which job to watch;
-  // row state and summaries are derived from the job read model. The job id
-  // is persisted so a page refresh re-attaches to the in-flight job instead
-  // of losing its progress (t094 AC-004/AC-005).
   const [activeJobId, setActiveJobId] = useState<string | null>(() => {
     try {
       return sessionStorage.getItem("proxyProbeActiveJobId") ?? null;
@@ -227,8 +234,6 @@ export function ProxyListPage() {
     }
   }, []);
   const activeJob = useProbeJobQuery(activeJobId, true, client).data;
-  // Once the job reaches a terminal state, clear the persisted id so a
-  // later refresh does not keep re-attaching to a finished job.
   useEffect(() => {
     if (activeJob?.state === "done") {
       setProbeJobId(null);
@@ -253,16 +258,6 @@ export function ProxyListPage() {
     entries: ProxyUsedByEntry[];
   } | null>(null);
 
-  // t076 AC-001: country/city options come from the server ranges, keyed
-  // by country code (the collection filter matches codes, not display
-  // names). City options follow the selected country (t074 AC-005
-  // linked filters); the country change still resets the city in one
-  // setSearchParams call (see onCountryChange below).
-  // t079 AC-004/AC-005: candidates are sorted by the shared name rule
-  // (countries by canonical English name, cities by the collator rule),
-  // deduped by identity (country code / city name), and country labels
-  // carry flag + name. Identity stays the country code, so interface
-  // order and language switches never change the selection.
   const countryOptions = useMemo(
     () =>
       sortCountryCandidates(ranges).map((range) => {
@@ -287,10 +282,6 @@ export function ProxyListPage() {
     return sortCityCandidates(cities).map((value) => ({ value, label: value }));
   }, [ranges, filters.country]);
 
-  // t076 AC-001: search/filter already ran server-side against the full
-  // set; visible is exactly the current page. (filterProxies stays
-  // exported for its direct unit tests; the page no longer filters
-  // client-side.)
   const visible = proxies;
   const loadError = proxiesQuery.isError
     ? (proxiesQuery.error?.message ?? t("runtimeStateUnknown"))
@@ -354,8 +345,6 @@ export function ProxyListPage() {
 
   const handleProbeAll = () => {
     if (visible.length === 0 || probeJobRunning) return;
-    // t094: one server-owned job over the full filtered set. The server
-    // resolves filters across every page — never loop over the visible page.
     const input: ProxyProbeJobRequest = {
       filters: {
         search: filters.q || undefined,
@@ -373,10 +362,6 @@ export function ProxyListPage() {
     });
   };
 
-  // t076 AC-004: count, detail, navigation and delete protection all
-  // use the backend union (current config ∪ running bound version).
-  // The detail is fetched only when the user opens it; a single entry
-  // navigates straight to that environment, several open the popover.
   const handleUsedByClick = async (proxy: ProxyResponse) => {
     if (proxy.used_by_count === 0) return;
     try {
@@ -402,7 +387,10 @@ export function ProxyListPage() {
   };
 
   return (
-    <div data-testid="proxy-list-page" className="flex flex-col gap-lg p-lg">
+    <div
+      data-testid="proxy-list-page"
+      className="flex flex-1 flex-col gap-lg p-lg"
+    >
       <ProxyListToolbar
         query={filters.q}
         onQueryChange={(value) => setFilter("q", value)}
@@ -425,65 +413,120 @@ export function ProxyListPage() {
         onAdd={openCreate}
       />
 
-      {activeJob && (
-        <div
-          data-testid="proxy-probe-status"
-          className="rounded-md border border-outline bg-surface px-md py-sm font-ui text-body-sm text-on-surface"
-        >
-          {probeJobStatusText(activeJob, t)}
-        </div>
-      )}
-
-      {loadError && (
-        <Banner tone="danger" testId="proxy-list-load-error">
-          <span>{loadError}</span>
-          <Button
-            size="sm"
-            data-testid="proxy-list-retry"
-            onClick={() => void proxiesQuery.refetch()}
+      <Presence initial={false}>
+        {activeJob ? (
+          <motion.div
+            key="proxy-probe-status"
+            initial={{ opacity: 0, y: -6, filter: "blur(3px)" }}
+            animate={{ opacity: 1, y: 0, filter: "blur(0px)" }}
+            exit={{
+              opacity: 0,
+              y: -4,
+              filter: "blur(2px)",
+              transition: { duration: 0.13, ease: EASE_OUT_QUINT },
+            }}
+            transition={SPRING_SNAPPY}
+            data-testid="proxy-probe-status"
+            className="rounded-lg bg-surface px-md py-sm font-ui text-body-sm text-on-surface shadow-card tabular-nums"
           >
-            {t("retryAction")}
-          </Button>
-        </Banner>
-      )}
+            {probeJobStatusText(activeJob, t)}
+          </motion.div>
+        ) : null}
+      </Presence>
 
-      {deleteError && (
-        <Banner
-          tone="danger"
-          testId="proxy-list-error"
-          onDismiss={() => setDeleteError(null)}
-        >
-          {deleteError}
-        </Banner>
-      )}
+      <Presence initial={false}>
+        {loadError ? (
+          <motion.div
+            key="proxy-list-load-error"
+            initial={{ opacity: 0, y: -6, filter: "blur(3px)" }}
+            animate={{ opacity: 1, y: 0, filter: "blur(0px)" }}
+            exit={{
+              opacity: 0,
+              y: -4,
+              filter: "blur(2px)",
+              transition: { duration: 0.13, ease: EASE_OUT_QUINT },
+            }}
+            transition={SPRING_SNAPPY}
+          >
+            <Banner tone="danger" testId="proxy-list-load-error">
+              <span>{loadError}</span>
+              <Button
+                size="sm"
+                data-testid="proxy-list-retry"
+                onClick={() => void proxiesQuery.refetch()}
+              >
+                {t("retryAction")}
+              </Button>
+            </Banner>
+          </motion.div>
+        ) : null}
+      </Presence>
 
-      {deleteTarget && (
-        <div
-          data-testid="proxy-delete-banner"
-          className="flex flex-col gap-sm"
-        >
-          <Banner tone="danger">
-            {`${t("proxyConfirmDelete")} · ${deleteTarget.name}`}
-          </Banner>
-          <div className="flex flex-wrap items-center gap-sm">
-            <Button
-              data-testid="proxy-delete-confirm"
-              size="sm"
-              variant="danger"
-              onClick={confirmDelete}
+      <Presence initial={false}>
+        {deleteError ? (
+          <motion.div
+            key="proxy-list-error"
+            initial={{ opacity: 0, y: -6, filter: "blur(3px)" }}
+            animate={{ opacity: 1, y: 0, filter: "blur(0px)" }}
+            exit={{
+              opacity: 0,
+              y: -4,
+              filter: "blur(2px)",
+              transition: { duration: 0.13, ease: EASE_OUT_QUINT },
+            }}
+            transition={SPRING_SNAPPY}
+          >
+            <Banner
+              tone="danger"
+              testId="proxy-list-error"
+              onDismiss={() => setDeleteError(null)}
             >
-              {t("proxyConfirmDelete")}
-            </Button>
-            <Button
-              data-testid="proxy-delete-cancel"
-              size="sm"
-              onClick={cancelDelete}
-            >
-              {t("proxyCancel")}
-            </Button>
-          </div>
-        </div>
-      )}
+              {deleteError}
+            </Banner>
+          </motion.div>
+        ) : null}
+      </Presence>
+
+      <Presence initial={false}>
+        {deleteTarget ? (
+          <motion.div
+            key="proxy-delete-banner"
+            initial={{ opacity: 0, y: -6, scale: 0.98, filter: "blur(3px)" }}
+            animate={{ opacity: 1, y: 0, scale: 1, filter: "blur(0px)" }}
+            exit={{
+              opacity: 0,
+              y: -4,
+              scale: 0.98,
+              filter: "blur(2px)",
+              transition: { duration: 0.13, ease: EASE_OUT_QUINT },
+            }}
+            transition={SPRING_SNAPPY}
+            data-testid="proxy-delete-banner"
+            className="flex flex-col gap-sm"
+          >
+            <Banner tone="danger">
+              {`${t("proxyConfirmDelete")} · ${deleteTarget.name}`}
+            </Banner>
+            <div className="flex flex-wrap items-center gap-sm">
+              <Button
+                data-testid="proxy-delete-confirm"
+                size="sm"
+                variant="danger"
+                onClick={confirmDelete}
+              >
+                {t("proxyConfirmDelete")}
+              </Button>
+              <Button
+                data-testid="proxy-delete-cancel"
+                size="sm"
+                onClick={cancelDelete}
+              >
+                {t("proxyCancel")}
+              </Button>
+            </div>
+          </motion.div>
+        ) : null}
+      </Presence>
 
       {proxiesQuery.isPending ? (
         <p className="font-ui text-body-md text-on-surface-muted">
@@ -503,112 +546,124 @@ export function ProxyListPage() {
           data-testid="proxy-card-grid"
           className="grid grid-cols-1 gap-md md:grid-cols-2 lg:grid-cols-3"
         >
-          {visible.map((proxy) => {
-            const id = proxy.id;
-            const blocked = proxy.used_by_count > 0;
-            const isTesting =
-              probeJobRunning ||
-              proxy.observation_status === "pending" ||
-              pendingProbeIds.has(id);
-            const count = proxy.used_by_count;
-            return (
-              <div
-                key={id}
-                data-testid={`proxy-card-${id}`}
-                className="flex flex-col justify-between gap-sm rounded-lg border border-outline bg-surface p-md"
-              >
-                <div className="flex items-start justify-between gap-sm">
-                  <div className="flex items-center gap-xs">
-                    <span className="font-ui text-body-md text-on-surface">
-                      {proxy.name}
+          <Presence mode="popLayout" initial={false}>
+            {visible.map((proxy) => {
+              const id = proxy.id;
+              const blocked = proxy.used_by_count > 0;
+              const isTesting =
+                probeJobRunning ||
+                proxy.observation_status === "pending" ||
+                pendingProbeIds.has(id);
+              const count = proxy.used_by_count;
+              return (
+                <motion.div
+                  key={id}
+                  layout="position"
+                  initial={{ opacity: 0, scale: 0.97, filter: "blur(3px)" }}
+                  animate={{ opacity: 1, scale: 1, filter: "blur(0px)" }}
+                  exit={{
+                    opacity: 0,
+                    scale: 0.96,
+                    filter: "blur(3px)",
+                    transition: { duration: 0.14, ease: EASE_OUT_QUINT },
+                  }}
+                  transition={SPRING_SNAPPY}
+                  data-testid={`proxy-card-${id}`}
+                  className="flex flex-col justify-between gap-sm rounded-lg bg-surface p-md shadow-card transition-[box-shadow,background-color] duration-150 ease-out-quint hover:shadow-lg"
+                >
+                  <div className="flex items-start justify-between gap-sm">
+                    <div className="flex min-w-none items-center gap-xs">
+                      <span className="truncate font-ui text-body-md text-on-surface">
+                        {proxy.name}
+                      </span>
+                      {proxy.notes && (
+                        <Tooltip content={proxy.notes}>
+                          <span
+                            aria-label={proxy.notes}
+                            className="inline-flex shrink-0 cursor-help items-center text-on-surface-muted hover:text-on-surface"
+                          >
+                            <AlertCircle
+                              aria-hidden="true"
+                              className="size-(--component-icon-sm-size) shrink-0"
+                            />
+                          </span>
+                        </Tooltip>
+                      )}
+                    </div>
+                    <ProtocolChip protocol={proxy.scheme} />
+                  </div>
+                  <MonoValue className="truncate">{`${proxy.host}:${proxy.port}`}</MonoValue>
+                  <div className="flex flex-wrap items-center gap-sm">
+                    {proxy.country_code ? (
+                      <RegionBadge
+                        code={proxy.country_code}
+                        name={proxy.country_name}
+                        unknownLabel={t("regionUnknown")}
+                      />
+                    ) : null}
+                    <span className="font-ui text-body-sm text-on-surface-muted">
+                      {proxy.city ?? "—"}
                     </span>
-                    {proxy.notes && (
-                      <Tooltip content={proxy.notes}>
-                        <span
-                          aria-label={proxy.notes}
-                          className="inline-flex cursor-help items-center text-on-surface-muted hover:text-on-surface"
-                        >
-                          <AlertCircle
-                            aria-hidden="true"
-                            className="size-(--component-icon-sm-size)"
-                          />
-                        </span>
-                      </Tooltip>
+                    <ProxyStatusText proxy={proxy} />
+                  </div>
+                  <div className="flex items-center justify-between gap-sm border-t border-outline pt-sm">
+                    {count === 0 ? (
+                      <span
+                        data-testid={`proxy-used-by-${id}`}
+                        className="font-ui text-body-sm text-on-surface-muted tabular-nums"
+                      >
+                        {usedByLabel(count, t)}
+                      </span>
+                    ) : (
+                      <button
+                        type="button"
+                        data-testid={`proxy-used-by-${id}`}
+                        onClick={() => void handleUsedByClick(proxy)}
+                        className="tactile-press rounded-sm font-ui text-body-sm text-accent tabular-nums hover:underline focus-visible:outline-2 focus-visible:outline-focus"
+                      >
+                        {usedByLabel(count, t)}
+                      </button>
                     )}
+                    <div className="flex items-center gap-xs">
+                      <IconButton
+                        data-testid={`proxy-probe-${id}`}
+                        label={t("proxyProbe")}
+                        disabled={isTesting}
+                        onClick={() => handleProbe(proxy)}
+                      >
+                        <Zap
+                          aria-hidden="true"
+                          className="size-(--component-icon-sm-size) shrink-0"
+                        />
+                      </IconButton>
+                      <IconButton
+                        data-testid={`proxy-edit-${id}`}
+                        label={t("proxyEdit")}
+                        onClick={() => openEdit(proxy)}
+                      >
+                        <Pencil
+                          aria-hidden="true"
+                          className="size-(--component-icon-sm-size) shrink-0"
+                        />
+                      </IconButton>
+                      <IconButton
+                        variant="danger"
+                        data-testid={`proxy-delete-${id}`}
+                        label={t("proxyDelete")}
+                        disabled={blocked}
+                        onClick={() => requestDelete(proxy)}
+                      >
+                        <Trash2
+                          aria-hidden="true"
+                          className="size-(--component-icon-sm-size) shrink-0"
+                        />
+                      </IconButton>
+                    </div>
                   </div>
-                  <ProtocolChip protocol={proxy.scheme} />
-                </div>
-                <MonoValue>{`${proxy.host}:${proxy.port}`}</MonoValue>
-                <div className="flex flex-wrap items-center gap-sm">
-                  {proxy.country_code ? (
-                    <RegionBadge
-                      code={proxy.country_code}
-                      name={proxy.country_name}
-                      unknownLabel={t("regionUnknown")}
-                    />
-                  ) : null}
-                  <span className="font-ui text-body-sm text-on-surface-muted">
-                    {proxy.city ?? "—"}
-                  </span>
-                  <ProxyStatusText proxy={proxy} />
-                </div>
-                <div className="flex items-center justify-between gap-sm border-t border-outline pt-sm">
-                  {count === 0 ? (
-                    <span
-                      data-testid={`proxy-used-by-${id}`}
-                      className="font-ui text-body-sm text-on-surface-muted"
-                    >
-                      {usedByLabel(count, t)}
-                    </span>
-                  ) : (
-                    <button
-                      type="button"
-                      data-testid={`proxy-used-by-${id}`}
-                      onClick={() => void handleUsedByClick(proxy)}
-                      className="font-ui text-body-sm text-accent hover:underline"
-                    >
-                      {usedByLabel(count, t)}
-                    </button>
-                  )}
-                  <div className="flex items-center gap-xs">
-                    <IconButton
-                      data-testid={`proxy-probe-${id}`}
-                      label={t("proxyProbe")}
-                      disabled={isTesting}
-                      onClick={() => handleProbe(proxy)}
-                    >
-                      <Zap
-                        aria-hidden="true"
-                        className="size-(--component-icon-sm-size)"
-                      />
-                    </IconButton>
-                    <IconButton
-                      data-testid={`proxy-edit-${id}`}
-                      label={t("proxyEdit")}
-                      onClick={() => openEdit(proxy)}
-                    >
-                      <Pencil
-                        aria-hidden="true"
-                        className="size-(--component-icon-sm-size)"
-                      />
-                    </IconButton>
-                    <IconButton
-                      variant="danger"
-                      data-testid={`proxy-delete-${id}`}
-                      label={t("proxyDelete")}
-                      disabled={blocked}
-                      onClick={() => requestDelete(proxy)}
-                    >
-                      <Trash2
-                        aria-hidden="true"
-                        className="size-(--component-icon-sm-size)"
-                      />
-                    </IconButton>
-                  </div>
-                </div>
-              </div>
-            );
-          })}
+                </motion.div>
+              );
+            })}
+          </Presence>
         </div>
       ) : (
         <ProxyTable

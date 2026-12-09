@@ -11,7 +11,7 @@ import { Search } from "lucide-react";
 import { cn } from "./cn";
 
 const FIELD =
-  "h-(--component-input-height) w-full rounded-md border border-outline bg-surface px-md font-ui text-body-md text-on-surface placeholder:text-on-surface-subtle focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-focus disabled:opacity-50";
+  "h-(--component-input-height) w-full rounded-md bg-surface px-md font-ui text-body-md text-on-surface shadow-card transition-[box-shadow,background-color] duration-150 ease-out-quint placeholder:text-on-surface-subtle focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-focus disabled:opacity-50";
 
 /** True when a keyboard or input event occurs mid-IME composition (W3C `isComposing`, legacy `229`/`"Process"`, or active composition attribute). */
 export function isImeComposing(event: {
@@ -54,12 +54,14 @@ export function preventDismissWhileImeComposing(event: KeyboardEvent): void {
 
 export interface InputProps extends InputHTMLAttributes<HTMLInputElement> {
   label?: string;
+  ref?: Ref<HTMLInputElement>;
 }
 
 export function Input({
   label,
   className,
   id,
+  ref,
   onCompositionStart,
   onCompositionEnd,
   ...rest
@@ -67,6 +69,7 @@ export function Input({
   const [composing, setComposing] = useState(false);
   return (
     <input
+      ref={ref}
       id={id}
       aria-label={label}
       data-ime-composing={composing ? "true" : undefined}
@@ -118,10 +121,6 @@ export function SearchField({
     isControlled ? value : undefined,
   );
 
-  // Reconcile genuine external prop resets/assignments (e.g. "Clear filters"
-  // or dialog reopen) without clobbering `draftValue` during React Router
-  // `startTransition` (`TransitionLane`) lags when `SyncLane` flushes first
-  // with the not-yet-updated `value` prop (t132_gen_f001).
   useLayoutEffect(() => {
     if (!isControlled || composing) {
       return;
@@ -153,7 +152,7 @@ export function SearchField({
   return (
     <div
       className={cn(
-        "flex h-(--component-input-height) items-center gap-sm rounded-md border border-outline bg-surface px-md transition-colors focus-within:outline-2 focus-within:outline-offset-2 focus-within:outline-focus",
+        "flex h-(--component-input-height) items-center gap-sm rounded-md bg-surface px-md shadow-card transition-[box-shadow,background-color] duration-150 ease-out-quint focus-within:outline-2 focus-within:outline-offset-2 focus-within:outline-focus",
         containerClassName,
       )}
     >

@@ -47,10 +47,10 @@ export function ProxyUsedByPopover({
         data-testid="proxy-used-by-popover"
         className="flex flex-1 flex-col gap-xs overflow-hidden"
       >
-        <p className="font-ui text-label-md text-on-surface-muted">
+        <p className="px-xs font-ui text-label-md text-on-surface-muted tabular-nums">
           {t("proxyUsedByCount", { count: entries.length })}
         </p>
-        <ul className="flex flex-1 flex-col gap-2xs overflow-y-auto">
+        <ul className="scroll-fade-y flex flex-1 flex-col gap-2xs overflow-y-auto">
           {entries.map((entry) => {
             const running = observedById.get(entry.profile_id) === "running";
             return (
@@ -62,7 +62,7 @@ export function ProxyUsedByPopover({
                     onOpenChange(false);
                     onOpenProfile({ id: entry.profile_id });
                   }}
-                  className="flex w-full items-center gap-sm rounded-sm px-sm py-xs font-ui text-body-md text-on-surface hover:bg-surface-hover"
+                  className="tactile-press flex w-full cursor-pointer items-center gap-sm rounded-md px-sm py-xs font-ui text-body-md text-on-surface transition-colors hover:bg-surface-hover focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-focus"
                 >
                   <span
                     aria-hidden="true"
@@ -73,7 +73,7 @@ export function ProxyUsedByPopover({
                   <span className="truncate">{entry.name}</span>
                   <span
                     data-testid={`proxy-used-by-kind-${entry.profile_id}`}
-                    className="ml-auto shrink-0 font-ui text-body-sm text-on-surface-muted"
+                    className="ml-auto shrink-0 rounded-full bg-surface-subtle px-xs py-2xs font-ui text-label-sm text-on-surface-muted"
                   >
                     {kindLabel(entry.kind, t)}
                   </span>
