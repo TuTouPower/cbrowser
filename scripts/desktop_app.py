@@ -24,7 +24,7 @@ import sys
 from dataclasses import dataclass
 from pathlib import Path
 
-APP_NAME_DEFAULT = "cbrowser"
+APP_NAME_DEFAULT = "CBrowser"
 APP_SUFFIX = ".app"
 BUILD_STAMP_NAME = "desktop_build.json"
 DATA_ROOT_ENV = "CBROWSER_DESKTOP_DATA_ROOT"

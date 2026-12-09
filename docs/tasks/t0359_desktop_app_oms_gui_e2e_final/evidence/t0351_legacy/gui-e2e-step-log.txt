@@ -1,0 +1,34 @@
+# t0351 Real macOS GUI E2E Step Log (CBrowser.app 2.0.2 build 904, cua-driver)
+
+Symlink verified:
+  /Applications/CBrowser.app -> <WORKTREE>/dist_native/CBrowser.app
+  Bundle ID: com.cbrowser.desktop
+  Version stamp: version=2.0.2, build_number=904, git_commit=226d5a78de54caf3df75774255705a436891e89d
+
+Driver: cua-driver (TCC accessibility=true, screen_recording=true, isolated agent_display 1440x900)
+
+Steps executed purely via GUI:
+1. Launch /Applications/CBrowser.app via `cua-driver launch_app` and move main window to agent_display.
+   Observed: 10 migrated environments displayed (`US-zkc` ... `173` Windows marked `Not runnable (Windows)` with disabled Start button, `OMS-MacOS-E2E` macOS runnable).
+2. Reproducible error case (Create validation):
+   Clicked "New environment" -> clicked "Create" with empty Name.
+   Observed: Inline errors `Name is required` and `Please fix the highlighted fields`. (08-gui-create-validation-error.png)
+3. Create environment:
+   Filled Name=`T0351-Preview-E2E` -> clicked "Create". Observed row added (`Stopped`, no "Capture preview" action shown while stopped).
+4. Edit environment:
+   Clicked "Edit" -> cleared Name (`cmd+a`) -> typed `T0351-Preview-Edited` -> clicked "Save changes". Observed row renamed.
+5. Start native browser + browser page input & click:
+   Clicked "Start" -> CloakBrowser Chromium launched; `CBrowser` row changed to `Running` with "Capture preview" & "Stop" actions.
+   Moved Chromium window to agent_display -> clicked address bar -> typed `https://www.wikipedia.org` + `Return` -> clicked link `English 7,274,000+ articles` -> loaded `https://en.wikipedia.org/wiki/Main_Page`. (09-gui-browser-wikipedia-en.png)
+6. Capture preview (t0357 GUI flow):
+   Clicked "Capture preview" in `CBrowser` -> notification `Preview captured` appeared -> switched to "Card view" and filtered `T0351-Preview`.
+   Observed: Card renders `[AXImage (T0351-Preview-Edited)]` showing live English Wikipedia screenshot alongside `Running` badge and `Open` / `Capture preview` / `Stop` actions. (10-gui-preview-captured-card.png)
+7. Stop + Quit & Restart persistence:
+   Clicked "Stop" -> observed transition to `Stopped` and disappearance of "Capture preview" button.
+   Quit `CBrowser` via native macOS menu `CBrowser > Quit cbrowser` (verified process exited).
+   Relaunched `/Applications/CBrowser.app` -> moved window to agent_display -> switched to "Card view" -> filtered `T0351-Preview`.
+   Observed: `T0351-Preview-Edited` remained `Stopped`, "Capture preview" absent, and persisted Wikipedia thumbnail PNG rendered in card. (11-gui-restart-preview-persisted.png)
+8. Delete cleanup:
+   Clicked "Delete" -> confirmed modal (`Delete environment T0351-Preview-Edited?`) -> observed `T0351-Preview-Edited deleted` notification and `No environments match the current filters`; desktop state restored to original 10 migrated profiles. (12-gui-deleted-cleanup.png)
+9. Clean exit:
+   Quit `CBrowser` via `CBrowser > Quit cbrowser`, removed agent_display, ended `cua-driver` session.

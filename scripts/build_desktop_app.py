@@ -34,7 +34,7 @@ logger = logging.getLogger("build_desktop_app")
 
 ROOT = Path(__file__).resolve().parents[1]
 EXECUTABLE_NAME = "CbrowserDesktop"
-DEFAULT_BUNDLE_NAME = "cbrowser"
+DEFAULT_BUNDLE_NAME = "CBrowser"
 DEFAULT_OUTPUT = ROOT / "dist_native"
 DEFAULT_STATIC_DIR = ROOT / "src" / "frontend" / "dist"
 DEFAULT_BACKEND_DIR = ROOT / "src" / "backend" / "cbrowser"

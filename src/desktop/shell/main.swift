@@ -61,6 +61,12 @@ final class DesktopAppDelegate: NSObject, NSApplicationDelegate, WKNavigationDel
         startBackend()
     }
 
+    private var appDisplayName: String {
+        (Bundle.main.object(forInfoDictionaryKey: "CFBundleDisplayName") as? String)
+            ?? (Bundle.main.object(forInfoDictionaryKey: "CFBundleName") as? String)
+            ?? "CBrowser"
+    }
+
     func applicationShouldTerminateAfterLastWindowClosed(_ sender: NSApplication) -> Bool {
         return true
     }
@@ -76,7 +82,7 @@ final class DesktopAppDelegate: NSObject, NSApplicationDelegate, WKNavigationDel
         let appMenu = NSMenu()
         appMenu.addItem(
             NSMenuItem(
-                title: "Quit cbrowser",
+                title: "Quit \(appDisplayName)",
                 action: #selector(NSApplication.terminate(_:)),
                 keyEquivalent: "q"
             )
@@ -94,7 +100,7 @@ final class DesktopAppDelegate: NSObject, NSApplicationDelegate, WKNavigationDel
             backing: .buffered,
             defer: false
         )
-        window.title = Bundle.main.object(forInfoDictionaryKey: "CFBundleName") as? String ?? "cbrowser"
+        window.title = appDisplayName
         window.center()
 
         webView = WKWebView(frame: frame)
@@ -103,7 +109,7 @@ final class DesktopAppDelegate: NSObject, NSApplicationDelegate, WKNavigationDel
         window.makeKeyAndOrderFront(nil)
         NSApp.activate(ignoringOtherApps: true)
         webView.loadHTMLString(
-            "<html><body style='font-family:-apple-system;padding:24px'>Starting cbrowser…</body></html>",
+            "<html><body style='font-family:-apple-system;padding:24px'>Starting \(appDisplayName)…</body></html>",
             baseURL: nil
         )
     }
@@ -290,7 +296,7 @@ final class DesktopAppDelegate: NSObject, NSApplicationDelegate, WKNavigationDel
     private func fail(_ message: String) {
         let alert = NSAlert()
         alert.alertStyle = .critical
-        alert.messageText = "cbrowser failed to start"
+        alert.messageText = "\(appDisplayName) failed to start"
         alert.informativeText = redactSecrets(message)
         alert.runModal()
         NSApp.terminate(nil)

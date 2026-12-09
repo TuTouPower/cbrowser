@@ -1,7 +1,7 @@
 ---
 slug: standalone_desktop_app
 status: active
-tasks: [t0175, t0349, t0350, t0351, t0356, t0357]
+tasks: [t0175, t0349, t0350, t0356, t0357, t0359]
 ---
 # 需求规范：独立桌面应用、应用目录安装与容器数据迁移 (standalone_desktop_app)
 
@@ -61,3 +61,8 @@ Windows/Linux 桌面端；代码签名、公证、自动更新、商店分发；
 - 免费内核版本落后与 macOS 平台限制；升级需另行评估。
 - 迁移是不可逆操作的主要风险点，以恢复点与源保留兜底。
 - 原生 GUI 自动化依赖无障碍树或像素回退，验证脚本需容错与重试上限。
+
+## 包名与安装链接命名
+
+- 正式成品包与默认安装链接统一使用 `CBrowser.app`，用户数据根保持 `~/Library/Application Support/cbrowser` 不变；决策见 [ADR 20261209_desktop_bundle_naming](../blueprint/decisions/20261209_desktop_bundle_naming.md)。
+- 在大小写敏感卷上，旧 `cbrowser.app` 与 `CBrowser.app` 是两个不同目录项，默认 `status`/`uninstall` 不会命中旧链接；macOS 默认大小写不敏感的 APFS 下二者是同一目录项，按同一路径处理。升级时先核对链接来源，再用 `install --replace`（本工具创建的链接）或 `--force`（外来链接）显式迁移，工具不会删除真实应用包。

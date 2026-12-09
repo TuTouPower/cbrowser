@@ -38,21 +38,21 @@ def test_install_refuses_same_name_without_replace(tmp_path: Path) -> None:
     first = _make_bundle(tmp_path / "v1", "1.0.0")
     second = _make_bundle(tmp_path / "v2", "2.0.0")
     applications = tmp_path / "Applications"
-    desktop_app.install_link(first, name="cbrowser", applications_dir=applications)
+    desktop_app.install_link(first, name=desktop_app.APP_NAME_DEFAULT, applications_dir=applications)
 
     with pytest.raises(desktop_app.InstallError):
-        desktop_app.install_link(second, name="cbrowser", applications_dir=applications)
+        desktop_app.install_link(second, name=desktop_app.APP_NAME_DEFAULT, applications_dir=applications)
 
 
 def test_install_replace_switches_target_and_version(tmp_path: Path) -> None:
     first = _make_bundle(tmp_path / "v1", "1.0.0")
     second = _make_bundle(tmp_path / "v2", "2.0.0")
     applications = tmp_path / "Applications"
-    link = desktop_app.install_link(first, name="cbrowser", applications_dir=applications)
+    link = desktop_app.install_link(first, name=desktop_app.APP_NAME_DEFAULT, applications_dir=applications)
     assert desktop_app.installed_version(link) == "1.0.0"
 
     desktop_app.install_link(
-        second, name="cbrowser", applications_dir=applications, replace=True
+        second, name=desktop_app.APP_NAME_DEFAULT, applications_dir=applications, replace=True
     )
 
     assert desktop_app.link_target(link) == second.resolve()
@@ -63,13 +63,13 @@ def test_install_replace_refuses_real_bundle_it_did_not_create(tmp_path: Path) -
     build = _make_bundle(tmp_path / "build", "1.0.0")
     applications = tmp_path / "Applications"
     applications.mkdir()
-    foreign = applications / "cbrowser.app"
+    foreign = applications / "CBrowser.app"
     (foreign / "Contents" / "Resources").mkdir(parents=True)
     (foreign / "Contents" / "Info.plist").write_text("<plist/>", encoding="utf-8")
 
     with pytest.raises(desktop_app.InstallError):
         desktop_app.install_link(
-            build, name="cbrowser", applications_dir=applications, replace=True
+            build, name=desktop_app.APP_NAME_DEFAULT, applications_dir=applications, replace=True
         )
     assert foreign.is_dir()
     assert not foreign.is_symlink()
@@ -82,18 +82,18 @@ def test_install_replace_refuses_a_foreign_symlink_until_forced(tmp_path: Path) 
     foreign_target = tmp_path / "Calculator.app"
     (foreign_target / "Contents").mkdir(parents=True)
     (foreign_target / "Contents" / "Info.plist").write_text("<plist/>", encoding="utf-8")
-    link = applications / "cbrowser.app"
+    link = applications / "CBrowser.app"
     link.symlink_to(foreign_target)
 
     with pytest.raises(desktop_app.InstallError):
         desktop_app.install_link(
-            build, name="cbrowser", applications_dir=applications, replace=True
+            build, name=desktop_app.APP_NAME_DEFAULT, applications_dir=applications, replace=True
         )
     assert desktop_app.link_target(link) == foreign_target.resolve()
 
     desktop_app.install_link(
         build,
-        name="cbrowser",
+        name=desktop_app.APP_NAME_DEFAULT,
         applications_dir=applications,
         replace=True,
         force=True,
@@ -110,7 +110,7 @@ def test_uninstall_removes_link_but_keeps_application_data(
     (data_root / "state").mkdir(parents=True)
     sentinel = data_root / "state" / "state_checkpoint.json"
     sentinel.write_text("{}", encoding="utf-8")
-    link = desktop_app.install_link(app, name="cbrowser", applications_dir=applications)
+    link = desktop_app.install_link(app, name=desktop_app.APP_NAME_DEFAULT, applications_dir=applications)
 
     # If uninstall ever starts cleaning application data, this test fails
     # loudly instead of silently deleting the developer's real data root.
@@ -120,7 +120,7 @@ def test_uninstall_removes_link_but_keeps_application_data(
     monkeypatch.setattr(desktop_app.shutil, "rmtree", _forbidden_rmtree)
 
     receipt = desktop_app.uninstall_link(
-        name="cbrowser",
+        name=desktop_app.APP_NAME_DEFAULT,
         applications_dir=applications,
         data_root=data_root,
     )
@@ -134,11 +134,11 @@ def test_uninstall_removes_link_but_keeps_application_data(
 
 def test_uninstall_refuses_to_delete_a_real_bundle(tmp_path: Path) -> None:
     applications = tmp_path / "Applications"
-    real = applications / "cbrowser.app"
+    real = applications / "CBrowser.app"
     (real / "Contents").mkdir(parents=True)
     (real / "Contents" / "Info.plist").write_text("<plist/>", encoding="utf-8")
     with pytest.raises(desktop_app.InstallError):
-        desktop_app.uninstall_link(name="cbrowser", applications_dir=applications)
+        desktop_app.uninstall_link(name=desktop_app.APP_NAME_DEFAULT, applications_dir=applications)
     assert real.is_dir()
 
 
@@ -258,3 +258,16 @@ def test_uninstall_guidance_quotes_spaces_and_includes_log_root() -> None:
     assert "--log-root" in tokens
     assert tokens[tokens.index("--log-root") + 1] == str(log_root)
     assert "--yes" in tokens
+
+
+def test_install_link_uses_the_cbrowser_default_name(tmp_path: Path) -> None:
+    build = _make_bundle(tmp_path / "build", "1.0.0")
+    applications = tmp_path / "Applications"
+    applications.mkdir()
+
+    assert desktop_app.APP_NAME_DEFAULT == "CBrowser"
+    link = desktop_app.install_link(
+        build, name=desktop_app.APP_NAME_DEFAULT, applications_dir=applications
+    )
+
+    assert link == applications / "CBrowser.app"

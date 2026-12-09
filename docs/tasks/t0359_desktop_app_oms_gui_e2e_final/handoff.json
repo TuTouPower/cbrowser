@@ -1,0 +1,16 @@
+{
+  "tid": "t0359",
+  "attempt": 2,
+  "execution_id": "02d28114547f4375b981eb6803caa343",
+  "status": "done",
+  "delivery_mode": "standard",
+  "branch": "t0359_desktop_app_oms_gui_e2e_final",
+  "base_sha": "5f682b2f946330834088aabd12ee78d55c1a9064",
+  "spec_source_sha": "5f682b2f946330834088aabd12ee78d55c1a9064",
+  "tests": "`bash scripts/run_gates.sh` 全绿（`contract` 408 passed / 1 skipped；`unit` 774 passed + 34 subtests；serial 1 passed；`integration` 30 passed；`frontend_test` 110 files / 856 passed；`design:lint` 0 error / 0 warning；`design:check`、`check:api`、`frontend:build`、`verify:dist` 通过）",
+  "blackbox": "AC-0001/AC-0002 见 [`evidence/27-gui-e2e-step-log.txt`](evidence/27-gui-e2e-step-log.txt) 与截图 `13`–`26`；AC-0003 见 [`evidence/07-coexistence-rebuild-rollback.txt`](evidence/07-coexistence-rebuild-rollback.txt)",
+  "review": "`full` 级独立双路评审 Round 3 通过（[`review_code.md`](review_code.md) 与 [`review_test.md`](review_test.md) 均 `PASS`，`reviewed_scope: 13b528baadb48d3d`，AC 复验 coverage 2/3，AC-0001/0003 trust_prior、AC-0002 已复验）",
+  "review_scope": "13b528baadb48d3d",
+  "follow_up_tasks": [],
+  "findings": []
+}

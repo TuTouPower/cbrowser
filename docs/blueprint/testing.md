@@ -79,3 +79,10 @@ CBROWSER_RUN_E2E=1 scripts/run_gates.sh
 4. **Chrome 导入 UI 与真机回归（t0353）**：
     - 前端 Vitest 覆盖一次性令牌/命令生成、非安全上下文复制门控、绑定来源与按类型计数、跨平台风险提示、解绑确认与 SSE 缓存刷新；`design:lint`、`design:check`、`check:api` 零告警。
     - 黑盒回归使用真实 macOS Chrome 158 测试 profile 与真实引擎完成新建/写入已有环境导入，断言 Cookie 请求头、Domain/Path/过期语义、`localStorage`、`IndexedDB`、书签、历史与密码存在，源 Chrome 零修改、另一环境不可见，且状态库/日志/临时目录/Artifact 无明文凭据；证据见 `docs/tasks/t0353_chrome_import_ui_and_real_chrome_e2e/evidence/verification.txt`。
+
+## macOS 桌面应用 GUI 端到端与并存回退验证（`t0359`）
+
+1. **构建与安装校验（自动化单元测试）**：`tests/unit/test_t0349_desktop_build.py` 与 `tests/unit/test_t0349_desktop_install.py` 覆盖 `CBrowser.app` 打包布局、`desktop_build.json` 版本戳、`/Applications/CBrowser.app` 符号链接安装/原子替换/`--force`/真实包保护及仅删链接保留用户数据语义（`scripts/run_gates.sh` 默认包含）。
+2. **真机 GUI E2E（OMS `[deploy]` 手动/技能验收前置）**：
+    - 需本机已授予 OMS 桌面驱动（`cua-driver` / `kimi-cu`）**Accessibility** 与 **Screen Recording** TCC 权限，且通过 `scripts/desktop_app.py install --app dist_native/CBrowser.app` 建立应用目录符号链接。
+    - 全流程覆盖：经 `/Applications/CBrowser.app` 启动、登录界面、迁移环境展示（`windows` 标为不可运行、`macos` 可启动）、创建/表单校验异常复现、编辑、启动本机 CloakBrowser 与页面输入/点击、手动“采集预览”及重启后预览与状态保持、删除清理，以及 Docker 控制面（`56661`）与桌面随机端口并存、重建替换升级与回退保留。
