@@ -1,0 +1,11 @@
+{
+  "tid": "t0362",
+  "status": "done",
+  "delivery_mode": "direct",
+  "base_sha": "ed6ff19b28604a188e8757efe627cee19926de2a",
+  "tests": "红测修复前 2 failed；修复后 `uv run pytest tests/unit/test_t0362_desktop_edit_menu.py tests/unit/test_t0349_desktop_build.py tests/unit/test_t0349_desktop_runtime.py tests/unit/test_t0349_desktop_redaction.py tests/unit/test_repo_hygiene.py -q` 34 passed；`uv run pytest .repo_template/tests -q -m contract` 408 passed, 1 skipped；`/usr/bin/swiftc -O` 编译 `main.swift` 成功（Mach-O arm64）；新增测试文件 `ruff check` 与 `ruff format --check` 干净",
+  "blackbox": "未执行 `CBROWSER_RUN_E2E=1 scripts/run_gates.sh`（运行时镜像 env 未配置且该套件走 Docker Web UI，不覆盖 WKWebView 桌面壳菜单）；菜单机制黑盒证据为 `.scratch/paste_repro/` 对照复刻（with-edit 模式 `mainMenu.performKeyEquivalent matched=true` 且粘贴值填入 password 字段）；真实 `.app` 硬件 ⌘V 与右键粘贴三路径验收未驱动验证，见 `task.md` 测试缺口第 (3) 项",
+  "review": "无（delivery_mode=direct，跳过独立审阅）",
+  "follow_up_tasks": [],
+  "findings": []
+}

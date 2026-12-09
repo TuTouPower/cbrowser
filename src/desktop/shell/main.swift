@@ -138,6 +138,23 @@ final class DesktopAppDelegate: NSObject, NSApplicationDelegate, WKNavigationDel
         )
         appItem.submenu = appMenu
         mainMenu.addItem(appItem)
+        // Standard Edit menu: AppKit matches hardware key equivalents
+        // (Cmd+V etc.) against mainMenu before sending the action to
+        // the first responder. Without these items the WKWebView has
+        // no route for paste/copy/cut into its text fields (t0362).
+        // Items keep a nil target so actions follow the responder
+        // chain to the focused field.
+        let editItem = NSMenuItem()
+        let editMenu = NSMenu(title: "Edit")
+        editMenu.addItem(NSMenuItem(title: "Undo", action: #selector(UndoManager.undo), keyEquivalent: "z"))
+        editMenu.addItem(NSMenuItem(title: "Redo", action: #selector(UndoManager.redo), keyEquivalent: "Z"))
+        editMenu.addItem(NSMenuItem.separator())
+        editMenu.addItem(NSMenuItem(title: "Cut", action: #selector(NSText.cut(_:)), keyEquivalent: "x"))
+        editMenu.addItem(NSMenuItem(title: "Copy", action: #selector(NSText.copy(_:)), keyEquivalent: "c"))
+        editMenu.addItem(NSMenuItem(title: "Paste", action: #selector(NSText.paste(_:)), keyEquivalent: "v"))
+        editMenu.addItem(NSMenuItem(title: "Select All", action: #selector(NSText.selectAll(_:)), keyEquivalent: "a"))
+        editItem.submenu = editMenu
+        mainMenu.addItem(editItem)
         NSApp.mainMenu = mainMenu
     }
 
