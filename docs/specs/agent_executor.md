@@ -1,7 +1,7 @@
 ---
 slug: agent_executor
 status: active
-tasks: [baseline]
+tasks: [baseline, t0364]
 ---
 # 需求规范：Agent 执行器与控制面统一 CLI（`cbrowser-agent`）
 
@@ -19,7 +19,8 @@ tasks: [baseline]
     - 支持 `cbrowser-agent run --profile <selector>`（或顶层 `cbrowser-agent --profile <selector>`）从 `stdin` 或 `--program-file` 读取顶层含 `"version": 1` 的 JSON 动作程序，在 `stdout` 输出 JSON 执行回执。
     - **免手填参数自动自举**：当未显式传入 `--endpoint` 或 `--runtime-instance` 时，CLI 携带 `Bearer <cbat_...>` 调用 `POST /api/v1/automation/profiles/{selector}/session`，自动唤醒未启动/休眠沙箱并获取实时 `profile_id`、`runtime_instance_id` 与受控 CDP WebSocket URL；显式传入 `--endpoint` 与 `--runtime-instance` 时直接连接目标 WebSocket。
     - **凭据传入与脱敏**：仅支持 `--token-file <path>`（非 `0600` 时向 `stderr` 输出权限告警）、环境变量 `CBROWSER_AGENT_TOKEN` 或自动连接模式下的默认令牌文件（`$CBROWSER_TOKEN_FILE` 或 `~/.config/cbrowser/agent_token`），不设 `--token` 命令行参数；CLI 输出与错误统一脱敏令牌明文。
-3. **支持动作步骤与稳定错误码**：
+3. **宿主 Chrome 导入编排脚本（非子命令入口）**：`scripts/import_chrome_to_container.py` 为 `cbrowser-agent chrome-import`（§2.4）与 `cbrowser.chrome_exporter` 的宿主侧一键编排层，仅新增目标环境解析（名称/`prf_` id + stopped 预检）、组合校验前置、默认口令文件登录与作业终态等待，不改变 exporter 快照/解密/回环投递契约；调用方为 skill 时按 `assets/skills/cbrowser-agent/SKILL.md` §2.4 执行，凭据只经文件与显式确认旗标传入。
+4. **支持动作步骤与稳定错误码**：
     - 支持步骤：`targets`、`new_page`、`adopt`、`navigate`、`snapshot`、`click`、`input`、`press_key`、`wait_for`、`extract`、`screenshot`、`set_input_files`、`dialog_wait`、`dialog_answer`、`permission`、`wait_for_target_count`、`cleanup`。
     - 稳定错误码：`ref_stale`、`target_not_found`、`step_timeout`、`tunnel_rejected`、`cdp_error`、`invalid_program`、`connection_failed`、`control_revoked`、`dialog_not_open`、`dialog_timeout`、`cancelled`、`internal_error`。
 

@@ -4,8 +4,8 @@ slug: "chrome_import_container_script"
 title: "抽出 Chrome 数据导入容器脚本并接入 cbrowser skill"
 kind: "entry"
 created_at: "2026-12-09T18:50:29+08:00"
-status: "draft"
-delivery_mode: ""
+status: "done"
+delivery_mode: "direct"
 resolution: ""
 branch: ""
 worktree: ""
@@ -29,7 +29,10 @@ front matter 只经 `task.py` 修改；reviewer 只写对应 `review_*.md`。
 
 创建期不预测实施步骤。只记有追溯价值的内容；无事项时写“无”。
 
-无
+- 草稿先行提交（`abf080e2`），工作区干净后按 task-fix 直修准入判定：状态 draft、纯编排增量复用既有 exporter 链路、不改生产契约。
+- 新增 `scripts/import_chrome_to_container.py`：discover/export 双子命令；按名称/`prf_` id 解析指定环境并 stopped 预检；cookies/passwords/新建出口组合校验前置；默认仓库口令文件回环登录（直连忽略环境代理）；提交后等待作业终态。
+- 同步调用面：`assets/skills/cbrowser-agent/SKILL.md` §2.4 增一键导入章节与命令契约，`docs/specs/agent_executor.md` §1 增编排脚本条目。
+- 2026-12-09T18:53:15+08:00 | finished: draft -> done (delivery_mode=direct; base=abf080e24fdf)
 
 ## Review 处置
 
@@ -43,21 +46,23 @@ front matter 只经 `task.py` 修改；reviewer 只写对应 `review_*.md`。
 
 无 finding 时写“Round N 零 finding”。
 
+无（delivery_mode=direct，跳过独立审阅）。
+
 ## 收尾报告
 
 ### 验收与验证
 
 - task：[`task.md`](task.md)
-- 结果：全部满足 / 未满足
-- 测试：待执行时填写
-- 黑盒：待执行时填写
-- review：待执行时填写
-- AC 判定：见 `task.md` 行内打勾
+- 结果：全部满足
+- 测试：`PYTHONPATH=src/backend uv run pytest tests/unit/test_t0364_import_chrome_script.py tests/unit/test_t0352_chrome_host_exporter.py tests/unit/test_t0177_chrome_import.py tests/unit/test_repo_hygiene.py tests/unit/test_t051_generation_hygiene.py -q` 48 passed；`uv run pytest .repo_template/tests -q -m contract` 408 passed, 1 skipped；`ruff format` 已应用，`ruff check` 余项与仓内现存 exporter 同类（盲捕获等既有风格）；真机冒烟：脚本 `discover --json` 只读列出本机 Chrome 配置成功，未确认钥匙串时 `export` 在触碰快照前以 `invalid_args` 失败
+- 黑盒：未执行 `CBROWSER_RUN_E2E=1 scripts/run_gates.sh`（运行时镜像 env 未配置）；编排链路由 mock 全路径单测 + 本机 discover/校验冒烟覆盖，真机解密导出仍沿用 t0353 已验收的 exporter 链路且受既有确认门约束
+- review：无（delivery_mode=direct，跳过独立审阅）
+- AC 判定：草稿直修不适用
 
 ### 结果摘要
 
-- 待执行时填写；遗留只写引用，不复制正文
+- 新增一键编排脚本 `scripts/import_chrome_to_container.py`（discover/export、目标解析与 stopped 预检、组合校验、作业等待），`cbrowser-agent` skill §2.4 已可直接按章节调用；新增编排单测 11 例全绿，既有 exporter/导入引擎测试全绿。
 
 ### 长期文档闭环
 
-在 active spec 的 front matter `tasks` 清单中登记当前 tid（`task.py specs --json`）；无长期 spec 变更时写 `- specs_index: not_applicable: 具体原因`。正式 spike 须有 report、现存 finding、采纳结论、后续 tid 或无需后续理由；finish 会检查这些引用。
+- specs_index: 已更新 `docs/specs/agent_executor.md` §1 编排脚本契约条目，并在其 front matter `tasks` 登记 t0364

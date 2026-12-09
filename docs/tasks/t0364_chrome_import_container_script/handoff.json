@@ -1,0 +1,11 @@
+{
+  "tid": "t0364",
+  "status": "done",
+  "delivery_mode": "direct",
+  "base_sha": "abf080e24fdf29762e82ec9db282ec05f85ab0c9",
+  "tests": "`PYTHONPATH=src/backend uv run pytest tests/unit/test_t0364_import_chrome_script.py tests/unit/test_t0352_chrome_host_exporter.py tests/unit/test_t0177_chrome_import.py tests/unit/test_repo_hygiene.py tests/unit/test_t051_generation_hygiene.py -q` 48 passed；`uv run pytest .repo_template/tests -q -m contract` 408 passed, 1 skipped；`ruff format` 已应用，`ruff check` 余项与仓内现存 exporter 同类（盲捕获等既有风格）；真机冒烟：脚本 `discover --json` 只读列出本机 Chrome 配置成功，未确认钥匙串时 `export` 在触碰快照前以 `invalid_args` 失败",
+  "blackbox": "未执行 `CBROWSER_RUN_E2E=1 scripts/run_gates.sh`（运行时镜像 env 未配置）；编排链路由 mock 全路径单测 + 本机 discover/校验冒烟覆盖，真机解密导出仍沿用 t0353 已验收的 exporter 链路且受既有确认门约束",
+  "review": "无（delivery_mode=direct，跳过独立审阅）",
+  "follow_up_tasks": [],
+  "findings": []
+}
