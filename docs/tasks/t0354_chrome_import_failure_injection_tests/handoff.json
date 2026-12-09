@@ -1,0 +1,16 @@
+{
+  "tid": "t0354",
+  "attempt": 1,
+  "execution_id": "7f10e88b406641fdaadd66160ea1e10b",
+  "status": "done",
+  "delivery_mode": "standard",
+  "branch": "t0354_chrome_import_failure_injection_tests",
+  "base_sha": "2ef74bc035a62946cee610dbd1a4154ea9bfed04",
+  "spec_source_sha": "2ef74bc035a62946cee610dbd1a4154ea9bfed04",
+  "tests": "`bash scripts/run_gates.sh` 全绿（`contract` 408 passed / 1 skipped；`unit` 779 passed + 34 subtests；serial 1 passed；`integration` 30 passed；`frontend_test` 110 files / 856 passed；`design:lint` 0 error / 0 warning）",
+  "blackbox": "无（本 task 为确定性失败注入测试；真实 Chrome 链路由 t0353 覆盖）",
+  "review": "`full` 级独立双路评审 Round 4 通过（`review_code.md` 与 `review_test.md` 均 `PASS`，`reviewed_scope` 与当前 worktree 一致；AC-0001/0002/0003 全部 TICK-VALID，coverage 3/3）",
+  "review_scope": "bad1c8ca7202311f",
+  "follow_up_tasks": [],
+  "findings": []
+}

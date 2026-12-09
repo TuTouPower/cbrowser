@@ -414,6 +414,10 @@ def test_failure_injection_rolls_back_existing_profile(tmp_path: Path) -> None:
             assert not (profile_dir / "Default" / "Cookies").exists()
             assert store.get_import_binding(profile.profile_id) is None
             assert not coord.active_sandboxes
+            bookmarks = profile_dir / "Default" / "Bookmarks"
+            assert not bookmarks.exists() or "example.test" not in bookmarks.read_text(
+                encoding="utf-8"
+            )
         finally:
             store.close()
 
@@ -549,7 +553,10 @@ def test_cancel_during_injection_rolls_back_and_releases_fence(tmp_path: Path) -
             engine.injector = FakeInjector(block=block, done=started)
             bundle = _write_bundle(
                 tmp_path,
-                [{"type": "local_storage", "data": {"origin": "https://a.test", "key": "k", "value": "v"}}],
+                [
+                    {"type": "cookies", "data": {"host_key": ".a.test", "name": "sid", "value": "v"}},
+                    {"type": "bookmarks", "data": {"url": "https://cancel.test", "title": "C"}},
+                ],
             )
             task = asyncio.create_task(
                 engine.create_job(
@@ -568,6 +575,10 @@ def test_cancel_during_injection_rolls_back_and_releases_fence(tmp_path: Path) -
             assert store.get_import_binding(profile.profile_id) is None
             assert not engine.is_fenced(profile.profile_id)
             assert list(engine.workspace_root.iterdir()) == []
+            bookmarks = profile_dir / "Default" / "Bookmarks"
+            assert not bookmarks.exists() or "cancel.test" not in bookmarks.read_text(
+                encoding="utf-8"
+            )
         finally:
             store.close()
 

@@ -60,6 +60,7 @@ class _FakeBridge:
         self.responder = responder
         self.sent: list[dict[str, Any]] = []
         self.last_origin = ""
+        self.cookies: list[dict[str, Any]] = []
 
     async def send_text(self, text: str) -> None:
         message = json.loads(text)
@@ -75,7 +76,12 @@ async def _default_responder(message: dict[str, Any], bridge: _FakeBridge) -> No
         await bridge.incoming.put({"event": "cdp_closed"})
         return
     result: dict[str, Any] = {}
-    if method in {"Storage.setCookies", "Page.enable", "Target.closeTarget"}:
+    if method == "Storage.setCookies":
+        bridge.cookies.extend(params.get("cookies") or [])
+        result = {}
+    elif method == "Storage.getCookies":
+        result = {"cookies": [dict(cookie) for cookie in bridge.cookies]}
+    elif method in {"Page.enable", "Target.closeTarget"}:
         result = {}
     elif method == "Target.createTarget":
         result = {"targetId": "target-1"}

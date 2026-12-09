@@ -83,6 +83,13 @@ CBROWSER_RUN_E2E=1 scripts/run_gates.sh
 ## macOS 桌面应用 GUI 端到端与并存回退验证（`t0359`）
 
 1. **构建与安装校验（自动化单元测试）**：`tests/unit/test_t0349_desktop_build.py` 与 `tests/unit/test_t0349_desktop_install.py` 覆盖 `CBrowser.app` 打包布局、`desktop_build.json` 版本戳、`/Applications/CBrowser.app` 符号链接安装/原子替换/`--force`/真实包保护及仅删链接保留用户数据语义（`scripts/run_gates.sh` 默认包含）。
+
 2. **真机 GUI E2E（OMS `[deploy]` 手动/技能验收前置）**：
+
     - 需本机已授予 OMS 桌面驱动（`cua-driver` / `kimi-cu`）**Accessibility** 与 **Screen Recording** TCC 权限，且通过 `scripts/desktop_app.py install --app dist_native/CBrowser.app` 建立应用目录符号链接。
     - 全流程覆盖：经 `/Applications/CBrowser.app` 启动、登录界面、迁移环境展示（`windows` 标为不可运行、`macos` 可启动）、创建/表单校验异常复现、编辑、启动本机 CloakBrowser 与页面输入/点击、手动“采集预览”及重启后预览与状态保持、删除清理，以及 Docker 控制面（`56661`）与桌面随机端口并存、重建替换升级与回退保留。
+
+3. **Chrome 导入失败注入与静默 Cookie 读回（`t0354`）**：
+
+    - `tests/unit/test_t0354_chrome_import_failure_injection.py` 固定两条回滚用例的判别性（抑制回滚时失败残留必须出现）、畸形 NDJSON、切换 `OSError → disk_full` 与 `Storage.setCookies {}` 读回计数。
+    - `Storage.setCookies` 返回静默 `{}` 时按 host/name/path 读回核对，未落盘 Cookie 记 `failed`，不得计为 imported。

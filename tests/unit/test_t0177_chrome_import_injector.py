@@ -150,6 +150,7 @@ def test_cdp_result_failures_are_counted_not_reported_complete() -> None:
 class _StrictBridgeState:
     def __init__(self) -> None:
         self.sent: list[dict] = []
+        self.cookies: list[dict] = []
 
 
 def _strict_responder(state: _StrictBridgeState):
@@ -197,6 +198,13 @@ def _strict_responder(state: _StrictBridgeState):
         elif method == "Page.navigate":
             bridge.last_origin = str(params.get("url") or "").rstrip("/")
             result = {"frameId": "strict-frame"}
+        elif method == "Storage.setCookies":
+            # Real Chrome returns {} when a cookie is silently rejected; the
+            # injector must read the store back before counting it.
+            state.cookies.extend(params.get("cookies") or [])
+            result = {}
+        elif method == "Storage.getCookies":
+            result = {"cookies": [dict(cookie) for cookie in state.cookies]}
         elif method == "Runtime.evaluate":
             expression = str(params.get("expression") or "")
             if "document.readyState" in expression:
