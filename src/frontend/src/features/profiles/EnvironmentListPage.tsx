@@ -393,6 +393,7 @@ export function EnvironmentListPage() {
         setLayout={setLayout}
         onNew={() => setCreateOpen(true)}
         onImport={() => setImportOpen(true)}
+        showImport={capabilities.isDesktop}
         onManageGroups={() => setGroupsOpen(true)}
         groups={groups}
         proxies={proxies}
@@ -509,17 +510,20 @@ export function EnvironmentListPage() {
                                     ? "envDeleteStageCleaning"
                                     : "envDeleteStageAccepted",
                               )}`;
+              const dismissible = terminal || session.state === "rejected";
               return (
                 <div
                   key={session.key}
                   data-testid={`env-delete-session-${index}`}
                   className="flex flex-wrap items-center gap-sm tabular-nums"
                 >
-                  <span>
-                    {t("envDeleteBatchSummary", {
-                      count: session.targets.length,
-                    })}
-                  </span>
+                  {!terminal && (
+                    <span>
+                      {t("envDeleteBatchSummary", {
+                        count: session.targets.length,
+                      })}
+                    </span>
+                  )}
                   <span data-testid={`env-delete-session-state-${index}`}>
                     {stateLabel}
                   </span>
@@ -544,13 +548,15 @@ export function EnvironmentListPage() {
                       {t("envDeleteBackgroundNote")}
                     </span>
                   )}
-                  <Button
-                    size="sm"
-                    data-testid={`env-delete-refresh-${index}`}
-                    onClick={() => deletion.refresh(session.key)}
-                  >
-                    {t("envDeleteRefreshStatus")}
-                  </Button>
+                  {!terminal && (
+                    <Button
+                      size="sm"
+                      data-testid={`env-delete-refresh-${index}`}
+                      onClick={() => deletion.refresh(session.key)}
+                    >
+                      {t("envDeleteRefreshStatus")}
+                    </Button>
+                  )}
                   {failed.map((op) => (
                     <Button
                       key={op.id}
@@ -561,7 +567,7 @@ export function EnvironmentListPage() {
                       {t("retryAction")}
                     </Button>
                   ))}
-                  {terminal && (
+                  {dismissible && (
                     <Button
                       size="sm"
                       data-testid={`env-delete-dismiss-${index}`}
@@ -615,7 +621,7 @@ export function EnvironmentListPage() {
       {(selected.size > 0 || total > 0) && (
         <div
           data-testid="env-bottom-dock"
-          className="sticky bottom-none z-20 mt-auto flex flex-col gap-sm bg-background pt-xs"
+          className="sticky bottom-none z-20 flex flex-col gap-sm bg-background pt-xs"
         >
           <Presence initial={false}>
             {selected.size > 0 ? (

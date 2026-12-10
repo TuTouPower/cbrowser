@@ -28,6 +28,8 @@ export interface EnvironmentListToolbarProps {
   setLayout: (layout: EnvironmentLayout) => void;
   onNew: () => void;
   onImport: () => void;
+  /** t0368: Chrome 导入入口仅桌面 APP 显示（容器部署不渲染）。 */
+  showImport: boolean;
   onManageGroups: () => void;
   groups: Array<{ id: string; name: string }>;
   proxies: Array<{ id: string; name: string }>;
@@ -43,6 +45,7 @@ export function EnvironmentListToolbar({
   setLayout,
   onNew,
   onImport,
+  showImport,
   onManageGroups,
   groups,
   proxies,
@@ -169,17 +172,19 @@ export function EnvironmentListToolbar({
       </div>
 
       <div className="ml-auto flex items-center gap-sm">
-        <Button
-          data-testid="env-import-chrome"
-          variant="secondary"
-          onClick={onImport}
-        >
-          <Download
-            aria-hidden="true"
-            className="size-(--component-icon-md-size) shrink-0"
-          />
-          <span>{t("envImportChrome")}</span>
-        </Button>
+        {showImport && (
+          <Button
+            data-testid="env-import-chrome"
+            variant="secondary"
+            onClick={onImport}
+          >
+            <Download
+              aria-hidden="true"
+              className="size-(--component-icon-md-size) shrink-0"
+            />
+            <span>{t("envImportChrome")}</span>
+          </Button>
+        )}
         <Button
           data-testid="env-manage-groups"
           variant="secondary"

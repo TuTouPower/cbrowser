@@ -126,6 +126,8 @@ describe("ProfileImportBindingSection", () => {
       screen.getByTitle("2026-12-09T05:00:00+08:00"),
     ).toBeInTheDocument();
     expect(screen.getByText(en.importBindingConflictHint)).toBeInTheDocument();
+    // t0368: Chrome 重新导入入口仅桌面 APP 显示，容器模式隐藏（桩为 container）。
+    expect(screen.queryByTestId("profile-import-binding-reimport")).toBeNull();
   });
 
   it("does not warn about the platform when source and target agree", async () => {

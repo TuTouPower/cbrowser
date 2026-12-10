@@ -682,7 +682,7 @@ export function ProxyListPage() {
       {total > 0 && (
         <div
           data-testid="proxy-bottom-dock"
-          className="sticky bottom-none z-20 mt-auto bg-background pt-xs"
+          className="sticky bottom-none z-20 bg-background pt-xs"
         >
           <CollectionPagination
             testIdPrefix="proxy-list"

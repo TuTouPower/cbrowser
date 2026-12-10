@@ -97,18 +97,20 @@ export function ProfileImportBindingSection({
         <h2 className="font-ui text-headline-md text-balance text-on-surface">
           {t("importBindingTitle")}
         </h2>
-        <Button
-          data-testid="profile-import-binding-reimport"
-          size="sm"
-          variant="secondary"
-          onClick={() => setImportOpen(true)}
-        >
-          <Download
-            aria-hidden="true"
-            className="size-(--component-icon-sm-size) shrink-0"
-          />
-          <span>{t("importBindingReimport")}</span>
-        </Button>
+        {capabilities.isDesktop && (
+          <Button
+            data-testid="profile-import-binding-reimport"
+            size="sm"
+            variant="secondary"
+            onClick={() => setImportOpen(true)}
+          >
+            <Download
+              aria-hidden="true"
+              className="size-(--component-icon-sm-size) shrink-0"
+            />
+            <span>{t("importBindingReimport")}</span>
+          </Button>
+        )}
       </div>
 
       {binding.isLoading ? (

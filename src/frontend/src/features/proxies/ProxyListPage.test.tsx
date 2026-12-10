@@ -562,6 +562,10 @@ describe("ProxyListPage t076 集合分页", () => {
     stub = makeStub(many);
     renderPage();
     await screen.findByTestId("proxy-table");
+    // t0368: 分页底栏紧跟表格流式排布，不得以 mt-auto 被推离表格至视口底部。
+    expect(screen.getByTestId("proxy-bottom-dock").className).not.toContain(
+      "mt-auto",
+    );
     expect(rowIds()).toHaveLength(50);
     expect(
       stub.spies.proxies.listCollection.mock.calls[0]?.[0],

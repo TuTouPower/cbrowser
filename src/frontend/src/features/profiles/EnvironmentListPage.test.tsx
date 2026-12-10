@@ -23,6 +23,10 @@ import type {
 } from "../../shared/api/types";
 import { profileKeys } from "./useProfilesQuery";
 import { EnvironmentListPage } from "./EnvironmentListPage";
+import {
+  CONTAINER_CAPABILITIES,
+  type DesktopCapabilities,
+} from "../desktop/useDesktopCapabilities";
 
 beforeAll(() => {
   class ResizeObserverStub {
@@ -218,6 +222,9 @@ interface StubOptions {
   stopImpl?: (id: string) => Promise<ProfileRuntimeResponse>;
   restartImpl?: (id: string) => Promise<ProfileRuntimeResponse>;
   capturePreviewImpl?: (id: string) => Promise<ProfileRuntimeResponse & { captured_bytes: number }>;
+  /** t0368: runtime capabilities override; default is the container
+   * fallback the hook itself uses before/unless the endpoint answers. */
+  capabilities?: Partial<DesktopCapabilities>;
 }
 
 function makeStub(options: StubOptions = {}) {
@@ -547,6 +554,12 @@ function makeStub(options: StubOptions = {}) {
     artifacts: { list: mockFn(async () => []) },
     automation: { status: mockFn(() => undefined) },
     auth: { session: mockFn(() => undefined) },
+    system: {
+      capabilities: mockFn(async () => ({
+        ...CONTAINER_CAPABILITIES,
+        ...options.capabilities,
+      })),
+    },
   };
   return {
     client: spies as unknown as ApiClient,
@@ -1028,6 +1041,10 @@ describe("EnvironmentListPage t076 集合分页", () => {
     stub = makeStub({ profiles: many });
     renderPage();
     await screen.findByTestId("env-table");
+    // t0368: 分页底栏紧跟表格流式排布，不得以 mt-auto 被推离表格至视口底部。
+    expect(screen.getByTestId("env-bottom-dock").className).not.toContain(
+      "mt-auto",
+    );
     expect(rowIds()).toHaveLength(50);
     expect(
       screen.getByTestId("env-list-page-status").textContent,
@@ -1120,7 +1137,10 @@ describe("EnvironmentListPage AC-007 环境批量作业", () => {
 
   // t111: 旧用例锁定「确认后停留在进度模态」的已废止语义，整体替换为
   // 「确认即关闭弹窗 + 常驻行状态 + 非阻塞状态条」的新语义（非就地改预期）。
-  it("closes the dialog on confirm and keeps durable deletion progress visible", async () => {
+  // t0368: 旧语义下全部 done 的终态会话永不退出（含 sessionStorage 恢复），
+  // 横幅常驻误报「正在删除」；整体替换为「终态全 done 后状态条自动消失、
+  // 会话不再持久化」的新语义。
+  it("closes the dialog on confirm, shows progress, then dismisses the strip once deletions complete", async () => {
     renderPage();
     await screen.findByTestId("env-table");
     selectRow("p1");
@@ -1142,31 +1162,28 @@ describe("EnvironmentListPage AC-007 环境批量作业", () => {
     expect([...requestedIds].sort()).toEqual(["p1", "p2"]);
     expect(stub.spies.profiles.delete).not.toHaveBeenCalled();
 
-    // 确认后弹窗立即消失，进度转移到页面常驻状态。
+    // 确认后弹窗立即消失，进度转移到页面常驻状态；中间态可见性由下方
+    // deletionHold 用例确定性覆盖，本用例假桩首读即 done，不再同步断言
+    // 中间态（t0368 自动消失后两者竞态）。
     await waitFor(() =>
       expect(screen.queryByTestId("env-delete-dialog")).toBeNull(),
     );
-    expect(screen.getByTestId("env-delete-progress")).toBeInTheDocument();
-    expect(
-      screen.getByTestId("env-delete-session-state-0").textContent,
-    ).not.toContain(en.envDeleteSubmitting);
-    expect(
-      screen.getByTestId("env-delete-session-targets-0").textContent,
-    ).toContain("Alpha");
 
     await waitFor(
       () =>
-        expect(
-          screen.getAllByTestId(/^env-delete-badge-/)[0]?.textContent,
-        ).toContain(en.envDeleteStageDone),
+        expect(screen.queryByTestId("env-delete-progress")).toBeNull(),
       { timeout: 8000 },
     );
-    expect(screen.getByTestId("env-delete-badge-p2")).toBeInTheDocument();
     expect(screen.getAllByTestId("toast-item")).toHaveLength(1);
     await waitFor(() => {
       expect(checkedState("p1")).toBe("false");
       expect(checkedState("p2")).toBe("false");
     });
+    // 终态会话不得残留在 sessionStorage：刷新/重挂后不复活已删除横幅。
+    const persisted = JSON.parse(
+      sessionStorage.getItem("cbrowser.deletion_sessions.v1") ?? "[]",
+    ) as unknown[];
+    expect(persisted).toHaveLength(0);
   }, 15000);
 
   it("keeps a persistent middle stage visible after the dialog closes", async () => {
@@ -1295,6 +1312,13 @@ describe("EnvironmentListPage AC-007 环境批量作业", () => {
     ).toContain("simulated deletion failure");
     expect(checkedState("p1")).toBe("false");
     expect(checkedState("p2")).toBe("true");
+    // t0368: 含 failed 的终态横幅不得再显示「正在删除」文案与刷新按钮，
+    // 只保留重试/关闭出口；全部 done 后横幅自动消失。
+    expect(screen.getByTestId("env-delete-progress").textContent).not.toContain(
+      "Deleting 2 environment(s)",
+    );
+    expect(screen.queryByTestId("env-delete-refresh-0")).toBeNull();
+    expect(screen.getByTestId("env-delete-dismiss-0")).toBeInTheDocument();
 
     fireEvent.click(screen.getByTestId("env-delete-session-retry-p2"));
     await waitFor(() =>
@@ -1302,9 +1326,7 @@ describe("EnvironmentListPage AC-007 环境批量作业", () => {
     );
     await waitFor(() => {
       expect(checkedState("p2")).toBe("false");
-      expect(
-        screen.getByTestId("env-delete-session-state-0").textContent,
-      ).toContain(en.envDeleteResultTitle);
+      expect(screen.queryByTestId("env-delete-progress")).toBeNull();
     });
   });
 
@@ -1380,10 +1402,11 @@ describe("EnvironmentListPage AC-007 环境批量作业", () => {
     expect(
       screen.getByTestId("env-delete-session-state-0").textContent,
     ).toContain(en.envDeleteSubmitting);
+    // t0368: 回执到达且批次全 done 后状态条自动消失（旧语义为常驻终态条）。
     await waitFor(() =>
       expect(
-        screen.getByTestId("env-delete-session-state-0").textContent,
-      ).not.toContain(en.envDeleteSubmitting),
+        screen.queryByTestId("env-delete-session-state-0"),
+      ).toBeNull(),
     );
   }, 10000);
 
@@ -1428,11 +1451,10 @@ describe("EnvironmentListPage AC-007 环境批量作业", () => {
       }),
     );
     fireEvent.click(screen.getByTestId("env-delete-refresh-0"));
+    // t0368: 迟到 done 被发现后状态条自动消失（旧语义断言行内 done 徽章常驻）。
     await waitFor(
       () =>
-        expect(screen.getByTestId("env-delete-badge-p1").textContent).toContain(
-          en.envDeleteStageDone,
-        ),
+        expect(screen.queryByTestId("env-delete-progress")).toBeNull(),
       { timeout: 5000 },
     );
   }, 15000);
@@ -1449,6 +1471,11 @@ describe("EnvironmentListPage AC-007 环境批量作业", () => {
       ).toContain(en.envDeleteRejected),
     );
     expect(screen.getByTestId("env-delete-session-error-0")).toBeInTheDocument();
+    // t0368: rejected 是终态，不得只剩刷新/重试而无关闭出口（旧语义下永久常驻）。
+    fireEvent.click(screen.getByTestId("env-delete-dismiss-0"));
+    await waitFor(() =>
+      expect(screen.queryByTestId("env-delete-progress")).toBeNull(),
+    );
 
     // 回执丢失（传输失败）走「结果待确认」，刷新时用同一幂等键重取。
     view.unmount();
@@ -1494,6 +1521,9 @@ describe("EnvironmentListPage AC-007 环境批量作业", () => {
   });
 
   it("tracks concurrent batches and restores unfinished sessions after refresh", async () => {
+    // t0368: 会话须保持未终结才应跨刷新恢复；全 done 会话自动消失，
+    // 故本用例用 deletionHold 固定中间态（旧语义下终态会话亦被恢复断言掩盖）。
+    stub = makeStub({ ...fixture(), deletionHold: true });
     const view = renderPage();
     await screen.findByTestId("env-table");
     fireEvent.click(screen.getByTestId("env-action-delete-p1"));
@@ -1772,10 +1802,30 @@ describe("EnvironmentListPage t106 待应用读模型", () => {
   });
 });
 
-describe("EnvironmentListPage Chrome import entry (t0353)", () => {
-  it("opens the Chrome import dialog from the toolbar", async () => {
+// t0353: 旧语义下工具栏无条件渲染导入入口；t0368 用户裁决仅桌面 APP
+// 显示（容器部署跨机器时宿主机 exporter 命令不可达），整体替换为双模式用例。
+describe("EnvironmentListPage Chrome import entry (t0353/t0368)", () => {
+  it("hides the Chrome import entry in container mode", async () => {
     renderPage();
     await screen.findByTestId("env-table");
+    expect(screen.queryByTestId("env-import-chrome")).toBeNull();
+  });
+
+  it("opens the Chrome import dialog from the toolbar in desktop mode", async () => {
+    stub = makeStub({
+      ...fixture(),
+      capabilities: {
+        runtime_mode: "desktop",
+        container_mode: false,
+        remote_display_supported: false,
+        window_activation_supported: true,
+        runnable_platforms: ["macos"],
+        ip_protection_level: "browser_args_only",
+        import_port: 56662,
+      },
+    });
+    renderPage();
+    await screen.findByTestId("env-import-chrome");
     fireEvent.click(screen.getByTestId("env-import-chrome"));
     expect(await screen.findByTestId("chrome-import-dialog")).toBeInTheDocument();
   });

@@ -200,17 +200,34 @@ export function useDeletionSessions(
 
   useEffect(() => {
       for (const view of views) {
-        if (view.queryError || notified.current.has(view.session.key)) {
+        if (view.queryError) {
           continue;
         }
-        const done = view.operations.find(
-          (operation) => operation.stage === "done",
-        );
-        if (!done) continue;
-        notified.current.add(view.session.key);
-        invalidateProfileLists(queryClient);
-        queryClient.invalidateQueries({ queryKey: deletionKeys.all });
-        onNotice(done.profile_name);
+        if (!notified.current.has(view.session.key)) {
+          const done = view.operations.find(
+            (operation) => operation.stage === "done",
+          );
+          if (done) {
+            notified.current.add(view.session.key);
+            invalidateProfileLists(queryClient);
+            queryClient.invalidateQueries({ queryKey: deletionKeys.all });
+            onNotice(done.profile_name);
+          }
+        }
+        // t0368: 批次全部 done 即终结并移除会话（含持久化），不再常驻
+        // 状态条或跨刷新恢复（t111 AC-0010「已终结批次不恢复」）。
+        // 含 failed 的终态保留会话以提供独立重试/关闭出口。
+        if (
+          view.operations.length > 0 &&
+          view.operations.every((operation) => operation.stage === "done")
+        ) {
+          const key = view.session.key;
+          setSessions((current) =>
+            current.some((session) => session.key === key)
+              ? current.filter((session) => session.key !== key)
+              : current,
+          );
+        }
       }
   }, [views, queryClient, onNotice]);
 

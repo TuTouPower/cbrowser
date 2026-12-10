@@ -1,7 +1,7 @@
 ---
 slug: profile_management
 status: active
-tasks: [t0131, t0130, t0129, t0128, t0127, t0124, t0119, baseline, t0075, t0076, t0077, t0078, t0079, t0090, t0094, t0095, t0098, t0099, t0101, t0103, t0104, t0106, t0107, t0108, t0111]
+tasks: [t0131, t0130, t0129, t0128, t0127, t0124, t0119, baseline, t0075, t0076, t0077, t0078, t0079, t0090, t0094, t0095, t0098, t0099, t0101, t0103, t0104, t0106, t0107, t0108, t0111, t0368]
 ---
 # 需求规范：Profile 环境管理、集合交互与工作台入口 (profile_management)
 
@@ -17,7 +17,7 @@ tasks: [t0131, t0130, t0129, t0128, t0127, t0124, t0119, baseline, t0075, t0076,
     - 支持关键字搜索（匹配名称、备注、代理名）、状态筛选（`all`、`running` 含启动中、`running_exact` 仅已运行供 `/session` 工作台入口页精确过滤、`stopped` 含停止中、`error`）、分组筛选（全部 / 未分组 / 指定分组）、系统平台筛选（`windows` / `macos`）与代理筛选（全部 / `direct` 直连 / 指定代理）。
     - 排序支持 `default`（默认排序，兼容 `manual` 查询别名）、`status`（`running -> starting -> stopping -> error -> stopped`）、`recent`（严格按 `max(last_started_at, last_stopped_at)` 降序，从未运行环境排后）、`name`（A–Z）、`name_desc`（Z–A）与 `created`（创建时间降序），并支持点击表格「环境」与「状态」表头快捷切换排序；全部筛选与排序参数同步至 URL SearchParams。
 3. **零闪烁翻页与常驻底栏**：
-    - 集合查询启用 `placeholderData: keepPreviousData`；列表底部粘性停靠栏（`env-bottom-dock`）在 `total > 0` 时常驻渲染共享 `CollectionPagination`（单页与多页均保持可见），支持 `20 / 50 / 100 / 200` 条/页容量切换并持久化于 `localStorage`（`cbrowser.environments.page_size`）、支持数字页码直达点击，筛选/排序/页容量变更自动将页码重置为 `1`。
+    - 集合查询启用 `placeholderData: keepPreviousData`；列表底部粘性停靠栏（`env-bottom-dock`）在 `total > 0` 时常驻渲染共享 `CollectionPagination`（单页与多页均保持可见），支持 `20 / 50 / 100 / 200` 条/页容量切换并持久化于 `localStorage`（`cbrowser.environments.page_size`）、支持数字页码直达点击，筛选/排序/页容量变更自动将页码重置为 `1`。底栏在文档流中紧跟表格/卡片区排布（不以自动外边距推至视口底部），长列表滚动时仍以粘性底边保持可见（t0368）。
     - 勾选当前页行触发批量选择时，`BatchActionBar` 在同一粘性底栏内位于分页器正上方流式展开，互不遮挡；表头全选严格只作用于当前页条目。
 4. **行展示与操作呈现**：
     - 界面不向用户暴露内部 `#0001` 显示编号或 UUID；备注通过环境名旁感叹号 Tooltip 呈现；平台与时区列始终展示本地化系统名（`Windows` / `macOS`）及 `effective_timezone`（自动模式附带 `（自动）` / `(Auto)` 标识）。
@@ -42,7 +42,7 @@ tasks: [t0131, t0130, t0129, t0128, t0127, t0124, t0119, baseline, t0075, t0076,
 
 - **双模式复制与安全重置**：`POST /api/v1/profiles/{id}/duplicate` 支持仅配置复制（`include_browser_state=false`）与停止态带浏览器状态复制（`include_browser_state=true`）；`POST /api/v1/profiles/{id}/reset` 清空用户目录、在 `100000..999999` 空间重摇指纹种子并保留原设置与 Artifact（单核底层自动生成重置前安全快照）。普通配置保存永不清空用户目录。
 - **批量异步作业**：批量启动、停止、移动分组提交 `POST /api/v1/profile-batch-jobs`（冻结选中 ID 集合，返回 `202` + `job_id`），进度按 `processed = completed + failed` 经 SSE 实时更新。
-- **停止后删除状态机**：单项与批量删除共用居中确认模态框（确认前零请求，冻结目标 ID 集），提交 `POST /api/v1/profile-deletions` 按 `accepted -> stopping -> cleaning -> done/failed` 顺序先停止活跃沙箱再清理目录、快照与状态记录，支持单条目失败重试。
+- **停止后删除状态机**：单项与批量删除共用居中确认模态框（确认前零请求，冻结目标 ID 集），提交 `POST /api/v1/profile-deletions` 按 `accepted -> stopping -> cleaning -> done/failed` 顺序先停止活跃沙箱再清理目录、快照与状态记录，支持单条目失败重试。非阻塞状态条在批次全部 `done` 后自动消失且会话不持久化恢复（已终结批次不恢复）；含 `failed` 的终态保留独立重试与关闭出口且不再显示进行中文案/刷新；提交被拒（`rejected`）同样提供关闭出口（t0368）。
 
 ## 4. 验收判据摘要
 

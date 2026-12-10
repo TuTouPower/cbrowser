@@ -1,0 +1,11 @@
+{
+  "tid": "t0368",
+  "status": "done",
+  "delivery_mode": "direct",
+  "base_sha": "e46423340c2e32ad85d43100530b09aefe24670a",
+  "tests": "`npm --prefix src/frontend test`（types + Vitest 全量 866 passed）；`npm --prefix src/frontend run design:lint` 0 error/0 warning、`design:check` 通过；`npm --prefix src/frontend run build` 成功且 dist 新鲜度校验通过；`pytest .repo_template/tests -q -m contract` 416 passed, 1 skipped；`md_format.py --changed --check` 格式一致；`git diff --check` 干净",
+  "blackbox": "未执行（`CBROWSER_RUN_E2E=1` 全栈 e2e 门禁需真实镜像与无头 Chrome，本直修以组件测试覆盖显隐/终态/底栏语义，生产构建通过）",
+  "review": "无（delivery_mode=direct，跳过独立审阅）",
+  "follow_up_tasks": [],
+  "findings": []
+}
