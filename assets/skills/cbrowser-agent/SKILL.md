@@ -1,6 +1,6 @@
 ---
 name: cbrowser-agent
-description: 操控 cbrowser 隐私浏览器管理系统与沙箱内的 CloakBrowser 反指纹浏览器。支持查询/创建/配置/启停隐私环境（Profile）、管理与探测代理出口、签发 cbat_ 令牌、宿主机与隔离沙箱文件互传（/exchange）、将本机 Google Chrome 数据导入指定容器环境，以及通过受控 CDP 隧道执行页面导航、DOM/无障碍树快照（snapshot/ref）、点击输入、按键、JS 提取、弹窗应答、截图与人机协同。涉及 cbrowser 或多身份隐私浏览器自动化时使用。
+description: 操控 cbrowser 隐私浏览器管理系统与沙箱内的 CloakBrowser 反指纹浏览器。支持查询/创建/配置/启停隐私环境（Profile）、管理与探测代理出口、签发 cbat_ 令牌、宿主机与隔离沙箱文件互传（/exchange）、将本机 Google Chrome 数据导入指定容器环境，以及通过受控 CDP 隧道执行页面导航、DOM/无障碍树快照（snapshot/ref）、点击输入、按键、JS 提取、弹窗应答、截图与人机协同，并内置常用网站（抖音、vcc.agency、flower.yt、闲鱼、淘宝、京东、推特 X、知乎、哔哩哔哩、YouTube、Linux.do、V2EX、Reddit）操作实战手册（sites/）。涉及 cbrowser、多身份隐私浏览器自动化或上述站点操作时使用。
 ---
 
 # cbrowser 与隐私浏览器操控指南（`cbrowser-agent`）
@@ -244,3 +244,51 @@ ______________________________________________________________________
     - `cbrowser` 工作台支持多端无租约同时接入同一沙箱画面。遇到验证码、登录 2FA 或原生权限弹窗时，**立即停止后续自动动作**，告知用户在宿主机 Chrome 打开 `http://127.0.0.1:56661/session/<profile_id>` 直接完成人工操作，待用户确认后再继续执行 `snapshot` 与后续步骤。
 3. **业务数据保管责任**：
     - CLI 自动对 `cbat_` 令牌执行输出脱敏，但通过 `extract` 或 `screenshot` 主动读取的网页正文、账号信息与截图属于调用方业务数据，调用方须自行脱敏并妥善清理 `/tmp` 下的临时产物。
+
+______________________________________________________________________
+
+## 5. 常用网站操作实战经验与自动登录联动
+
+操作以下站点前，先按需读取同目录下对应 `sites/<site>.md` 子文档，遵循其中的同源接口、DOM 选择器与防风控边界。
+
+### 5.1 通用实战避坑清单（高频必防）
+
+1. **`new_page` 后 `wait_for` 避开 `about:blank` 假阳性**：新建标签页瞬间 URL 为 `about:blank` 且 `document.readyState === 'complete'` 立即为真，必须同时校验域名：
+    ```json
+    {"action": "wait_for", "expression": "location.hostname.includes('example.com') && document.readyState === 'complete'", "timeoutMs": 15000}
+    ```
+2. **Cloudflare 5 秒盾 / 自动跳转等待**：严禁在 `extract` 内 `setTimeout` 硬等（页面自动跳转会销毁执行上下文报 `Inspected target navigated or closed` 并触发失败自动清理）；一律用 `wait_for` 轮询脱离 CF 标题：
+    ```json
+    {"action": "wait_for", "expression": "location.hostname.includes('linux.do') && document.readyState === 'complete' && !/just a moment|attention required/i.test(document.title)", "timeoutMs": 20000}
+    ```
+3. **`extract` 必须 `try/catch` 包裹返回结构化对象**：避免网络抖动或 DOM 异常抛错触发 `cbrowser-agent run` 的 fail-safe 自动清理关掉正在操作的受管标签页。
+4. **弹窗 / 新窗口触发必须走真实 CDP `click`**：客服窗口、OAuth 弹窗等由 `window.open()` 唤起的动作，在 `extract` 中调用 `el.click()` 会因缺少真实用户手势被拦截；须先 `snapshot` 取 `ref` 再执行 CDP `click`，配合 `targets` / `wait_for_target_count` 捕获新标签页。
+5. **同源签名免逆向与大整数 ID 防截断**：抖音（`a_bogus`/`msToken`）、闲鱼（`window.lib.mtop.request`）、推特（从页面 bundle 动态抠 `queryId`）、知乎/Linux.do/VCC 均优先在已登录同源页内执行 `extract` 请求，禁止外部硬造签名；知乎/抖音 16+ 位长整数 ID 须在 `JSON.parse` 前用正则转字符串防精度丢失。
+6. **国内外代理严格隔离**：国内站点（抖音、B站、知乎、闲鱼、淘宝、京东）必须使用国内直连环境；海外站点（`vcc.agency`、`flower.yt`、X、YouTube、Linux.do、V2EX、Reddit）使用绑定海外代理的环境（临时切代理后务必执行 `profiles restart`，任务完成后按需还原配置，切勿在挂海外代理时刷新国内站标签页）。
+7. **风控零容忍熔断**：一旦出现滑块、图形验证码、Turnstile 人工勾选、账号安全拦截（如抖音「为保护账号安全」、淘宝 `punish`/`baxia`、京东 `risk_handler`）、429 限流或二次登录墙，**立即停止该站点所有自动动作与重试**，切人机协同由用户在 `http://127.0.0.1:56661/session/<profile_id>` 处理。
+
+### 5.2 自动登录联动（`oms`：`bitwarden-vault` + `kkmail-skill`）
+
+遇到登录态易过期站点（如 `flower.yt`、`vcc.agency` 等）需自动重登时：
+
+1. **取凭据（零明文落盘、零终端回显）**：经 `oms` 调度 `bitwarden-vault`，先校验 `bw status` 为 `unlocked`（若 `locked` 则提示用户在终端自行解锁，严禁 Agent 索取主密码），再用 `jq` 将 `bw get username` / `bw get password` / `bw get totp` 直接通过 stdin 管道注入 `cbrowser-agent run` 的 `input` 步骤，执行完立即 `unset` 临时变量。
+2. **邮箱验证码**：触发邮件验证或两步验证时，经 `oms` 调度 `kkmail-skill` 同步收件箱并检索最新验证码邮件，提取验证码填入页面。
+3. **人机验证交接**：若登录页包含人工 Turnstile（如 `vcc.agency`）或图形验证码（如 V2EX），停手交用户在工作台完成验证后再接续。
+
+### 5.3 常用站点经验索引（按需读取）
+
+|站点|文档路径|网络要求|核心覆盖能力|
+|---|---|---|---|
+|**抖音**|`sites/douyin.md`|国内直连|自媒体全链路：搜索视频/用户、作品详情与深层指标、点赞、评论与私信回复、草稿箱与上传发布作品|
+|**VCC 虚拟卡**|`sites/vcc_agency.md`|海外代理|过期检测与自动重登（Bitwarden/kkmail/Turnstile）、账户余额 API、名下信用卡列表与单卡余额、订单/消费历史|
+|**FlowerCloud**|`sites/flower_yt.md`|海外代理|CF 等待、WHMCS 过期检测与 Bitwarden 自动登录、有效套餐有效期与实时流量额度查询|
+|**闲鱼**|`sites/xianyu.md`|国内直连|MTOP SDK 搜索/详情、商品「聊一聊」定位、`/im` 客服/卖家消息读写与后置确认|
+|**淘宝 / 天猫**|`sites/taobao.md`|国内直连|先首页再页内跳转反风控原则、搜索/详情/评价、网页版客服窗口读写与 `baxia`/`punish` 熔断|
+|**京东**|`sites/jd.md`|国内直连|搜索/详情/价格与图文 API、CDP 点击拉起 `jdcs.jd.com` 咚咚客服与二次登录门禁处理|
+|**推特 / X**|`sites/twitter.md`|海外代理|搜人、搜推文、动态抠 `queryId` 提取视频最高码率 MP4 与原图 `?name=orig` 并下载、发推/回复 UI 流程|
+|**知乎**|`sites/zhihu.md`|国内直连|搜索/热榜/问题回答/评论 v5、64 位大整数 ID 防截断、专栏写文章/写回答/评论发布|
+|**哔哩哔哩**|`sites/bilibili.md`|国内直连|与 `yt-dlp` 分工边界（下载交 `yt-dlp`）、WBI 签名避坑、搜索/热榜/动态/历史/评论/字幕/AI 总结（不含发评论点赞）|
+|**YouTube**|`sites/youtube.md`|海外代理|与 `yt-dlp` 分工边界（下载交 `yt-dlp`）、登录态推荐/订阅/历史/条件搜索/带 `pot=` 字幕截获（不含发评论点赞）|
+|**Linux.do**|`sites/linux_do.md`|海外代理|CF `wait_for` 姿势、Discourse JSON API 搜索/热帖/Markdown 原文、发帖与回帖（`POST /posts.json` + CSRF）|
+|**V2EX**|`sites/v2ex.md`|海外代理|CF 挑战熔断、公开 JSON API、外部检索配合、`once` Token 机制下的发帖/回帖/签到|
+|**Reddit**|`sites/reddit.md`|海外代理|站内搜索、帖子详情与评论树、发帖草稿、顶层评论和楼中楼回复草稿|
