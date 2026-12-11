@@ -57,7 +57,7 @@ def test_frontend_gate_checks_pinned_node_version() -> None:
     package = json.loads(
         (REPO_ROOT / "src" / "frontend" / "package.json").read_text(encoding="utf-8")
     )
-    assert package["engines"]["node"] == ">=26.0.0 <27"
+    assert package["engines"]["node"] == ">=26.13.0 <27"
     scripts = package["scripts"]
     assert scripts["check:node"] == "node scripts/check_node.mjs"
     assert scripts["pretest"] == "npm run check:node"

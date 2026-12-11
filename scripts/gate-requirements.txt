@@ -42,7 +42,7 @@ cryptography==50.0.2
 docker==7.2.0
 execnet==2.1.2
     # via pytest-xdist
-fastapi==0.162.0
+fastapi==0.162.2
 frozenlist==1.8.0
     # via
     #   aiohttp
@@ -93,9 +93,9 @@ propcache==0.5.4
     #   yarl
 pycparser==3.12 ; implementation_name != 'PyPy'
     # via cffi
-pydantic==2.14.1
+pydantic==2.14.3
     # via fastapi
-pydantic-core==2.50.1
+pydantic-core==2.50.4
     # via pydantic
 pyee==14.0.0
     # via playwright
