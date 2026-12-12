@@ -1,7 +1,7 @@
 ---
 slug: chrome_data_import
 status: active
-tasks: [t0177, t0352, t0353, t0354, t0368, t0376, t0371]
+tasks: [t0177, t0352, t0353, t0354, t0368, t0376, t0371, t0372]
 ---
 # 需求规范：Chrome 数据导入为隔离环境 (chrome_data_import)
 
@@ -47,7 +47,7 @@ tasks: [t0177, t0352, t0353, t0354, t0368, t0376, t0371]
 ### 4.1 接入面与调用方
 
 - **导入提交端点**（`POST /api/v1/import-jobs` 的包上传）只接受专用导入监听端口（默认 `56662`）与回环 `Host`，鉴权为管理员会话 + CSRF 或一次性导入令牌。该端点由宿主侧原生导出器（`t0352`）调用，Docker 部署只把该端口发布到宿主 `127.0.0.1`，可达性由发布端口与回环 `Host` 保证，不使用容器观测到的客户端 IP（网桥对端恒为网关）。
-- **管理员控制面**（令牌签发 `POST /api/v1/import-tokens`、作业列表/详情、绑定列表/详情与解绑）位于主管理 API（同源 `56661` 或反代 `8080`），只需管理员会话与写操作 CSRF/Origin，不经导入端口。浏览器前端（`t0353`）通过这些同源端点签发一次性命令/令牌并展示作业与绑定，不直接上传导入包。
+- **管理员控制面**（令牌签发 `POST /api/v1/import-tokens`、作业列表/详情、绑定列表/详情与解绑）位于主管理 API（同源 `56661` 或反代 `8080`），只需管理员会话与写操作 CSRF/Origin，不经导入端口。浏览器前端仅在环境详情页展示作业与 `ImportSource` 绑定/解绑，不直接上传导入包或签发导入命令；宿主 CLI 按需经 `POST /api/v1/import-tokens` 或管理员会话通过 `cbrowser-agent chrome-import` 提交导入。
 - 浏览器直接 POST 导入包不在范围内：页面与导入端口跨源且导入端点绑定回环，HTTPS 页面直连 `http://127.0.0.1:56662` 属混合内容，经反代转发又会丢失本地端口语义。前端接入依赖 `t0353` 完成，`t0353` 必须消费本节的令牌签发与绑定展示契约。
 
 ## 5. 目标模式语义
@@ -104,7 +104,7 @@ passkey、Chrome 扩展及存储、打开的标签页与标签组、Chrome 同�
 
 ## 主机只读导出器契约（t0352）
 
-- **CLI 入口**：`cbrowser-agent chrome-import {discover,export}` 与 `python3 -m cbrowser.chrome_exporter {discover,export}` 共用统一参数与处理逻辑。
+- **CLI 入口**：`cbrowser-agent chrome-import {discover,export}`（底层共享 `chrome_import_ops.py` 编排，支持 `--env <prf_|#N|name>`、stopped 预检、组合校验前置与作业终态等待）为主入口，`scripts/import_chrome_to_container.py` 与 `python3 -m cbrowser.chrome_exporter` 共用同一导出与投递契约。
 - **只读快照一致性**：
     - `discover_chrome_profiles` / `resolve_chrome_profile` 仅只读读取 `Local State`、`Last Version` 与 Profile 子目录，保持源目录零修改（已在 `chmod a-w` 场景验证）。
     - `snapshot_sqlite_with_sidecars` 与 `snapshot_leveldb_dir` 探测跨进程 `flock(LOCK_EX)` 与 POSIX `fcntl(F_WRLCK)` 写锁，同步拷贝 `-wal` / `-shm` / `-journal` 后于隔离 `0700` 工作区执行 `PRAGMA integrity_check`，锁争用或并发漂移分别返回明确 `db_locked` / `snapshot_inconsistent` 与关闭 Chrome 重试提示。

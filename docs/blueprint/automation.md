@@ -23,7 +23,7 @@
 cbrowser-agent (宿主机 CLI)
   │  Authorization: Bearer cbat_...
   ▼
-cbrowser-core (next_core/asgi_app.py)
+cbrowser-core (next_core/asgi_app.py + asgi_ws_streams.py)
   ├── AutomationController.open_cdp_session  # Bearer + Loopback Host + Origin 校验 & 防休眠计数
   ├── CdpTunnelFilter (cdp_automation.py)    # 拦截 Browser.close / 下载覆盖 / Emulation.set* / 最后一页关闭 / 断开清理脚本
   └── ZygoteSandboxCoordinator.open_cdp_tunnel -> DockerSandboxBackend (UDS/TCP KIND_JSON cdp_*)
@@ -47,5 +47,5 @@ CloakBrowser 隐私浏览器进程
 
 宿主入口 `cbrowser-agent`（自包含操作指令位于 `assets/skills/cbrowser-agent/SKILL.md`，亦可直接运行 `cbrowser-agent skill` 输出内置手册，详细协议见 [Agent 执行器规约](../specs/agent_executor.md)）统一覆盖两层职责：
 
-1. **控制面操作（操控 `cbrowser`）**：通过 `status`、`profiles`、`proxies`、`tokens`、`artifacts` 子命令完成环境创建/配置/启停/桌面截图、代理添加与出口探测、`cbat_` 令牌 `0600` 签发落盘，以及宿主机与容器 `/exchange/uploads`、`/exchange/downloads` 之间的文件桥接。
-2. **数据面操作（操控隐私浏览器）**：通过 `run --profile <selector>` 自动唤醒并接入目标环境的受控 CDP 隧道，基于跨调用状态账本与 `f<frame>e<seq>` 快照引用执行页面导航、可信输入、按键、提取、弹窗处理、截图与受管页清理；遇到验证码、二次验证或原生权限提示时停止自动点击，交由用户在工作台 `/session/{profileId}` 无缝协同完成。
+1. **控制面操作（操控 `cbrowser`）**：通过 `status`、`profiles`（`--os` 限定 `windows` / `macos`）、`proxies`、`tokens`、`artifacts` 与统一内置的 `chrome-import` 子命令完成环境创建/配置/启停/桌面截图、代理添加与出口探测、`cbat_` 令牌 `0600` 签发落盘、本机 Chrome 导入与宿主机/容器 `/exchange` 文件桥接。
+2. **数据面操作（操控隐私浏览器）**：与 `next_core/guest_daemon.py`、`chrome_import_cdp.py` 及 `asgi_ws_streams.py` 共同复用 `next_core/cdp_rpc.py` 轻量化 CDP WebSocket/JSON-RPC 传输层，通过 `run --profile <selector>` 自动唤醒并接入目标环境的受控 CDP 隧道，基于跨调用状态账本与 `f<frame>e<seq>` 快照引用执行页面导航、可信输入、按键、提取、弹窗处理、截图与受管页清理；遇到验证码、二次验证或原生权限提示时停止自动点击，交由用户在工作台 `/session/{profileId}` 无缝协同完成。

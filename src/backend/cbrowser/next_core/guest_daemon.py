@@ -34,7 +34,7 @@ from contextlib import suppress
 from pathlib import Path
 from typing import Any
 
-from .control_server import encode_audio_packet, encode_surface_packet
+from .cdp_rpc import open_cdp_websocket, ws_cdp_call
 from .linux_sandbox_driver import (
     dom_button_to_x11_button,
     dom_code_to_x11_keysym,
@@ -45,8 +45,13 @@ from .linux_sandbox_driver import (
     translate_structured_input_to_cdp,
     unicode_char_to_x11_keysym,
 )
-from .sandbox_zygote import EgressRuleSet
-from .surface_stream import DirtyRect, SurfaceSessionController
+from .sandbox_types import EgressRuleSet
+from .surface_stream import (
+    DirtyRect,
+    SurfaceSessionController,
+    encode_audio_packet,
+    encode_surface_packet,
+)
 
 logger = logging.getLogger("cbrowser.next_core.guest_daemon")
 
@@ -933,10 +938,6 @@ class GuestSandboxDaemon:
     async def _cdp_call(self, method: str, params: dict[str, Any]) -> dict[str, Any] | None:
         if self._cdp_port is None:
             return None
-        try:
-            import websockets
-        except ImportError:
-            return None
 
         try:
             raw = await asyncio.to_thread(
@@ -952,25 +953,17 @@ class GuestSandboxDaemon:
             target_ws_url = str(page["webSocketDebuggerUrl"])
             if self._cdp_ws is None or self._cdp_ws_url != target_ws_url:
                 if self._cdp_ws is not None:
-                    try:
+                    with suppress(Exception):
                         await self._cdp_ws.close()
-                    except Exception:  # noqa: BLE001
-                        pass
-                self._cdp_ws = await websockets.connect(target_ws_url)
+                self._cdp_ws = await open_cdp_websocket(
+                    target_ws_url,
+                    ping_interval=None,
+                    ping_timeout=None,
+                )
                 self._cdp_ws_url = target_ws_url
 
             self._cdp_seq += 1
-            req_id = self._cdp_seq
-            await self._cdp_ws.send(json.dumps({"id": req_id, "method": method, "params": params}))
-            deadline = time.monotonic() + 1.0
-            while True:
-                remaining = deadline - time.monotonic()
-                if remaining <= 0:
-                    raise TimeoutError("CDP input response timed out")
-                raw_resp = await asyncio.wait_for(self._cdp_ws.recv(), timeout=remaining)
-                resp = json.loads(raw_resp) if isinstance(raw_resp, (str, bytes)) else {}
-                if resp.get("id") == req_id:
-                    return resp
+            return await ws_cdp_call(self._cdp_ws, self._cdp_seq, method, params, timeout=1.0)
         except Exception:  # noqa: BLE001
             self._cdp_ws = None
             self._cdp_ws_url = None
@@ -1098,16 +1091,8 @@ class GuestSandboxDaemon:
                         await self._send_client_frame(writer, KIND_JSON, _reply({"ok": False, "error": "missing_conn_id"}))
                         continue
                     try:
-                        import websockets
-
                         ws_url = await self._resolve_browser_cdp_ws_url()
-                        b_ws = await websockets.connect(
-                            ws_url,
-                            max_size=32 * 1024 * 1024,
-                            ping_interval=10,
-                            ping_timeout=10,
-                            proxy=None,
-                        )
+                        b_ws = await open_cdp_websocket(ws_url)
 
                         async def _pump_browser_cdp(cid: str, sock: Any) -> None:
                             try:

@@ -1,0 +1,16 @@
+{
+  "tid": "t0372",
+  "attempt": 1,
+  "execution_id": "2cf72251f67f47d89c96a56bd648401f",
+  "status": "done",
+  "delivery_mode": "standard",
+  "branch": "t0372_refactor_core_hub_and_unify_agent_cli",
+  "base_sha": "461fb741c3b59af448212f9e976076c5a638dbb8",
+  "spec_source_sha": "7ca6e2df59d6eb67e9dce8db581ea664b3367f12",
+  "tests": "`bash scripts/run_gates.sh` Round 2 全量门禁 `manifest.json` 全部通过（`protocol_drift_check`、`requirements_check`、`contract`、`unit`、`integration`、`design_lint`、`design_check`、`frontend_test`、`frontend_build` 全部 `exit 0`）；`md_format.py --changed --check` 格式一致；`test_t0372_core_decouple_and_unified_cli.py` + `test_t0364` + `test_t0352` + `test_cbrowser_agent_unified_cli` + `test_t120`（35 passed）。",
+  "blackbox": "双端口真实 `uvicorn` ASGI 服务器（控制端口 + 56662 专用回环导入端口）配真实子进程 `cbrowser-agent`、`scripts/import_chrome_to_container.py` 与 `WS .../cdp` 完成全链路与陈旧会话缓存自愈验证（`BLACKBOX_T0372_PASS` + `test_live_asgi_amain_stale_cache_base_url_and_script_thin_forwarding` 通过）。",
+  "review": "Round 1 全部 finding 已按对照表修复并经全量门禁复验通过；具体裁定见 [`review_code.md`](review_code.md) 与 [`review_test.md`](review_test.md)",
+  "review_scope": "4aa5305688f1a517",
+  "follow_up_tasks": [],
+  "findings": []
+}

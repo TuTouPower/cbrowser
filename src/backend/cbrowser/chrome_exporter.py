@@ -118,6 +118,7 @@ class ExportOptions:
     control_url: str = DEFAULT_CONTROL_URL
     import_token_file: Path | None = None
     password_file: Path | None = None
+    session_headers: tuple[str, str, str] | None = field(default=None, repr=False)
     submit: bool = True
 
 
@@ -783,6 +784,11 @@ def submit_import_bundle(
     import_token = _resolve_import_token(options)
     if import_token:
         headers["X-Import-Token"] = import_token
+    elif options.session_headers is not None:
+        cookie_hdr, csrf_tok, origin = options.session_headers
+        headers["Cookie"] = cookie_hdr
+        headers["X-CSRF-Token"] = csrf_tok
+        headers["Origin"] = origin
     else:
         cookie_hdr, csrf_tok, origin = _admin_login(options.control_url, options.password_file)
         headers["Cookie"] = cookie_hdr
@@ -896,18 +902,29 @@ def add_chrome_exporter_subparsers(sub: argparse._SubParsersAction[Any]) -> None
         help="Explicit separate confirmation to include saved passwords",
     )
     p_exp.add_argument("--interactive", action="store_true", help="Allow interactive prompts on TTY")
-    p_exp.add_argument("--target", choices=("new", "existing"), default="new")
+    p_exp.add_argument(
+        "--target",
+        choices=("existing", "new"),
+        default=None,
+        help="existing=write into one stopped environment; new=create one (auto-selected from --env/--profile-id)",
+    )
+    p_exp.add_argument(
+        "--env",
+        dest="env_selector",
+        help="Target existing environment selector (prf_ id, #<display_number>, or unique name); implies --target existing",
+    )
     p_exp.add_argument("--profile-id", help="Target cbrowser profile_id when --target existing")
     p_exp.add_argument("--name", help="New cbrowser profile name when --target new")
     p_exp.add_argument("--group-id")
     p_exp.add_argument("--proxy-id")
     p_exp.add_argument("--direct-egress-confirmed", action="store_true")
-    p_exp.add_argument("--platform", default="macos")
+    p_exp.add_argument("--platform", choices=("windows", "macos"), default="macos")
     p_exp.add_argument("--font-set-id")
     p_exp.add_argument("--binding-policy", choices=sorted(BINDING_POLICIES), default=BINDING_POLICY_REJECT)
     p_exp.add_argument("--idempotency-key")
     p_exp.add_argument("--import-url", default=DEFAULT_IMPORT_URL)
-    p_exp.add_argument("--control-url", default=DEFAULT_CONTROL_URL)
+    p_exp.add_argument("--control-url", default=None)
+    p_exp.add_argument("--base-url", dest="base_url", default=None, help="Alias for --control-url")
     p_exp.add_argument(
         "--import-token-file",
         type=Path,
@@ -919,9 +936,13 @@ def add_chrome_exporter_subparsers(sub: argparse._SubParsersAction[Any]) -> None
         help="Path to file (0600) containing admin password when not using import token",
     )
     p_exp.add_argument("--no-submit", action="store_true", help="Extract & validate without uploading")
+    p_exp.add_argument("--dry-run", action="store_true", help="Snapshot/extract/validate only; do not submit")
+    p_exp.add_argument("--wait", dest="wait_for_job", action="store_true", default=None, help="Wait for job terminal state")
+    p_exp.add_argument("--no-wait", dest="wait_for_job", action="store_false", help="Do not wait for job completion")
+    p_exp.add_argument("--wait-timeout", type=float, default=600.0, help="Seconds to wait for job completion (default 600)")
 
 
-def _resolve_selected_types(args: argparse.Namespace) -> tuple[str, ...]:
+def resolve_selected_types(args: argparse.Namespace) -> tuple[str, ...]:
     if getattr(args, "types", None):
         chosen = list(args.types)
     else:
@@ -942,7 +963,10 @@ def _resolve_selected_types(args: argparse.Namespace) -> tuple[str, ...]:
     return tuple(chosen)
 
 
-def _prompt_interactive_profile(profiles: list[ChromeProfileInfo]) -> str:
+_resolve_selected_types = resolve_selected_types
+
+
+def prompt_interactive_profile(profiles: list[ChromeProfileInfo]) -> str:
     sys.stderr.write("Available Chrome profiles:\n")
     for idx, prof in enumerate(profiles, start=1):
         marker = " (last used)" if prof.last_used else ""
@@ -957,6 +981,84 @@ def _prompt_interactive_profile(profiles: list[ChromeProfileInfo]) -> str:
     return raw
 
 
+_prompt_interactive_profile = prompt_interactive_profile
+
+
+def _handle_discover_cli(args: argparse.Namespace) -> int:
+    try:
+        profiles = discover_chrome_profiles(getattr(args, "chrome_user_data_dir", None))
+    except ChromeSnapshotError as exc:
+        sys.stdout.write(json.dumps({"error": exc.reason, "detail": str(exc)}, ensure_ascii=False) + "\n")
+        return 2
+    if getattr(args, "json", False):
+        sys.stdout.write(json.dumps({"profiles": [p.to_dict() for p in profiles]}, ensure_ascii=False, indent=2) + "\n")
+    else:
+        for p in profiles:
+            sys.stdout.write(f"{p.profile_identifier}\t{p.display_name}\t{p.chrome_version}\n")
+    return 0
+
+
+def _build_export_options_from_cli(args: argparse.Namespace) -> ExportOptions:
+    selected_types = resolve_selected_types(args)
+    selector = getattr(args, "profile_selector", None)
+    if not selector and getattr(args, "interactive", False) and sys.stdin.isatty():
+        profiles = discover_chrome_profiles(getattr(args, "chrome_user_data_dir", None))
+        selector = prompt_interactive_profile(profiles)
+    effective_target = getattr(args, "target", None) or (
+        "existing" if (getattr(args, "env_selector", None) or getattr(args, "profile_id", None)) else "new"
+    )
+    effective_control_url = (
+        getattr(args, "base_url", None)
+        or getattr(args, "control_url", None)
+        or os.environ.get("CBROWSER_BASE_URL")
+        or DEFAULT_CONTROL_URL
+    )
+    do_submit = not (bool(getattr(args, "no_submit", False)) or bool(getattr(args, "dry_run", False)))
+    return ExportOptions(
+        user_data_dir=getattr(args, "chrome_user_data_dir", None),
+        profile_selector=selector,
+        selected_types=selected_types,
+        target=effective_target,
+        profile_id=getattr(args, "profile_id", None) or getattr(args, "env_selector", None),
+        name=args.name,
+        group_id=args.group_id,
+        proxy_id=args.proxy_id,
+        direct_egress_confirmed=bool(args.direct_egress_confirmed),
+        platform=args.platform,
+        font_set_id=args.font_set_id,
+        binding_policy=args.binding_policy,
+        idempotency_key=args.idempotency_key,
+        confirm_keychain=bool(args.confirm_keychain),
+        confirm_passwords=bool(args.confirm_passwords),
+        interactive=bool(args.interactive),
+        import_url=args.import_url,
+        control_url=effective_control_url,
+        import_token_file=args.import_token_file,
+        password_file=args.password_file,
+        submit=do_submit,
+    )
+
+
+def _handle_export_cli(
+    args: argparse.Namespace,
+    *,
+    keychain_provider: KeychainSecretProvider | None = None,
+    prompt_confirm: Callable[[str], bool] | None = None,
+) -> int:
+    try:
+        options = _build_export_options_from_cli(args)
+        res = run_export(
+            options,
+            keychain_provider=keychain_provider,
+            prompt_confirm=prompt_confirm,
+        )
+    except (ChromeSnapshotError, ExporterError) as exc:
+        sys.stdout.write(json.dumps({"error": exc.reason, "detail": str(exc)}, ensure_ascii=False) + "\n")
+        return 2
+    sys.stdout.write(json.dumps(res, ensure_ascii=False, indent=2) + "\n")
+    return 1 if (options.submit and not res.get("submitted")) else 0
+
+
 def handle_cli_args(
     args: argparse.Namespace,
     *,
@@ -965,61 +1067,13 @@ def handle_cli_args(
 ) -> int:
     cmd = getattr(args, "command", None)
     if cmd == "discover":
-        try:
-            profiles = discover_chrome_profiles(getattr(args, "chrome_user_data_dir", None))
-        except ChromeSnapshotError as exc:
-            sys.stdout.write(json.dumps({"error": exc.reason, "detail": str(exc)}, ensure_ascii=False) + "\n")
-            return 2
-        if getattr(args, "json", False):
-            sys.stdout.write(json.dumps({"profiles": [p.to_dict() for p in profiles]}, ensure_ascii=False, indent=2) + "\n")
-        else:
-            for p in profiles:
-                sys.stdout.write(f"{p.profile_identifier}\t{p.display_name}\t{p.chrome_version}\n")
-        return 0
-
+        return _handle_discover_cli(args)
     if cmd == "export":
-        try:
-            selected_types = _resolve_selected_types(args)
-            selector = getattr(args, "profile_selector", None)
-            if not selector and getattr(args, "interactive", False) and sys.stdin.isatty():
-                profiles = discover_chrome_profiles(getattr(args, "chrome_user_data_dir", None))
-                selector = _prompt_interactive_profile(profiles)
-            options = ExportOptions(
-                user_data_dir=getattr(args, "chrome_user_data_dir", None),
-                profile_selector=selector,
-                selected_types=selected_types,
-                target=args.target,
-                profile_id=args.profile_id,
-                name=args.name,
-                group_id=args.group_id,
-                proxy_id=args.proxy_id,
-                direct_egress_confirmed=bool(args.direct_egress_confirmed),
-                platform=args.platform,
-                font_set_id=args.font_set_id,
-                binding_policy=args.binding_policy,
-                idempotency_key=args.idempotency_key,
-                confirm_keychain=bool(args.confirm_keychain),
-                confirm_passwords=bool(args.confirm_passwords),
-                interactive=bool(args.interactive),
-                import_url=args.import_url,
-                control_url=args.control_url,
-                import_token_file=args.import_token_file,
-                password_file=args.password_file,
-                submit=not bool(args.no_submit),
-            )
-            res = run_export(
-                options,
-                keychain_provider=keychain_provider,
-                prompt_confirm=prompt_confirm,
-            )
-        except (ChromeSnapshotError, ExporterError) as exc:
-            sys.stdout.write(json.dumps({"error": exc.reason, "detail": str(exc)}, ensure_ascii=False) + "\n")
-            return 2
-        sys.stdout.write(json.dumps(res, ensure_ascii=False, indent=2) + "\n")
-        if options.submit and not res.get("submitted"):
-            return 1
-        return 0
-
+        return _handle_export_cli(
+            args,
+            keychain_provider=keychain_provider,
+            prompt_confirm=prompt_confirm,
+        )
     return 2
 
 

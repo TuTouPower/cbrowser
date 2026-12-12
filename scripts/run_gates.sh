@@ -211,8 +211,8 @@ fi
 
 # The product CBROWSER_FONTS_DIR must not leak into any gate suite: when
 # set, the API binds a default font set to every new Profile and the
-# Supervisor container cannot see that host directory, so real-stack E2E
-# starts fail with font_set_unavailable. E2E reads the same persistent
+# cbrowser-zygote container cannot see that host directory, so real-stack
+# E2E starts fail with font_set_unavailable. E2E reads the same persistent
 # directory through the dedicated CBROWSER_E2E_FONTS_DIR instead.
 unset CBROWSER_FONTS_DIR
 

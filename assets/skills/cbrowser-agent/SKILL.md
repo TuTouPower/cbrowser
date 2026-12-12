@@ -56,7 +56,7 @@ cbrowser-agent profiles list --status running_exact --search "US"
 # 查看单个环境的完整配置、生效时区、运行实例与自动化端点
 cbrowser-agent profiles get "#1"
 
-# 创建新的隔离隐私环境（--os 可选 windows/macos/linux；--timezone auto 自动跟随代理出口国家）
+# 创建新的隔离隐私环境（--os 可选 windows/macos；--timezone auto 自动跟随代理出口国家）
 cbrowser-agent profiles create \
     --name "US-Shop-01" \
     --proxy prx_xxx \
@@ -116,45 +116,35 @@ cbrowser-agent artifacts list "US-Shop-01"
 cbrowser-agent artifacts pull "US-Shop-01" invoice.pdf --out /tmp/invoice.pdf
 ```
 
-### 2.4 本地 Chrome 只读发现与受控迁移导入（`chrome-import`）
+### 2.4 本地 Chrome 只读发现与受控迁移导入（`cbrowser-agent chrome-import`）
 
-在宿主机通过 `cbrowser-agent chrome-import`（或 `python3 -m cbrowser.chrome_exporter`）对本地 macOS Google Chrome 配置执行严格只读发现与一次性密闭打包导入（强制仅投递至回环 `127.0.0.1` 导入端口；未显式 `--confirm-keychain` 不读取钥匙串；密码项需额外 `--include-passwords --confirm-passwords`）：
+当需要把本机 Google Chrome 的登录态与常用数据搬进**某个已停止的容器环境**或新建环境时，统一使用 `cbrowser-agent chrome-import`（亦保留 `scripts/import_chrome_to_container.py` 作为兼容转发别名；独立离线入口为 `python3 -m cbrowser.chrome_exporter`）：强制仅投递至回环 `127.0.0.1:56662` 导入端口；未显式 `--confirm-keychain` 不读取钥匙串；密码项需额外 `--include-passwords --confirm-passwords`；内置组合校验前置、按 `prf_`/`#N`/唯一名称解析目标并预检 `stopped`、默认凭据文件登录与作业终态等待。**不得**再手工拼令牌或自写解密逻辑。
 
 ```bash
+# 1) 只读发现本机 Chrome 配置（不触碰钥匙串）
 cbrowser-agent chrome-import discover --json
-cbrowser-agent chrome-import export --profile "Default" --confirm-keychain --direct-egress-confirmed --import-token-file /path/to/cimp_token --name "Chrome-Default"
-```
 
-#### 一键导入指定容器环境（编排脚本，优先用于“把 Mac Chrome 数据放进某个环境”）
-
-当目标是把本机 Chrome 的登录态搬进**某个已停止的容器环境**（或新建一个环境）时，优先用仓库根目录的编排脚本 `scripts/import_chrome_to_container.py`：它复用上行 `chrome-import` 的只读快照/Keychain 解密/回环投递链路，只补齐按环境名解析目标并预检 stopped、组合校验前置、默认仓库口令文件登录与等待作业终态。**不得**再手工拼令牌、直连导入端口或绕过脚本自写解密逻辑。
-
-```bash
-# 在 cbrowser 仓库根目录执行（脚本自带 src/backend 路径注入；不在仓库目录时用仓库绝对路径调用）
-# 1) 只读发现 Chrome 配置（不触碰钥匙串）
-python3 scripts/import_chrome_to_container.py discover --json
-
-# 2) 写入指定已停止环境（按名称或 prf_ id 解析；cookies 需显式确认钥匙串）
-python3 scripts/import_chrome_to_container.py export \
+# 2) 导入指定已停止环境（支持 prf_ id、#展示编号 或唯一环境名称；cookies 需 --confirm-keychain）
+cbrowser-agent chrome-import export \
   --profile "Default" --env "US-Shop-01" --confirm-keychain
 
 # 3) 新建环境并导入（必须二选一：--direct-egress-confirmed 或 --proxy-id）
-python3 scripts/import_chrome_to_container.py export \
+cbrowser-agent chrome-import export \
   --profile "Default" --target new --name "Chrome-Default" \
   --direct-egress-confirmed --confirm-keychain
 
 # 4) 只快照/校验不投递（不读钥匙串时加 --no-cookies）
-python3 scripts/import_chrome_to_container.py export \
+cbrowser-agent chrome-import export \
   --profile "Default" --env "US-Shop-01" --no-cookies --dry-run
 ```
 
 调用契约：
 
 - 默认数据类型：cookies、localStorage、IndexedDB、书签、少量偏好；历史与保存密码默认关闭，分别需 `--include-history`、`--include-passwords --confirm-passwords`（密码另需 `--confirm-keychain`）。不支持：passkey、扩展及扩展存储、打开的标签页/标签组、同步数据、企业策略、缓存、Service Worker/CacheStorage。
-- 目标环境必须为 stopped（脚本按名称解析时预检，`target_not_stopped` 立即失败）；名称重名走 `prf_` id。用 `--import-token-file` + `prf_` id 时跳过名称解析与该预检，引擎侧仍强制校验。
-- 口令只经文件（`--password-file`，缺省仓库 `config/deploy/secrets/admin_password`）或文件中的一次性令牌传入，禁止命令行明文传口令/令牌；脚本所有回环 API 调用强制直连（忽略环境代理）。
-- Chrome 运行中持锁时按 `db_locked`/`snapshot_inconsistent` 失败并提示关闭 Chrome，不得重试绕过；`key_denied` 表示钥匙串未确认/被拒。未显式确认前脚本在触碰快照/钥匙串前即以 `invalid_args` 失败。
-- 脚本输出 JSON：含 exporter 每类型计数与提交响应；默认等待作业终态（`complete`/`partial`/`failed`，`--wait-timeout` 可调，`--no-wait` 跳过）。退出码 0=提交成功（含 partial 报告）、1=提交/作业失败、2=校验或导出错误。导入不保证第三方账号免验证，验证码/2FA 仍按第 3 节停手交人。
+- 传 `--env` / `--profile-id` 时自动按 `--target existing` 处理，环境必须处于 `stopped` 态（按名称或 `#N` 解析时前置拦截 `target_not_stopped`）；重名报 `ambiguous_target` 改用 `prf_` id。用 `--import-token-file` + `prf_` id 时跳过控制面预检，服务端引擎仍强制校验。
+- 口令只经文件（`--password-file`，缺省 `$CBROWSER_ADMIN_PASSWORD_FILE` 或 `./config/deploy/secrets/admin_password`）或 `--import-token-file` 传入，禁止命令行明文传口令/令牌；所有回环 API 调用强制直连（忽略环境代理）。
+- Chrome 运行中持锁时按 `db_locked`/`snapshot_inconsistent` 失败并提示关闭 Chrome，不得重试绕过；`key_denied` 表示钥匙串未确认/被拒。未显式确认前 CLI 在触碰快照/钥匙串前即以 `invalid_args` 失败。
+- CLI 输出 JSON：含 exporter 每类型计数与提交响应；默认等待作业终态（`complete`/`partial`/`failed`，`--wait-timeout` 可调，`--no-wait` 跳过）。退出码 0=提交成功（含 partial 报告）、1=提交/作业失败、2=校验或导出错误。导入不保证第三方账号免验证，验证码/2FA 仍按第 3 节停手交人。
 
 ______________________________________________________________________
 

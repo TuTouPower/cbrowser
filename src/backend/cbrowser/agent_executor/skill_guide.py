@@ -55,8 +55,10 @@ cbrowser-agent artifacts pull "US-Account-01" report.pdf --out /tmp/report.pdf
 
 # Read-only macOS Google Chrome profile discovery & ImportBundle export (loopback only)
 cbrowser-agent chrome-import discover --json
-# Export unencrypted storage cleanly, or pass --confirm-keychain / --confirm-passwords explicitly
-cbrowser-agent chrome-import export --profile "Default" --confirm-keychain --direct-egress-confirmed --import-token-file /path/to/cimp_token --name "Chrome-Default"
+# Export into one stopped existing profile (supports #N, prf_..., or unique name; --wait enabled by default)
+cbrowser-agent chrome-import export --profile "Default" --env "US-Account-01" --confirm-keychain
+# Or create a new profile with --import-token-file / admin session
+cbrowser-agent chrome-import export --profile "Default" --target new --name "Chrome-Default" --direct-egress-confirmed --confirm-keychain
 ```
 
 ## 3. Operating the Privacy Browser (`cbrowser-agent run`)

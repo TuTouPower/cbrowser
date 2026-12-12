@@ -1,7 +1,7 @@
 ---
 slug: runtime_lifecycle
 status: active
-tasks: [t0119, t0118, baseline, t0075, t0076, t0078, t0082, t0083, t0091, t0097, t0098, t0107, t0112, t0113, t0114, t0115, t0117, t0346]
+tasks: [t0119, t0118, baseline, t0075, t0076, t0078, t0082, t0083, t0091, t0097, t0098, t0107, t0112, t0113, t0114, t0115, t0117, t0346, t0372]
 ---
 # 需求规范：沙箱生命周期协调与空闲自动休眠 (runtime_lifecycle)
 
@@ -16,7 +16,7 @@ tasks: [t0119, t0118, baseline, t0075, t0076, t0078, t0082, t0083, t0091, t0097,
     - 环境运行状态每次变更均递增单调修订号 `state_revision`，随集合分页行（`ProfileCollectionItem.runtime`）、单环境运行详情（`GET /api/v1/profiles/{id}/runtime`）与 SSE `runtime_state` 帧同步下发。
     - 前端统一基于 `state_revision` 水位丢弃迟到或重复事件，原地更新缓存；全局运行错误摘要通过 `GET /api/v1/profiles/runtime-alerts` 提供，新启动成功或新意图收敛后自动清除旧错误。
 3. **唯一下属编号与原生标签关闭保持**：
-    - 每个环境在创建时分配部署内唯一且删除不复用的递增 `display_number`（`1..N`），供沙箱标识稳定对应。
+    - 每个环境在创建时分配部署内当前最小空闲正整数作为唯一 `display_number`（`1..N`，删除后可被后续新建环境复用），供沙箱标识稳定对应。
     - 停止环境仅释放运行中的沙箱容器与瞬态控制套接字，完整保留 `/data/storage/profiles/{profileId}` 下的持久化浏览器数据供下次启动续用。
 
 ## 2. 消费者感知空闲自动休眠与单环境豁免

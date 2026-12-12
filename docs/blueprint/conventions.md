@@ -51,7 +51,7 @@
 
 ## 7. 统一错误契约（`ErrorResponse`）
 
-- 全部 HTTP API 的错误响应体统一采用单一结构 `ErrorResponse`（由 `next_core/control_server.py:format_error_response` 生成、跨模块解析器位于 `cbrowser/shared/error_response.py`）：包含必填字段 `error`（稳定机器码）、`message`（可读说明）、`retryable`（布尔值）及可选结构化字段 `details`。
+- 全部 HTTP API 的错误响应体统一采用单一结构 `ErrorResponse`（权威实现位于 `next_core/serializers.py:format_error_response`，`control_server.py` 同名重导出；跨模块解析器位于 `cbrowser/shared/error_response.py`）：包含必填字段 `error`（稳定机器码）、`message`（可读说明）、`retryable`（布尔值）及可选结构化字段 `details`。
 - 429 限流固定返回 `error="rate_limited"` 并附 `Retry-After` 头，422 校验错误在 `details` 中携带字段级定位信息，409 资源占用（如 `proxy_in_use`、`extension_in_use`）在 `details` 中携带引用计数明细。
 
 ## 8. ADR 与交接记录维护

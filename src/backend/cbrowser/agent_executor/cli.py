@@ -23,11 +23,9 @@ import sys
 from pathlib import Path
 from typing import Any
 
-from cbrowser.chrome_exporter import (
-    add_chrome_exporter_subparsers,
-    handle_cli_args as handle_chrome_cli_args,
-)
+from cbrowser.chrome_exporter import add_chrome_exporter_subparsers
 
+from .chrome_import_ops import execute_chrome_import_command
 from .control_client import (
     DEFAULT_BASE_URL,
     ControlApiError,
@@ -417,7 +415,7 @@ def build_subcommand_parser() -> argparse.ArgumentParser:
     p_pc.add_argument(
         "--os",
         dest="fingerprint_platform",
-        choices=("windows", "macos", "linux"),
+        choices=("windows", "macos"),
         default="windows",
         help="Anti-fingerprint OS platform",
     )
@@ -789,7 +787,7 @@ async def _run_control_subcommand(args: argparse.Namespace) -> int:
         sys.stdout.write(SKILL_GUIDE_TEXT)
         return 0
     if args.subcmd == "chrome-import":
-        return handle_chrome_cli_args(args)
+        return await execute_chrome_import_command(args)
     if args.subcmd == "run":
         return await _run_action_mode(args)
 

@@ -8,7 +8,7 @@
 
 |领域概念|代码类型 / 标识|职责与核心约束|
 |---|---|---|
-|**浏览器环境**|`ProfileRecord` (`Profile`)|独立浏览器身份聚合根，持有部署内唯一递增 `display_number`（`1..N`，删除不复用）、名称、分组引用 `group_id`、代理引用 `proxy_id`、指纹配置、扩展配置、运行配置版本号 `current_config_version` 与内嵌运行态 `ProfileRuntimeState`|
+|**浏览器环境**|`ProfileRecord` (`Profile`)|独立浏览器身份聚合根，持有部署内唯一正整数 `display_number`（`1..N`，创建时分配当前最小空闲正整数，删除后可复用）、名称、分组引用 `group_id`、代理引用 `proxy_id`、指纹配置、扩展配置、运行配置版本号 `current_config_version` 与内嵌运行态 `ProfileRuntimeState`|
 |**导入来源绑定**|`ImportSourceBinding`|环境与宿主 Chrome profile 的持久来源关系（浏览器、profile 标识、源平台、Chrome 版本、最后导入时间、各类型计数）；默认一对一，冲突需显式另建/改绑，解绑保留环境与数据|
 |**导入作业**|`ImportJob` (`ChromeImportEngine`)|一次控制面导入的状态机（`accepted`/`running`/`complete`/`partial`/`failed`/`cancelled`），含目标模式 `new`/`existing`、幂等键、逐类型 `imported`/`skipped`/`failed` 报告与稳定原因码|
 |**导入包**|`ImportBundle`|宿主导出器产出的版本化 NDJSON（首行 `cbrowser.chrome-import` 头 + `source`，随后逐条记录）；格式版本不支持时零副作用拒绝|

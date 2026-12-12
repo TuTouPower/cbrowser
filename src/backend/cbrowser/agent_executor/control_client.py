@@ -316,6 +316,13 @@ class ControlPlaneClient:
 
     # -- System & Bootstrap --------------------------------------------------
 
+    async def session_headers(self) -> tuple[str, str, str]:
+        """Verify or refresh the cached admin session and return Cookie/CSRF/Origin headers."""
+        await self.request_json("GET", "/api/v1/auth/me", auth=True)
+        assert self._session_pair is not None
+        sess_tok, csrf_tok = self._session_pair
+        return (f"cbrowser_session={sess_tok}", csrf_tok, self.base_url)
+
     async def status(self) -> dict[str, Any]:
         health = await self.request_json("GET", "/api/v1/health", auth=False)
         out: dict[str, Any] = {"base_url": self.base_url, "health": health}
@@ -388,6 +395,49 @@ class ControlPlaneClient:
                 f"multiple profiles share name {raw!r} ({ids}); pass explicit profile_id",
             )
         raise ControlApiError(404, "not_found", f"profile not found: {raw!r}")
+
+    async def resolve_stopped_profile(self, selector: str) -> dict[str, Any]:
+        """Resolve a profile by id, ``#display_number``, or unique name and require stopped state."""
+        pid = await self.resolve_profile_id(selector)
+        prof = await self.request_json("GET", f"/api/v1/profiles/{quote(pid, safe='')}")
+        observed = prof.get("observed_state")
+        if observed is not None and str(observed) != "stopped":
+            raise ControlApiError(
+                409,
+                "target_not_stopped",
+                f"target environment must be stopped before import (observed_state={observed})",
+                details={"profile_id": pid, "observed_state": observed},
+            )
+        return prof
+
+    async def get_import_job(self, job_id: str) -> dict[str, Any]:
+        """Fetch status of one chrome import job."""
+        return await self.request_json("GET", f"/api/v1/import-jobs/{quote(job_id, safe='')}")
+
+    async def wait_for_import_job(
+        self,
+        job_id: str,
+        *,
+        timeout_seconds: float = 600.0,
+        poll_interval: float = 3.0,
+    ) -> dict[str, Any]:
+        """Poll an import job until terminal completion/failure or timeout."""
+        from cbrowser.next_core.chrome_import_bundle import ImportJobStatus
+
+        deadline = time.monotonic() + timeout_seconds
+        last: dict[str, Any] = {}
+        while True:
+            try:
+                body = await self.get_import_job(job_id)
+                if isinstance(body, dict):
+                    last = body
+            except ControlApiError:
+                pass
+            if str(last.get("status") or "") in ImportJobStatus.TERMINAL:
+                return last
+            if time.monotonic() >= deadline:
+                return {**last, "_wait": "timeout"}
+            await asyncio.sleep(poll_interval)
 
     async def list_profiles(
         self,

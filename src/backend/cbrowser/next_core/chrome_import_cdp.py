@@ -10,6 +10,12 @@ import time
 from datetime import datetime, timezone
 from typing import Any, Callable, Iterator, Protocol
 
+from .cdp_rpc import (
+    CdpDisconnectedError,
+    CdpError,
+    CdpTimeoutError,
+    bridge_cdp_call,
+)
 from .chrome_import_bundle import (
     CDP_RECORD_TYPES,
     DEFAULT_IMPORT_TOKEN_TTL_SECONDS,
@@ -83,43 +89,19 @@ class CoordinatorCdpInjector:
     ) -> dict[str, Any]:
         self._next_id += 1
         request_id = self._next_id
-        message: dict[str, Any] = {"id": request_id, "method": method, "params": params or {}}
-        if session_id is not None:
-            message["sessionId"] = session_id
-        await bridge.send_text(json.dumps(message))
-        while True:
-            try:
-                event = await asyncio.wait_for(bridge.incoming.get(), timeout=self.command_timeout)
-            except TimeoutError as exc:
-                raise ImportAbort("cdp command timed out", reason=REASON_DB_LOCKED) from exc
-            if event is None:
-                raise ImportAbort("cdp tunnel closed unexpectedly", reason=REASON_DB_LOCKED)
-            if not isinstance(event, dict):
-                continue
-            kind = event.get("event")
-            if kind == "cdp_closed":
-                raise ImportAbort("cdp tunnel closed", reason=REASON_DB_LOCKED)
-            if kind == "cdp_message":
-                raw_data = event.get("data")
-                if isinstance(raw_data, (str, bytes)):
-                    try:
-                        data = json.loads(raw_data)
-                    except (UnicodeDecodeError, json.JSONDecodeError):
-                        continue
-                elif isinstance(raw_data, dict):
-                    data = raw_data
-                else:
-                    continue
-            elif "id" in event:
-                # Tolerate a bare CDP frame from direct test bridges.
-                data = event
-            else:
-                continue
-            if not isinstance(data, dict) or data.get("id") != request_id:
-                continue
-            if "error" in data:
-                raise ImportAbort("cdp command rejected", reason=REASON_INVALID_SOURCE)
-            return data.get("result") or {}
+        try:
+            return await bridge_cdp_call(
+                bridge,
+                request_id,
+                method,
+                params,
+                session_id,
+                timeout=self.command_timeout,
+            )
+        except (CdpTimeoutError, CdpDisconnectedError) as exc:
+            raise ImportAbort(str(exc), reason=REASON_DB_LOCKED) from exc
+        except CdpError as exc:
+            raise ImportAbort("cdp command rejected", reason=REASON_INVALID_SOURCE) from exc
 
     async def _inject_cookies(
         self, bridge: Any, records: Iterator[dict[str, Any]], outcome: TypeOutcome

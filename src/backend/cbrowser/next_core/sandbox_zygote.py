@@ -21,16 +21,9 @@ from dataclasses import dataclass
 from pathlib import Path
 from typing import Any, Protocol
 
-
-@dataclass(frozen=True)
-class CdpBackendBridge:
-    """Bidirectional raw CDP text stream bridged into a running sandbox browser."""
-
-    send_text: Callable[[str], Awaitable[None]]
-    incoming: asyncio.Queue[dict[str, Any] | None]
-
 from .identity_guard import HardwareProfile
 from .proxy_url_parser import ParsedProxyEndpoint, resolve_proxy_target_host
+from .sandbox_types import CdpBackendBridge, EgressRuleSet
 from .state_store import AuthoritativeStateStore, ProfileRecord
 from .storage_cow import CowSnapshotStore, SealedAssetVault
 from .surface_stream import InputEventFrame
@@ -62,15 +55,6 @@ class SandboxBackend(Protocol):
     def subscribe_frames(self, profile_id: str) -> asyncio.Queue[bytes]: ...
 
     def unsubscribe_frames(self, profile_id: str, queue: asyncio.Queue[bytes]) -> None: ...
-
-
-@dataclass(frozen=True)
-class EgressRuleSet:
-    proxy_enforced: bool
-    allowed_endpoints: tuple[tuple[str, int], ...]
-    allow_loopback_dns: bool
-    default_policy: str = "DROP"
-    revision: int = 1
 
 
 @dataclass(frozen=True)
