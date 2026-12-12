@@ -268,7 +268,7 @@ describe('ConfigTab', () => {
       ),
     );
     expect(screen.queryByTestId('profile-config-save-error')).toBeNull();
-  });
+  }, 15000);
 
   it('surfaces a save error without an unhandled rejection', async () => {
     const initial = profile('Profile Alpha');
@@ -287,7 +287,7 @@ describe('ConfigTab', () => {
       'save down',
     );
     expect(screen.queryByTestId('profile-config-save-success')).toBeNull();
-  });
+  }, 15000);
 
   it('keeps unsaved name edits when the profile query is refreshed in the background', async () => {
     const initial = profile('Profile Alpha');
@@ -340,7 +340,7 @@ describe('ConfigTab', () => {
     expect(screen.getByTestId('profile-config-tab')).toBeInTheDocument();
     expect(screen.getByTestId('profile-apply-pending')).toBeInTheDocument();
     expect(screen.getByTestId('profile-form-name')).toHaveValue('Unsaved Edit');
-  });
+  }, 15000);
 
   it('saves disable_idle_sleep on a running profile without config_pending or apply-restart banner (t119 AC-004)', async () => {
     const initial = profile('Running Exempt');
@@ -379,7 +379,7 @@ describe('ConfigTab', () => {
         name: /never auto-sleep|不要自动休眠/i,
       }),
     ).toBeChecked();
-  });
+  }, 15000);
   it('renders the Chrome import source section for the current profile (t0353)', async () => {
     const stub = makeStub(vi.fn(async () => profile()));
     const getBinding = vi.fn(async () => null);

@@ -36,7 +36,6 @@ from .chrome_import import (
     ImportJobRequest,
 )
 from .chrome_import_bundle import DEFAULT_IMPORT_TOKEN_TTL_SECONDS
-from .migrated_profile_repair import repair_migrated_profiles
 from .identity_guard import CloneMode, classify_proxy_failure
 from .intent_engine import IntentAction, IntentEngine, IntentJob
 from .proxy_url_parser import (
@@ -48,7 +47,7 @@ from .proxy_url_parser import (
     make_geoip2_resolver,
     parse_proxy_url,
 )
-from .sandbox_zygote import UnsupportedPlatformError, ZygoteSandboxCoordinator
+from .sandbox_zygote import ZygoteSandboxCoordinator
 from .session_store import AdminSessionRecord, AdminSessionStore
 from .state_store import (
     INSTANT_FIELDS,
@@ -390,19 +389,11 @@ def _serialize_profile_runtime(prof: ProfileRecord) -> dict[str, Any]:
 def _serialize_profile_detail(
     prof: ProfileRecord,
     store: AuthoritativeStateStore,
-    *,
-    runnable_platforms: tuple[str, ...] | list[str] = ("windows", "macos"),
 ) -> dict[str, Any]:
     grp = store.groups.get(prof.group_id) if prof.group_id else None
     prx = store.proxies.get(prof.proxy_id) if prof.proxy_id else None
     eff_tz, tz_src = store.resolve_profile_effective_timezone(prof.profile_id)
     rt_proj = _serialize_runtime_projection(prof)
-    unrunnable_on_host = prof.fingerprint_platform not in runnable_platforms
-    unrunnable_reason = (
-        f"Platform '{prof.fingerprint_platform}' is not runnable on this host"
-        if unrunnable_on_host
-        else None
-    )
     return {
         "id": prof.profile_id,
         "profile_id": prof.profile_id,
@@ -418,8 +409,6 @@ def _serialize_profile_detail(
         "sort_order": prof.sort_order,
         "fingerprint_seed": prof.fingerprint_seed,
         "fingerprint_platform": prof.fingerprint_platform,
-        "unrunnable_on_host": unrunnable_on_host,
-        "unrunnable_reason": unrunnable_reason,
         "font_set_id": prof.font_set_id,
         "color_scheme": prof.color_scheme,
         "locale": prof.locale,
@@ -831,42 +820,8 @@ class SingleCoreControlHub:
             **disk,
         }
 
-    def runtime_capabilities(self) -> dict[str, Any]:
-        backend = self.coordinator.backend
-        desktop_mode = bool(getattr(self.coordinator, "desktop_mode", False))
-        supported_platforms = getattr(self.coordinator, "supported_platforms", None)
-        runnable_platforms = (
-            list(supported_platforms) if supported_platforms is not None else ["windows", "macos"]
-        )
-        remote_display_supported = bool(self.coordinator.remote_display_supported)
-        window_activation_supported = (
-            bool(getattr(backend, "window_activation_supported", desktop_mode))
-            if backend is not None
-            else desktop_mode
-        )
-        ip_protection_level = (
-            str(getattr(backend, "ip_protection_level", "browser_args_only" if desktop_mode else "container_netns"))
-            if backend is not None
-            else ("browser_args_only" if desktop_mode else "container_netns")
-        )
-        runtime_mode = "desktop" if desktop_mode else "container"
-        return {
-            "runtime_mode": runtime_mode,
-            "container_mode": bool(self.container_mode),
-            "remote_display_supported": remote_display_supported,
-            "window_activation_supported": window_activation_supported,
-            "runnable_platforms": runnable_platforms,
-            "ip_protection_level": ip_protection_level,
-            "import_port": self.import_port,
-        }
-
     def _serialize_profile(self, prof: ProfileRecord) -> dict[str, Any]:
-        caps = self.runtime_capabilities()
-        return _serialize_profile_detail(
-            prof,
-            self.store,
-            runnable_platforms=caps["runnable_platforms"],
-        )
+        return _serialize_profile_detail(prof, self.store)
 
     def _default_font_set_map(self) -> dict[str, str | None]:
         defaults: dict[str, str | None] = {"windows": None, "macos": None}
@@ -1666,12 +1621,6 @@ class SingleCoreControlHub:
                     payload = _serialize_profile_runtime(updated)
                     payload["captured_bytes"] = len(preview)
                     return 200, payload
-                if action_seg == "activate" and method == "POST":
-                    activated = await self.coordinator.activate_profile_window(pid)
-                    return 200, {
-                        "profile_id": pid,
-                        "activated": bool(activated),
-                    }
 
             if len(parts) == 6 and parts[:3] == ["api", "v1", "profiles"]:
                 pid, seg4, seg5 = parts[3], parts[4], parts[5]
@@ -1964,13 +1913,11 @@ class SingleCoreControlHub:
             if path == "/api/v1/settings" and method == "GET":
                 return 200, asdict(self.store.settings)
             if path == "/api/v1/settings" and method == "PATCH":
-                allowed = {k: v for k, v in body.items() if k in {"theme", "locale", "idle_sleep_enabled", "idle_sleep_minutes", "allow_lan_access"}}
+                allowed = {k: v for k, v in body.items() if k in {"theme", "locale", "idle_sleep_enabled", "idle_sleep_minutes"}}
                 updated_s = self.store.update_settings(**allowed)
                 return 200, asdict(updated_s)
             if path == "/api/v1/system/resources" and method == "GET":
                 return 200, self.system_resources_snapshot()
-            if path == "/api/v1/system/capabilities" and method == "GET":
-                return 200, self.runtime_capabilities()
             if path == "/api/v1/font-sets" and method == "GET":
                 assets = self.vault.list_sealed_assets("font_set")
                 return 200, {
@@ -1997,19 +1944,6 @@ class SingleCoreControlHub:
                 snap_id = path.split("/")[4]
                 ckpt_bytes, manifest = self.snapshots.restore_from_point(snap_id)
                 self.store.load_checkpoint_bytes(ckpt_bytes)
-                report = repair_migrated_profiles(self.snapshots.root.parent)
-                if report.repaired:
-                    logger.info(
-                        "repaired migrated profiles after restore %s: %s",
-                        manifest.snapshot_id,
-                        ", ".join(report.repaired),
-                    )
-                if report.failed:
-                    logger.warning(
-                        "migrated profile repair failed after restore %s: %s",
-                        manifest.snapshot_id,
-                        ", ".join(f"{pid} ({reason})" for pid, reason in report.failed),
-                    )
                 return 200, {"restored": manifest.snapshot_id, "seq": self.store.seq}
 
             # --- Automation Tokens ---
@@ -2049,16 +1983,6 @@ class SingleCoreControlHub:
                 "宿主机剩余磁盘空间不足以安全执行该操作",
                 retryable=False,
                 details={"bytes_shortfall": exc.bytes_shortfall},
-            )
-        except UnsupportedPlatformError as exc:
-            return 422, format_error_response(
-                "unsupported_platform",
-                str(exc),
-                retryable=False,
-                details={
-                    "platform": exc.platform,
-                    "supported_platforms": list(exc.supported_platforms),
-                },
             )
         except (KeyError, ValueError, FileNotFoundError) as exc:
             return 422, format_error_response("validation_error", str(exc), retryable=False)

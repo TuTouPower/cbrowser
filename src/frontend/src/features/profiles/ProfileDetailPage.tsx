@@ -11,19 +11,16 @@ import {
   SPRING_SNAPPY,
   StatusBadge,
   Tooltip,
-  useToast,
 } from "../../shared/ui";
 import { useI18n, type TranslationKey } from "../../i18n";
 import { useApiClient } from "../../shared/api/client_context";
 import {
-  useActivateProfileMutation,
   useGroupsQuery,
   useProfileQuery,
   useProfileRuntimeQuery,
   useSetDesiredStateMutation,
   useStopProfileMutation,
 } from "./useProfilesQuery";
-import { useDesktopCapabilities } from "../desktop/useDesktopCapabilities";
 import { ConfigTab } from "./ConfigTab";
 import { ProfileEditDialog } from "./ProfileEditDialog";
 import { SharedProfileBanners } from "./SharedProfileBanners";
@@ -55,14 +52,6 @@ export function ProfileDetailPage() {
   const [editOpen, setEditOpen] = useState(false);
   const startMutation = useSetDesiredStateMutation(client);
   const stopMutation = useStopProfileMutation(client);
-  const capabilities = useDesktopCapabilities();
-  const activateMutation = useActivateProfileMutation(client);
-  const toast = useToast();
-  const platformRunnable =
-    !profile?.unrunnable_on_host &&
-    capabilities.runnable_platforms.includes(
-      profile?.fingerprint_platform ?? "windows",
-    );
 
   const activeTab: TabKey = pathname.endsWith("/files")
     ? "files"
@@ -144,44 +133,17 @@ export function ProfileDetailPage() {
             <GroupChip label={group.name} hue={group.color} />
           </div>
         )}
-        {!capabilities.remote_display_supported &&
-        capabilities.window_activation_supported ? (
-          <Button
-            data-testid="profile-detail-activate"
-            variant="secondary"
-            disabled={!platformRunnable}
-            title={
-              platformRunnable
-                ? undefined
-                : t("desktopPlatformNotRunnableReason")
-            }
-            onClick={() =>
-              activateMutation.mutate(profileId, {
-                onSuccess: () => toast.show(t("desktopWindowActivated")),
-                onError: (error) => toast.show(error.message),
-              })
-            }
-          >
-            {t("desktopOpenWindow")}
-          </Button>
-        ) : (
-          <Link
-            data-testid="profile-detail-open-session"
-            to={`/session/${profileId}`}
-            className="tactile-press inline-flex h-(--component-button-primary-height) items-center justify-center rounded-md bg-surface-subtle px-md font-ui text-label-md text-on-surface shadow-card hover:bg-surface-hover focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-focus"
-          >
-            {t("detailOpenSession")}
-          </Link>
-        )}
+        <Link
+          data-testid="profile-detail-open-session"
+          to={`/session/${profileId}`}
+          className="tactile-press inline-flex h-(--component-button-primary-height) items-center justify-center rounded-md bg-surface-subtle px-md font-ui text-label-md text-on-surface shadow-card hover:bg-surface-hover focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-focus"
+        >
+          {t("detailOpenSession")}
+        </Link>
         <Button
           data-testid="profile-detail-start"
           variant="primary"
-          disabled={controlPending || !platformRunnable}
-          title={
-            platformRunnable
-              ? undefined
-              : t("desktopPlatformNotRunnableReason")
-          }
+          disabled={controlPending}
           onClick={() =>
             startMutation.mutate({ id: profileId, state: "running" })
           }
@@ -204,18 +166,6 @@ export function ProfileDetailPage() {
         </Button>
       </header>
 
-      {!platformRunnable && (
-        <Banner tone="warning" testId="profile-detail-platform-unrunnable">
-          {t("desktopPlatformNotRunnable", {
-            platform:
-              profile?.fingerprint_platform === "macos"
-                ? t("formPlatformMacos")
-                : t("formPlatformWindows"),
-          })}
-          {" — "}
-          {t("desktopPlatformNotRunnableReason")}
-        </Banner>
-      )}
       {controlError && (
         <Banner tone="danger" testId="profile-detail-control-error">
           {controlError}

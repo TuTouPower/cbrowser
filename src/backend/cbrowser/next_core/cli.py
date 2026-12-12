@@ -13,7 +13,6 @@ import subprocess
 from pathlib import Path
 
 from ..network_config import DEFAULT_HTTPS_PORT
-from . import desktop_runtime
 from .asgi_app import create_asgi_app
 from .cdp_automation import DEFAULT_IMPORT_PORT
 
@@ -64,77 +63,28 @@ def ensure_loopback_tls_cert(tls_dir: Path) -> tuple[Path, Path]:
     return cert_path, key_path
 
 
-def ensure_desktop_engine_cache(cache_dir: Path) -> bool:
-    """Make the pinned macOS engine available before serving the desktop app.
-
-    A fresh install has an empty engine cache.  The desktop shell blocks until
-    the backend prints its ready port, so downloading here gives the user one
-    predictable first-run wait instead of a Start action that fails with
-    ``missing_engine_binary``.  A failed download never blocks the control
-    plane; the profile start path still reports the concrete engine error.
-    """
-    from ..engine_artifacts import ensure_verified_engine_cache
-
-    try:
-        result = ensure_verified_engine_cache(cache_dir)
-    except Exception as exc:  # noqa: BLE001 - startup must survive offline/failed fetch
-        reason = getattr(exc, "code", None) or getattr(exc, "reason", None) or type(exc).__name__
-        logger.error("desktop engine cache unavailable (%s): %s", reason, exc)
-        return False
-    logger.info(
-        "desktop engine ready: build=%s chromium=%s binary=%s",
-        result.engine_build,
-        result.chromium_version,
-        result.binary_path,
-    )
-    return True
-
-
-def _build_serve_backend(args: argparse.Namespace) -> tuple[object, bool]:
+def _build_serve_backend(args: argparse.Namespace) -> object:
     use_docker = bool(args.docker_backend or os.environ.get("CBROWSER_DOCKER_BACKEND") == "1")
-    use_macos = bool(args.macos_backend or os.environ.get("CBROWSER_MACOS_BACKEND") == "1")
-    if use_docker and use_macos:
-        raise SystemExit("cannot combine --docker-backend and --macos-backend")
     if use_docker:
         from .docker_backend import DockerSandboxBackend
 
         if not args.zygote_image:
             raise SystemExit("--zygote-image or CBROWSER_ZYGOTE_IMAGE is required with --docker-backend")
-        return (
-            DockerSandboxBackend(
-                zygote_image=args.zygote_image,
-                runtime_sock_root=args.runtime_sock_root,
-                storage_volume=args.storage_volume,
-                vault_volume=args.vault_volume,
-                runtime_volume=args.runtime_volume,
-                artifacts_volume=args.artifacts_volume,
-                artifacts_root=args.data_root / "artifacts",
-                engine_cache_volume=args.engine_cache_volume,
-                compose_project=args.compose_project,
-            ),
-            False,
+        return DockerSandboxBackend(
+            zygote_image=args.zygote_image,
+            runtime_sock_root=args.runtime_sock_root,
+            storage_volume=args.storage_volume,
+            vault_volume=args.vault_volume,
+            runtime_volume=args.runtime_volume,
+            artifacts_volume=args.artifacts_volume,
+            artifacts_root=args.data_root / "artifacts",
+            engine_cache_volume=args.engine_cache_volume,
+            compose_project=args.compose_project,
         )
-    if use_macos:
-        from .host_macos_backend import HostMacosSandboxBackend
-
-        env_cache_dir = os.environ.get("CBROWSER_ENGINE_CACHE_DIR")
-        cache_dir = (
-            args.engine_cache_dir
-            or (Path(env_cache_dir) if env_cache_dir else (args.data_root / "engine-cache"))
-        )
-        return (
-            HostMacosSandboxBackend(
-                engine_cache_dir=cache_dir,
-                artifacts_root=args.data_root / "artifacts",
-            ),
-            True,
-        )
-    return None, False
+    return None
 
 
-def _resolve_container_mode(backend: object, *, use_macos: bool) -> bool | None:
-    if use_macos:
-        return False
+def _resolve_container_mode(backend: object) -> bool | None:
     if (
         backend is not None
         or os.environ.get("CBROWSER_CONTAINER_MODE", "").strip().lower() in {"1", "true", "yes"}
@@ -224,13 +174,8 @@ def main(argv: list[str] | None = None) -> int:
     p_serve.add_argument("--host", default="127.0.0.1")
     p_serve.add_argument("--port", type=int, default=DEFAULT_HTTPS_PORT)
     p_serve.add_argument("--import-port", type=int, default=None)
-    p_serve.add_argument("--data-root", type=Path, default=None)
-    p_serve.add_argument("--admin-password-file", type=Path, default=None)
-    p_serve.add_argument(
-        "--desktop",
-        action="store_true",
-        help="Run as the macOS desktop bundle: user data root, bootstrap credential, loopback dynamic port",
-    )
+    p_serve.add_argument("--data-root", type=Path, required=True)
+    p_serve.add_argument("--admin-password-file", type=Path, required=True)
     p_serve.add_argument("--allowed-origin", default=None)
     p_serve.add_argument("--session-ttl-seconds", default=None)
     p_serve.add_argument("--geoip-db", type=Path, default=None)
@@ -238,7 +183,6 @@ def main(argv: list[str] | None = None) -> int:
     p_serve.add_argument("--tls-dir", type=Path, default=None)
     p_serve.add_argument("--insecure-http", action="store_true")
     p_serve.add_argument("--docker-backend", action="store_true")
-    p_serve.add_argument("--macos-backend", action="store_true")
     p_serve.add_argument("--zygote-image", default=os.environ.get("CBROWSER_ZYGOTE_IMAGE"))
     p_serve.add_argument("--storage-volume", default=os.environ.get("CBROWSER_STORAGE_VOLUME"))
     p_serve.add_argument("--vault-volume", default=os.environ.get("CBROWSER_VAULT_VOLUME"))
@@ -246,7 +190,6 @@ def main(argv: list[str] | None = None) -> int:
     p_serve.add_argument("--artifacts-volume", default=os.environ.get("CBROWSER_ARTIFACTS_VOLUME"))
     p_serve.add_argument("--engine-cache-volume", default=os.environ.get("CBROWSER_ENGINE_CACHE_VOLUME"))
     p_serve.add_argument("--compose-project", default=os.environ.get("CBROWSER_COMPOSE_PROJECT") or "cbrowser")
-    p_serve.add_argument("--engine-cache-dir", type=Path, default=None)
     p_serve.add_argument("--runtime-sock-root", type=Path, default=Path(os.environ.get("CBROWSER_RUNTIME_SOCK_ROOT", "/run/cbrowser")))
 
     p_tok = sub.add_parser("issue-automation-token", help="Mint and persist a cbat_... automation bearer token")
@@ -282,63 +225,8 @@ def main(argv: list[str] | None = None) -> int:
     if args.command == "serve":
         import uvicorn
 
-        if args.desktop:
-            if args.docker_backend:
-                raise SystemExit("desktop mode does not support --docker-backend")
-            with contextlib.suppress(Exception):
-                # Repair logs must reach the persistent desktop log; configure
-                # the file handler before bootstrap runs migrated-profile repair.
-                desktop_runtime.configure_desktop_logging(
-                    args.data_root or desktop_runtime.desktop_data_root()
-                )
-            try:
-                bootstrap = desktop_runtime.bootstrap_desktop(
-                    args.data_root,
-                    preferred_port=args.port,
-                    preferred_import_port=args.import_port or desktop_runtime.DEFAULT_IMPORT_PORT,
-                    password_file=args.admin_password_file,
-                )
-            except (RuntimeError, ValueError) as exc:
-                raise SystemExit(str(exc)) from None
-            args.host = desktop_runtime.resolve_desktop_host(
-                args.host, allow_lan_access=bootstrap.allow_lan_access
-            )
-            args.data_root = bootstrap.root
-            args.port = bootstrap.ports.port
-            args.import_port = bootstrap.ports.import_port
-            args.macos_backend = True
-            env_cache = (os.environ.get("CBROWSER_ENGINE_CACHE_DIR") or "").strip()
-            engine_cache_dir = args.engine_cache_dir or (
-                Path(env_cache) if env_cache else args.data_root / "engine-cache"
-            )
-            args.engine_cache_dir = engine_cache_dir
-            ensure_desktop_engine_cache(engine_cache_dir)
-            secret = bootstrap.credential.secret
-            if args.allowed_origin is None:
-                args.allowed_origin = bootstrap.allowed_origins
-            desktop_runtime.write_runtime_descriptor(
-                bootstrap.root,
-                app_version=os.environ.get("CBROWSER_APP_VERSION", "dev"),
-                port=bootstrap.ports.port,
-                import_port=bootstrap.ports.import_port,
-                allowed_origins=args.allowed_origin,
-                host=args.host,
-            )
-            logger.info(
-                "desktop runtime: data=%s port=%d import_port=%d credential=%s",
-                bootstrap.root,
-                bootstrap.ports.port,
-                bootstrap.ports.import_port,
-                bootstrap.credential.source,
-            )
-        else:
-            if args.data_root is None:
-                raise SystemExit("--data-root is required")
-            if args.admin_password_file is None:
-                raise SystemExit("--admin-password-file is required")
-            secret = _read_admin_secret(args.admin_password_file)
-
-        backend, use_macos = _build_serve_backend(args)
+        secret = _read_admin_secret(args.admin_password_file)
+        backend = _build_serve_backend(args)
         use_tls = bool(args.tls_dir) and not getattr(args, "insecure_http", False)
         origin = args.allowed_origin
         if origin is None:
@@ -360,8 +248,7 @@ def main(argv: list[str] | None = None) -> int:
             static_dir=args.static_dir,
             sandbox_backend=backend,  # type: ignore[arg-type]
             session_ttl_seconds=args.session_ttl_seconds,
-            desktop_mode=(True if use_macos else None),
-            container_mode=_resolve_container_mode(backend, use_macos=use_macos),
+            container_mode=_resolve_container_mode(backend),
             import_port=import_port,
         )
         tls_kwargs: dict[str, object] = {}
@@ -369,9 +256,6 @@ def main(argv: list[str] | None = None) -> int:
             cert_path, key_path = ensure_loopback_tls_cert(args.tls_dir)
             tls_kwargs["ssl_certfile"] = str(cert_path)
             tls_kwargs["ssl_keyfile"] = str(key_path)
-        if args.desktop:
-            # The native window shell blocks on this line to learn the port.
-            print(desktop_runtime.DESKTOP_READY_PREFIX + str(args.port), flush=True)
         if import_port and import_port != args.port:
             main_server = uvicorn.Server(
                 uvicorn.Config(app, host=args.host, port=args.port, **tls_kwargs)

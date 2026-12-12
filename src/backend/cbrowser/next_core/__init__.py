@@ -109,7 +109,6 @@ from .sandbox_zygote import (
     EgressRuleSet,
     SandboxBackend,
     SandboxRuntimeSpec,
-    UnsupportedPlatformError,
     ZygoteSandboxCoordinator,
 )
 from .session_store import (
@@ -215,7 +214,6 @@ __all__ = [
     "SurfaceFramePacket",
     "SurfaceSessionController",
     "TileDiffTracker",
-    "UnsupportedPlatformError",
     "UserSettingsRecord",
     "ViewDeltaEvent",
     "XShmDamageRegion",

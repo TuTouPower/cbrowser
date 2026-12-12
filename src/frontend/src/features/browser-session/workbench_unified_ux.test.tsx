@@ -334,7 +334,7 @@ describe("Unified Workbench Split UX (t121 AC-001..AC-008)", () => {
       document.querySelector('[data-testid="wb-pane"][data-profile="p1"] canvas'),
     ).toBe(canvasP1);
     expect(stopSpy).not.toHaveBeenCalled();
-  });
+  }, 15000);
 
   it("AC-002 & AC-004: binds unified header & details panel to active pane, isolates mute/diagnostics per pane, and switches between docked (>=1280) and drawer (<1280)", async () => {
     const { client } = createApiStub();

@@ -1,7 +1,7 @@
 ---
 slug: gate_verification
 status: active
-tasks: [t0134, t0125, baseline, t0076, t0088, t0091, t0096]
+tasks: [t0134, t0125, baseline, t0076, t0088, t0091, t0096, t0376]
 ---
 # 需求规范：门禁与验证体系 (gate_verification)
 

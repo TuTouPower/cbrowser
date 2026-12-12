@@ -20,7 +20,6 @@ import {
   useSetDesiredStateMutation,
 } from "./useProfilesQuery";
 import { ProfileForm } from "./ProfileForm";
-import { useDesktopCapabilities } from "../desktop/useDesktopCapabilities";
 
 export function ProfileCreateDialog({
   open,
@@ -31,7 +30,6 @@ export function ProfileCreateDialog({
 }) {
   const { t } = useI18n();
   const client = useApiClient();
-  const capabilities = useDesktopCapabilities();
   // t056 A23: the idempotency key binds to this dialog's draft, not to
   // one mutate call.  It is minted once (lazily, at the first submit),
   // survives close/reopen, and is cleared only when the create succeeds
@@ -197,7 +195,6 @@ export function ProfileCreateDialog({
             onSubmit={handleSubmit}
             submitLabel={t("formCreate")}
             isPending={isPending}
-            runnablePlatforms={capabilities.runnable_platforms}
           />
         )}
       </div>

@@ -1,9 +1,11 @@
 ---
 slug: standalone_desktop_app
-status: active
-tasks: [t0175, t0349, t0350, t0355, t0356, t0357, t0359, t0361]
+status: retired
+tasks: [t0175, t0349, t0350, t0355, t0356, t0357, t0359, t0361, t0376]
 ---
 # 需求规范：独立桌面应用、应用目录安装与容器数据迁移 (standalone_desktop_app)
+
+> **退役声明（2026-12-12，t0376）**：经唯一用户确认不再使用 `CBrowser.app`，独立 macOS 桌面应用形态及 Docker 到桌面跨栈迁移链路已彻底退役并移除，系统回归纯粹的单核 Docker 双镜像容器架构。以下全文仅保留作历史记录归档，不再作为生效契约。
 
 ## 1. 目标与范围
 

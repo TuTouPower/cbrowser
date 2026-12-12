@@ -1102,40 +1102,6 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
-    "/api/v1/profiles/{profile_id}/activate": {
-        parameters: {
-            query?: never;
-            header?: never;
-            path?: never;
-            cookie?: never;
-        };
-        get?: never;
-        put?: never;
-        /** Activate Profile Window */
-        post: operations["activate_profile_window_api_v1_profiles__profile_id__activate_post"];
-        delete?: never;
-        options?: never;
-        head?: never;
-        patch?: never;
-        trace?: never;
-    };
-    "/api/v1/system/capabilities": {
-        parameters: {
-            query?: never;
-            header?: never;
-            path?: never;
-            cookie?: never;
-        };
-        /** Get Runtime Capabilities */
-        get: operations["get_runtime_capabilities_api_v1_system_capabilities_get"];
-        put?: never;
-        post?: never;
-        delete?: never;
-        options?: never;
-        head?: never;
-        patch?: never;
-        trace?: never;
-    };
     "/api/v1/import-tokens": {
         parameters: {
             query?: never;
@@ -1906,16 +1872,6 @@ export interface components {
              * @enum {string}
              */
             timezone_source?: "manual" | "proxy" | "host";
-            /**
-             * Unrunnable On Host
-             * @description Whether this profile fingerprint platform cannot launch natively on the current runtime host (t0350).
-             */
-            unrunnable_on_host?: boolean;
-            /**
-             * Unrunnable Reason
-             * @description Human-readable reason when unrunnable_on_host is true (t0350).
-             */
-            unrunnable_reason?: string | null;
         };
         /**
          * ProfileControlStateData
@@ -2224,16 +2180,6 @@ export interface components {
              * @enum {string}
              */
             timezone_source?: "manual" | "proxy" | "host";
-            /**
-             * Unrunnable On Host
-             * @description Whether this profile fingerprint platform cannot launch natively on the current runtime host (t0350).
-             */
-            unrunnable_on_host?: boolean;
-            /**
-             * Unrunnable Reason
-             * @description Human-readable reason when unrunnable_on_host is true (t0350).
-             */
-            unrunnable_reason?: string | null;
         };
         /**
          * ProfileRuntimeProjection
@@ -2830,11 +2776,6 @@ export interface components {
              * @default 15
              */
             idle_sleep_minutes: number;
-            /**
-             * Allow Lan Access
-             * @default true
-             */
-            allow_lan_access: boolean;
         };
         /**
          * UserSettingsUpdateRequest
@@ -2849,8 +2790,6 @@ export interface components {
             idle_sleep_enabled?: boolean | null;
             /** Idle Sleep Minutes */
             idle_sleep_minutes?: number | null;
-            /** Allow Lan Access */
-            allow_lan_access?: boolean | null;
         };
         /** ValidationErrorDetail */
         ValidationErrorDetail: {
@@ -2878,37 +2817,10 @@ export interface components {
              */
             retryable: boolean;
         };
-        /** ProfileActivateResponse */
-        ProfileActivateResponse: {
-            /** Profile Id */
-            profile_id: string;
-            /** Activated */
-            activated: boolean;
-        };
         /** ProfilePreviewCaptureResponse */
         ProfilePreviewCaptureResponse: components["schemas"]["ProfileRuntimeResponse"] & {
             /** Captured Bytes */
             captured_bytes: number;
-        };
-        /** RuntimeCapabilitiesResponse */
-        RuntimeCapabilitiesResponse: {
-            /**
-             * Runtime Mode
-             * @enum {string}
-             */
-            runtime_mode: "desktop" | "container";
-            /** Container Mode */
-            container_mode: boolean;
-            /** Remote Display Supported */
-            remote_display_supported: boolean;
-            /** Window Activation Supported */
-            window_activation_supported: boolean;
-            /** Runnable Platforms */
-            runnable_platforms: string[];
-            /** Ip Protection Level */
-            ip_protection_level: string;
-            /** Import Port */
-            import_port?: number | null;
         };
         /** ImportTokenCreateRequest */
         ImportTokenCreateRequest: {
@@ -8212,93 +8124,6 @@ export interface operations {
             };
             /** @description Database busy (retryable) */
             503: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": components["schemas"]["ErrorResponse"];
-                };
-            };
-        };
-    };
-    activate_profile_window_api_v1_profiles__profile_id__activate_post: {
-        parameters: {
-            query?: never;
-            header?: never;
-            path: {
-                profile_id: string;
-            };
-            cookie?: never;
-        };
-        requestBody?: never;
-        responses: {
-            /** @description Successful Response */
-            200: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": components["schemas"]["ProfileActivateResponse"];
-                };
-            };
-            /** @description Authentication required */
-            401: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": components["schemas"]["ErrorResponse"];
-                };
-            };
-            /** @description Authorization or CSRF check failed */
-            403: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": components["schemas"]["ErrorResponse"];
-                };
-            };
-            /** @description Resource not found */
-            404: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": components["schemas"]["ErrorResponse"];
-                };
-            };
-            /** @description Profile not running or window activation unsupported */
-            409: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": components["schemas"]["ErrorResponse"];
-                };
-            };
-        };
-    };
-    get_runtime_capabilities_api_v1_system_capabilities_get: {
-        parameters: {
-            query?: never;
-            header?: never;
-            path?: never;
-            cookie?: never;
-        };
-        requestBody?: never;
-        responses: {
-            /** @description Successful Response */
-            200: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": components["schemas"]["RuntimeCapabilitiesResponse"];
-                };
-            };
-            /** @description Authentication required */
-            401: {
                 headers: {
                     [name: string]: unknown;
                 };

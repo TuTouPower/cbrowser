@@ -1,4 +1,4 @@
-"""t0357: desktop first-run engine cache and GUI preview capture."""
+"""Preview capture, persistence across restart, reset/delete cleanup, and async race safety."""
 
 from __future__ import annotations
 
@@ -7,10 +7,6 @@ import json
 from pathlib import Path
 from typing import Any
 
-import pytest
-
-from cbrowser.engine_artifacts import EngineArtifactError
-from cbrowser.next_core import cli
 from cbrowser.next_core.asgi_app import create_asgi_app
 from cbrowser.next_core.control_server import SingleCoreControlHub
 from cbrowser.next_core.sandbox_zygote import ZygoteSandboxCoordinator
@@ -19,11 +15,7 @@ from cbrowser.next_core.storage_cow import CowSnapshotStore, SealedAssetVault
 
 
 class _PreviewBackend:
-    is_desktop_host_backend = True
-    is_container_backend = False
-    supported_platforms = ("macos",)
-    remote_display_supported = False
-    window_activation_supported = True
+    is_container_backend = True
 
     def __init__(self, png: bytes | None) -> None:
         self.png = png
@@ -51,7 +43,7 @@ async def _asgi_get(
     session_token: str | None = None,
     query: str = "",
 ) -> tuple[int, dict[str, str], bytes]:
-    headers: list[tuple[bytes, bytes]] = [(b"host", b"127.0.0.1:61751")]
+    headers: list[tuple[bytes, bytes]] = [(b"host", b"127.0.0.1:56661")]
     if session_token:
         headers.append((b"cookie", f"cbrowser_session={session_token}".encode("latin1")))
     scope = {
@@ -86,10 +78,14 @@ def _hub(root: Path, png: bytes | None) -> tuple[SingleCoreControlHub, str, str,
     store = AuthoritativeStateStore(root / "state")
     snaps = CowSnapshotStore(root / "storage")
     vault = SealedAssetVault(root / "vault")
+    fdir = root / "fonts_mac"
+    fdir.mkdir(parents=True, exist_ok=True)
+    (fdir / "sf.ttf").write_bytes(b"FONT" * 16)
+    vault.import_and_seal_directory(asset_kind="font_set", source_dir=fdir, platform="macos")
     coordinator = ZygoteSandboxCoordinator(
-        store, snaps, vault, backend=_PreviewBackend(png), container_mode=False
+        store, snaps, vault, backend=_PreviewBackend(png), container_mode=True
     )
-    phrase = "t0357-hub-secret"
+    phrase = "preview-hub-secret"
     hub = SingleCoreControlHub(
         store=store,
         snapshots=snaps,
@@ -99,102 +95,6 @@ def _hub(root: Path, png: bytes | None) -> tuple[SingleCoreControlHub, str, str,
     )
     _, login = hub.login(phrase)
     return hub, login["session_token"], login["csrf_token"], "http://127.0.0.1:56661"
-
-
-def test_ensure_desktop_engine_cache_uses_pinned_helper(
-    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
-) -> None:
-    calls: list[Path] = []
-    monkeypatch.setattr(
-        "cbrowser.engine_artifacts.ensure_verified_engine_cache",
-        lambda cache_dir: calls.append(cache_dir)
-        or type(
-            "Result",
-            (),
-            {
-                "engine_build": "145.0.7632.109.2",
-                "chromium_version": "145",
-                "binary_path": "/tmp/chromium",
-            },
-        )(),
-    )
-
-    assert cli.ensure_desktop_engine_cache(tmp_path / "engine-cache") is True
-    assert calls == [tmp_path / "engine-cache"]
-
-
-def test_ensure_desktop_engine_cache_survives_failure(
-    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, caplog: pytest.LogCaptureFixture
-) -> None:
-    def _fail(_cache_dir: Path) -> None:
-        raise EngineArtifactError("engine_download_failed", "offline")
-
-    monkeypatch.setattr("cbrowser.engine_artifacts.ensure_verified_engine_cache", _fail)
-
-    assert cli.ensure_desktop_engine_cache(tmp_path / "engine-cache") is False
-    assert "(engine_download_failed)" in caplog.text
-    assert "engine_download_failed" in caplog.text
-
-
-def test_desktop_serve_ensures_engine_cache_and_survives_failure(
-    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, caplog: pytest.LogCaptureFixture
-) -> None:
-    ensured_dirs: list[Path] = []
-    backend_dirs: list[Path] = []
-
-    def _fake_ensure(cache_dir: Path) -> Any:
-        ensured_dirs.append(cache_dir)
-        return type(
-            "Result",
-            (),
-            {
-                "engine_build": "145.0.7632.109.2",
-                "chromium_version": "145",
-                "binary_path": str(cache_dir / "chromium"),
-            },
-        )()
-
-    monkeypatch.setattr("cbrowser.engine_artifacts.ensure_verified_engine_cache", _fake_ensure)
-    monkeypatch.setattr(
-        "cbrowser.next_core.host_macos_backend.HostMacosSandboxBackend",
-        lambda *, engine_cache_dir, artifacts_root=None: (
-            backend_dirs.append(engine_cache_dir) or _PreviewBackend(None)
-        ),
-    )
-
-    served: list[tuple[Path, int]] = []
-    monkeypatch.setattr(
-        cli,
-        "create_asgi_app",
-        lambda **kw: served.append((kw["data_root"], kw["import_port"])) or object(),
-    )
-    monkeypatch.setattr("uvicorn.Config", lambda *a, **kw: object())
-    monkeypatch.setattr("uvicorn.Server", lambda cfg: type("Srv", (), {"capture_signals": None, "serve": lambda self: None})())
-
-    async def _noop_dual(_m: Any, _i: Any) -> int:
-        return 0
-
-    monkeypatch.setattr(cli, "_serve_dual", _noop_dual)
-    monkeypatch.delenv("CBROWSER_ENGINE_CACHE_DIR", raising=False)
-
-    root = tmp_path / "desktop-root"
-    rc = cli.main(["serve", "--desktop", "--data-root", str(root), "--port", "0", "--import-port", "0"])
-    assert rc == 0
-    expected_cache = root / "engine-cache"
-    assert ensured_dirs == [expected_cache]
-    assert backend_dirs == [expected_cache]
-    assert served and served[0][0] == root
-
-    # Failure path: corrupted archive / offline download still boots the control plane.
-    def _fail_ensure(_cache_dir: Path) -> None:
-        raise EngineArtifactError("corrupted_engine_archive", "bad sha256")
-
-    monkeypatch.setattr("cbrowser.engine_artifacts.ensure_verified_engine_cache", _fail_ensure)
-    caplog.clear()
-    rc2 = cli.main(["serve", "--desktop", "--data-root", str(root), "--port", "0", "--import-port", "0"])
-    assert rc2 == 0
-    assert "(corrupted_engine_archive)" in caplog.text
-    assert len(served) == 2
 
 
 def test_preview_capture_updates_timestamp_and_emits_runtime_state(tmp_path: Path) -> None:
@@ -328,22 +228,33 @@ def test_preview_capture_requires_auth_and_csrf_and_rejects_disabled_profile(tmp
 
 def test_preview_persists_across_restart_and_clears_on_reset_and_delete(tmp_path: Path) -> None:
     png_bytes = b"\x89PNG\r\n\x1a\n\x00\x00\x00\rIHDR"
-    secret = "t0357-restart-secret"
+    secret = "restart-preview-secret"
 
     async def _run() -> None:
+        fdir = tmp_path / "fonts"
+        fdir.mkdir(parents=True, exist_ok=True)
+        (fdir / "sf.ttf").write_bytes(b"FONT" * 16)
         app1 = create_asgi_app(
             data_root=tmp_path,
             admin_credential=secret,
-            allowed_origin="http://127.0.0.1:61751",
-            sandbox_backend=_PreviewBackend(png_bytes),
-            desktop_mode=True,
+            allowed_origin="http://127.0.0.1:56661",
+            sandbox_backend=_PreviewBackend(png_bytes),  # type: ignore[arg-type]
         )
         try:
+            sealed = app1.hub.vault.import_and_seal_directory(asset_kind="font_set", source_dir=fdir, platform="macos")
             _, login1 = app1.hub.login(secret)
             s1, c1 = login1["session_token"], login1["csrf_token"]
-            origin = "http://127.0.0.1:61751"
-            p_cap = app1.hub.store.create_profile(name="Captured", fingerprint_platform="macos")
-            p_never = app1.hub.store.create_profile(name="Uncaptured", fingerprint_platform="macos")
+            origin = "http://127.0.0.1:56661"
+            p_cap = app1.hub.store.create_profile(
+                name="Captured",
+                fingerprint_platform="macos",
+                font_set_id=sealed.asset_id,
+            )
+            p_never = app1.hub.store.create_profile(
+                name="Uncaptured",
+                fingerprint_platform="macos",
+                font_set_id=sealed.asset_id,
+            )
             await app1.hub.coordinator.start_profile(p_cap.profile_id)
 
             cap_code, cap_payload = await app1.hub.handle_request(
@@ -365,18 +276,16 @@ def test_preview_persists_across_restart_and_clears_on_reset_and_delete(tmp_path
         finally:
             app1.hub.store.close()
 
-        # Restart with a fresh app instance (stopped profiles, empty active_handles).
         app2 = create_asgi_app(
             data_root=tmp_path,
             admin_credential=secret,
-            allowed_origin="http://127.0.0.1:61751",
-            sandbox_backend=_PreviewBackend(None),
-            desktop_mode=True,
+            allowed_origin="http://127.0.0.1:56661",
+            sandbox_backend=_PreviewBackend(None),  # type: ignore[arg-type]
         )
         try:
             _, login2 = app2.hub.login(secret)
             s2, c2 = login2["session_token"], login2["csrf_token"]
-            origin = "http://127.0.0.1:61751"
+            origin = "http://127.0.0.1:56661"
 
             col_code, col_payload = await app2.hub.handle_request(
                 "GET",
@@ -399,7 +308,6 @@ def test_preview_persists_across_restart_and_clears_on_reset_and_delete(tmp_path
             assert hdrs_ok["content-type"] == "image/png"
             assert body_ok == png_bytes
 
-            # Uncaptured stopped profile must still return 404 preview_not_available.
             st_miss, _, body_miss = await _asgi_get(
                 app2,
                 f"/api/v1/profiles/{p_never.profile_id}/preview",
@@ -408,7 +316,6 @@ def test_preview_persists_across_restart_and_clears_on_reset_and_delete(tmp_path
             assert st_miss == 404
             assert json.loads(body_miss)["error"] == "preview_not_available"
 
-            # Reset clears preview timestamp and file.
             rst_code, _ = await app2.hub.handle_request(
                 "POST",
                 f"/api/v1/profiles/{p_cap.profile_id}/reset",
@@ -426,7 +333,6 @@ def test_preview_persists_across_restart_and_clears_on_reset_and_delete(tmp_path
             )
             assert st_after_reset == 404
 
-            # Re-save preview and verify batch deletion removes the preview file cleanly.
             app2.hub.snapshots.save_preview_png(p_cap.profile_id, png_bytes)
             app2.hub.store.transition_runtime(p_cap.profile_id, preview_captured_at=captured_at)
             del_code, del_payload = await app2.hub.handle_request(

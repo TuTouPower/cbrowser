@@ -7664,120 +7664,6 @@
         ]
       }
     },
-    "/api/v1/profiles/{profile_id}/activate": {
-      "post": {
-        "tags": [
-          "profiles"
-        ],
-        "summary": "Activate Profile Window",
-        "operationId": "activate_profile_window_api_v1_profiles__profile_id__activate_post",
-        "parameters": [
-          {
-            "name": "profile_id",
-            "in": "path",
-            "required": true,
-            "schema": {
-              "type": "string",
-              "title": "Profile Id"
-            }
-          }
-        ],
-        "responses": {
-          "200": {
-            "description": "Successful Response",
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/ProfileActivateResponse"
-                }
-              }
-            }
-          },
-          "401": {
-            "description": "Authentication required",
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/ErrorResponse"
-                }
-              }
-            }
-          },
-          "403": {
-            "description": "Authorization or CSRF check failed",
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/ErrorResponse"
-                }
-              }
-            }
-          },
-          "404": {
-            "description": "Resource not found",
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/ErrorResponse"
-                }
-              }
-            }
-          },
-          "409": {
-            "description": "Profile not running or window activation unsupported",
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/ErrorResponse"
-                }
-              }
-            }
-          }
-        },
-        "security": [
-          {
-            "sessionCookie": [],
-            "csrfHeader": []
-          }
-        ]
-      }
-    },
-    "/api/v1/system/capabilities": {
-      "get": {
-        "tags": [
-          "system"
-        ],
-        "summary": "Get Runtime Capabilities",
-        "operationId": "get_runtime_capabilities_api_v1_system_capabilities_get",
-        "responses": {
-          "200": {
-            "description": "Successful Response",
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/RuntimeCapabilitiesResponse"
-                }
-              }
-            }
-          },
-          "401": {
-            "description": "Authentication required",
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/ErrorResponse"
-                }
-              }
-            }
-          }
-        },
-        "security": [
-          {
-            "sessionCookie": []
-          }
-        ]
-      }
-    },
     "/api/v1/import-tokens": {
       "post": {
         "tags": [
@@ -9769,23 +9655,6 @@
             ],
             "title": "Timezone Source",
             "description": "Origin of effective_timezone: manual, proxy, or host (t129)."
-          },
-          "unrunnable_on_host": {
-            "type": "boolean",
-            "title": "Unrunnable On Host",
-            "description": "Whether this profile fingerprint platform cannot launch natively on the current runtime host (t0350)."
-          },
-          "unrunnable_reason": {
-            "anyOf": [
-              {
-                "type": "string"
-              },
-              {
-                "type": "null"
-              }
-            ],
-            "title": "Unrunnable Reason",
-            "description": "Human-readable reason when unrunnable_on_host is true (t0350)."
           }
         },
         "type": "object",
@@ -10439,23 +10308,6 @@
             ],
             "title": "Timezone Source",
             "description": "Origin of effective_timezone: manual, proxy, or host (t129)."
-          },
-          "unrunnable_on_host": {
-            "type": "boolean",
-            "title": "Unrunnable On Host",
-            "description": "Whether this profile fingerprint platform cannot launch natively on the current runtime host (t0350)."
-          },
-          "unrunnable_reason": {
-            "anyOf": [
-              {
-                "type": "string"
-              },
-              {
-                "type": "null"
-              }
-            ],
-            "title": "Unrunnable Reason",
-            "description": "Human-readable reason when unrunnable_on_host is true (t0350)."
           }
         },
         "type": "object",
@@ -12305,11 +12157,6 @@
             "minimum": 1.0,
             "title": "Idle Sleep Minutes",
             "default": 15
-          },
-          "allow_lan_access": {
-            "type": "boolean",
-            "title": "Allow Lan Access",
-            "default": true
           }
         },
         "additionalProperties": false,
@@ -12373,17 +12220,6 @@
               }
             ],
             "title": "Idle Sleep Minutes"
-          },
-          "allow_lan_access": {
-            "anyOf": [
-              {
-                "type": "boolean"
-              },
-              {
-                "type": "null"
-              }
-            ],
-            "title": "Allow Lan Access"
           }
         },
         "additionalProperties": false,
@@ -12459,25 +12295,6 @@
         "type": "object",
         "title": "ValidationErrorResponse"
       },
-      "ProfileActivateResponse": {
-        "properties": {
-          "profile_id": {
-            "type": "string",
-            "title": "Profile Id"
-          },
-          "activated": {
-            "type": "boolean",
-            "title": "Activated"
-          }
-        },
-        "additionalProperties": false,
-        "type": "object",
-        "required": [
-          "profile_id",
-          "activated"
-        ],
-        "title": "ProfileActivateResponse"
-      },
       "ProfilePreviewCaptureResponse": {
         "allOf": [
           {
@@ -12497,63 +12314,6 @@
           }
         ],
         "title": "ProfilePreviewCaptureResponse"
-      },
-      "RuntimeCapabilitiesResponse": {
-        "properties": {
-          "runtime_mode": {
-            "type": "string",
-            "enum": [
-              "desktop",
-              "container"
-            ],
-            "title": "Runtime Mode"
-          },
-          "container_mode": {
-            "type": "boolean",
-            "title": "Container Mode"
-          },
-          "remote_display_supported": {
-            "type": "boolean",
-            "title": "Remote Display Supported"
-          },
-          "window_activation_supported": {
-            "type": "boolean",
-            "title": "Window Activation Supported"
-          },
-          "runnable_platforms": {
-            "items": {
-              "type": "string"
-            },
-            "type": "array",
-            "title": "Runnable Platforms"
-          },
-          "ip_protection_level": {
-            "type": "string",
-            "title": "Ip Protection Level"
-          },
-          "import_port": {
-            "anyOf": [
-              {
-                "type": "integer"
-              },
-              {
-                "type": "null"
-              }
-            ],
-            "title": "Import Port"
-          }
-        },
-        "additionalProperties": false,
-        "type": "object",
-        "required": [
-          "runtime_mode",
-          "container_mode",
-          "remote_display_supported",
-          "window_activation_supported",
-          "runnable_platforms",
-          "ip_protection_level"
-        ],
-        "title": "RuntimeCapabilitiesResponse"
       },
       "ImportTokenCreateRequest": {
         "type": "object",

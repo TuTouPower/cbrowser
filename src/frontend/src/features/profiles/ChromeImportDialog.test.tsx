@@ -45,17 +45,6 @@ function makeStub(issue = vi.fn(async () => ({
         page_size: 100,
       })),
     },
-    system: {
-      capabilities: vi.fn(async () => ({
-        runtime_mode: "container",
-        container_mode: true,
-        remote_display_supported: true,
-        window_activation_supported: false,
-        runnable_platforms: ["windows", "macos"],
-        ip_protection_level: "container_netns",
-        import_port: 56662,
-      })),
-    },
   } as unknown as ApiClient;
 }
 

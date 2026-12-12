@@ -289,11 +289,6 @@ export const en = {
   switchTheme: "Switch theme",
   appearance: "Appearance",
   idleSleepTitle: "Idle auto-sleep",
-  lanAccessTitle: "Network access",
-  lanAccessToggleLabel: "Allow LAN access",
-  lanAccessDescription: "Let other devices on this network open the management UI and API. Default on.",
-  lanAccessRestartHint: "Restart the app for this to take effect.",
-  lanAccessSaveFailed: "Could not save the network access setting. Try again.",
   idleSleepToggleLabel: "Idle auto-sleep",
   idleSleepDescription: "Automatically stop running environments with no active viewer, automation, or preview after the wait timeout. Idle stream teardown after 30s and background CPU throttling stay active.",
   idleSleepMinutesLabel: "Idle wait (minutes)",
@@ -693,18 +688,6 @@ export const en = {
   httpsPort: "HTTPS Port",
   networkDeployTimeNote:
     "The HTTPS port is fixed at deploy time (CBROWSER_HTTPS_PORT). To change it, re-deploy; it cannot be changed here.",
-  desktopNetworkNote:
-    "Local desktop mode binds the management API to loopback only, so there is no LAN access. Remote viewing is unavailable; IP protection covers browser launch arguments only.",
-  ipProtectionLevel: "IP protection level",
-  ipProtectionBrowserArgsOnly: "Browser arguments only",
-  ipProtectionContainerNetns: "Container network namespace",
-  desktopPlatformLocked: "The macOS desktop app only creates macOS environments.",
-  desktopPlatformNotRunnable: "Not runnable ({platform})",
-  desktopPlatformNotRunnableReason:
-    "This environment targets a platform the current runtime cannot launch. Its data and settings are preserved.",
-  desktopOpenWindow: "Open window",
-  desktopWindowActivated: "Browser window brought to the front",
-  envImportChrome: "Import from Chrome",
   importDialogTitle: "Import Chrome data",
   importTargetMode: "Target",
   importTargetNew: "Create a new environment",
@@ -751,7 +734,6 @@ export const en = {
     "The source used the Mac's connection; this environment uses its own egress. Accounts may require verification again.",
   importBindingConflictHint:
     "A Chrome profile binds to one environment by default. Use rebind only after unbinding, or import into a new environment.",
-  importBindingReimport: "Re-import",
   importBindingUnbind: "Unbind source",
   importBindingUnbindConfirm:
     "Unbind this Chrome source? The environment and its data are kept.",
@@ -1026,11 +1008,6 @@ export const zh = {
   switchTheme: "切换主题",
   appearance: "外观",
   idleSleepTitle: "空闲自动休眠",
-  lanAccessTitle: "网络访问",
-  lanAccessToggleLabel: "允许局域网访问",
-  lanAccessDescription: "允许同一网络中的其他设备打开管理界面和 API。默认开启。",
-  lanAccessRestartHint: "重启应用后生效。",
-  lanAccessSaveFailed: "保存网络访问设置失败，请重试。",
   idleSleepToggleLabel: "启用空闲自动休眠",
   idleSleepDescription: "开启后，当环境在指定分钟数内没有任何画面观看、自动化连接或预览订阅时会自动停止容器以节省资源；30 秒无人观看回收画面推流与后台 CPU 降频始终照常生效。",
   idleSleepMinutesLabel: "休眠等待时间（分钟）",
@@ -1428,18 +1405,6 @@ export const zh = {
   httpsPort: "HTTPS 端口",
   networkDeployTimeNote:
     "HTTPS 端口在部署时固定（CBROWSER_HTTPS_PORT）。改端口请重新部署，无法在此处修改。",
-  desktopNetworkNote:
-    "本机桌面版管理接口仅绑定回环地址，不提供局域网访问。远程观景不可用；IP 防护仅覆盖浏览器启动参数层。",
-  ipProtectionLevel: "IP 防护等级",
-  ipProtectionBrowserArgsOnly: "仅浏览器参数层",
-  ipProtectionContainerNetns: "容器网络命名空间",
-  desktopPlatformLocked: "macOS 桌面版仅创建 macOS 环境。",
-  desktopPlatformNotRunnable: "不可运行（{platform}）",
-  desktopPlatformNotRunnableReason:
-    "该环境的目标平台无法在当前运行形态下启动；其数据与配置会完整保留。",
-  desktopOpenWindow: "打开窗口",
-  desktopWindowActivated: "已将浏览器窗口置于前台",
-  envImportChrome: "从 Chrome 导入",
   importDialogTitle: "导入 Chrome 数据",
   importTargetMode: "导入目标",
   importTargetNew: "新建环境",
@@ -1486,7 +1451,6 @@ export const zh = {
     "源使用本机出口，此环境使用独立出口。账号可能需要重新验证。",
   importBindingConflictHint:
     "同一 Chrome 配置默认只绑定一个环境。改绑前请先解绑，或导入到新环境。",
-  importBindingReimport: "重新导入",
   importBindingUnbind: "解绑来源",
   importBindingUnbindConfirm: "解绑此 Chrome 来源？环境与数据将完整保留。",
   importBindingUnbindDone: "已解绑 Chrome 导入来源。",

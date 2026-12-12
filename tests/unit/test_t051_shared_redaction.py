@@ -10,11 +10,14 @@ in its place, while ordinary text survives.
 
 from __future__ import annotations
 
+import logging
 import subprocess
 import sys
 from pathlib import Path
 
 import pytest
+from cbrowser.next_core import create_asgi_app
+from cbrowser.next_core.surface_stream import ClipboardMode, SurfaceSessionController
 from cbrowser.redact import docker_error_detail, redact
 
 ROOT = Path(__file__).resolve().parents[2]
@@ -182,3 +185,28 @@ def test_redact_evidence_script_delegates_to_shared_rules() -> None:
         assert secret not in result.stdout, secret
     assert "plain line stays" in result.stdout
     assert result.stdout.count("<redacted>") == 4  # URL userinfo collapses two secrets into one marker
+
+
+def test_login_error_does_not_echo_submitted_password(tmp_path: Path) -> None:
+    app = create_asgi_app(data_root=tmp_path / "data", admin_credential="correct-horse-123")
+    try:
+        code, body = app.hub.login("wrong-password-456")
+    finally:
+        app.hub.store.close()
+    assert code == 401
+    assert body["error"] == "invalid_credentials"
+    assert "wrong-password-456" not in body["message"]
+
+
+def test_clipboard_text_is_never_logged(caplog: pytest.LogCaptureFixture) -> None:
+    controller = SurfaceSessionController(
+        remote_width=1280,
+        remote_height=800,
+        clipboard_mode=ClipboardMode.PASTE_ONLY,
+    )
+    controller.attach_viewer("vw_1")
+    controller.focus_viewer("vw_1")
+    clipboard_text = "extremely-sensitive-clipboard-content"
+    with caplog.at_level(logging.DEBUG):
+        assert controller.explicit_paste_from_host("vw_1", clipboard_text) is True
+    assert clipboard_text not in caplog.text

@@ -29,7 +29,6 @@ import { runtimeErrorBanner, useRuntimeSnapshot } from "./useRuntimeSnapshot";
 import { lastSessionPath } from "../features/browser-session/workbench_state";
 import { useSessionFocus } from "../features/browser-session/session_focus";
 import { SettingsDialog } from "../features/settings/SettingsDialog";
-import { useDesktopCapabilities } from "../features/desktop/useDesktopCapabilities";
 
 const MIN_WIDTH = 200;
 const MAX_WIDTH = 360;
@@ -91,7 +90,6 @@ export function AppLayout() {
   const location = useLocation();
   const narrow = useNarrowLayout();
   const { focusMode } = useSessionFocus();
-  const capabilities = useDesktopCapabilities();
   const isSessionPage = /^\/session(\/[^/]+)?$/.test(location.pathname);
 
   const [collapsed, setCollapsed] = useState(readCollapsed);
@@ -172,16 +170,12 @@ export function AppLayout() {
       icon: Globe2,
       key: "navProxies",
     },
-    ...(capabilities.remote_display_supported
-      ? [
-          {
-            to: sessionPath,
-            label: t("navSessions"),
-            icon: MonitorPlay,
-            key: "navSessions",
-          },
-        ]
-      : []),
+    {
+      to: sessionPath,
+      label: t("navSessions"),
+      icon: MonitorPlay,
+      key: "navSessions",
+    },
   ];
 
   const [settingsOpen, setSettingsOpen] = useState(false);

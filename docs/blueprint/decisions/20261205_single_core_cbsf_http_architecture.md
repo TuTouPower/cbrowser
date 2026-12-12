@@ -34,9 +34,11 @@
 5. **表级 `nftables` 出站隔离与确定性生效时区**：
     - 沙箱防火墙仅原子替换自有 `table inet cbrowser_egress`，完整保留容器内 Docker `127.0.0.11:53` 嵌入式 DNS NAT；自动时区按「手动 -> 代理地区 -> 宿主机时区」确定性解析并双通道注入 `--timezone` 与 `TZ`。
 
-## 并存形态补充：macOS 独立桌面运行时（2026-12-08，t0349）
+## 并存形态补充：macOS 独立桌面运行时（2026-12-08，t0349 —— 已于 2026-12-12 经 `t0376` 退役移除）
 
-本 ADR 的双镜像容器拓扑仍是 Docker 部署形态；同一净室单核控制枢纽还以独立 macOS 桌面应用形态运行，两者长期并存：
+> **补充节状态**：`Retired`（已由 `t0376` 移除 `src/desktop/`、`HostMacosSandboxBackend`、`desktop_runtime` 与跨栈迁移管线，系统回归纯粹单核双镜像容器架构；下文保留作历史背景）
+
+本 ADR 的双镜像容器拓扑仍为唯一运行形态；曾短暂并存的独立 macOS 桌面应用形态记录如下：
 
 1. **同一控制面、不同宿主**：桌面 `.app` 内置可重定位 Python 运行时、`cbrowser` 包与 `src/frontend/dist`，由 `AppKit+WKWebView` 窗口壳启动 `cbrowser.next_core.cli serve --desktop`；不加载 Docker 模块、不访问 Docker socket，也不需要 `cbrowser-zygote`。
 2. **沙箱后端切换**：桌面形态固定使用 `HostMacosSandboxBackend`，直接在宿主机启动受 Chromium 沙箱保护的 `darwin-arm64`/`darwin-x64` CloakBrowser，`runnable_platforms=["macos"]`、`remote_display_supported=false`、`ip_protection_level="browser_args_only"`；容器形态保留 `DockerSandboxBackend` 与 `CBSF/CBAU` 远程表面流。

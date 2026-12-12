@@ -58,8 +58,6 @@ cbrowser-zygote 沙箱容器（按活跃 Profile 创建，接入单一受管网�
 |`next_core/session_store.py`|`AdminSessionStore`|独立于业务状态与恢复点的管理员会话持久化（`0600`，仅存令牌 SHA-256 与配对 CSRF），重启容器免重新登录且登出不可复活|
 |`next_core/storage_cow.py`|`CowSnapshotStore` / `SealedAssetVault`|负责 Profile 用户目录克隆/重置、瞬时写时复制恢复点（含磁盘余量门禁）及内容寻址不可变字体集/扩展资产封存|
 |`next_core/sandbox_zygote.py` & `docker_backend.py`|`ZygoteSandboxCoordinator` / `DockerSandboxBackend`|负责容器沙箱创建/停止、回环代理 `host.docker.internal` 映射、表面帧/音频订阅扇出、实时 PNG 预览抓取与空闲自动休眠评估|
-|`next_core/host_macos_backend.py`|`HostMacosSandboxBackend` / `LocalAuthProxyBridge`|macOS 桌面原生后端实现：开启 Chromium 沙箱（严禁注入 `--no-sandbox`）直启 `Chromium.app`、内置 HTTP/HTTPS/SOCKS5 本地回环认证代理桥、AppKit 原生窗口激活与预览抓取；与 `DockerSandboxBackend` 共同实现 `SandboxBackend` 协议并受 `GET /api/v1/system/capabilities` 能力边界约束|
-|`next_core/desktop_runtime.py`|`bootstrap_desktop` / `desktop_runtime`|macOS 独立桌面冷启动：用户级数据根 `~/Library/Application Support/cbrowser`（`0700`）、管理员凭据引导（缺失口令文件不崩溃，本地 `0600`）、回环动态端口与匹配 `allowed_origins`、运行描述与脱敏日志；`cli.py --desktop` 与 `src/desktop/shell/main.swift` 共用该契约|
 |`next_core/guest_daemon.py` & `linux_sandbox_driver.py`|容器内守护与隔离驱动|沙箱内管理显示/音频/浏览器生命周期、生成隔离 `FONTCONFIG_FILE`、写入 GTK3 `Uploads` 书签，以及构建表级 `nftables` 出站规则|
 |`next_core/identity_guard.py` & `proxy_url_parser.py`|代理探测与生效时区推导|四格式代理 URL 解析、回环改写、`httpx` 显式代理出口探测、本地 GeoIP2 解析、代理权威 `inferred_timezone` 推导与 `manual -> proxy -> host` 生效时区解析|
 |`next_core/artifacts_and_extensions.py`|文件与扩展目录|Profile 上传/下载文件对账及配额管理，CRX2/CRX3/ZIP 扩展包校验、`_locales` 国际化回填与安全图标读取|
@@ -89,7 +87,7 @@ cbrowser-zygote 沙箱容器（按活跃 Profile 创建，接入单一受管网�
 
 ## 5. 目标运行环境基准与验证范围声明
 
-- **基准运行环境**：个人开发机本地单机 Docker 环境（基准硬件：Apple M1 Max 10 核 CPU / 64 GiB 统一内存，OrbStack Linux `aarch64` 分配 10 CPU 与约 15.66 GiB 容器内存配额，CPU 纯软件渲染编码，同机 Google Chrome Stable 访问）；独立桌面运行时通过 `--macos-backend` 在宿主机直接启动受沙箱保护的 `darwin-arm64` CloakBrowser `145.0.7632.109.2`（禁用远程流并限制 `runnable_platforms=["macos"]`，IP 防护等级为 `browser_args_only`）。
+- **基准运行环境**：个人开发机本地单机 Docker 环境（基准硬件：Apple M1 Max 10 核 CPU / 64 GiB 统一内存，OrbStack Linux `aarch64` 分配 10 CPU 与约 15.66 GiB 容器内存配额，CPU 纯软件渲染编码，同机 Google Chrome Stable 访问）。
 - **验证范围豁免（`NOT_RUN / USER_WAIVED`）**：
     1. 公网跨互联网穿透与远程多租户暴露验证（系统定位为单机/受控内网运行）。
     2. 原生 Linux `x86_64` 物理机引擎运行实测（多架构构建定义与压缩包哈希登记保留，但不在 arm64 开发机宣称 `x86_64` 实机已测通过）。

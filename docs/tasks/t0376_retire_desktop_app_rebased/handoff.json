@@ -1,0 +1,20 @@
+{
+  "tid": "t0376",
+  "attempt": 1,
+  "execution_id": "a9b63fbc9b0e4e15adbbf55f7c5639cd",
+  "status": "done",
+  "delivery_mode": "standard",
+  "branch": "t0376_retire_desktop_app_rebased",
+  "base_sha": "7ca6e2df59d6eb67e9dce8db581ea664b3367f12",
+  "spec_source_sha": "7ca6e2df59d6eb67e9dce8db581ea664b3367f12",
+  "tests": "`scripts/run_gates.sh` 证据模式（`CBROWSER_GATE_WORKERS=1`，`.scratch/t0376_gate_evidence_r5/manifest.json`，`all_passed: true`）：`protocol_drift_check`、`requirements_check`、`contract`（416 passed, 1 skipped / 417 cases >= 417）、`unit`（707 passed, 34 subtests passed + 1 serial passed / 708 cases >= 700）、`integration`（22 passed / 22 cases >= 22）、`design_lint`（0 error / 0 warning）、`design_check`、`frontend_test`（109/109 文件，854/854 用例 >= 850）与 `frontend_build`（`verify_frontend_dist.py`）全部 exit 0；`tests/e2e` 可收集 12 条（>= 7）。",
+  "blackbox": "真实 Chromium + 真实 `uvicorn` ASGI + 构建产物 `src/frontend/dist` + 子进程 CLI 实测通过：`--desktop`/`--macos-backend` 返回退出码 2 拒绝；预置 `allow_lan_access` 的旧检查点/WAL 加载无报错并剥离；`/api/v1/system/capabilities` 与 `/api/v1/profiles/{id}/activate` 返回 404；前端工作台启用 `windows`/`macos` 双平台、无桌面导入入口与局域网设置区且零页面错误；真实浏览器 `tests/e2e/test_t131_real_browser_ui_e2e.py`（Chromium 非容器用例 1/1）、`test_t132_real_browser_ime_e2e.py` 与 `test_t133_country_flag_font_e2e.py`（2/2）全通过（`test_p192` 步骤 1-5 通过、步骤 6 触发主干既有 `RollingNumber` Shadow DOM 缺陷已建旁支 `t0377`；容器重建 E2E 留待 `t0370`/`t0373` 清退旧镜像变量与重建后运行）",
+  "review": "review_level=full；Round 1：code PASS（0 critical / 0 important / 3 minor）、test FAIL（4 important：`t0376_test_f0001..f0004`）；Round 2：code PASS（0 new finding，5/5 TICK-VALID）与 test PASS（1 minor：`t0376_test_f0005` 遗留 `t0371`，5/5 TICK-VALID），`review-status` `overall=PASS`。",
+  "review_scope": "b53f81450f1dcec5",
+  "follow_up_tasks": [
+    "t0371",
+    "t0372",
+    "t0377"
+  ],
+  "findings": []
+}

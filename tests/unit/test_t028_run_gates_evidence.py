@@ -55,7 +55,7 @@ for a in "$@"; do
     --junitxml=*)
       f="${a#--junitxml=}"
       mkdir -p "$(dirname "$f")"
-      "$GATE_STUB_REAL_PY" -c 'import sys,os; from pathlib import Path; n=1700 if "tests/unit" in sys.argv[2] else 389 if ".repo_template" in sys.argv[2] else 196 if "tests/integration" in sys.argv[2] else 100; n=int(os.environ.get("GATE_STUB_CASE_COUNT",n)); Path(sys.argv[1]).write_text("<testsuites><testsuite tests=\"%d\">"%n+"<testcase name=\"stub\"/>"*n+"</testsuite></testsuites>")' "$f" "$*"
+      "$GATE_STUB_REAL_PY" -c 'import sys,os; from pathlib import Path; n=1700 if "tests/unit" in sys.argv[2] else 417 if ".repo_template" in sys.argv[2] else 196 if "tests/integration" in sys.argv[2] else 100; n=int(os.environ.get("GATE_STUB_CASE_COUNT",n)); Path(sys.argv[1]).write_text("<testsuites><testsuite tests=\"%d\">"%n+"<testcase name=\"stub\"/>"*n+"</testsuite></testsuites>")' "$f" "$*"
       ;;
   esac
 done
@@ -78,7 +78,7 @@ if [ -n "${GATE_STUB_BLOCK_NPM:-}" ] && [[ "$*" == *"$GATE_STUB_BLOCK_NPM"* ]]; 
   wait
 fi
 for a in "$@"; do
-  case "$a" in --outputFile=*) printf '{"numTotalTests":814}' > "${a#--outputFile=}" ;; esac
+  case "$a" in --outputFile=*) printf '{"numTotalTests":852}' > "${a#--outputFile=}" ;; esac
 done
 if [ -n "${GATE_STUB_NPM_FAIL:-}" ] && [[ "$*" == *"$GATE_STUB_NPM_FAIL"* ]]; then
   exit 4

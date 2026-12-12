@@ -16,7 +16,6 @@ import type {
   ProfileCollectionPage,
   ProfileControlStateData,
   ProfileResponse,
-  ProfileActivateResponse,
   ProfilePreviewCaptureResponse,
   ProfileCreateRequest,
   ProfileUpdateRequest,
@@ -535,15 +534,6 @@ export function useStopProfileMutation(
       applyRuntimeResponseToCollections(queryClient, data);
       invalidateProfileLists(queryClient);
     },
-  });
-}
-
-/** t0349 AC-0004: desktop "open" raises the hosted native window. */
-export function useActivateProfileMutation(
-  client: ApiClient = defaultApiClient,
-): UseMutationResult<ProfileActivateResponse, Error, string> {
-  return useMutation({
-    mutationFn: (profileId) => client.profiles.activate(profileId),
   });
 }
 
