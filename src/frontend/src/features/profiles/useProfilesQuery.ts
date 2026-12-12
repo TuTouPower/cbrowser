@@ -43,8 +43,6 @@ import type {
   ExtensionUsedByResponse,
   ImportBindingDeleteResponse,
   ImportBindingResponse,
-  ImportTokenCreateRequest,
-  ImportTokenResponse,
 } from "../../shared/api/types";
 import { ProfileEventsClient } from "../../shared/api/sse";
 import { artifactKeys } from "../artifacts/useArtifacts";
@@ -1595,14 +1593,6 @@ export function useProfileImportBindingQuery(
     queryKey: importBindingKeys.detail(profileId || ""),
     queryFn: () => client.chromeImport.getBinding(profileId!),
     enabled: Boolean(profileId) && Boolean(client?.chromeImport),
-  });
-}
-
-export function useIssueImportTokenMutation(
-  client: ApiClient = defaultApiClient,
-): UseMutationResult<ImportTokenResponse, Error, ImportTokenCreateRequest | void> {
-  return useMutation({
-    mutationFn: (input) => client.chromeImport.issueToken(input ?? {}),
   });
 }
 

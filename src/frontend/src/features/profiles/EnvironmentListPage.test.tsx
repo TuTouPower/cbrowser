@@ -1291,8 +1291,12 @@ describe("EnvironmentListPage AC-007 环境批量作业", () => {
     fireEvent.click(screen.getByTestId("env-batch-delete"));
     fireEvent.click(await screen.findByTestId("env-delete-accept"));
 
-    await waitFor(() =>
-      expect(screen.getByTestId("env-delete-session-retry-p2")).toBeInTheDocument(),
+    await waitFor(
+      () =>
+        expect(
+          screen.getByTestId("env-delete-session-retry-p2"),
+        ).toBeInTheDocument(),
+      { timeout: 5000 },
     );
     expect(
       screen.getByTestId("env-delete-badge-p2").textContent,

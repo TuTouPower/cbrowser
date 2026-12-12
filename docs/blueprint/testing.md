@@ -65,7 +65,7 @@ CBROWSER_RUN_E2E=1 scripts/run_gates.sh
 |`contract`|417|pytest JUnit `testcase` 计数|
 |`unit`|400|并行与 `serial` 两阶段合并 JUnit|
 |`integration`|22|并行与 `serial` 两阶段合并 JUnit|
-|`frontend_test`|850|Vitest JSON `numTotalTests`|
+|`frontend_test`|835|Vitest JSON `numTotalTests`|
 |`e2e`|7|并行与 `serial` 两阶段合并 JUnit（`CBROWSER_RUN_E2E=1` 时必跑）|
 
 2. **共享门禁环境与容器租约回收**：
@@ -78,7 +78,7 @@ CBROWSER_RUN_E2E=1 scripts/run_gates.sh
 
 4. **Chrome 导入 UI 与真机回归（t0353）**：
 
-    - 前端 Vitest 覆盖一次性令牌/命令生成、非安全上下文复制门控、绑定来源与按类型计数、跨平台风险提示、解绑确认与 SSE 缓存刷新；`design:lint`、`design:check`、`check:api` 零告警。
+    - 前端 Vitest 覆盖绑定来源与按类型计数、跨平台/出口变化提示、解绑确认与 SSE 缓存刷新（独立桌面形态退役 `t0376` 与前端孤儿清理 `t0371` 后已移除无入口的 `ChromeImportDialog` 命令弹窗，宿主机侧改用 `cbrowser-agent` CLI 与专用回环导入端口）；`design:lint`、`design:check`、`check:api` 零告警。
     - 黑盒回归使用真实 macOS Chrome 158 测试 profile 与真实引擎完成新建/写入已有环境导入，断言 Cookie 请求头、Domain/Path/过期语义、`localStorage`、`IndexedDB`、书签、历史与密码存在，源 Chrome 零修改、另一环境不可见，且状态库/日志/临时目录/Artifact 无明文凭据；证据见 `docs/tasks/t0353_chrome_import_ui_and_real_chrome_e2e/evidence/verification.txt`。
 
 5. **Chrome 导入失败注入与静默 Cookie 读回（`t0354`）**：

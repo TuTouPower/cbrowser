@@ -27,7 +27,7 @@ import {
 import { ExtensionLibrarySection } from "../extensions/ExtensionLibrarySection";
 import { useFontSetsQuery } from "../profiles/useProfilesQuery";
 import { IdleSleepSettingsSection } from "./IdleSleepSettingsSection";
-import { formatFontSetDisplayName } from "./SettingsPage";
+import { formatFontSetDisplayName } from "./fontSetDisplayName";
 
 function Block({
   icon,

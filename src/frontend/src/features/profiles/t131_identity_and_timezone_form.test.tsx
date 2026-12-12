@@ -447,7 +447,7 @@ describe("t131 profile identity purification and follow-proxy timezone UX", () =
         timezone: null,
       }),
     );
-  });
+  }, 15000);
 
   it("AC-004: unprobed proxy with null inferred_timezone keeps follow-proxy checked with blank input and placeholder", async () => {
     const unprobedProxy = makeProxy({

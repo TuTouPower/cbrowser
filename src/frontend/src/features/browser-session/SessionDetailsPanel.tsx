@@ -19,7 +19,7 @@ import {
 } from "../../shared/ui";
 import { proxyProbeErrorLabelKey } from "../../shared/presentation";
 import { ProfileFilesTab } from "../artifacts/ProfileFilesTab";
-import { formatFontSetDisplayName } from "../settings/SettingsPage";
+import { formatFontSetDisplayName } from "../settings/fontSetDisplayName";
 import {
   formatEffectiveTimezoneLabel,
   formatPlatformLabel,

@@ -9,7 +9,7 @@
 ## 1. 路由、同源数据层与实时事件同步
 
 1. **路由结构（`react-router` 8 单包，`app/router.tsx`）**：
-    - `/login`（登录页）、`/`（环境管理列表/卡片）、`/proxies`（代理库列表/卡片）、`/session`（工作台入口页，精确筛选 `status=running_exact` 运行环境）、`/session/:profileId` 及 `/session?view=split`（1–6 窗统一工作台）、`/profiles/:profileId/{config,files,automation,maintenance}`（详情四标签页，`/profiles/:profileId` 自动跳转至 `config`，`/settings` 自动跳转至 `/`）；系统设置由侧栏左下角按钮触发 `SettingsDialog` 宽弹窗承载。
+    - 唯一生产构建入口为 `index.html` -> `src/main.tsx`（`t0371` 已彻底清理平行 `CleanSlateApp` 原型与废弃 `SettingsPage.tsx`，字体集名称格式化抽离至 `features/settings/fontSetDisplayName.ts` 由 `SettingsDialog` 与 `SessionDetailsPanel` 共享）；`/login`（登录页）、`/`（环境管理列表/卡片）、`/proxies`（代理库列表/卡片）、`/session`（工作台入口页，精确筛选 `status=running_exact` 运行环境）、`/session/:profileId` 及 `/session?view=split`（1–6 窗统一工作台）、`/profiles/:profileId/{config,files,automation,maintenance}`（详情四标签页，`/profiles/:profileId` 自动跳转至 `config`，`/settings` 自动跳转至 `/`）；系统设置由侧栏左下角按钮触发 `SettingsDialog` 宽弹窗承载。
 2. **同源 API 客户端（`shared/api/client.ts`）**：
     - 契约类型由 `npm run generate:api` 从 `schemas/openapi/cbrowser_v1.json` 生成至 `shared/api/generated/cbrowser_v1.d.ts`（`npm run check:api` 门禁防漂移），禁止手写重复接口响应类型。
     - 出站三通道（HTTP 请求、SSE 连接、Artifact 下载链接）均按最终解析 URL 强制执行同源判定，跨源目标在附带 Cookie 或 `X-CSRF-Token` 前直接拒绝；客户端不提供跨源 `baseUrl` 配置，测试通过 `ApiClientContext` 注入独立同源桩。

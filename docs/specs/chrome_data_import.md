@@ -1,7 +1,7 @@
 ---
 slug: chrome_data_import
 status: active
-tasks: [t0177, t0352, t0353, t0354, t0368, t0376]
+tasks: [t0177, t0352, t0353, t0354, t0368, t0376, t0371]
 ---
 # 需求规范：Chrome 数据导入为隔离环境 (chrome_data_import)
 
@@ -116,7 +116,7 @@ passkey、Chrome 扩展及存储、打开的标签页与标签组、Chrome 同�
 
 ## 13. t0353 落地闭环（管理界面与真机验收）
 
-- 管理界面（`t0353` / `t0368` / `t0376`）：容器部署下仅保留环境详情页的 `ImportSource` 来源展示与解绑交互（`ProfileImportBindingSection`），不再在环境列表工具栏或详情页暴露面向桌面端的导入命令触发按钮；后端回环导入端口、一次性 `cimp_` 令牌签发、导入作业引擎与宿主机 exporter CLI 保留完整可用。
+- 管理界面（`t0353` / `t0368` / `t0376` / `t0371`）：容器部署下仅保留环境详情页的 `ImportSource` 来源展示与解绑交互（`ProfileImportBindingSection`），桌面入口移除后已无可达触发途径的 `ChromeImportDialog` 孤儿弹窗随 `t0371` 清理；后端回环导入端口、一次性 `cimp_` 令牌签发（`POST /api/v1/import-tokens`）、导入作业引擎与宿主机 exporter CLI 保留完整可用。
 - `import_bindings_changed` SSE 事件驱动绑定详情与列表刷新；OpenAPI 中 `ImportBindingResponse.type_counts` 明确为 `ImportJobTypeOutcome` 映射，前后端类型零漂移。
 - 真实 macOS Chrome `158.0.8127.108` 测试 profile 对 Docker 单核栈完成新建环境与写入已有环境导入，回环站点断言 Cookie 请求头、Domain/Path/过期语义、`localStorage`、`IndexedDB`、书签、历史与密码，源 Chrome 零修改、另一环境不可见，重复导入/冲突拒绝/改绑/解绑按契约生效；证据见 `docs/tasks/t0353_chrome_import_ui_and_real_chrome_e2e/evidence/verification.txt`。
 - Docker 部署补 `<prefix>-imports`（`/data/imports`）可写卷，修复只读根文件系统下导入上传暂存创建失败。

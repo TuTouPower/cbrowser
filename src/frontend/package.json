@@ -10,7 +10,6 @@
     "dev": "vite",
     "check:node": "node scripts/check_node.mjs",
     "build": "npm run check:node && tsc -b && vite build",
-    "build:clean-slate": "npm run check:node && tsc -p tsconfig.test.json --noEmit && vite build --config vite.clean_slate.config.ts",
     "postbuild": "python3 ../../scripts/write_frontend_build_stamp.py && npm run verify:dist",
     "preview": "vite preview",
     "pretest": "npm run check:node",
