@@ -14,7 +14,7 @@ review_limit: "5"
 verify_limit: "5"
 diff_anchor: ""
 spec_source_sha: ""
-depends_on: "t0369"
+depends_on: "t0376"
 conflicts_with: ""
 note: "依据 review_20261212_211536 清退全部废弃多服务代码/配置/脚本/死单测并统一锁定依赖，用户已授权重定门禁基线"
 ---

@@ -4,9 +4,9 @@ slug: "retire_standalone_desktop_app"
 title: "彻底退役并移除 macOS 独立桌面应用与跨栈迁移链路"
 kind: "entry"
 created_at: "2026-12-12T21:26:33+08:00"
-status: "todo"
+status: "dropped"
 delivery_mode: ""
-resolution: ""
+resolution: "obsolete"
 branch: ""
 worktree: ""
 review_level: "full"
@@ -16,7 +16,7 @@ diff_anchor: ""
 spec_source_sha: ""
 depends_on: ""
 conflicts_with: ""
-note: "用户裁决不使用 CBrowser.app，彻底移除桌面端并收敛为单核 Docker 容器架构；允许按真实活跃测试重定门禁基线"
+note: "用户裁决不使用 CBrowser.app，彻底移除桌面端并收敛为单核 Docker 容器架构；允许按真实活跃测试重定门禁基线; rewound: effective=active -> todo（main 记录为 todo）; main 基线已通过 t0374/t0375 修复，撤回旧基底 worktree 并将交付续接到 t0376; dropped(obsolete): 主干 fd795724 门禁缺陷已在 t0374/t0375 直修，桌面退役交付已全量迁移至新基线正式单 t0376"
 ---
 
 # Task 进展
@@ -29,7 +29,8 @@ front matter 只经 `task.py` 修改；reviewer 只写对应 `review_*.md`。
 
 创建期不预测实施步骤。只记有追溯价值的内容；无事项时写“无”。
 
-无
+- 2026-12-12T22:21:42+08:00 | rewound: effective=active -> todo（main 记录为 todo）; main 基线已通过 t0374/t0375 修复，撤回旧基底 worktree 并将交付续接到 t0376
+- 2026-12-12T22:21:47+08:00 | dropped (obsolete): 主干 fd795724 门禁缺陷已在 t0374/t0375 直修，桌面退役交付已全量迁移至新基线正式单 t0376
 
 ## Review 处置
 

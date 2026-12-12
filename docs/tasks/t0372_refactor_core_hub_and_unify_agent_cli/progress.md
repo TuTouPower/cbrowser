@@ -14,7 +14,7 @@ review_limit: "5"
 verify_limit: "5"
 diff_anchor: ""
 spec_source_sha: ""
-depends_on: "t0369,t0370"
+depends_on: "t0370,t0376"
 conflicts_with: "t0371"
 note: "依据 review_20261212_211536 解除沙箱反向导入、拆分控制面巨石、合入 Chrome 导入编排并校准漂移文档"
 ---

@@ -14,7 +14,7 @@ review_limit: "5"
 verify_limit: "5"
 diff_anchor: ""
 spec_source_sha: ""
-depends_on: "t0369"
+depends_on: "t0376"
 conflicts_with: "t0370"
 note: "依据 review_20261212_211536 移除未挂载平行原型与寄生设置页，保留原生表面画布与正式界面"
 ---

@@ -14,7 +14,7 @@ review_limit: "5"
 verify_limit: "5"
 diff_anchor: ""
 spec_source_sha: ""
-depends_on: "t0369,t0370,t0371,t0372"
+depends_on: "t0370,t0371,t0372,t0376"
 conflicts_with: ""
 note: "一次性全量优化完成后执行命名卷冷备、无损数据接管迁移、新双镜像重建验收及本机桌面残留卸载"
 ---
