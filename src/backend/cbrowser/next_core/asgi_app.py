@@ -330,7 +330,7 @@ def create_asgi_app(
     elif os.environ.get("CBROWSER_ALLOWED_ORIGIN"):
         origin = os.environ["CBROWSER_ALLOWED_ORIGIN"]
     else:
-        from ..network_config import DEFAULT_HTTPS_PORT
+        from .state_store import DEFAULT_HTTPS_PORT
 
         origin = f"http://127.0.0.1:{DEFAULT_HTTPS_PORT},http://localhost:{DEFAULT_HTTPS_PORT}"
     allowed_origins = frozenset(o.strip() for o in origin.split(",") if o.strip())

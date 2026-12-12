@@ -86,12 +86,6 @@ from .linux_sandbox_driver import (
     sync_chromium_theme_preferences,
     translate_structured_input_to_cdp,
 )
-from .migration_pipeline import (
-    LegacySealManifest,
-    create_offline_legacy_seal,
-    migrate_sealed_legacy_to_next_core,
-    verify_offline_legacy_seal,
-)
 from .proxy_url_parser import (
     HOST_GATEWAY_HOSTNAME,
     ParsedProxyEndpoint,
@@ -119,6 +113,7 @@ from .session_store import (
     resolve_session_ttl_seconds,
 )
 from .state_store import (
+    DEFAULT_HTTPS_PORT,
     AuthoritativeStateStore,
     GroupRecord,
     ImportSourceBinding,
@@ -157,6 +152,7 @@ __all__ = [
     "ActiveActivitySignals",
     "AdminSessionRecord",
     "AdminSessionStore",
+    "DEFAULT_HTTPS_PORT",
     "DEFAULT_SESSION_TTL_SECONDS",
     "SESSION_TTL_ENV_VAR",
     "ArtifactMetadata",
@@ -189,7 +185,6 @@ __all__ = [
     "IntentJob",
     "IntentMember",
     "IntentState",
-    "LegacySealManifest",
     "ManagedExtensionAsset",
     "ManagedExtensionCatalog",
     "MemberState",
@@ -224,7 +219,6 @@ __all__ = [
     "coalesce_damage_regions",
     "compute_pane_transform",
     "create_asgi_app",
-    "create_offline_legacy_seal",
     "decode_audio_packet",
     "decode_surface_packet",
     "derive_chromium_extension_id",
@@ -246,7 +240,6 @@ __all__ = [
     "read_bundle_header",
     "infer_proxy_timezone",
     "make_geoip2_resolver",
-    "migrate_sealed_legacy_to_next_core",
     "parse_proxy_url",
     "read_proc_write_bytes",
     "render_nftables_atomic_ruleset",
@@ -258,6 +251,5 @@ __all__ = [
     "sync_chromium_theme_preferences",
     "translate_structured_input_to_cdp",
     "validate_public_egress_ip",
-    "verify_offline_legacy_seal",
     "write_gtk3_upload_bookmark",
 ]

@@ -8,10 +8,10 @@ import logging
 import xml.etree.ElementTree as ET
 from pathlib import Path
 
-# Reviewed single-core baselines; maintained with docs/blueprint/testing.md.
+# Reviewed single-core baselines (recalibrated after t0370 legacy cleanup); maintained with docs/blueprint/testing.md.
 MINIMUM_CASES = {
     "contract": 417,
-    "unit": 700,
+    "unit": 400,
     "integration": 22,
     "e2e": 7,
     "frontend_test": 850,

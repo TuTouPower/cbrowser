@@ -11,8 +11,8 @@ project_configured
 当前项目采用围绕单核双镜像架构（`next_core` + React 19 前端）的多层自动化门禁体系：
 
 1. **模板与工作流工具链契约（`contract`）**：运行 `.repo_template/tests`（带 `-m contract` 标记），校验 task 状态机、spec front matter、文档结构与仓库清理规则。
-2. **契约防漂移与依赖锁检查（`protocol_drift_check` / `requirements_check`）**：运行 `scripts/export_state_protocol.py --check`、`npm --prefix src/frontend run check:api` 与 `bash scripts/generate_requirements.sh --check`，确保状态协议 JSON Schema、前端 OpenAPI 生成类型（`cbrowser_v1.d.ts`）及各依赖组导出文件与 `uv.lock` 无漂移。
-3. **后端单元与集成测试基线（`unit` / `integration`）**：运行 `tests/unit` 与 `tests/integration`（分 `-m "not serial"` 多进程并行与 `-m "serial"` 单进程两阶段执行并合并 JUnit），覆盖 `AuthoritativeStateStore` WAL 恢复、写时复制快照、持久化管理员会话、HTTP 默认部署与动态安全 Cookie、回环代理改写、表级 `nftables` 规则与生效时区解析、受管扩展与 Artifact 对账、集合筛选/排序/分页、预览采集持久化（`tests/unit/test_preview_capture.py`）、Chrome 导出与失败注入校验（`t0352` / `t0354`）及仓库路径/代际卫生守卫。
+2. **契约防漂移与依赖锁检查（`protocol_drift_check` / `requirements_check`）**：运行 `npm --prefix src/frontend run check:api` 与 `bash scripts/generate_requirements.sh --check`，确保前端 OpenAPI 生成类型（`cbrowser_v1.d.ts`）以及 `core` / `zygote` / `gate` 三份依赖导出清单与 `uv.lock` 无漂移（`tests/unit/test_t034_dependency_lock.py` 强制校验两份单核 Dockerfile 消费锁定导出文件）。
+3. **后端单元与集成测试基线（`unit` / `integration`）**：运行 `tests/unit` 与 `tests/integration`（分 `-m "not serial"` 多进程并行与 `-m "serial"` 单进程两阶段执行并合并 JUnit），覆盖 `AuthoritativeStateStore` WAL 恢复、写时复制快照、持久化管理员会话、HTTP 默认部署与动态安全 Cookie、回环代理改写、表级 `nftables` 规则与生效时区解析、受管扩展与 Artifact 对账、集合筛选/排序/分页、预览采集持久化（`tests/unit/test_preview_capture.py`）、Chrome 导出与失败注入校验（`t0352` / `t0354`）、核心/沙箱隔离依赖执行与导入完整性（`tests/unit/test_t0370_legacy_cleanup_and_deps.py`）及仓库路径/代际卫生守卫。
 4. **前端设计系统、严格类型、组件单测与离线生产构建（`design_lint` / `design_check` / `frontend_test` / `frontend_build`）**：
     - 宿主构建固定 Node 26 LTS（`.mise.toml` 固定 `26.13.0`，`engines.node=">=26.0.0 <27"`），`pretest` 与 `build` 首步执行 `node scripts/check_node.mjs` 校验版本。
     - `npm --prefix src/frontend run design:lint` 执行 `DESIGN.md` 官方 lint 及源码颜色字面量、默认调色板类与非 token 尺寸类零豁免扫描；`design:check` 校验 `design_tokens.css` 与品牌图标产物新鲜度。
@@ -63,7 +63,7 @@ CBROWSER_RUN_E2E=1 scripts/run_gates.sh
 |suite|最小用例数|计数来源|
 |---|---|---|
 |`contract`|417|pytest JUnit `testcase` 计数|
-|`unit`|700|并行与 `serial` 两阶段合并 JUnit|
+|`unit`|400|并行与 `serial` 两阶段合并 JUnit|
 |`integration`|22|并行与 `serial` 两阶段合并 JUnit|
 |`frontend_test`|850|Vitest JSON `numTotalTests`|
 |`e2e`|7|并行与 `serial` 两阶段合并 JUnit（`CBROWSER_RUN_E2E=1` 时必跑）|

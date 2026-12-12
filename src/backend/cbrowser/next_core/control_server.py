@@ -514,7 +514,7 @@ def _serialize_job(job: IntentJob) -> dict[str, Any]:
 
 
 def _default_allowed_origin() -> str:
-    from ..network_config import DEFAULT_HTTPS_PORT
+    from .state_store import DEFAULT_HTTPS_PORT
 
     return f"http://127.0.0.1:{DEFAULT_HTTPS_PORT},http://localhost:{DEFAULT_HTTPS_PORT}"
 

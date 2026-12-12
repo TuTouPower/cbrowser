@@ -8,7 +8,6 @@ CBSF surface codec, and real measured latency benchmarks.
 from __future__ import annotations
 
 import asyncio
-import sqlite3
 import tempfile
 import time
 import unittest
@@ -36,11 +35,9 @@ from cbrowser.next_core import (
     ZygoteSandboxCoordinator,
     classify_proxy_failure,
     compute_pane_transform,
-    create_offline_legacy_seal,
     decode_surface_packet,
     derive_hardware_profile,
     encode_surface_packet,
-    migrate_sealed_legacy_to_next_core,
 )
 
 
@@ -286,63 +283,14 @@ class CleanSlateCoreTestSuite(unittest.TestCase):
 
         asyncio.run(_run())
 
-    def test_step1_and_step6_offline_legacy_seal_and_lossless_migration(self) -> None:
+    # Retired in t0370: removed offline SQLite seal & lossless migration portion of
+    # `test_step1_and_step6_offline_legacy_seal_and_lossless_migration` along with `migration_pipeline.py`,
+    # preserving CowSnapshotStore disk headroom preflight coverage below.
+    def test_cow_snapshot_preflight_disk_headroom(self) -> None:
         huge_store = CowSnapshotStore(self.root / "tight", min_free_headroom_bytes=1 << 60)
         with self.assertRaises(InsufficientDiskHeadroomError) as ctx:
             huge_store.preflight_disk_headroom(1024)
         self.assertGreater(ctx.exception.bytes_shortfall, 0)
-
-        legacy_dir = self.root / "legacy_instance"
-        legacy_profiles = legacy_dir / "profiles"
-        (legacy_profiles / "prf_0022").mkdir(parents=True)
-        (legacy_profiles / "prf_0022" / "Cookies").write_bytes(b"protected_cookie_22")
-        legacy_db = legacy_dir / "cbrowser.db"
-        conn = sqlite3.connect(str(legacy_db))
-        try:
-            conn.execute("CREATE TABLE profile_groups (id TEXT, name TEXT, color TEXT)")
-            conn.execute("INSERT INTO profile_groups VALUES ('g_core', 'CoreOps', 'green')")
-            conn.execute("CREATE TABLE proxies (id TEXT, name TEXT, scheme TEXT, host TEXT, port INTEGER)")
-            conn.execute("INSERT INTO proxies VALUES ('px_1', 'HK-Node', 'socks5', '192.0.2.8', 1080)")
-            conn.execute(
-                "CREATE TABLE profiles (id TEXT, display_number INTEGER, name TEXT, group_id TEXT, "
-                "proxy_id TEXT, fingerprint_platform TEXT, fingerprint_seed INTEGER, locale TEXT, include_cjk_fonts INTEGER)"
-            )
-            conn.execute(
-                "INSERT INTO profiles VALUES ('prf_0022', 22, 'Protected-22', 'g_core', 'px_1', 'windows', 654321, 'zh-CN', 1)"
-            )
-            conn.execute("CREATE TABLE settings (key TEXT, value TEXT)")
-            conn.execute("INSERT INTO settings VALUES ('runtime.idle_sleep_minutes', '30')")
-            conn.commit()
-        finally:
-            conn.close()
-
-        seal_dir = self.root / "offline_seal"
-        manifest = create_offline_legacy_seal(
-            legacy_db_path=legacy_db,
-            legacy_profiles_root=legacy_profiles,
-            seal_output_dir=seal_dir,
-        )
-        self.assertEqual(manifest.profile_dirs_sealed, 1)
-
-        dest_store = AuthoritativeStateStore(self.root / "migrated_state")
-        dest_snaps = CowSnapshotStore(self.root / "migrated_cow")
-        try:
-            counts = migrate_sealed_legacy_to_next_core(
-                seal_dir=seal_dir,
-                target_store=dest_store,
-                target_snapshots=dest_snaps,
-                default_font_set_by_platform={"windows": self.win_font.asset_id},
-                vault=self.vault,
-            )
-            self.assertEqual(counts, {"groups": 1, "proxies": 1, "profiles": 1})
-            self.assertEqual(dest_store.profiles["prf_0022"].display_number, 22)
-            self.assertEqual(dest_store.settings.idle_sleep_minutes, 30)
-            self.assertEqual(
-                (dest_snaps.profile_dir("prf_0022") / "Cookies").read_bytes(),
-                b"protected_cookie_22",
-            )
-        finally:
-            dest_store.close()
 
     # Retired in t131 (following t126 HTTP default switch): removed
     # `test_single_core_control_hub_auth_csrf_intents_and_restore_point` which assumed

@@ -6,7 +6,7 @@ fails this test.
 
 Scope: .env.example, README.md, CHANGELOG.md, DOCKER_DEPLOYMENT.md,
 .gitignore, docs/blueprint/, docs/specs/, docs/guides/, src/, scripts/,
-config/, compose.yaml, tests/.
+config/, compose.core.yaml, tests/.
 
 Not scanned (historical record, not a current surface): docs/archive/,
 docs/tasks/, docs/reviews/, docs/pending/, docs/handoff.md,
@@ -14,16 +14,10 @@ docs/tasks/, docs/reviews/, docs/pending/, docs/handoff.md,
 
 Deliberate exceptions (legacy-path references, not generation
 self-references):
-- scripts/deploy.sh: the AC-004 legacy-database check names the old data
-  root ``data/v2/cbrowser.db`` because that is where the pre-t051
-  database actually lives; the check must name the real path to detect
-  it. Covered by the t027 release-controller tests.
-- tests/unit/test_t027_release_controller.py: asserts deploy.sh reports
-  that legacy path (AC-004).
-- docs/specs/release_deployment.md: the AC-004 contract names the same
-  legacy path (the old default data root) so the behaviour is testable
-  from the spec; it is the same legacy-path reference, not a generation
-  self-reference.
+- docs/specs/release_deployment.md: the AC-004 contract names the legacy
+  path ``data/v2/cbrowser.db`` so the historical cutover requirement remains
+  documented without self-referencing generation numbers (t0370 removed the
+  deleted ``scripts/deploy.sh`` and ``test_t027_release_controller.py`` entries).
 
 What is NOT an exception: library versions (Pydantic v2, SQLAlchemy
 2.0/2.1), the API ``version="2.0.0"`` and SemVer release headers
@@ -71,7 +65,7 @@ SCAN_TARGETS = [
     "src",
     "scripts",
     "config",
-    "compose.yaml",
+    "compose.core.yaml",
     "tests",
 ]
 
@@ -79,8 +73,6 @@ SCAN_TARGETS = [
 # module docstring. Keep this empty except for the documented legacy-path
 # references; any new entry needs its reason written above.
 ALLOWED: dict[str, set[str]] = {
-    "scripts/deploy.sh": {"data/v2"},
-    "tests/unit/test_t027_release_controller.py": {"data/v2"},
     "docs/specs/release_deployment.md": {"data/v2"},
 }
 

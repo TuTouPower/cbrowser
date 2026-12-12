@@ -26,7 +26,7 @@ from urllib.parse import quote, urlencode, urlsplit
 
 import httpx
 
-from cbrowser.network_config import DEFAULT_HTTPS_PORT
+from cbrowser.next_core.state_store import DEFAULT_HTTPS_PORT
 from cbrowser.shared.atomic_write import atomic_write_text
 from cbrowser.shared.error_response import parse_error_response
 

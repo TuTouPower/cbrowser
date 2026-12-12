@@ -26,6 +26,7 @@ from .identity_guard import (
 )
 from .storage_cow import CowSnapshotStore, atomic_write_bytes, utc_now_iso
 
+DEFAULT_HTTPS_PORT = 56661
 METADATA_FIELDS = frozenset({"name", "notes", "sort_order", "group_id"})
 INSTANT_FIELDS = frozenset({"capture_preview", "disable_idle_sleep", "clipboard_mode"})
 RUNTIME_CONFIG_FIELDS = frozenset(

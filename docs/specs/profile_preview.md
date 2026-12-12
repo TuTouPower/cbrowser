@@ -1,7 +1,7 @@
 ---
 slug: profile_preview
 status: active
-tasks: [baseline, t0113, t0117]
+tasks: [baseline, t0113, t0117, t0370]
 ---
 # 需求规范：环境实时缩略图 (profile_preview)
 
@@ -12,7 +12,7 @@ tasks: [baseline, t0113, t0117]
 1. **即时开关（`capture_preview`）**：
     - `capture_preview` 属于即时策略字段（新建默认 `true`），修改后立即生效并推进运行态 `state_revision`，不递增 `current_config_version`，不产生 `config_pending`，无需重启沙箱。
 2. **容器内整屏抓取与纯进程内校验**：
-    - 仅当目标环境正在运行且 `capture_preview=true` 时，协调器经沙箱内 `guest_daemon` 从该环境独立的虚拟屏幕（`:99` Xvfb，包含浏览器标签栏、地址栏与当前可见网页内容，绝不读取宿主机桌面）采集画面并生成纯进程内编码的图像字节（单核架构直接返回校验通过的 PNG 字节，共享文件辅助模块 `src/backend/cbrowser/preview.py` 亦保留基于 `_verify_jpeg_bitstream` 霍夫曼熵流扫描与 Pillow 解码的零子进程校验实现，不依赖 `jpeginfo` 外部工具）。
+    - 仅当目标环境正在运行且 `capture_preview=true` 时，协调器经沙箱内 `guest_daemon` 从该环境独立的虚拟屏幕（`:99` Xvfb，包含浏览器标签栏、地址栏与当前可见网页内容，绝不读取宿主机桌面）采集画面并生成纯进程内编码的 PNG 字节（`next_core/guest_daemon.py` 内置 `encode_rgba_to_png`，零外部二进制或 Pillow 依赖）。
     - 截图操作不切换或激活远端标签页，不改变页面 `visibilityState` 或输入焦点。
 
 ## 2. 鉴权读取、前端占位与事件更新

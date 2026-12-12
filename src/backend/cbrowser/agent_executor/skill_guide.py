@@ -2,7 +2,7 @@
 
 from __future__ import annotations
 
-from cbrowser.network_config import DEFAULT_HTTPS_PORT
+from cbrowser.next_core.state_store import DEFAULT_HTTPS_PORT
 
 SKILL_GUIDE_TEXT = """# cbrowser-agent CLI & Privacy Browser Automation Guide
 

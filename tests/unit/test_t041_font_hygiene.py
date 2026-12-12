@@ -14,7 +14,7 @@ ROOT = Path(__file__).resolve().parents[2]
 FONT_SUFFIXES = {".ttf", ".ttc", ".otf", ".otc", ".fon"}
 EXCLUDED_PREFIXES = (".repo_template/", "docs/archive/")
 DOCKER_DIR = ROOT / "config" / "docker"
-BROWSER_DOCKERFILE = DOCKER_DIR / "browser_runtime" / "Dockerfile"
+ZYGOTE_DOCKERFILE = DOCKER_DIR / "single_core" / "Dockerfile.zygote"
 BASE_FONTS_DIR = "/opt/cbrowser-base-fonts"
 FONT_DIR_MARKERS = ("CBROWSER_FONTS_DIR", "/data/fonts", "data/fonts")
 FONT_EXT_RE = re.compile(r"\.(ttf|ttc|otf|otc|fon)\b", re.IGNORECASE)
@@ -29,8 +29,12 @@ def _tracked_files() -> list[str]:
 
 
 def _dockerfiles() -> list[Path]:
-    """Every config/docker/*/Dockerfile in sorted order."""
-    return sorted(DOCKER_DIR.glob("*/Dockerfile"))
+    """Every active config/docker/single_core/Dockerfile.* in sorted order."""
+    return sorted(
+        p
+        for p in (DOCKER_DIR / "single_core").glob("Dockerfile.*")
+        if not p.name.endswith(".dockerignore")
+    )
 
 
 def test_no_tracked_font_binaries() -> None:
@@ -59,27 +63,17 @@ def test_dockerfiles_do_not_copy_font_sets() -> None:
     assert not offenders, "Dockerfile COPY of font data:\n" + "\n".join(offenders)
 
 
-def test_browser_runtime_base_fonts_dir_is_outside_default_scan_paths() -> None:
-    """AC-008: the Browser image stages base fonts under /opt/cbrowser-base-fonts."""
-    text = BROWSER_DOCKERFILE.read_text(encoding="utf-8")
+def test_zygote_base_fonts_dir_is_outside_default_scan_paths() -> None:
+    """AC-008: the Zygote image stages base fonts under /opt/cbrowser-base-fonts."""
+    text = ZYGOTE_DOCKERFILE.read_text(encoding="utf-8")
     assert BASE_FONTS_DIR in text
     assert BASE_FONTS_DIR.startswith("/opt/")
 
 
-# t100 publishes locked archive contents into a writable setup mount.
-
-
-def test_compose_font_directory_mounts_are_read_only() -> None:
-    """AC-008: compose.yaml binds the shared font directory read-only."""
-    text = (ROOT / "compose.yaml").read_text(encoding="utf-8")
-    mounts = [
-        line.strip()
-        for line in text.splitlines()
-        if line.strip().startswith("-") and "/fonts" in line
-    ]
-    assert mounts, "compose.yaml has no font directory volume mounts"
-    for mount in mounts:
-        assert mount.endswith(":ro"), f"font mount is not read-only: {mount}"
+# t0370: removed `test_compose_font_directory_mounts_are_read_only` because legacy
+# `compose.yaml` was retired; production single-core delivers fonts via SealedAssetVault
+# (`/data/vault`) rather than host directory mounts, while `.worktreeinclude` retains
+# `data/fonts` for local test assets.
 
 
 def test_worktreeinclude_registers_shared_font_dir() -> None:

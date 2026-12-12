@@ -12,7 +12,7 @@ cbrowser 是面向隐私浏览器与多身份隔离的单机 Docker 管理系统
 |---|---|---|---|---|
 |**上游来源**|CloakBrowser-Manager|[CloakHQ/CloakBrowser-Manager](https://github.com/CloakHQ/CloakBrowser-Manager)|0.1.8+ 衍生分支|项目开源衍生起点；单核控制枢纽与前端工作台独立实现|
 |**隐私指纹引擎**|CloakBrowser Engine|[PyPI: cloakbrowser](https://pypi.org/project/cloakbrowser/)|`0.6.4`（Linux `146.0.7680.177.3` / `146.0.7680.177.5`；macOS `145.0.7632.109.2`）|底层隐身浏览器内核与指纹对抗引擎（许可参见 `BINARY-LICENSE.md`，制品清单见 `cbrowser/engine_artifacts.py`）|
-|**单核控制运行时**|Python + Uvicorn|[encode/uvicorn](https://github.com/encode/uvicorn)|Python `3.15` + `uvicorn >=0.34`|承载 `next_core/asgi_app.py` 单进程 ASGI 3.0 服务，统一提供 HTTP API、SSE、二进制 `CBSF/CBAU` WebSocket 与静态前端|
+|**单核控制运行时**|Python + Uvicorn|[encode/uvicorn](https://github.com/encode/uvicorn)|Python `3.15` + `uvicorn 0.54` + `httpx` / `websockets` / `geoip2` / `cryptography`|由根 `pyproject.toml` + `uv.lock` 统一锁定，导出至 `config/docker/single_core/requirements.{core,zygote}.txt`；承载 `next_core/asgi_app.py`、二进制 `CBSF/CBAU` WebSocket、引擎 Ed25519 验签与 Chrome 解密|
 |**前端技术栈**|React + Vite + Tailwind|[facebook/react](https://github.com/facebook/react)|React `19.3` / Vite `8` / Tailwind `4`|单页管理界面、`UnifiedWorkbench` 1–6 分屏舞台与 `NativeSurfaceCanvas` 原生表面流解码画布|
 |**模板与文档工具**|repo_template + md_kx|[TuTouPower/md_kx](https://github.com/TuTouPower/md_kx)|当前工作流基线|任务状态机、契约门禁与 Markdown 紧凑表格格式化检查|
 

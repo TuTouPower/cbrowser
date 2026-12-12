@@ -41,8 +41,8 @@ from .chrome_host_snapshot import (
     snapshot_optional_file,
     snapshot_sqlite_with_sidecars,
 )
-from .network_config import DEFAULT_HTTPS_PORT
 from .next_core.cdp_automation import DEFAULT_IMPORT_PORT
+from .next_core.state_store import DEFAULT_HTTPS_PORT
 from .next_core.chrome_import_bundle import (
     BINDING_POLICIES,
     BINDING_POLICY_REJECT,

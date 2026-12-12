@@ -6,7 +6,7 @@
 
 ## 1. 技术栈与工具链约定
 
-- **后端**：Python 3.15+，使用 `uv` 管理虚拟环境与依赖；依赖唯一锁定来源为根 `pyproject.toml` + `uv.lock`，各依赖组导出清单由 `scripts/generate_requirements.sh` 从 `uv.lock` 生成并由门禁校验一致性，禁止手写并行依赖清单。单核控制枢纽基于 ASGI 3.0（`uvicorn` + `cbrowser/next_core/`）、`httpx[socks]` 与 `geoip2` 实现，持久化采用内存权威状态图与 CRC32 追加写日志（`AuthoritativeStateStore`）。运行镜像统一固定 `python:3.15-slim-trixie` digest。
+- **后端**：Python 3.15+，使用 `uv` 管理虚拟环境与依赖；依赖唯一锁定来源为根 `pyproject.toml` + `uv.lock`，通过 `scripts/generate_requirements.sh` 仅导出 `core`（`config/docker/single_core/requirements.core.txt`）、`zygote`（`config/docker/single_core/requirements.zygote.txt`）与 `gate`（`scripts/gate-requirements.txt`）三份锁定清单，由门禁校验一致性并由两份单核 Dockerfile 直接消费，禁止手写并行依赖清单或无锁裸装。单核控制枢纽基于 ASGI 3.0（`uvicorn` + `cbrowser/next_core/`）、`httpx[socks]`、`websockets`、`geoip2` 与 `cryptography`（Ed25519 验签与宿主 Chrome AES-CBC 解密）实现，持久化采用内存权威状态图与 CRC32 追加写日志（`AuthoritativeStateStore`）。运行镜像统一固定 `python:3.15-slim-trixie` digest。
 - **本地工具版本**：`.mise.toml` 固定 Node `26.13.0`（`engines.node=">=26.0.0 <27"`）与 Python `3.15.2`。
 - **前端**：TypeScript `5.9.3` + React `19.3`，构建工具 Vite `8`（Rolldown），样式框架 Tailwind `4`（`@tailwindcss/vite`），状态管理 TanStack Query `5`，路由统一使用 `react-router` `8` 单包。因 `openapi-typescript@7.13.0` 的 peer 依赖要求 `typescript@^5.x`，TypeScript 固定为 `~5.9.3`。
 - **远程画面与音频**：采用同源 WebSocket（`/stream/{profileId}/surface`）传输二进制 `CBSF` 增量脏矩形画面帧与 `CBAU` 压缩 PCM 音频帧，前端由原生 `NativeSurfaceCanvas` 解码渲染。
@@ -17,9 +17,8 @@
 |类型|说明与示例|权威落点|
 |---|---|---|
 |**公开 HTTP API 契约**|供前端类型生成的 OpenAPI 3.1 JSON|`schemas/openapi/cbrowser_v1.json`（前端经 `npm run generate:api` 生成 `src/frontend/src/shared/api/generated/cbrowser_v1.d.ts`，由 `npm run check:api` 门禁守护一致性）|
-|**内部状态协议契约**|状态同步消息 JSON Schema|`schemas/runtime/state_protocol.json`（由 `scripts/export_state_protocol.py` 从 `cbrowser/shared/state_protocol.py` 生成并校验）|
-|**单核状态与领域模型**|内存权威记录、值对象与校验规则|`src/backend/cbrowser/next_core/`、`src/backend/cbrowser/domain/`|
-|**跨模块中立工具**|端点/Origin 归一、原子写、错误响应解析、脱敏与出站规则|`src/backend/cbrowser/shared/`、`src/backend/cbrowser/redact.py`|
+|**单核状态与校验权威**|内存权威状态图、值对象与校验规则（含 `DEFAULT_HTTPS_PORT`）|`src/backend/cbrowser/next_core/`|
+|**跨模块中立工具**|端点归一、原子写、错误响应解析、脱敏|`src/backend/cbrowser/shared/{atomic_write,endpoints,error_response}.py`、`src/backend/cbrowser/redact.py`|
 |**前端设计系统契约**|亮暗双模式颜色、字号、间距、圆角、组件与对比度声明|仓库根 `DESIGN.md`（生成 `src/frontend/src/styles/design_tokens.css`）|
 |**任务与工作流元数据**|task / pending / spike / spec front matter 校验|`.repo_template/docs/task_template/` 与 `.repo_template/scripts/`|
 

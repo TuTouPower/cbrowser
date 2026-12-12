@@ -18,11 +18,6 @@ def test_suite_below_baseline_fails(suite):
 
 def _assert_protocol_before_suites(log):
     lines = log.splitlines()
-    export_state = next(
-        i
-        for i, line in enumerate(lines)
-        if "scripts/export_state_protocol.py" in line
-    )
     check_api = next(i for i, line in enumerate(lines) if "npm run check:api" in line)
     requirements = next(
         i for i, line in enumerate(lines) if line.startswith("uv export")
@@ -31,7 +26,8 @@ def _assert_protocol_before_suites(log):
     integration = next(
         i for i, line in enumerate(lines) if "pytest tests/integration" in line
     )
-    assert export_state < check_api < requirements < unit < integration
+    assert check_api < requirements < unit < integration
+    assert not any("export_state_protocol.py" in line for line in lines)
     assert not any("npm run design:tokens" in line for line in lines)
     assert not any("--collect-only" in line and "tests/unit" in line for line in lines)
 
@@ -46,11 +42,7 @@ def test_runtime_order_and_order_mutation_are_observable(tmp_path):
     # Moving the prerequisite after unit changes the observable call trace
     # and must invalidate this oracle (the old substring assertions passed).
     lines = log.splitlines()
-    prior = [
-        line
-        for line in lines
-        if "export_state_protocol.py" in line or "npm run check:api" in line
-    ]
+    prior = [line for line in lines if "npm run check:api" in line]
     later = [line for line in lines if line not in prior]
     with pytest.raises(AssertionError):
         _assert_protocol_before_suites("\n".join(later + prior))
@@ -78,25 +70,8 @@ def test_protocol_failure_keeps_complete_evidence(tmp_path):
     assert not manifest["all_passed"]
 
 
-def test_missing_image_packages_is_skipped_and_full_gate_fails(tmp_path):
-    evidence = tmp_path / "evidence"
-    env = {"CBROWSER_GATE_EVIDENCE_DIR": str(evidence), "CBROWSER_RUN_E2E": "1"}
-    for name in (
-        "CBROWSER_RUNTIME_TEST_IMAGE",
-        "CBROWSER_STREAM_TEST_IMAGE",
-        "CBROWSER_GATEWAY_IMAGE",
-        "CBROWSER_SUPERVISOR_TEST_IMAGE",
-        "CBROWSER_API_TEST_IMAGE",
-    ):
-        env[name] = ""
-    result = _run_gates(tmp_path, env)
-    assert result.returncode != 0
-    manifest = json.loads((evidence / "manifest.json").read_text())
-    packages = next(
-        entry for entry in manifest["suites"] if entry["name"] == "image_packages"
-    )
-    assert packages["status"] == "skipped"
-    assert not manifest["all_passed"]
+# Retired in t0370: `test_missing_image_packages_is_skipped_and_full_gate_fails`
+# checked legacy `image_packages` (`api_runtime` / `browser_runtime`) removed from `run_gates.sh`.
 
 
 def test_collected_count_below_minimum_rejects_gate(tmp_path):

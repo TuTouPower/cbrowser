@@ -12,9 +12,9 @@ import signal
 import subprocess
 from pathlib import Path
 
-from ..network_config import DEFAULT_HTTPS_PORT
 from .asgi_app import create_asgi_app
 from .cdp_automation import DEFAULT_IMPORT_PORT
+from .state_store import DEFAULT_HTTPS_PORT
 
 logger = logging.getLogger("cbrowser.next_core.cli")
 

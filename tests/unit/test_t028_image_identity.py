@@ -37,18 +37,18 @@ def test_unset_image_vars_are_not_identity_problems() -> None:
 
 
 def test_valid_local_image_id_passes_and_is_recorded_as_evidence() -> None:
-    env = {"CBROWSER_STREAM_TEST_IMAGE": VALID_ID}
+    env = {"CBROWSER_CORE_IMAGE": VALID_ID}
     assert (
         e2e_env.image_identity_problems(env, image_exists=lambda _id: True)
         == []
     )
     assert e2e_env.collect_image_identity_evidence(env) == {
-        "CBROWSER_STREAM_TEST_IMAGE": VALID_ID
+        "CBROWSER_CORE_IMAGE": VALID_ID
     }
 
 
 def test_tag_value_is_rejected() -> None:
-    env = {"CBROWSER_STREAM_TEST_IMAGE": "cbrowser-stream:test"}
+    env = {"CBROWSER_CORE_IMAGE": "cbrowser-core:test"}
     problems = e2e_env.image_identity_problems(
         env, image_exists=lambda _id: True
     )
@@ -57,7 +57,7 @@ def test_tag_value_is_rejected() -> None:
 
 
 def test_short_digest_is_rejected() -> None:
-    env = {"CBROWSER_GATEWAY_IMAGE": "sha256:abc123"}
+    env = {"CBROWSER_ZYGOTE_IMAGE": "sha256:abc123"}
     problems = e2e_env.image_identity_problems(
         env, image_exists=lambda _id: True
     )
@@ -66,12 +66,12 @@ def test_short_digest_is_rejected() -> None:
 
 
 def test_locally_missing_image_is_rejected() -> None:
-    env = {"CBROWSER_API_TEST_IMAGE": VALID_ID}
+    env = {"CBROWSER_CORE_IMAGE": VALID_ID}
     problems = e2e_env.image_identity_problems(
         env, image_exists=lambda _id: False
     )
     assert problems == [
-        f"CBROWSER_API_TEST_IMAGE: image not present locally: {VALID_ID}"
+        f"CBROWSER_CORE_IMAGE: image not present locally: {VALID_ID}"
     ]
 
 
@@ -79,7 +79,7 @@ def test_unresolvable_lookup_is_rejected() -> None:
     def boom(_id: str) -> bool:
         raise RuntimeError("daemon down")
 
-    env = {"CBROWSER_CADDY_TEST_IMAGE": VALID_ID}
+    env = {"CBROWSER_ZYGOTE_IMAGE": VALID_ID}
     problems = e2e_env.image_identity_problems(env, image_exists=boom)
     assert len(problems) == 1
     assert "cannot resolve image" in problems[0]
@@ -114,7 +114,7 @@ def test_required_mode_session_fails_on_identity_problems(
     monkeypatch.setenv("CBROWSER_E2E_REQUIRED", "1")
 
     class _Marker:
-        args = ("CBROWSER_GATEWAY_IMAGE",)
+        args = ("CBROWSER_ZYGOTE_IMAGE",)
 
     class _Item:
         fspath = REPO_ROOT / "tests" / "e2e" / "test_identity_probe_e2e.py"
@@ -144,7 +144,7 @@ def test_required_mode_session_fails_on_identity_problems(
 
     assert len(exits) == 1
     assert exits[0][1] == 2
-    assert "CBROWSER_GATEWAY_IMAGE" in exits[0][0]
+    assert "CBROWSER_ZYGOTE_IMAGE" in exits[0][0]
     assert "not present locally" in exits[0][0]
 # Removed test_frontend_harness_never_loads_images_from_scratch: legacy
 # FrontendTopologyHarness depended on deleted cbrowser.supervisor (retired in 1508ba8).

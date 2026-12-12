@@ -1,7 +1,7 @@
 ---
 slug: release_deployment
 status: active
-tasks: [t0134, t0131, t0126, t0119, t0118, baseline, t0075, t0080, t0097, t0100, t0102, t0103, t0104, t0348, t0365, t0376]
+tasks: [t0134, t0131, t0126, t0119, t0118, baseline, t0075, t0080, t0097, t0100, t0102, t0103, t0104, t0348, t0365, t0376, t0370]
 ---
 # 需求规范：容器栈编排、默认 HTTP 发布与恢复点契约 (release_deployment)
 
@@ -10,8 +10,8 @@ tasks: [t0134, t0131, t0126, t0119, t0118, baseline, t0075, t0080, t0097, t0100,
 ## 1. 双镜像容器栈与构建上下文白名单
 
 - **双镜像架构**：生产运行栈由两个基于固定 `python:3.15-slim-trixie` digest 的镜像与单一受管网桥 `cbrowser-core-net` 组成：
-    1. `cbrowser-core:2.0.0`（`config/docker/single_core/Dockerfile.core`）：打包 `src/backend/cbrowser` 与离线构建好的 `src/frontend/dist`（托管于 `/app/static`），以 `UID/GID 1000`、只读根文件系统运行单核 ASGI 服务。
-    2. `cbrowser-zygote:2.0.0`（`config/docker/single_core/Dockerfile.zygote`）：打包 `cbrowser/next_core` 及 Xvfb、Openbox、PulseAudio、`nftables`、`fontconfig`、GTK3 运行时依赖，以 `UID/GID 1000`、`/usr/bin/tini` 作为预热沙箱母体镜像。
+    1. `cbrowser-core:2.0.0`（`config/docker/single_core/Dockerfile.core`）：从 `config/docker/single_core/requirements.core.txt`（`uv.lock` 导出）安装锁定依赖，打包 `src/backend/cbrowser` 与离线构建好的 `src/frontend/dist`（托管于 `/app/static`），以 `UID/GID 1000`、只读根文件系统运行单核 ASGI 服务。
+    2. `cbrowser-zygote:2.0.0`（`config/docker/single_core/Dockerfile.zygote`）：从 `config/docker/single_core/requirements.zygote.txt` 安装锁定依赖，打包 `cbrowser/next_core` 及 Xvfb、Openbox、PulseAudio、`nftables`、`fontconfig`、GTK3 运行时依赖，以 `UID/GID 1000`、`/usr/bin/tini` 作为预热沙箱母体镜像。
 - **构建上下文隔离**：每个运行镜像均配备同名 `.dockerignore` 白名单控制，`data/`、`config/deploy/secrets/`、`.scratch/` 与本地 `.env` 永不进入镜像构建上下文。
 - **优雅停机宽限期**：`compose.core.yaml` 为 `core` 服务显式声明 `stop_grace_period: 60s`，确保收到 `SIGTERM` 时有充足时间顺序停止全部运行中沙箱容器并落盘 `state_checkpoint.json`，防止被默认 10 秒超时中途强杀留下孤儿容器。
 
