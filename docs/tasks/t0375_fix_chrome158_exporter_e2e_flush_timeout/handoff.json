@@ -1,0 +1,11 @@
+{
+  "tid": "t0375",
+  "status": "done",
+  "delivery_mode": "direct",
+  "base_sha": "e69134c7246dd4b93f4238e0cdffc287e0900203",
+  "tests": "`env PYTHONPATH=src/backend pytest -q tests/integration/test_t0352_chrome_exporter_e2e.py` 2 passed (19.51s)",
+  "blackbox": "无（仅修复集成测试对本机真机 Chrome 158 刷盘退出的驱动方式，未改动生产导入导出逻辑）",
+  "review": "无（`delivery_mode=direct`，跳过独立审阅）",
+  "follow_up_tasks": [],
+  "findings": []
+}

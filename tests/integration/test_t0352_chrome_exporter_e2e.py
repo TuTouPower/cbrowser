@@ -17,6 +17,8 @@ from typing import Any
 
 import pytest
 import uvicorn
+from websockets.exceptions import WebSocketException
+from websockets.sync.client import connect as ws_connect
 
 from cbrowser.chrome_exporter import ExportOptions, run_export
 from cbrowser.next_core import create_asgi_app
@@ -357,6 +359,32 @@ async def test_exporter_submits_full_chrome158_bundle_to_live_import_port(tmp_pa
             os.chmod(p, 0o755 if p.is_dir() else 0o644)
 
 
+def _gracefully_close_chrome(udd: Path, proc: subprocess.Popen[bytes]) -> None:
+    """Close headless Chrome via CDP Browser.close so SQLite/LevelDB state flushes cleanly."""
+    port_file = udd / "DevToolsActivePort"
+    deadline = time.monotonic() + 5.0
+    lines: list[str] = []
+    while time.monotonic() < deadline:
+        if port_file.is_file():
+            raw = port_file.read_text(encoding="utf-8", errors="ignore").splitlines()
+            if len(raw) >= 2 and raw[0].strip().isdigit() and raw[1].strip():
+                lines = raw
+                break
+        time.sleep(0.1)
+    assert len(lines) >= 2, f"DevToolsActivePort not written in {udd}"
+    ws_url = f"ws://127.0.0.1:{lines[0].strip()}{lines[1].strip()}"
+    try:
+        with ws_connect(ws_url, open_timeout=5) as ws:
+            ws.send(json.dumps({"id": 1, "method": "Browser.close"}))
+            try:
+                ws.recv(timeout=5)
+            except (TimeoutError, WebSocketException):
+                pass
+    except (OSError, WebSocketException):
+        pass
+    proc.wait(timeout=30)
+
+
 @pytest.mark.skipif(
     not Path("/Applications/Google Chrome.app/Contents/MacOS/Google Chrome").is_file(),
     reason="Google Chrome.app not installed on host",
@@ -410,38 +438,26 @@ def test_real_chrome158_isolated_profile_discovery_and_extraction(tmp_path: Path
             "--no-default-browser-check",
             "--use-mock-keychain",
             "--disable-features=KeychainKeyProviderUserDataDirProtection",
+            "--remote-debugging-port=0",
             f"http://127.0.0.1:{port}/index.html",
         ],
-        stdout=subprocess.PIPE,
-        stderr=subprocess.PIPE,
+        stdout=subprocess.DEVNULL,
+        stderr=subprocess.DEVNULL,
     )
     try:
         assert done.wait(timeout=15.0)
         time.sleep(0.5)
+        _gracefully_close_chrome(udd, proc)
     finally:
-        proc.terminate()
-        proc.wait(timeout=10)
-
-    flush_proc = subprocess.Popen(
-        [
-            chrome_bin,
-            f"--user-data-dir={udd}",
-            "--headless=new",
-            "--no-first-run",
-            "--no-default-browser-check",
-            "--use-mock-keychain",
-            "--disable-features=KeychainKeyProviderUserDataDirProtection",
-            "--virtual-time-budget=2000",
-            "--dump-dom",
-            f"http://127.0.0.1:{port}/index.html",
-        ],
-        stdout=subprocess.PIPE,
-        stderr=subprocess.PIPE,
-    )
-    try:
-        flush_proc.communicate(timeout=20)
-    finally:
+        if proc.poll() is None:
+            proc.terminate()
+            try:
+                proc.wait(timeout=10)
+            except subprocess.TimeoutExpired:
+                proc.kill()
+                proc.wait(timeout=5)
         srv.shutdown()
+        srv.server_close()
 
     from cbrowser.chrome_exporter import build_import_bundle
     from cbrowser.chrome_host_snapshot import SecureSnapshotWorkspace
