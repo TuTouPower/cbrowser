@@ -1,12 +1,28 @@
+[build-system]
+requires = ["setuptools>=61.0"]
+build-backend = "setuptools.build_meta"
+
 [project]
 name = "cbrowser"
 version = "2.0.0"
 description = "Self-hosted single-core Docker browser manager with CBSF/CBAU surface streaming and isolated Chromium sandboxes"
 readme = "README.md"
 requires-python = ">=3.15"
+dependencies = [
+    "httpx[socks]==0.28.1",
+    "websockets==17.4",
+    "cryptography==50.0.2",
+]
 
 [project.scripts]
 cbrowser-agent = "cbrowser.agent_executor.cli:main"
+
+[tool.setuptools]
+package-dir = {"" = "src/backend"}
+
+[tool.setuptools.packages.find]
+where = ["src/backend"]
+include = ["cbrowser*"]
 
 [dependency-groups]
 core = [

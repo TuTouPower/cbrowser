@@ -836,3 +836,25 @@ def test_cli_help_smoke_and_entrypoint_declaration(tmp_path) -> None:
         assert flag in proc.stdout
     pyproject = (repo_root / "pyproject.toml").read_text(encoding="utf-8")
     assert 'cbrowser-agent = "cbrowser.agent_executor.cli:main"' in pyproject
+
+
+def test_pyproject_declares_src_backend_package_layout_and_cli_runtime_deps() -> None:
+    """t0379: editable/wheel builds must map src/backend -> cbrowser and ship CLI runtime deps."""
+    import tomllib
+
+    repo_root = Path(__file__).resolve().parents[2]
+    data = tomllib.loads((repo_root / "pyproject.toml").read_text(encoding="utf-8"))
+
+    build_system = data.get("build-system") or {}
+    assert build_system.get("build-backend") == "setuptools.build_meta"
+    assert any(req.startswith("setuptools") for req in build_system.get("requires", []))
+
+    setuptools_cfg = (data.get("tool") or {}).get("setuptools") or {}
+    assert setuptools_cfg.get("package-dir") == {"": "src/backend"}
+    find_cfg = setuptools_cfg.get("packages", {}).get("find", {})
+    assert "src/backend" in find_cfg.get("where", [])
+    assert (repo_root / "src" / "backend" / "cbrowser" / "__init__.py").is_file()
+
+    runtime_deps = data["project"].get("dependencies", [])
+    for pkg in ("httpx[socks]==", "websockets==", "cryptography=="):
+        assert any(dep.startswith(pkg) for dep in runtime_deps), f"missing runtime dependency {pkg!r}"

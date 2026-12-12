@@ -106,7 +106,12 @@ wheels = [
 [[package]]
 name = "cbrowser"
 version = "2.0.0"
-source = { virtual = "." }
+source = { editable = "." }
+dependencies = [
+    { name = "cryptography" },
+    { name = "httpx", extra = ["socks"] },
+    { name = "websockets" },
+]
 
 [package.dev-dependencies]
 core = [
@@ -134,6 +139,11 @@ zygote = [
 ]
 
 [package.metadata]
+requires-dist = [
+    { name = "cryptography", specifier = "==50.0.2" },
+    { name = "httpx", extras = ["socks"], specifier = "==0.28.1" },
+    { name = "websockets", specifier = "==17.4" },
+]
 
 [package.metadata.requires-dev]
 core = [

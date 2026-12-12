@@ -1,0 +1,11 @@
+{
+  "tid": "t0379",
+  "status": "done",
+  "delivery_mode": "direct",
+  "base_sha": "15fc74253c13533b2fc5d4a1c9105da82d5358bf",
+  "tests": "`scripts/run_gates.sh` 证据模式（`.scratch/t0379_gate_evidence/manifest.json`，`all_passed: true`）：`protocol_drift_check`、`requirements_check`（`generate_requirements.sh --check`）、`design_lint`、`design_check`、`frontend_build` 均 exit 0；`contract` 416 passed / 1 skipped（417 cases >= 417）、`unit` 413 passed + 34 subtests + 1 serial（414 cases >= 400，含新单测与 `test_t034_dependency_lock.py`）、`integration` 22 passed（22 cases >= 22）、`frontend_test` 842 cases（106 files）。",
+  "blackbox": "宿主机执行 `uv tool install --reinstall --editable .` 重装独立工具环境后，全局命令 `~/.local/bin/cbrowser-agent` 实际执行 `--help`、`skill`、`status`（直连线上 `127.0.0.1:56661` 返回 11 环境 / 173 代理 / 2 恢复点）、`profiles list --limit 2` 与 `chrome-import discover --json` 均成功。",
+  "review": "无（`delivery_mode=direct`，跳过独立审阅）",
+  "follow_up_tasks": [],
+  "findings": []
+}
