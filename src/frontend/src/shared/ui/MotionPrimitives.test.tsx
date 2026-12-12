@@ -89,14 +89,14 @@ describe("ui-motion-craft primitives & stress invariants", () => {
             data-testid="copy-target"
             className={copied ? "copy-sweep-active" : ""}
           >
-            ws://127.0.0.1:56661/cdp
+            ws://127.0.0.1:19443/cdp
           </code>
           <CopyFeedbackButton
             data-testid="copy-btn"
             copied={copied}
             copyLabel="Copy"
             copiedLabel="Copied"
-            onClick={() => void triggerCopy("ws://127.0.0.1:56661/cdp")}
+            onClick={() => void triggerCopy("ws://127.0.0.1:19443/cdp")}
           />
         </div>
       );
@@ -108,7 +108,7 @@ describe("ui-motion-craft primitives & stress invariants", () => {
     await act(async () => {
       fireEvent.click(screen.getByTestId("copy-btn"));
     });
-    expect(writeText).toHaveBeenCalledWith("ws://127.0.0.1:56661/cdp");
+    expect(writeText).toHaveBeenCalledWith("ws://127.0.0.1:19443/cdp");
     expect(screen.getByTestId("copy-btn")).toHaveTextContent("Copied");
     expect(screen.getByTestId("copy-target").className).toContain(
       "copy-sweep-active",

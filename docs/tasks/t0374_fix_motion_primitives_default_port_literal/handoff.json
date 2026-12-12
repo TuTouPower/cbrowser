@@ -1,0 +1,11 @@
+{
+  "tid": "t0374",
+  "status": "done",
+  "delivery_mode": "direct",
+  "base_sha": "fd795724ce420e9c5248710f4b106e131cd4e648",
+  "tests": "`pytest -q tests/unit/test_t054_no_default_port_literal.py` 1 passed (0.17s)；`npm --prefix src/frontend run test:types` exit 0；`npx vitest run src/shared/ui/MotionPrimitives.test.tsx` 1 file / 5 tests passed (7.51s)",
+  "blackbox": "无（仅修复单测示例端口字面量，未改生产运行时行为）",
+  "review": "无（`delivery_mode=direct`，跳过独立审阅）",
+  "follow_up_tasks": [],
+  "findings": []
+}
