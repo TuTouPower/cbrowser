@@ -1,0 +1,16 @@
+{
+  "tid": "t0370",
+  "attempt": 1,
+  "execution_id": "601a1578ab9845bda86eccdc7cd166f4",
+  "status": "done",
+  "delivery_mode": "standard",
+  "branch": "t0370_retire_legacy_assets_and_unify_deps",
+  "base_sha": "4ec88799282fc9c5aa3caa828e2ced753cebe4c8",
+  "spec_source_sha": "7ca6e2df59d6eb67e9dce8db581ea664b3367f12",
+  "tests": "`scripts/run_gates.sh` 证据模式（`.scratch/t0370_gate_evidence_r3/manifest.json`，`all_passed: true`）：`protocol_drift_check`（`npm run check:api`）、`requirements_check`（`generate_requirements.sh --check`）、`contract`（416 passed, 1 skipped / 417 cases >= 417）、`unit`（404 passed, 34 subtests passed + 1 serial passed / 405 cases >= 400）、`integration`（22 passed / 22 cases >= 22）、`design_lint`（0 error / 0 warning）、`design_check`、`frontend_test`（109/109 文件，854/854 用例 >= 850）与 `frontend_build` 全部 exit 0；`tests/e2e` 可收集 12 条（>= 7）。",
+  "blackbox": "真实创建不带全局包隔离虚拟环境验证：1）`venv_core`（仅安装 `requirements.core.txt` 31 包）成功执行 `cbrowser.next_core.cli issue-automation-token`、`uvicorn` 监听真实回环 TCP 返回 `GET /api/v1/health` 200、`engine_artifacts.verify_signed_manifest_ed25519` Ed25519 验签及 `chrome_host_crypto._aes_cbc_decrypt_cryptography` AES 解密，确认 `fastapi`/`pydantic`/`sqlalchemy` 等均缺失且零报错；2）`venv_zygote`（仅安装 `requirements.zygote.txt` 1 包 `websockets`）成功导入 `cbrowser.next_core.guest_daemon`；3）`scripts/import_mihomo_proxies.py --dry-run` 正常解析并确认默认地址 `http://127.0.0.1:56661`；真实 Chromium `tests/e2e`（`test_t131_real_browser_ui_e2e.py`、`test_t132_real_browser_ime_e2e.py`、`test_t133_country_flag_font_e2e.py`）全部通过。",
+  "review": "`review_code`（`review_code.md` Round 2）与 `review_test`（`review_test.md` Round 2）双路均 PASS（`reviewed_scope: a2a086d15bcd4236`，Round 2 零 finding，4/4 AC 全部 `TICK-VALID`）。",
+  "review_scope": "a2a086d15bcd4236",
+  "follow_up_tasks": [],
+  "findings": []
+}

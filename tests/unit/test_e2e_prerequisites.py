@@ -69,12 +69,12 @@ def test_pure_function_lists_all_missing_items(tmp_path, monkeypatch):
     """
     # Two image vars that are *set* but still fail identity (one bad tag, one
     # valid ID that does not resolve locally); everything else stays unset.
-    monkeypatch.setenv("CBROWSER_RUNTIME_TEST_IMAGE", VALID_ID)
-    monkeypatch.setenv("CBROWSER_STREAM_TEST_IMAGE", "cbrowser-stream:tag")
+    monkeypatch.setenv("CBROWSER_CORE_IMAGE", VALID_ID)
+    monkeypatch.setenv("CBROWSER_ZYGOTE_IMAGE", "cbrowser-zygote:tag")
 
     items = [
         _standin(tmp_path / "test_fingerprint_platform_e2e.py"),
-        _standin(tmp_path / "test_supervisor_core_e2e.py"),
+        _standin(tmp_path / "test_clean_slate_container_e2e.py"),
     ]
 
     problems = prereq.collect_prerequisite_problems(
@@ -88,11 +88,11 @@ def test_pure_function_lists_all_missing_items(tmp_path, monkeypatch):
 
     # 1. presence gate: every other required var is listed as missing
     for name in REQUIRED_E2E_ENV:
-        if name not in {"CBROWSER_RUNTIME_TEST_IMAGE", "CBROWSER_STREAM_TEST_IMAGE"}:
+        if name not in {"CBROWSER_CORE_IMAGE", "CBROWSER_ZYGOTE_IMAGE"}:
             assert f"- {name}:" in text
     # 2. image identity: both failure modes (t028 AC-005)
-    assert "CBROWSER_RUNTIME_TEST_IMAGE: image not present locally" in text
-    assert "CBROWSER_STREAM_TEST_IMAGE: not an immutable sha256 image ID" in text
+    assert "CBROWSER_CORE_IMAGE: image not present locally" in text
+    assert "CBROWSER_ZYGOTE_IMAGE: not an immutable sha256 image ID" in text
     # 3. Docker daemon unreachable
     assert "Docker daemon unavailable: RuntimeError: stub daemon down" in text
     # 4. engine / GeoIP caches are not existing directories

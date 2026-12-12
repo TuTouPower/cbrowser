@@ -1,6 +1,7 @@
 *
 !src/backend
 !src/frontend/dist
+!config/docker/single_core/requirements.core.txt
 
 **/__pycache__
 **/*.pyc

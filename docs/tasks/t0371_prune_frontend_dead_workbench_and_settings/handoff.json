@@ -1,0 +1,16 @@
+{
+  "tid": "t0371",
+  "attempt": 1,
+  "execution_id": "13298650e0554c25a2f713b33daa3422",
+  "status": "done",
+  "delivery_mode": "standard",
+  "branch": "t0371_prune_frontend_dead_workbench_and_settings",
+  "base_sha": "24006e619a88a0ff69d29462131392f65a921d0e",
+  "spec_source_sha": "7ca6e2df59d6eb67e9dce8db581ea664b3367f12",
+  "tests": "`scripts/run_gates.sh` 证据模式（`.scratch/t0371_gate_evidence_r3/manifest.json`，`all_passed: true`）：`protocol_drift_check`、`requirements_check`、`contract`（416 passed, 1 skipped / 417 cases >= 417）、`unit`（404 passed, 34 subtests passed + 1 serial passed / 405 cases >= 400）、`integration`（22 passed / 22 cases >= 22）、`design_lint`（0 error / 0 warning，117 source files + 7 public files clean）、`design_check`、`frontend_test`（`tsc -p tsconfig.test.json` 0 errors，Vitest 106/106 文件，841/841 用例 >= 835）与 `frontend_build`（`vite build` + `verify_frontend_dist.py --check-freshness`）全部 exit 0；`tests/e2e` 可收集 12 条（>= 7）。",
+  "blackbox": "真实 `uvicorn` ASGI 托管重新构建的 `src/frontend/dist` 并在真实无头 Google Chrome 中验证：`/clean_slate.html` 不存在且 `/index.html` 为唯一入口；管理员登录后直访 `/settings` 平滑重定向回 `/` 且无 `settings-page`；点击侧栏设置按钮弹出 `SettingsDialog`，正确展示当前访问地址与端口且登录后零控制台/页面报错；真实 Chromium `tests/e2e`（`test_t131_real_browser_ui_e2e.py` 非容器用例、`test_t132_real_browser_ime_e2e.py`、`test_t133_country_flag_font_e2e.py`）3/3 全通过。",
+  "review": "`review_general`（`review_general.md` Round 2）`verdict: PASS`（`reviewed_scope: 5fbe5828809ec482`，Round 2 零 finding，4/4 AC 全部 `TICK-VALID`）。",
+  "review_scope": "5fbe5828809ec482",
+  "follow_up_tasks": [],
+  "findings": []
+}

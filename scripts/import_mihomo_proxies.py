@@ -18,7 +18,7 @@ from typing import Any
 REPO_ROOT = Path(__file__).resolve().parents[1]
 DEFAULT_MAPPING = REPO_ROOT.parent / "temp123/mihomo_proxy/config/node_port_mapping.json"
 DEFAULT_PASSWORD_FILE = REPO_ROOT / "config/deploy/secrets/admin_password"
-DEFAULT_API_BASE = "https://127.0.0.1:56661"
+DEFAULT_API_BASE = "http://127.0.0.1:56661"
 
 logger = logging.getLogger("import_mihomo_proxies")
 

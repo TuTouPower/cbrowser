@@ -102,7 +102,7 @@ docker compose -f compose.core.yaml up -d
 ### 3.5 Chrome 数据导入接入
 
 - 导入包提交端点固定在专用端口 `CBROWSER_IMPORT_PORT`（默认 `56662`），Docker 只以 `127.0.0.1:${CBROWSER_IMPORT_PORT}` 发布，局域网在 Docker 层不可达；提交还要求回环 `Host` 以及管理员会话/一次性导入令牌。可达性不依赖 `CBROWSER_BIND_ADDR`，把主入口收回 `127.0.0.1` 不会使导入失效。
-- 导入包的提交方是宿主侧原生导出器（`t0352`）；浏览器前端（`t0353`）只在主管理同源 API 上签发一次性命令/令牌并查看导入作业与来源绑定，不直接跨源 POST 导入包。
+- 导入包的提交方是宿主侧 CLI（`cbrowser-agent chrome-import`）；浏览器前端仅在主管理同源 API 查看导入作业与环境详情的 `ImportSource` 绑定（含解绑），不直接跨源 POST 导入包或签发命令。
 - 修改导入端口时，`CBROWSER_IMPORT_PORT` 同时改变容器监听与宿主发布端口，两端保持一致即可；无需同步 `CBROWSER_ALLOWED_ORIGIN`（导入提交不使用浏览器 Origin）。
 
 ## 4. 备份与恢复

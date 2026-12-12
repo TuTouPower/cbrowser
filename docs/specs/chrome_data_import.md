@@ -1,7 +1,7 @@
 ---
 slug: chrome_data_import
 status: active
-tasks: [t0177, t0352, t0353, t0354, t0368]
+tasks: [t0177, t0352, t0353, t0354, t0368, t0376, t0371, t0372]
 ---
 # 需求规范：Chrome 数据导入为隔离环境 (chrome_data_import)
 
@@ -47,7 +47,7 @@ tasks: [t0177, t0352, t0353, t0354, t0368]
 ### 4.1 接入面与调用方
 
 - **导入提交端点**（`POST /api/v1/import-jobs` 的包上传）只接受专用导入监听端口（默认 `56662`）与回环 `Host`，鉴权为管理员会话 + CSRF 或一次性导入令牌。该端点由宿主侧原生导出器（`t0352`）调用，Docker 部署只把该端口发布到宿主 `127.0.0.1`，可达性由发布端口与回环 `Host` 保证，不使用容器观测到的客户端 IP（网桥对端恒为网关）。
-- **管理员控制面**（令牌签发 `POST /api/v1/import-tokens`、作业列表/详情、绑定列表/详情与解绑）位于主管理 API（同源 `56661` 或反代 `8080`），只需管理员会话与写操作 CSRF/Origin，不经导入端口。浏览器前端（`t0353`）通过这些同源端点签发一次性命令/令牌并展示作业与绑定，不直接上传导入包。
+- **管理员控制面**（令牌签发 `POST /api/v1/import-tokens`、作业列表/详情、绑定列表/详情与解绑）位于主管理 API（同源 `56661` 或反代 `8080`），只需管理员会话与写操作 CSRF/Origin，不经导入端口。浏览器前端仅在环境详情页展示作业与 `ImportSource` 绑定/解绑，不直接上传导入包或签发导入命令；宿主 CLI 按需经 `POST /api/v1/import-tokens` 或管理员会话通过 `cbrowser-agent chrome-import` 提交导入。
 - 浏览器直接 POST 导入包不在范围内：页面与导入端口跨源且导入端点绑定回环，HTTPS 页面直连 `http://127.0.0.1:56662` 属混合内容，经反代转发又会丢失本地端口语义。前端接入依赖 `t0353` 完成，`t0353` 必须消费本节的令牌签发与绑定展示契约。
 
 ## 5. 目标模式语义
@@ -104,7 +104,7 @@ passkey、Chrome 扩展及存储、打开的标签页与标签组、Chrome 同�
 
 ## 主机只读导出器契约（t0352）
 
-- **CLI 入口**：`cbrowser-agent chrome-import {discover,export}` 与 `python3 -m cbrowser.chrome_exporter {discover,export}` 共用统一参数与处理逻辑。
+- **CLI 入口**：`cbrowser-agent chrome-import {discover,export}`（底层共享 `chrome_import_ops.py` 编排，支持 `--env <prf_|#N|name>`、stopped 预检、组合校验前置与作业终态等待）为主入口，`scripts/import_chrome_to_container.py` 与 `python3 -m cbrowser.chrome_exporter` 共用同一导出与投递契约。
 - **只读快照一致性**：
     - `discover_chrome_profiles` / `resolve_chrome_profile` 仅只读读取 `Local State`、`Last Version` 与 Profile 子目录，保持源目录零修改（已在 `chmod a-w` 场景验证）。
     - `snapshot_sqlite_with_sidecars` 与 `snapshot_leveldb_dir` 探测跨进程 `flock(LOCK_EX)` 与 POSIX `fcntl(F_WRLCK)` 写锁，同步拷贝 `-wal` / `-shm` / `-journal` 后于隔离 `0700` 工作区执行 `PRAGMA integrity_check`，锁争用或并发漂移分别返回明确 `db_locked` / `snapshot_inconsistent` 与关闭 Chrome 重试提示。
@@ -116,7 +116,7 @@ passkey、Chrome 扩展及存储、打开的标签页与标签组、Chrome 同�
 
 ## 13. t0353 落地闭环（管理界面与真机验收）
 
-- 管理界面（`t0353`）已提供一次性导入命令/令牌入口、安全上下文复制门控、`ImportSource` 来源与各类型计数展示、跨平台/出口风险提示、重新导入与解绑；解绑保留环境与数据。界面入口仅桌面 APP 显示（`t0368` 用户裁决）：容器部署隐藏工具栏导入入口与详情页重新导入入口，后端导入端口、宿主机 exporter 与令牌签发能力保留不变（容器同机部署仍可经宿主机 CLI 完成导入，只是 Web UI 不再提供入口）。
+- 管理界面（`t0353` / `t0368` / `t0376` / `t0371`）：容器部署下仅保留环境详情页的 `ImportSource` 来源展示与解绑交互（`ProfileImportBindingSection`），桌面入口移除后已无可达触发途径的 `ChromeImportDialog` 孤儿弹窗随 `t0371` 清理；后端回环导入端口、一次性 `cimp_` 令牌签发（`POST /api/v1/import-tokens`）、导入作业引擎与宿主机 exporter CLI 保留完整可用。
 - `import_bindings_changed` SSE 事件驱动绑定详情与列表刷新；OpenAPI 中 `ImportBindingResponse.type_counts` 明确为 `ImportJobTypeOutcome` 映射，前后端类型零漂移。
 - 真实 macOS Chrome `158.0.8127.108` 测试 profile 对 Docker 单核栈完成新建环境与写入已有环境导入，回环站点断言 Cookie 请求头、Domain/Path/过期语义、`localStorage`、`IndexedDB`、书签、历史与密码，源 Chrome 零修改、另一环境不可见，重复导入/冲突拒绝/改绑/解绑按契约生效；证据见 `docs/tasks/t0353_chrome_import_ui_and_real_chrome_e2e/evidence/verification.txt`。
 - Docker 部署补 `<prefix>-imports`（`/data/imports`）可写卷，修复只读根文件系统下导入上传暂存创建失败。

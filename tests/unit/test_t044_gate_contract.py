@@ -59,6 +59,7 @@ def test_deprecation_warning_policy() -> None:
     assert '"error::DeprecationWarning"' in PYPROJECT
     assert "ignore:Setting per-request cookies" in PYPROJECT
     assert "ignore:Bare functions are deprecated" in PYPROJECT
-    assert "ignore:jsonschema.RefResolver is deprecated" in PYPROJECT
+    # t0370 removed unused jsonschema dependency and its deprecation ignore.
+    assert "jsonschema" not in PYPROJECT
     # No blanket ignore of every DeprecationWarning.
     assert '"ignore::DeprecationWarning"' not in PYPROJECT

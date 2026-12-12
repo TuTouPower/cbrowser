@@ -90,7 +90,7 @@ class AuthTestContext:
 
 def create_auth_context(
     dir_path: Path,
-    origin: str = "https://127.0.0.1:56661",
+    origin: str = "http://127.0.0.1:56661",
 ) -> AuthTestContext:
     """Create a randomized admin password file (0600) and return AuthTestContext."""
     dir_path.mkdir(parents=True, exist_ok=True)

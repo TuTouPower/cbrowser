@@ -1,265 +1,273 @@
 """cbrowser next_core: complete single-core clean-slate backend runtime.
 
-Unites all backend domains into a single zero-RPC, zero-ORM-lock-upgrade core:
-1. Authoritative in-memory state graph + CRC32 append-only WAL & atomic checkpoints
-2. Copy-on-write snapshot storage, seal-once asset vault & lossless legacy migration
-3. Unified persistent intent & batch engine with per-profile single-flight coalescing
-4. Pre-warmed sandbox zygote coordinator, creation-time nftables seal & lifecycle guards
-5. Shared-memory CBSF dirty-rect 3-state surface stream, structured Unicode input,
-   exclusive focus token with auto key-release, and 3-tier clipboard gate
-6. Four-format proxy URL parser, CRX2/CRX3/ZIP extension catalog, artifact store,
-   CDP DNS-rebinding/Origin guard, and single-process ASGI 3.0 HTTP/SSE/WS server
+Uses PEP 562 lazy attribute loading so importing lightweight sandbox modules
+(such as ``cbrowser.next_core.guest_daemon`` or ``cbrowser.next_core.cdp_rpc``)
+inside the container image never eagerly imports host control-plane or state
+storage modules.
 """
 
 from __future__ import annotations
 
-from .artifacts_and_extensions import (
-    ArtifactMetadata,
-    ManagedExtensionAsset,
-    ManagedExtensionCatalog,
-    ProfileArtifactCatalog,
-    derive_chromium_extension_id,
-    extract_zip_bytes_from_package,
-    sanitize_filename,
-)
-from .asgi_app import create_asgi_app
-from .cdp_automation import (
-    AutomationController,
-    AutomationCredentialRecord,
-    is_loopback_address,
-    is_loopback_host_header,
-)
-from .chrome_import import (
-    ChromeImportEngine,
-    ImportJob,
-    ImportJobRequest,
-    ImportReport,
-    encode_bundle,
-    read_bundle_header,
-)
-from .control_server import (
-    AUDIO_MAGIC,
-    SURFACE_MAGIC,
-    AudioFramePacket,
-    SingleCoreControlHub,
-    decode_audio_packet,
-    decode_surface_packet,
-    encode_audio_packet,
-    encode_surface_packet,
-    format_error_response,
-    format_sse_frame,
-)
-from .docker_backend import DockerSandboxBackend, DockerSandboxHandle
-from .guest_daemon import (
-    GuestSandboxDaemon,
-    TileDiffTracker,
-    encode_rgba_to_png,
-    read_proc_write_bytes,
-    write_gtk3_upload_bookmark,
-)
-from .identity_guard import (
-    CloneMode,
-    HardwareProfile,
-    ProxyDiagnostic,
-    ProxyFailureKind,
-    classify_proxy_failure,
-    derive_hardware_profile,
-    detect_host_timezone,
-    infer_proxy_timezone,
-    resolve_effective_timezone,
-)
-from .intent_engine import (
-    IntentAction,
-    IntentEngine,
-    IntentJob,
-    IntentMember,
-    IntentState,
-    MemberState,
-)
-from .linux_sandbox_driver import (
-    CdpInputCommand,
-    XShmDamageRegion,
-    build_cloakbrowser_launch_argv,
-    coalesce_damage_regions,
-    render_nftables_atomic_ruleset,
-    render_profile_fontconfig_xml,
-    sync_chromium_theme_preferences,
-    translate_structured_input_to_cdp,
-)
-from .migration_pipeline import (
-    LegacySealManifest,
-    create_offline_legacy_seal,
-    migrate_sealed_legacy_to_next_core,
-    verify_offline_legacy_seal,
-)
-from .proxy_url_parser import (
-    HOST_GATEWAY_HOSTNAME,
-    ParsedProxyEndpoint,
-    ProbeOutcome,
-    execute_proxy_probe,
-    httpx_proxy_transport_fetch,
-    is_loopback_proxy_host,
-    make_geoip2_resolver,
-    parse_proxy_url,
-    resolve_proxy_target_host,
-    validate_public_egress_ip,
-)
-from .sandbox_zygote import (
-    ActiveActivitySignals,
-    EgressRuleSet,
-    SandboxBackend,
-    SandboxRuntimeSpec,
-    UnsupportedPlatformError,
-    ZygoteSandboxCoordinator,
-)
-from .session_store import (
-    DEFAULT_SESSION_TTL_SECONDS,
-    SESSION_TTL_ENV_VAR,
-    AdminSessionRecord,
-    AdminSessionStore,
-    resolve_session_ttl_seconds,
-)
-from .state_store import (
-    AuthoritativeStateStore,
-    GroupRecord,
-    ImportSourceBinding,
-    ProfileRecord,
-    ProxyObservation,
-    ProxyRecord,
-    RuntimeProjection,
-    StoredAutomationToken,
-    UserSettingsRecord,
-    ViewDeltaEvent,
-)
-from .storage_cow import (
-    CowSnapshotStore,
-    InsufficientDiskHeadroomError,
-    RestorePointManifest,
-    SealedAssetRecord,
-    SealedAssetVault,
-    atomic_write_bytes,
-    import_legacy_sqlite_db,
-)
-from .surface_stream import (
-    ClipboardMode,
-    DirtyRect,
-    InputEventFrame,
-    InputKind,
-    PaneViewportTransform,
-    StreamMode,
-    SurfaceFramePacket,
-    SurfaceSessionController,
-    compute_pane_transform,
-)
+import importlib
+from typing import TYPE_CHECKING, Any
 
-__all__ = [
-    "AUDIO_MAGIC",
-    "SURFACE_MAGIC",
-    "ActiveActivitySignals",
-    "AdminSessionRecord",
-    "AdminSessionStore",
-    "DEFAULT_SESSION_TTL_SECONDS",
-    "SESSION_TTL_ENV_VAR",
-    "ArtifactMetadata",
-    "AudioFramePacket",
-    "AuthoritativeStateStore",
-    "AutomationController",
-    "AutomationCredentialRecord",
-    "CdpInputCommand",
-    "ChromeImportEngine",
-    "ClipboardMode",
-    "CloneMode",
-    "CowSnapshotStore",
-    "DirtyRect",
-    "DockerSandboxBackend",
-    "DockerSandboxHandle",
-    "EgressRuleSet",
-    "GroupRecord",
-    "GuestSandboxDaemon",
-    "HOST_GATEWAY_HOSTNAME",
-    "HardwareProfile",
-    "InputEventFrame",
-    "InputKind",
-    "InsufficientDiskHeadroomError",
-    "ImportJob",
-    "ImportJobRequest",
-    "ImportReport",
-    "ImportSourceBinding",
-    "IntentAction",
-    "IntentEngine",
-    "IntentJob",
-    "IntentMember",
-    "IntentState",
-    "LegacySealManifest",
-    "ManagedExtensionAsset",
-    "ManagedExtensionCatalog",
-    "MemberState",
-    "PaneViewportTransform",
-    "ParsedProxyEndpoint",
-    "ProbeOutcome",
-    "ProfileArtifactCatalog",
-    "ProfileRecord",
-    "ProxyDiagnostic",
-    "ProxyFailureKind",
-    "ProxyObservation",
-    "ProxyRecord",
-    "RestorePointManifest",
-    "RuntimeProjection",
-    "SandboxBackend",
-    "SandboxRuntimeSpec",
-    "SealedAssetRecord",
-    "SealedAssetVault",
-    "SingleCoreControlHub",
-    "StoredAutomationToken",
-    "StreamMode",
-    "SurfaceFramePacket",
-    "SurfaceSessionController",
-    "TileDiffTracker",
-    "UnsupportedPlatformError",
-    "UserSettingsRecord",
-    "ViewDeltaEvent",
-    "XShmDamageRegion",
-    "ZygoteSandboxCoordinator",
-    "atomic_write_bytes",
-    "build_cloakbrowser_launch_argv",
-    "classify_proxy_failure",
-    "coalesce_damage_regions",
-    "compute_pane_transform",
-    "create_asgi_app",
-    "create_offline_legacy_seal",
-    "decode_audio_packet",
-    "decode_surface_packet",
-    "derive_chromium_extension_id",
-    "derive_hardware_profile",
-    "detect_host_timezone",
-    "encode_audio_packet",
-    "encode_bundle",
-    "encode_rgba_to_png",
-    "encode_surface_packet",
-    "execute_proxy_probe",
-    "extract_zip_bytes_from_package",
-    "format_error_response",
-    "format_sse_frame",
-    "httpx_proxy_transport_fetch",
-    "import_legacy_sqlite_db",
-    "is_loopback_address",
-    "is_loopback_host_header",
-    "is_loopback_proxy_host",
-    "read_bundle_header",
-    "infer_proxy_timezone",
-    "make_geoip2_resolver",
-    "migrate_sealed_legacy_to_next_core",
-    "parse_proxy_url",
-    "read_proc_write_bytes",
-    "render_nftables_atomic_ruleset",
-    "render_profile_fontconfig_xml",
-    "resolve_effective_timezone",
-    "resolve_proxy_target_host",
-    "resolve_session_ttl_seconds",
-    "sanitize_filename",
-    "sync_chromium_theme_preferences",
-    "translate_structured_input_to_cdp",
-    "validate_public_egress_ip",
-    "verify_offline_legacy_seal",
-    "write_gtk3_upload_bookmark",
-]
+_EXPORTS: dict[str, tuple[str, str]] = {
+    # artifacts_and_extensions
+    "ArtifactMetadata": ("artifacts_and_extensions", "ArtifactMetadata"),
+    "ManagedExtensionAsset": ("artifacts_and_extensions", "ManagedExtensionAsset"),
+    "ManagedExtensionCatalog": ("artifacts_and_extensions", "ManagedExtensionCatalog"),
+    "ProfileArtifactCatalog": ("artifacts_and_extensions", "ProfileArtifactCatalog"),
+    "derive_chromium_extension_id": ("artifacts_and_extensions", "derive_chromium_extension_id"),
+    "extract_zip_bytes_from_package": ("artifacts_and_extensions", "extract_zip_bytes_from_package"),
+    "sanitize_filename": ("artifacts_and_extensions", "sanitize_filename"),
+    # asgi_app
+    "create_asgi_app": ("asgi_app", "create_asgi_app"),
+    # cdp_automation
+    "AutomationController": ("cdp_automation", "AutomationController"),
+    "AutomationCredentialRecord": ("cdp_automation", "AutomationCredentialRecord"),
+    "is_loopback_address": ("cdp_automation", "is_loopback_address"),
+    "is_loopback_host_header": ("cdp_automation", "is_loopback_host_header"),
+    # chrome_import
+    "ChromeImportEngine": ("chrome_import", "ChromeImportEngine"),
+    "ImportJob": ("chrome_import", "ImportJob"),
+    "ImportJobRequest": ("chrome_import", "ImportJobRequest"),
+    "ImportReport": ("chrome_import", "ImportReport"),
+    "encode_bundle": ("chrome_import", "encode_bundle"),
+    "read_bundle_header": ("chrome_import", "read_bundle_header"),
+    # control_server & serializers
+    "SingleCoreControlHub": ("control_server", "SingleCoreControlHub"),
+    "format_error_response": ("serializers", "format_error_response"),
+    "format_sse_frame": ("serializers", "format_sse_frame"),
+    # docker_backend
+    "DockerSandboxBackend": ("docker_backend", "DockerSandboxBackend"),
+    "DockerSandboxHandle": ("docker_backend", "DockerSandboxHandle"),
+    # guest_daemon
+    "GuestSandboxDaemon": ("guest_daemon", "GuestSandboxDaemon"),
+    "TileDiffTracker": ("guest_daemon", "TileDiffTracker"),
+    "encode_rgba_to_png": ("guest_daemon", "encode_rgba_to_png"),
+    "read_proc_write_bytes": ("guest_daemon", "read_proc_write_bytes"),
+    "write_gtk3_upload_bookmark": ("guest_daemon", "write_gtk3_upload_bookmark"),
+    # identity_guard
+    "CloneMode": ("identity_guard", "CloneMode"),
+    "HardwareProfile": ("identity_guard", "HardwareProfile"),
+    "ProxyDiagnostic": ("identity_guard", "ProxyDiagnostic"),
+    "ProxyFailureKind": ("identity_guard", "ProxyFailureKind"),
+    "classify_proxy_failure": ("identity_guard", "classify_proxy_failure"),
+    "derive_hardware_profile": ("identity_guard", "derive_hardware_profile"),
+    "detect_host_timezone": ("identity_guard", "detect_host_timezone"),
+    "infer_proxy_timezone": ("identity_guard", "infer_proxy_timezone"),
+    "resolve_effective_timezone": ("identity_guard", "resolve_effective_timezone"),
+    # intent_engine
+    "IntentAction": ("intent_engine", "IntentAction"),
+    "IntentEngine": ("intent_engine", "IntentEngine"),
+    "IntentJob": ("intent_engine", "IntentJob"),
+    "IntentMember": ("intent_engine", "IntentMember"),
+    "IntentState": ("intent_engine", "IntentState"),
+    "MemberState": ("intent_engine", "MemberState"),
+    # linux_sandbox_driver
+    "CdpInputCommand": ("linux_sandbox_driver", "CdpInputCommand"),
+    "XShmDamageRegion": ("linux_sandbox_driver", "XShmDamageRegion"),
+    "build_cloakbrowser_launch_argv": ("linux_sandbox_driver", "build_cloakbrowser_launch_argv"),
+    "coalesce_damage_regions": ("linux_sandbox_driver", "coalesce_damage_regions"),
+    "render_nftables_atomic_ruleset": ("linux_sandbox_driver", "render_nftables_atomic_ruleset"),
+    "render_profile_fontconfig_xml": ("linux_sandbox_driver", "render_profile_fontconfig_xml"),
+    "sync_chromium_theme_preferences": ("linux_sandbox_driver", "sync_chromium_theme_preferences"),
+    "translate_structured_input_to_cdp": ("linux_sandbox_driver", "translate_structured_input_to_cdp"),
+    # proxy_url_parser
+    "HOST_GATEWAY_HOSTNAME": ("proxy_url_parser", "HOST_GATEWAY_HOSTNAME"),
+    "ParsedProxyEndpoint": ("proxy_url_parser", "ParsedProxyEndpoint"),
+    "ProbeOutcome": ("proxy_url_parser", "ProbeOutcome"),
+    "execute_proxy_probe": ("proxy_url_parser", "execute_proxy_probe"),
+    "httpx_proxy_transport_fetch": ("proxy_url_parser", "httpx_proxy_transport_fetch"),
+    "is_loopback_proxy_host": ("proxy_url_parser", "is_loopback_proxy_host"),
+    "make_geoip2_resolver": ("proxy_url_parser", "make_geoip2_resolver"),
+    "parse_proxy_url": ("proxy_url_parser", "parse_proxy_url"),
+    "resolve_proxy_target_host": ("proxy_url_parser", "resolve_proxy_target_host"),
+    "validate_public_egress_ip": ("proxy_url_parser", "validate_public_egress_ip"),
+    # sandbox_zygote & sandbox_types
+    "ActiveActivitySignals": ("sandbox_zygote", "ActiveActivitySignals"),
+    "EgressRuleSet": ("sandbox_types", "EgressRuleSet"),
+    "SandboxBackend": ("sandbox_zygote", "SandboxBackend"),
+    "SandboxRuntimeSpec": ("sandbox_zygote", "SandboxRuntimeSpec"),
+    "ZygoteSandboxCoordinator": ("sandbox_zygote", "ZygoteSandboxCoordinator"),
+    # session_store
+    "DEFAULT_SESSION_TTL_SECONDS": ("session_store", "DEFAULT_SESSION_TTL_SECONDS"),
+    "SESSION_TTL_ENV_VAR": ("session_store", "SESSION_TTL_ENV_VAR"),
+    "AdminSessionRecord": ("session_store", "AdminSessionRecord"),
+    "AdminSessionStore": ("session_store", "AdminSessionStore"),
+    "resolve_session_ttl_seconds": ("session_store", "resolve_session_ttl_seconds"),
+    # state_store
+    "DEFAULT_HTTPS_PORT": ("state_store", "DEFAULT_HTTPS_PORT"),
+    "AuthoritativeStateStore": ("state_store", "AuthoritativeStateStore"),
+    "GroupRecord": ("state_store", "GroupRecord"),
+    "ImportSourceBinding": ("state_store", "ImportSourceBinding"),
+    "ProfileRecord": ("state_store", "ProfileRecord"),
+    "ProxyObservation": ("state_store", "ProxyObservation"),
+    "ProxyRecord": ("state_store", "ProxyRecord"),
+    "RuntimeProjection": ("state_store", "RuntimeProjection"),
+    "StoredAutomationToken": ("state_store", "StoredAutomationToken"),
+    "UserSettingsRecord": ("state_store", "UserSettingsRecord"),
+    "ViewDeltaEvent": ("state_store", "ViewDeltaEvent"),
+    # storage_cow
+    "CowSnapshotStore": ("storage_cow", "CowSnapshotStore"),
+    "InsufficientDiskHeadroomError": ("storage_cow", "InsufficientDiskHeadroomError"),
+    "RestorePointManifest": ("storage_cow", "RestorePointManifest"),
+    "SealedAssetRecord": ("storage_cow", "SealedAssetRecord"),
+    "SealedAssetVault": ("storage_cow", "SealedAssetVault"),
+    "atomic_write_bytes": ("storage_cow", "atomic_write_bytes"),
+    "import_legacy_sqlite_db": ("storage_cow", "import_legacy_sqlite_db"),
+    # surface_stream
+    "AUDIO_MAGIC": ("surface_stream", "AUDIO_MAGIC"),
+    "SURFACE_MAGIC": ("surface_stream", "SURFACE_MAGIC"),
+    "AudioFramePacket": ("surface_stream", "AudioFramePacket"),
+    "ClipboardMode": ("surface_stream", "ClipboardMode"),
+    "DirtyRect": ("surface_stream", "DirtyRect"),
+    "InputEventFrame": ("surface_stream", "InputEventFrame"),
+    "InputKind": ("surface_stream", "InputKind"),
+    "PaneViewportTransform": ("surface_stream", "PaneViewportTransform"),
+    "StreamMode": ("surface_stream", "StreamMode"),
+    "SurfaceFramePacket": ("surface_stream", "SurfaceFramePacket"),
+    "SurfaceSessionController": ("surface_stream", "SurfaceSessionController"),
+    "compute_pane_transform": ("surface_stream", "compute_pane_transform"),
+    "decode_audio_packet": ("surface_stream", "decode_audio_packet"),
+    "decode_surface_packet": ("surface_stream", "decode_surface_packet"),
+    "encode_audio_packet": ("surface_stream", "encode_audio_packet"),
+    "encode_surface_packet": ("surface_stream", "encode_surface_packet"),
+}
+
+if TYPE_CHECKING:
+    from .artifacts_and_extensions import (
+        ArtifactMetadata,
+        ManagedExtensionAsset,
+        ManagedExtensionCatalog,
+        ProfileArtifactCatalog,
+        derive_chromium_extension_id,
+        extract_zip_bytes_from_package,
+        sanitize_filename,
+    )
+    from .asgi_app import create_asgi_app
+    from .cdp_automation import (
+        AutomationController,
+        AutomationCredentialRecord,
+        is_loopback_address,
+        is_loopback_host_header,
+    )
+    from .chrome_import import (
+        ChromeImportEngine,
+        ImportJob,
+        ImportJobRequest,
+        ImportReport,
+        encode_bundle,
+        read_bundle_header,
+    )
+    from .control_server import SingleCoreControlHub
+    from .docker_backend import DockerSandboxBackend, DockerSandboxHandle
+    from .guest_daemon import (
+        GuestSandboxDaemon,
+        TileDiffTracker,
+        encode_rgba_to_png,
+        read_proc_write_bytes,
+        write_gtk3_upload_bookmark,
+    )
+    from .identity_guard import (
+        CloneMode,
+        HardwareProfile,
+        ProxyDiagnostic,
+        ProxyFailureKind,
+        classify_proxy_failure,
+        derive_hardware_profile,
+        detect_host_timezone,
+        infer_proxy_timezone,
+        resolve_effective_timezone,
+    )
+    from .intent_engine import IntentAction, IntentEngine, IntentJob, IntentMember, IntentState, MemberState
+    from .linux_sandbox_driver import (
+        CdpInputCommand,
+        XShmDamageRegion,
+        build_cloakbrowser_launch_argv,
+        coalesce_damage_regions,
+        render_nftables_atomic_ruleset,
+        render_profile_fontconfig_xml,
+        sync_chromium_theme_preferences,
+        translate_structured_input_to_cdp,
+    )
+    from .proxy_url_parser import (
+        HOST_GATEWAY_HOSTNAME,
+        ParsedProxyEndpoint,
+        ProbeOutcome,
+        execute_proxy_probe,
+        httpx_proxy_transport_fetch,
+        is_loopback_proxy_host,
+        make_geoip2_resolver,
+        parse_proxy_url,
+        resolve_proxy_target_host,
+        validate_public_egress_ip,
+    )
+    from .sandbox_types import EgressRuleSet
+    from .sandbox_zygote import ActiveActivitySignals, SandboxBackend, SandboxRuntimeSpec, ZygoteSandboxCoordinator
+    from .serializers import format_error_response, format_sse_frame
+    from .session_store import (
+        DEFAULT_SESSION_TTL_SECONDS,
+        SESSION_TTL_ENV_VAR,
+        AdminSessionRecord,
+        AdminSessionStore,
+        resolve_session_ttl_seconds,
+    )
+    from .state_store import (
+        DEFAULT_HTTPS_PORT,
+        AuthoritativeStateStore,
+        GroupRecord,
+        ImportSourceBinding,
+        ProfileRecord,
+        ProxyObservation,
+        ProxyRecord,
+        RuntimeProjection,
+        StoredAutomationToken,
+        UserSettingsRecord,
+        ViewDeltaEvent,
+    )
+    from .storage_cow import (
+        CowSnapshotStore,
+        InsufficientDiskHeadroomError,
+        RestorePointManifest,
+        SealedAssetRecord,
+        SealedAssetVault,
+        atomic_write_bytes,
+        import_legacy_sqlite_db,
+    )
+    from .surface_stream import (
+        AUDIO_MAGIC,
+        SURFACE_MAGIC,
+        AudioFramePacket,
+        ClipboardMode,
+        DirtyRect,
+        InputEventFrame,
+        InputKind,
+        PaneViewportTransform,
+        StreamMode,
+        SurfaceFramePacket,
+        SurfaceSessionController,
+        compute_pane_transform,
+        decode_audio_packet,
+        decode_surface_packet,
+        encode_audio_packet,
+        encode_surface_packet,
+    )
+
+
+def __getattr__(name: str) -> Any:
+    target = _EXPORTS.get(name)
+    if target is None:
+        raise AttributeError(f"module {__name__!r} has no attribute {name!r}")
+    mod_name, attr_name = target
+    mod = importlib.import_module(f".{mod_name}", __name__)
+    val = getattr(mod, attr_name)
+    globals()[name] = val
+    return val
+
+
+def __dir__() -> list[str]:
+    return sorted(set(__all__))
+
+
+__all__ = sorted(_EXPORTS)

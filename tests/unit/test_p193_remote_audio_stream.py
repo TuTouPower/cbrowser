@@ -30,7 +30,7 @@ from cbrowser.next_core import (
     ZygoteSandboxCoordinator,
     create_asgi_app,
 )
-from cbrowser.next_core.control_server import (
+from cbrowser.next_core.surface_stream import (
     AUDIO_MAGIC,
     decode_audio_packet,
     encode_audio_packet,

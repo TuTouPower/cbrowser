@@ -24,8 +24,8 @@ fi
 export UV_PYTHON
 
 REQ_GROUPS=(
-    "api:config/docker/api_runtime/requirements.txt"
-    "browser:config/docker/browser_runtime/requirements.txt"
+    "core:config/docker/single_core/requirements.core.txt"
+    "zygote:config/docker/single_core/requirements.zygote.txt"
     "gate:scripts/gate-requirements.txt"
 )
 

@@ -30,17 +30,22 @@ Keychain 密钥仅在当前进程内存中通过 PBKDF2-HMAC-SHA1（`saltysalt`�
 导出前先从 `cbrowser` 控制面签发一次性 `cimp_` 导入令牌并保存为 `0600` 文件（或在本机交互/凭据文件登录）：
 
 ```bash
-# 1) 导出默认数据类型（cookies + local_storage + indexed_db + bookmarks + preferences）并创建新环境
+# 1) 导出默认数据类型并新建环境（必须选代理或确认直连）
 cbrowser-agent chrome-import export \
   --profile "Default" \
+  --target new \
   --name "Chrome-Work" \
   --platform macos \
-  --font-set-id <macos_font_set_id> \
   --direct-egress-confirmed \
-  --confirm-keychain \
-  --import-token-file ~/.config/cbrowser/import_token
+  --confirm-keychain
 
-# 2) 导入已存在的 stopped 环境（触发冲突检测与绑定校验）
+# 2) 导入已存在的 stopped 环境（支持 prf_ id、#N 或唯一名称；默认自动预检并等待作业终态）
+cbrowser-agent chrome-import export \
+  --profile "Default" \
+  --env "Chrome-Work" \
+  --confirm-keychain
+
+# 3) 使用一次性导入令牌投递（--import-token-file 配合 prf_ id 跳过口令登录）
 cbrowser-agent chrome-import export \
   --profile "Default" \
   --target existing \
@@ -54,13 +59,11 @@ cbrowser-agent chrome-import export \
 - `--import-url`（默认 `http://127.0.0.1:56662/api/v1/import-jobs`）与 `--control-url`（默认 `http://127.0.0.1:56661`）强校验仅允许本机回环地址，拒绝任意非回环目标。
 - 快照目录权限固定 `0700`，所有中间文件与 `ImportBundle` NDJSON 固定 `0600`，退出及 `SIGINT` / `SIGTERM` 时自动清理。
 
-### 3.1 从管理界面生成一次性命令（t0353）
+### 3.1 一次性令牌、来源绑定查看与解绑
 
-1. 环境列表点击「从 Chrome 导入」，或环境详情「Chrome 导入来源」中的「重新导入」。
-2. 选择新建环境或写入已停止环境，填写 Chrome 配置标识与数据类型（历史、密码需显式勾选；密码还需第二次 Keychain 确认）。
-3. 点击「生成命令」：界面签发一次性令牌并生成宿主终端命令。命令用引号 heredoc 将令牌写入 `$HOME/.config/cbrowser/import_token`（`0600`），不会把令牌放进命令行参数或 shell 历史。
-4. 在本机终端运行该命令。HTTPS/回环等安全上下文可直接「复制命令」；局域网 HTTP 页面按安全策略隐藏复制按钮，但命令文本始终可手动选择。
-5. 导入完成后，环境详情展示来源、Chrome 版本、最后导入时间与各类型 imported/skipped/failed 计数；「解绑来源」只删除绑定，环境与数据完整保留。同一 Chrome 配置默认只绑定一个环境，改绑需显式使用 `--binding-policy rebind` 或先解绑。
+1. 如需一次性无口令作用域令牌，可通过同源控制面端点 `POST /api/v1/import-tokens` 签发（仅返回一次 `cimp_` 令牌），并以 `0600` 权限保存至 `~/.config/cbrowser/import_token` 后配合 `--import-token-file` 使用；日常本机操作推荐直接通过 `--password-file` / 默认口令文件由 `cbrowser-agent chrome-import` 自动完成登录与作业等待。
+2. 导入完成后，可在控制面环境详情页「Chrome 导入来源」区块查看来源 Chrome 标识、版本、最后导入时间与各类型 `imported/skipped/failed` 计数。
+3. 「解绑来源」只移除绑定记录，不会删除环境与已导入数据。同一 Chrome 配置默认只绑定一个环境，改绑需显式传入 `--binding-policy rebind` 或先在详情页解绑。
 
 运维提示：Docker 部署下 `/data/imports` 是独立可写卷（`<prefix>-imports`）；只读根文件系统未挂载该卷时，导入提交会在上传暂存阶段返回 500，请按 `DOCKER_DEPLOYMENT.md` 的命名卷清单补齐。
 

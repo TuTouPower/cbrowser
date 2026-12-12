@@ -6,5 +6,5 @@
 - 选项：
     1. 放宽容器权限以启用 Chrome 沙箱（privileged、额外 capabilities 或可写/特权 helper）。
     2. 继续使用 `--no-sandbox`，把隔离责任交给容器边界。
-- 结论：采用选项 2。容器边界补偿：非 root UID 1000、只读根文件系统、`cap-drop ALL`、`no-new-privileges`、禁止挂载 Docker Socket、每 Profile 独立容器/网络/卷，且仅 Supervisor 可创建容器。残余风险：Chrome renderer 逃逸不再由浏览器沙箱拦截，可影响同容器内的 Xvfb、PulseAudio、Browser Agent 及本 Profile 挂载数据；跨 Profile 仍由容器、网络与卷边界阻断。`--no-sandbox` 只允许由 Runtime Agent / `linux_sandbox_driver.py` 在受管 Linux 容器内注入，**严禁在 macOS 桌面宿主机（`HostMacosSandboxBackend`）或任何容器外场景注入 `--no-sandbox`**；桌面宿主运行时必须开启 Chromium 原生沙箱。
+- 结论：采用选项 2。容器边界补偿：非 root UID 1000、只读根文件系统、`cap-drop ALL`、`no-new-privileges`、禁止挂载 Docker Socket、每 Profile 独立容器/网络/卷，且仅 Supervisor 可创建容器。残余风险：Chrome renderer 逃逸不再由浏览器沙箱拦截，可影响同容器内的 Xvfb、PulseAudio、Browser Agent 及本 Profile 挂载数据；跨 Profile 仍由容器、网络与卷边界阻断。`--no-sandbox` 只允许由 Runtime Agent / `linux_sandbox_driver.py` 在受管 Linux 容器内注入，**严禁在 macOS 桌面宿主机（`HostMacosSandboxBackend`，已于 `t0376` 随独立桌面应用退役移除）或任何容器外场景注入 `--no-sandbox`**；桌面宿主运行时必须开启 Chromium 原生沙箱（已退役）。
 - 替代：无

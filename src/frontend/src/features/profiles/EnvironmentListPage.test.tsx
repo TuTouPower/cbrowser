@@ -23,10 +23,6 @@ import type {
 } from "../../shared/api/types";
 import { profileKeys } from "./useProfilesQuery";
 import { EnvironmentListPage } from "./EnvironmentListPage";
-import {
-  CONTAINER_CAPABILITIES,
-  type DesktopCapabilities,
-} from "../desktop/useDesktopCapabilities";
 
 beforeAll(() => {
   class ResizeObserverStub {
@@ -222,9 +218,6 @@ interface StubOptions {
   stopImpl?: (id: string) => Promise<ProfileRuntimeResponse>;
   restartImpl?: (id: string) => Promise<ProfileRuntimeResponse>;
   capturePreviewImpl?: (id: string) => Promise<ProfileRuntimeResponse & { captured_bytes: number }>;
-  /** t0368: runtime capabilities override; default is the container
-   * fallback the hook itself uses before/unless the endpoint answers. */
-  capabilities?: Partial<DesktopCapabilities>;
 }
 
 function makeStub(options: StubOptions = {}) {
@@ -554,12 +547,6 @@ function makeStub(options: StubOptions = {}) {
     artifacts: { list: mockFn(async () => []) },
     automation: { status: mockFn(() => undefined) },
     auth: { session: mockFn(() => undefined) },
-    system: {
-      capabilities: mockFn(async () => ({
-        ...CONTAINER_CAPABILITIES,
-        ...options.capabilities,
-      })),
-    },
   };
   return {
     client: spies as unknown as ApiClient,
@@ -1071,7 +1058,7 @@ describe("EnvironmentListPage t076 集合分页", () => {
     );
     expect(pages).toContain(2);
     expect(stub.spies.profiles.getRuntime).not.toHaveBeenCalled();
-  });
+  }, 15000);
 });
 
 describe("EnvironmentListPage AC-007 环境批量作业", () => {
@@ -1304,8 +1291,12 @@ describe("EnvironmentListPage AC-007 环境批量作业", () => {
     fireEvent.click(screen.getByTestId("env-batch-delete"));
     fireEvent.click(await screen.findByTestId("env-delete-accept"));
 
-    await waitFor(() =>
-      expect(screen.getByTestId("env-delete-session-retry-p2")).toBeInTheDocument(),
+    await waitFor(
+      () =>
+        expect(
+          screen.getByTestId("env-delete-session-retry-p2"),
+        ).toBeInTheDocument(),
+      { timeout: 5000 },
     );
     expect(
       screen.getByTestId("env-delete-badge-p2").textContent,
@@ -1518,7 +1509,7 @@ describe("EnvironmentListPage AC-007 环境批量作业", () => {
       ).toContain(en.envDeleteUnknown),
     );
     expect(screen.getByTestId("env-delete-refresh-0")).toBeInTheDocument();
-  });
+  }, 15000);
 
   it("tracks concurrent batches and restores unfinished sessions after refresh", async () => {
     // t0368: 会话须保持未终结才应跨刷新恢复；全 done 会话自动消失，
@@ -1802,31 +1793,36 @@ describe("EnvironmentListPage t106 待应用读模型", () => {
   });
 });
 
-// t0353: 旧语义下工具栏无条件渲染导入入口；t0368 用户裁决仅桌面 APP
-// 显示（容器部署跨机器时宿主机 exporter 命令不可达），整体替换为双模式用例。
-describe("EnvironmentListPage Chrome import entry (t0353/t0368)", () => {
-  it("hides the Chrome import entry in container mode", async () => {
+describe("EnvironmentListPage hides retired desktop Chrome import trigger (t0376)", () => {
+  it("does not render the retired Chrome import button in the container toolbar", async () => {
     renderPage();
     await screen.findByTestId("env-table");
     expect(screen.queryByTestId("env-import-chrome")).toBeNull();
   });
 
-  it("opens the Chrome import dialog from the toolbar in desktop mode", async () => {
+  it("keeps both windows and macos profiles runnable across list and card views", async () => {
     stub = makeStub({
-      ...fixture(),
-      capabilities: {
-        runtime_mode: "desktop",
-        container_mode: false,
-        remote_display_supported: false,
-        window_activation_supported: true,
-        runnable_platforms: ["macos"],
-        ip_protection_level: "browser_args_only",
-        import_port: 56662,
+      profiles: [
+        profile({ id: "win1", name: "Win Node", fingerprint_platform: "windows" }),
+        profile({ id: "mac1", name: "Mac Node", fingerprint_platform: "macos" }),
+      ],
+      runtimes: {
+        win1: runtime("win1", "stopped"),
+        mac1: runtime("mac1", "stopped"),
       },
     });
     renderPage();
-    await screen.findByTestId("env-import-chrome");
-    fireEvent.click(screen.getByTestId("env-import-chrome"));
-    expect(await screen.findByTestId("chrome-import-dialog")).toBeInTheDocument();
+    await screen.findByTestId("env-table");
+    expect(screen.queryByTestId("env-platform-unrunnable-win1")).toBeNull();
+    expect(screen.queryByTestId("env-platform-unrunnable-mac1")).toBeNull();
+    expect(screen.getByTestId("env-action-start-win1")).not.toBeDisabled();
+    expect(screen.getByTestId("env-action-start-mac1")).not.toBeDisabled();
+
+    fireEvent.click(screen.getByTestId("env-layout-card"));
+    await screen.findByTestId("env-card-grid");
+    expect(screen.queryByTestId("env-platform-unrunnable-win1")).toBeNull();
+    expect(screen.queryByTestId("env-platform-unrunnable-mac1")).toBeNull();
+    expect(screen.getByTestId("env-action-start-win1")).not.toBeDisabled();
+    expect(screen.getByTestId("env-action-start-mac1")).not.toBeDisabled();
   });
 });

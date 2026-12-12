@@ -11,9 +11,8 @@ from typing import Any
 from unittest.mock import patch
 from urllib.parse import urlunsplit
 
-from cbrowser.network_config import DEFAULT_HTTPS_PORT
 from cbrowser.next_core import cli as next_cli
-from cbrowser.next_core import create_asgi_app
+from cbrowser.next_core import DEFAULT_HTTPS_PORT, create_asgi_app
 
 REPO_ROOT = Path(__file__).resolve().parents[2]
 

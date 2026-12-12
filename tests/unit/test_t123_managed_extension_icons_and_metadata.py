@@ -13,7 +13,6 @@ import io
 import json
 import os
 from pathlib import Path
-import sqlite3
 import struct
 import subprocess
 import sys
@@ -25,13 +24,10 @@ import zipfile
 
 from cbrowser.next_core import (
     AuthoritativeStateStore,
-    CowSnapshotStore,
     ManagedExtensionCatalog,
     SealedAssetVault,
     create_asgi_app,
-    create_offline_legacy_seal,
     derive_chromium_extension_id,
-    migrate_sealed_legacy_to_next_core,
 )
 
 
@@ -441,91 +437,7 @@ class ManagedExtensionIconsAndMetadataTest(unittest.TestCase):
             read_res = reloaded.read_icon(sealed.asset_id)
             assert read_res is not None
             self.assertEqual(read_res, (icon_png, "image/png"))
-
-            # Verify migrate_sealed_legacy_to_next_core preserves extension_assets columns & backfills icon
-            legacy_root = root / "legacy"
-            (legacy_root / "profiles").mkdir(parents=True)
-            ext_id = "e" * 64
-            leg_ext_dir = legacy_root / "extensions" / ext_id
-            (leg_ext_dir / "icons").mkdir(parents=True)
-            (leg_ext_dir / "manifest.json").write_text(
-                json.dumps(
-                    {
-                        "manifest_version": 3,
-                        "name": "MigratedWallet",
-                        "description": "Hardware wallet bridge",
-                        "version": "9.1.2",
-                        "key": base64.b64encode(spki).decode("ascii"),
-                        "icons": {"64": "icons/64.webp"},
-                    }
-                ),
-                encoding="utf-8",
-            )
-            (leg_ext_dir / "icons" / "64.webp").write_bytes(b"RIFF____WEBP")
-            leg_db = legacy_root / "cbrowser.db"
-            conn = sqlite3.connect(str(leg_db))
-            try:
-                conn.execute(
-                    "CREATE TABLE extension_assets ("
-                    "id TEXT, chromium_id TEXT, name TEXT, version TEXT, manifest_version INTEGER, "
-                    "description TEXT, package_format TEXT, identity_source TEXT, "
-                    "manifest_key_sha256 TEXT, archive_sha256 TEXT, icon_relpath TEXT, "
-                    "file_count INTEGER, total_bytes INTEGER, created_at TEXT)"
-                )
-                conn.execute(
-                    "INSERT INTO extension_assets VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)",
-                    (
-                        ext_id,
-                        cid,
-                        "MigratedWallet",
-                        "9.1.2",
-                        3,
-                        "Hardware wallet bridge",
-                        "crx3",
-                        "crx3_header",
-                        "a" * 64,
-                        "b" * 64,
-                        None,  # icon_relpath omitted in DB -> should backfill from sealed dir!
-                        0,
-                        0,
-                        "2026-06-01T00:00:00Z",
-                    ),
-                )
-                conn.commit()
-            finally:
-                conn.close()
-
-            seal_out = root / "seal_out"
-            create_offline_legacy_seal(
-                legacy_db_path=leg_db,
-                legacy_profiles_root=legacy_root / "profiles",
-                legacy_extensions_root=legacy_root / "extensions",
-                seal_output_dir=seal_out,
-            )
-            dest_store = AuthoritativeStateStore(root / "dest_state")
-            dest_snaps = CowSnapshotStore(root / "dest_cow")
-            dest_vault = SealedAssetVault(root / "dest_vault")
-            dest_exts = ManagedExtensionCatalog(root / "dest_vault" / "extensions", dest_vault)
-            try:
-                migrate_sealed_legacy_to_next_core(
-                    seal_dir=seal_out,
-                    target_store=dest_store,
-                    target_snapshots=dest_snaps,
-                    default_font_set_by_platform={},
-                    vault=dest_vault,
-                    target_extensions=dest_exts,
-                )
-                mig_ext = dest_exts.extensions[ext_id]
-                self.assertEqual(mig_ext.description, "Hardware wallet bridge")
-                self.assertEqual(mig_ext.package_format, "crx3")
-                self.assertEqual(mig_ext.identity_source, "crx3_header")
-                self.assertEqual(mig_ext.manifest_key_sha256, "a" * 64)
-                self.assertEqual(mig_ext.archive_sha256, "b" * 64)
-                self.assertEqual(mig_ext.icon_relpath, "icons/64.webp")
-                self.assertEqual(mig_ext.file_count, 2)
-                self.assertEqual(dest_exts.read_icon(ext_id), (b"RIFF____WEBP", "image/webp"))
-            finally:
-                dest_store.close()
+            # Retired in t0370: removed inline SQLite `migrate_sealed_legacy_to_next_core` block with `migration_pipeline.py`.
 
     def test_sandbox_zygote_imports_cleanly_without_cbrowser_extensions_package(self) -> None:
         backend_src = str(Path(__file__).resolve().parents[2] / "src" / "backend")

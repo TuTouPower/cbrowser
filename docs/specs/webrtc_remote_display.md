@@ -1,7 +1,7 @@
 ---
 slug: webrtc_remote_display
 status: active
-tasks: [t0127, t0125, t0121, baseline, t0004, t0006, t0007, t0014, t0015, t0019, t0022, t0023, t0024, t0026, t0043, t0039, t0042, t0054, t0058, t0061, t0064, t0063, t0069, t0097, t0102, t0108, t0117]
+tasks: [t0127, t0125, t0121, baseline, t0004, t0006, t0007, t0014, t0015, t0019, t0022, t0023, t0024, t0026, t0043, t0039, t0042, t0054, t0058, t0061, t0064, t0063, t0069, t0097, t0102, t0108, t0117, t0371, t0372]
 ---
 # 需求规范：远程画面流传输、原生输入与多窗工作台
 
@@ -13,7 +13,7 @@ tasks: [t0127, t0125, t0121, baseline, t0004, t0006, t0007, t0014, t0015, t0019,
     - 握手升级前由 `cbrowser-core` 强制校验有效 `cbrowser_session` 登录会话、`Origin` 允许源白名单（不符以 `4401` 关闭）及目标环境存在性（不存在以 `4404` 关闭）；接入时若目标沙箱尚未启动则自动拉起沙箱并下发首条文本元数据 `{"type": "surface_info", "width": W, "height": H}` 及完整关键帧请求。
 2. **三态画面帧（`CBSF`）与压缩音频帧（`CBAU`）**：
     - 远端物理分辨率由环境绑定配置决定（默认 `1920×1080`，客户端窗口缩放或分屏几何变化绝不篡改远端浏览器视口尺寸；运行中修改分辨率产生 `config_pending=true`，点击「应用并重启」后生效）。
-    - 服务端 `SurfaceSessionController` 与 `control_server.py` 将虚拟屏幕像素编码为零 Base64 的二进制 `CBSF` 帧：画面无变化时为静止零帧（`STATIC_ZERO_FRAME`），局部变化发送 zlib 压缩无损脏块（`LOSSLESS_DIRTY_TILES`），连续大区域变化切换区域运动模式（`REGIONAL_MOTION`）。
+    - 服务端 `SurfaceSessionController`（`next_core/surface_stream.py`）将虚拟屏幕像素编码为零 Base64 的二进制 `CBSF` 帧：画面无变化时为静止零帧（`STATIC_ZERO_FRAME`），局部变化发送 zlib 压缩无损脏块（`LOSSLESS_DIRTY_TILES`），连续大区域变化切换区域运动模式（`REGIONAL_MOTION`）。
     - 远端音频编码为带可听峰值标志位的二进制 `CBAU` PCM 帧；每标签页静音开关通过 `audio_control` 控制并独立持久化于本标签页 `sessionStorage`（`cbrowser.session.audio_muted.${profileId}`），环境配置 `mute_audio=true` 时服务端直接抑制音频帧下发。
 
 ## 2. 原生画布（`NativeSurfaceCanvas`）、输入与按需粘贴门控

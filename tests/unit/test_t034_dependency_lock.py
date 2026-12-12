@@ -16,11 +16,11 @@ from pathlib import Path
 
 REPO_ROOT = Path(__file__).resolve().parents[2]
 
-# Aligned to surviving requirements targets after single-core cutover (1508ba8
-# retired gateway_runtime, supervisor_runtime, stream_runtime, network_policy_runtime).
+# Aligned to surviving requirements targets after single-core dependency unification (t0370):
+# core (Dockerfile.core), zygote (Dockerfile.zygote), and gate (scripts/run_gates.sh).
 GROUPS = {
-    "api": "config/docker/api_runtime/requirements.txt",
-    "browser": "config/docker/browser_runtime/requirements.txt",
+    "core": "config/docker/single_core/requirements.core.txt",
+    "zygote": "config/docker/single_core/requirements.zygote.txt",
     "gate": "scripts/gate-requirements.txt",
 }
 
@@ -96,9 +96,42 @@ def test_gate_python_minor_matches_images() -> None:
     assert match is not None, "run_gates.sh must declare GATE_PYTHON_MINOR"
     minor = match.group(1)
     assert minor == "3.15"
-    for dockerfile in (REPO_ROOT / "config" / "docker").glob("*/Dockerfile"):
+    single_core_dir = REPO_ROOT / "config" / "docker" / "single_core"
+    dockerfiles = sorted(
+        p for p in single_core_dir.glob("Dockerfile.*") if not p.name.endswith(".dockerignore")
+    )
+    assert {p.name for p in dockerfiles} == {"Dockerfile.core", "Dockerfile.zygote"}
+    for dockerfile in dockerfiles:
         text = dockerfile.read_text(encoding="utf-8")
         for base in re.findall(r"^FROM\s+python:(\d+\.\d+)-", text, re.M):
             assert base == minor, (
                 f"{dockerfile.name} uses python:{base} but gate uses {minor}"
             )
+        expected_req = "requirements.core.txt" if dockerfile.name == "Dockerfile.core" else "requirements.zygote.txt"
+        assert f"config/docker/single_core/{expected_req} /tmp/requirements.txt" in text
+        assert "pip install --no-cache-dir -r /tmp/requirements.txt" in text
+
+
+def test_pyproject_only_declares_single_core_groups_without_legacy_packages() -> None:
+    pyproject = tomllib.loads((REPO_ROOT / "pyproject.toml").read_text(encoding="utf-8"))
+    groups = pyproject["dependency-groups"]
+    assert set(groups) == {"core", "zygote", "gate"}
+    core_pkgs = "\n".join(groups["core"])
+    assert "cryptography==" in core_pkgs
+    assert "uvicorn[standard]==" in core_pkgs
+    assert "httpx[socks]==" in core_pkgs
+    assert "geoip2==" in core_pkgs
+    assert "websockets==" in core_pkgs
+    assert any(item.startswith("websockets==") for item in groups["zygote"])
+    all_declared = "\n".join(item for items in groups.values() for item in items).lower()
+    for retired in (
+        "fastapi",
+        "pydantic",
+        "sqlalchemy",
+        "alembic",
+        "aiosqlite",
+        "argon2",
+        "pillow",
+        "jsonschema",
+    ):
+        assert retired not in all_declared, f"retired dependency still declared: {retired}"

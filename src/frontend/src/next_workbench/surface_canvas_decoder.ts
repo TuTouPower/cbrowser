@@ -1,7 +1,7 @@
 /**
  * Native binary dirty-rect surface frame decoder & product guard view models.
  *
- * Pairs 1-to-1 with `cbrowser.next_core.control_server.encode_surface_packet`
+ * Pairs 1-to-1 with `cbrowser.next_core.surface_stream.encode_surface_packet`
  * (`CBSF` binary wire framing) with zero Base64 or video-codec blur.
  */
 

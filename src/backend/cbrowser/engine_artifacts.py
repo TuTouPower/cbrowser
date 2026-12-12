@@ -7,8 +7,8 @@ once extracted into ``engine-cache``, upstream leaves no per-file manifest or
 signature and ``ensure_binary()`` trusts any existing executable ``chrome``.
 
 This module is the single source of truth for cbrowser's approved engine
-artifacts and integrity enforcement across ``deploy.sh``, Supervisor ``cache_init``,
-and ``BrowserRunner``.
+artifacts and integrity enforcement across ``cbrowser-core`` cache initialization
+and ``cbrowser-zygote`` sandbox bootstrap.
 """
 
 from __future__ import annotations

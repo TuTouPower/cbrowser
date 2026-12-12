@@ -415,11 +415,6 @@ class ChromeImportEngine:
             raise ImportRequestError(
                 f"unsupported target platform: {platform!r}", reason=REASON_UNSUPPORTED_PLATFORM
             )
-        supported = self.coordinator.supported_platforms
-        if supported is not None and platform not in supported:
-            raise ImportRequestError(
-                f"target platform not runnable: {platform!r}", reason=REASON_UNSUPPORTED_PLATFORM
-            )
         if not request.proxy_id and not request.direct_egress_confirmed:
             raise ImportRequestError(
                 "explicit proxy or direct egress confirmation is required",

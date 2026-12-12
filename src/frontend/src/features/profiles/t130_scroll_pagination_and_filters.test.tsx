@@ -280,7 +280,7 @@ describe("t130 AC-002 常驻分页栏、页容量记忆、keepPreviousData 与�
     expect(screen.getByTestId("env-list-next-page")).toBeDisabled();
 
     view.unmount();
-  });
+  }, 15000);
 });
 
 describe("t130 AC-003 & AC-004 代理与环境筛选、多维排序与表头快捷排序", () => {

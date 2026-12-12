@@ -37,7 +37,6 @@ import { GroupManagerDialog } from "./GroupManagerDialog";
 import { MoveGroupMenu } from "./MoveGroupMenu";
 import { ProfileCreateDialog } from "./ProfileCreateDialog";
 import { ProfileEditDialog } from "./ProfileEditDialog";
-import { ChromeImportDialog } from "./ChromeImportDialog";
 import { useBatchActions } from "./useBatchActions";
 import {
   isFiltered,
@@ -55,10 +54,8 @@ import {
   useProxyQuery,
   useSetDesiredStateMutation,
   useStopProfileMutation,
-  useActivateProfileMutation,
   useCapturePreviewMutation,
 } from "./useProfilesQuery";
-import { useDesktopCapabilities } from "../desktop/useDesktopCapabilities";
 
 function projectionToRuntime(
   item: ProfileCollectionItem,
@@ -110,7 +107,6 @@ export function EnvironmentListPage() {
     pageSize,
   ]);
   const [createOpen, setCreateOpen] = useState(false);
-  const [importOpen, setImportOpen] = useState(false);
   const [editingRow, setEditingRow] = useState<EnvironmentRow | null>(null);
   const [groupsOpen, setGroupsOpen] = useState(false);
   const [deleteTargets, setDeleteTargets] =
@@ -252,8 +248,6 @@ export function EnvironmentListPage() {
   const startMutation = useSetDesiredStateMutation(client);
   const stopMutation = useStopProfileMutation(client);
   const duplicateMutation = useDuplicateProfileMutation(client);
-  const capabilities = useDesktopCapabilities();
-  const activateMutation = useActivateProfileMutation(client);
   const capturePreviewMutation = useCapturePreviewMutation(client);
   const apply = useApplyConfigRestart(client);
   const applyPendingId =
@@ -308,16 +302,6 @@ export function EnvironmentListPage() {
       const onError = (error: Error) => toast.show(error.message);
       switch (action) {
         case "open":
-          if (
-            !capabilities.remote_display_supported &&
-            capabilities.window_activation_supported
-          ) {
-            activateMutation.mutate(id, {
-              onSuccess: () => toast.show(t("desktopWindowActivated")),
-              onError,
-            });
-            break;
-          }
           navigate(`/session/${id}`);
           break;
         case "start":
@@ -357,9 +341,6 @@ export function EnvironmentListPage() {
       duplicateMutation,
       capturePreviewMutation,
       openDeleteDialog,
-      capabilities.remote_display_supported,
-      capabilities.window_activation_supported,
-      activateMutation,
       t,
     ],
   );
@@ -392,8 +373,6 @@ export function EnvironmentListPage() {
         layout={layout}
         setLayout={setLayout}
         onNew={() => setCreateOpen(true)}
-        onImport={() => setImportOpen(true)}
-        showImport={capabilities.isDesktop}
         onManageGroups={() => setGroupsOpen(true)}
         groups={groups}
         proxies={proxies}
@@ -446,7 +425,6 @@ export function EnvironmentListPage() {
           deletionStatusById={deletionStatusById}
           sort={filters.sort}
           onSortChange={(next) => setFilter("sort", next)}
-          runnablePlatforms={capabilities.runnable_platforms}
         />
       ) : (
         <EnvironmentCardGrid
@@ -454,7 +432,6 @@ export function EnvironmentListPage() {
           selected={selected}
           onToggle={toggle}
           onAction={handleAction}
-          runnablePlatforms={capabilities.runnable_platforms}
           previewCapturedAtById={previewCapturedAtById}
           onApplyConfig={(id) => apply.apply(id)}
           applyPendingId={applyPendingId}
@@ -679,11 +656,6 @@ export function EnvironmentListPage() {
       )}
 
       <ProfileCreateDialog open={createOpen} onOpenChange={setCreateOpen} />
-      <ChromeImportDialog
-        open={importOpen}
-        onOpenChange={setImportOpen}
-        importPort={capabilities.import_port ?? null}
-      />
       <ProfileEditDialog
         open={editingRow !== null}
         profile={editingRow?.profile ?? null}

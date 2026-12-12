@@ -43,6 +43,15 @@ describe("p195 NativeSurfaceCanvas fullscreen scaling, letterbox coords, and X11
     expect(mapClientPointToRemote(0, 50, rect, 1920, 1080)).toEqual({ x: 0, y: 0 });
     expect(mapClientPointToRemote(800, 500, rect, 1920, 1080)).toEqual({ x: 960, y: 540 });
     expect(mapClientPointToRemote(1600, 950, rect, 1920, 1080)).toEqual({ x: 1920, y: 1080 });
+    expect(
+      mapClientPointToRemote(
+        250,
+        150,
+        { left: 50, top: 50, width: 400, height: 200 },
+        1920,
+        1080,
+      ),
+    ).toEqual({ x: 960, y: 540 });
   });
 
   it("fills stage with h-full w-full, syncs surface_info dimensions, and avoids duplicate text_commit on keyDown", () => {

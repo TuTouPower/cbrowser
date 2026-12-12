@@ -91,7 +91,6 @@ class SandboxComposeGroupingTest(unittest.TestCase):
     def test_serve_backend_wiring_passes_compose_project(self) -> None:
         args = SimpleNamespace(
             docker_backend=True,
-            macos_backend=False,
             zygote_image="cbrowser-zygote:test",
             runtime_sock_root=self.root / "run",
             storage_volume=None,
@@ -100,10 +99,9 @@ class SandboxComposeGroupingTest(unittest.TestCase):
             artifacts_volume=None,
             data_root=self.root,
             engine_cache_volume=None,
-            engine_cache_dir=None,
             compose_project="envproj",
         )
-        backend, _ = _build_serve_backend(args)  # type: ignore[arg-type]
+        backend = _build_serve_backend(args)  # type: ignore[arg-type]
         assert isinstance(backend, DockerSandboxBackend)
         self.assertEqual(backend.compose_project, "envproj")
 

@@ -12,7 +12,7 @@ cbrowser 是面向隐私浏览器与多身份隔离的单机 Docker 管理系统
 |---|---|---|---|---|
 |**上游来源**|CloakBrowser-Manager|[CloakHQ/CloakBrowser-Manager](https://github.com/CloakHQ/CloakBrowser-Manager)|0.1.8+ 衍生分支|项目开源衍生起点；单核控制枢纽与前端工作台独立实现|
 |**隐私指纹引擎**|CloakBrowser Engine|[PyPI: cloakbrowser](https://pypi.org/project/cloakbrowser/)|`0.6.4`（Linux `146.0.7680.177.3` / `146.0.7680.177.5`；macOS `145.0.7632.109.2`）|底层隐身浏览器内核与指纹对抗引擎（许可参见 `BINARY-LICENSE.md`，制品清单见 `cbrowser/engine_artifacts.py`）|
-|**单核控制运行时**|Python + Uvicorn|[encode/uvicorn](https://github.com/encode/uvicorn)|Python `3.15` + `uvicorn >=0.34`|承载 `next_core/asgi_app.py` 单进程 ASGI 3.0 服务，统一提供 HTTP API、SSE、二进制 `CBSF/CBAU` WebSocket 与静态前端|
+|**单核控制运行时**|Python + Uvicorn|[encode/uvicorn](https://github.com/encode/uvicorn)|Python `3.15` + `uvicorn 0.54` + `httpx` / `websockets` / `geoip2` / `cryptography`|由根 `pyproject.toml` + `uv.lock` 统一锁定，导出至 `config/docker/single_core/requirements.{core,zygote}.txt`；承载 `next_core/asgi_app.py` 及其拆分子模块、二进制 `CBSF/CBAU` WebSocket、引擎 Ed25519 验签与 Chrome 解密|
 |**前端技术栈**|React + Vite + Tailwind|[facebook/react](https://github.com/facebook/react)|React `19.3` / Vite `8` / Tailwind `4`|单页管理界面、`UnifiedWorkbench` 1–6 分屏舞台与 `NativeSurfaceCanvas` 原生表面流解码画布|
 |**模板与文档工具**|repo_template + md_kx|[TuTouPower/md_kx](https://github.com/TuTouPower/md_kx)|当前工作流基线|任务状态机、契约门禁与 Markdown 紧凑表格格式化检查|
 
@@ -30,7 +30,7 @@ Google Chrome Stable（宿主机客户端，默认访问本机回环 56661 端�
       │
       ▼
 cbrowser-core 容器（单进程 ASGI 枢纽，UID 1000，只读 rootfs，stop_grace_period: 60s）
-  ├── SingleCoreControlHub（control_server.py）：统一请求分发、ErrorResponse、SSE 环形缓冲与并发代理探测
+  ├── SingleCoreControlHub（control_server.py + serializers / profile_queries / *_routes）：统一请求分发、ErrorResponse、SSE 环形缓冲与并发代理探测
   ├── AdminSessionStore（session_store.py）：/data/auth/admin_sessions.json（0600 原子写，SHA-256，30 天 TTL）
   ├── AuthoritativeStateStore（state_store.py）：/data/state 内存权威状态图 + state_checkpoint.json + CRC32 state_wal.jsonl
   ├── CowSnapshotStore & SealedAssetVault（storage_cow.py）：/data/storage 写时复制快照与 /data/vault 字体/扩展封存库
@@ -52,14 +52,14 @@ cbrowser-zygote 沙箱容器（按活跃 Profile 创建，接入单一受管网�
 
 |模块路径|核心类型|职责与安全边界|
 |---|---|---|
-|`next_core/asgi_app.py`|`create_asgi_app`|ASGI 3.0 组合根：静态前端托管（`/assets/*` `immutable` 与 SPA/HTML `no-cache` + `ETag`/`304`、`GET`/`HEAD`）、HTTP JSON/二进制上传下载、SSE 流、`/stream/{id}/surface` 表面流 WebSocket、受控 CDP WebSocket 与停机顺序回收钩子|
-|`next_core/control_server.py`|`SingleCoreControlHub`|零跨进程 RPC 的内存控制面门面：登录/CSRF/Origin 校验、集合筛选/排序/分页（上限 `200`）、`CBSF/CBAU` 编解码与 SSE 广播|
+|`next_core/asgi_app.py` & `asgi_{http_io,ws_streams,media_routes}.py`|`create_asgi_app`|ASGI 3.0 组合根与路由分离层：静态前端托管（`/assets/*` `immutable` 与 SPA/HTML `no-cache` + `ETag`/`304`、`GET`/`HEAD`）、HTTP JSON/二进制上传下载、SSE 流、`/stream/{id}/surface` 表面流 WebSocket、受控 CDP WebSocket 与停机顺序回收钩子|
+|`next_core/control_server.py` & 拆分子模块|`SingleCoreControlHub`|零跨进程 RPC 的内存控制面门面：登录/CSRF/Origin 校验与 SSE 广播；按 `serializers.py`（序列化与错误响应）、`profile_queries.py`（筛选/排序/分页与写白名单）、`import_routes.py`、`profile_routes.py`、`proxy_and_system_routes.py` 拆分为单职责路由模块|
+|`next_core/surface_stream.py`|`SurfaceSessionController` / `CBSF` & `CBAU`|集中维护二进制 `CBSF` 脏矩形帧与 `CBAU` 音频帧编解码、三态画面切换、输入焦点门控与三级剪贴板模式|
+|`next_core/cdp_rpc.py` & `sandbox_types.py`|`CdpClient` / `EgressRuleSet` / 轻量类型|零重模块依赖（仅标准库与按需 `websockets`）的共享 CDP WebSocket/JSON-RPC 传输与沙箱轻量契约；配合 PEP 562 懒加载的 `next_core/__init__.py`，使容器内 `guest_daemon.py` 与宿主机 `agent_executor` 复用同一份传输而不拉起控制面或状态库|
 |`next_core/state_store.py`|`AuthoritativeStateStore`|内存权威状态图，所有变更先追加带逐行 CRC32 的 `state_wal.jsonl` 并支持 `state_checkpoint.json` 快照截断与断电尾帧恢复|
 |`next_core/session_store.py`|`AdminSessionStore`|独立于业务状态与恢复点的管理员会话持久化（`0600`，仅存令牌 SHA-256 与配对 CSRF），重启容器免重新登录且登出不可复活|
 |`next_core/storage_cow.py`|`CowSnapshotStore` / `SealedAssetVault`|负责 Profile 用户目录克隆/重置、瞬时写时复制恢复点（含磁盘余量门禁）及内容寻址不可变字体集/扩展资产封存|
 |`next_core/sandbox_zygote.py` & `docker_backend.py`|`ZygoteSandboxCoordinator` / `DockerSandboxBackend`|负责容器沙箱创建/停止、回环代理 `host.docker.internal` 映射、表面帧/音频订阅扇出、实时 PNG 预览抓取与空闲自动休眠评估|
-|`next_core/host_macos_backend.py`|`HostMacosSandboxBackend` / `LocalAuthProxyBridge`|macOS 桌面原生后端实现：开启 Chromium 沙箱（严禁注入 `--no-sandbox`）直启 `Chromium.app`、内置 HTTP/HTTPS/SOCKS5 本地回环认证代理桥、AppKit 原生窗口激活与预览抓取；与 `DockerSandboxBackend` 共同实现 `SandboxBackend` 协议并受 `GET /api/v1/system/capabilities` 能力边界约束|
-|`next_core/desktop_runtime.py`|`bootstrap_desktop` / `desktop_runtime`|macOS 独立桌面冷启动：用户级数据根 `~/Library/Application Support/cbrowser`（`0700`）、管理员凭据引导（缺失口令文件不崩溃，本地 `0600`）、回环动态端口与匹配 `allowed_origins`、运行描述与脱敏日志；`cli.py --desktop` 与 `src/desktop/shell/main.swift` 共用该契约|
 |`next_core/guest_daemon.py` & `linux_sandbox_driver.py`|容器内守护与隔离驱动|沙箱内管理显示/音频/浏览器生命周期、生成隔离 `FONTCONFIG_FILE`、写入 GTK3 `Uploads` 书签，以及构建表级 `nftables` 出站规则|
 |`next_core/identity_guard.py` & `proxy_url_parser.py`|代理探测与生效时区推导|四格式代理 URL 解析、回环改写、`httpx` 显式代理出口探测、本地 GeoIP2 解析、代理权威 `inferred_timezone` 推导与 `manual -> proxy -> host` 生效时区解析|
 |`next_core/artifacts_and_extensions.py`|文件与扩展目录|Profile 上传/下载文件对账及配额管理，CRX2/CRX3/ZIP 扩展包校验、`_locales` 国际化回填与安全图标读取|
@@ -83,13 +83,13 @@ cbrowser-zygote 沙箱容器（按活跃 Profile 创建，接入单一受管网�
     - `compose.core.yaml` 配置 `stop_grace_period: 60s`，确保 `cbrowser-core` 收到 `SIGTERM` 时顺序停止全部活跃沙箱并落盘检查点。
 5. **导入作业信任边界与回环围栏**：
     - 只有导入包提交端点（`POST /api/v1/import-jobs`）接受到达专用导入端口（`scope["server"]` 本地端口）的请求，并强制回环 `Host`（缺失即拒绝）；鉴权接受已登录管理员会话 + CSRF，或管理员签发的一次性作用域导入令牌（仅存 SHA-256、单次消费）。可达性由专用端口只发布到宿主 `127.0.0.1` 与回环 `Host` 保证，不校验容器观测到的客户端 IP（Docker 网桥对端恒为网关，校验会误杀本机合法请求）。
-    - 令牌签发、作业列表/详情、绑定查询与解绑属于主管理 API（同源 `56661` 或反代 `8080`），只要求管理员会话与写操作 CSRF/Origin，不经导入端口。导入包由宿主侧原生导出器（`t0352`）提交；浏览器前端（`t0353`）只签发一次性命令并展示作业/绑定，不直接 POST 导入包（跨源、回环端口与混合内容约束）。
+    - 令牌签发、作业列表/详情、绑定查询与解绑属于主管理 API（同源 `56661` 或反代 `8080`），只要求管理员会话与写操作 CSRF/Origin，不经导入端口。导入包由宿主侧 CLI（`cbrowser-agent chrome-import`）提交；浏览器前端仅在详情页展示作业与 `ImportSource` 绑定/解绑，不再直接 POST 导入包或签发一次性导入命令（跨源、回环端口与混合内容约束）。
     - 导入包按块直写 `0700` 临时目录后逐行解析，作业内按类型落盘 spool，避免大体积 `IndexedDB` 整包入内存；`existing` 目标在 profile 生命周期锁内注册围栏并复验运行态，staging 采用真拷贝（物理 inode）并做磁盘余量预检，失败只还原目标目录；`new` 失败删除记录与目录，取消释放环境围栏与 staging。
     - Cookie 经 browser 级 `Storage.setCookies` 写入，localStorage/IndexedDB 先 `Target.attachToTarget` 取得 page session 并导航到 origin 后用 `Runtime.evaluate` 写入；`History` 新库直接写完整 v70 schema 并标记 `meta.version=70`，避免引擎 0→70 迁移清空 `urls`。
 
 ## 5. 目标运行环境基准与验证范围声明
 
-- **基准运行环境**：个人开发机本地单机 Docker 环境（基准硬件：Apple M1 Max 10 核 CPU / 64 GiB 统一内存，OrbStack Linux `aarch64` 分配 10 CPU 与约 15.66 GiB 容器内存配额，CPU 纯软件渲染编码，同机 Google Chrome Stable 访问）；独立桌面运行时通过 `--macos-backend` 在宿主机直接启动受沙箱保护的 `darwin-arm64` CloakBrowser `145.0.7632.109.2`（禁用远程流并限制 `runnable_platforms=["macos"]`，IP 防护等级为 `browser_args_only`）。
+- **基准运行环境**：个人开发机本地单机 Docker 环境（基准硬件：Apple M1 Max 10 核 CPU / 64 GiB 统一内存，OrbStack Linux `aarch64` 分配 10 CPU 与约 15.66 GiB 容器内存配额，CPU 纯软件渲染编码，同机 Google Chrome Stable 访问）。
 - **验证范围豁免（`NOT_RUN / USER_WAIVED`）**：
     1. 公网跨互联网穿透与远程多租户暴露验证（系统定位为单机/受控内网运行）。
     2. 原生 Linux `x86_64` 物理机引擎运行实测（多架构构建定义与压缩包哈希登记保留，但不在 arm64 开发机宣称 `x86_64` 实机已测通过）。

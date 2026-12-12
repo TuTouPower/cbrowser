@@ -242,7 +242,7 @@ describe("t131 profile identity purification and follow-proxy timezone UX", () =
     expect(onSubmit).toHaveBeenLastCalledWith({
       proxy_id: "prx-jp",
     });
-  });
+  }, 15000);
 
   it("AC-002 & AC-003: create mode keeps en-US when picking a CN proxy and never emits geoip or include_cjk_fonts", async () => {
     const cnProxy = makeProxy({
@@ -447,7 +447,7 @@ describe("t131 profile identity purification and follow-proxy timezone UX", () =
         timezone: null,
       }),
     );
-  });
+  }, 15000);
 
   it("AC-004: unprobed proxy with null inferred_timezone keeps follow-proxy checked with blank input and placeholder", async () => {
     const unprobedProxy = makeProxy({

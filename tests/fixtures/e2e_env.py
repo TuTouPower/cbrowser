@@ -12,16 +12,8 @@ import pytest
 REQUIRED_E2E_ENV = {
     "CBROWSER_CORE_IMAGE": "Single-core hub image sha256 (config/docker/single_core/Dockerfile.core)",
     "CBROWSER_ZYGOTE_IMAGE": "Single-core Zygote sandbox image sha256 (config/docker/single_core/Dockerfile.zygote)",
-    "CBROWSER_RUNTIME_TEST_IMAGE": "Browser Runtime image sha256",
-    "CBROWSER_STREAM_TEST_IMAGE": "Stream Runtime image sha256",
-    "CBROWSER_GATEWAY_IMAGE": "Gateway image sha256",
-    "CBROWSER_SUPERVISOR_TEST_IMAGE": "Supervisor image sha256",
-    "CBROWSER_API_TEST_IMAGE": "API image sha256 (config/docker/api_runtime/Dockerfile)",
-    "CBROWSER_CADDY_TEST_IMAGE": "Caddy image sha256",
     "CBROWSER_RUNTIME_ENGINE_CACHE": "initialized Linux engine cache",
     "CBROWSER_RUNTIME_GEOIP_CACHE": "GeoIP cache",
-    "CBROWSER_INVALID_POLICY_TEST_IMAGE": "invalid-policy test image",
-    "CBROWSER_NETWORK_POLICY_IMAGE": "network-policy image sha256",
 }
 
 
@@ -43,7 +35,7 @@ def required_e2e_names(items) -> set[str]:
                 if not is_image_env_var(name):
                     raise pytest.UsageError(f"unknown E2E image declaration: {name}")
                 required.add(name)
-    if "CBROWSER_RUNTIME_TEST_IMAGE" in required:
+    if "CBROWSER_ZYGOTE_IMAGE" in required:
         required.update(("CBROWSER_RUNTIME_ENGINE_CACHE", "CBROWSER_RUNTIME_GEOIP_CACHE"))
     return required
 
@@ -187,38 +179,6 @@ def require_e2e_env(
     return values
 
 
-def worker_resource_offsets(
-    environ: Mapping[str, str] | None = None,
-) -> dict[str, str]:
-    """Deterministic per-xdist-worker resource partition (t044 AC-006).
-
-    ``gw0`` (or no worker variable) uses the configured UDP base or the
-    single-lane default. Higher workers get disjoint UDP/HTTP bases and media
-    subnets so parallel lanes on one Docker daemon cannot collide.  Each
-    lane also gets a deterministic, non-empty deployment identity
-    (``CBROWSER_INSTANCE_ID``) for the t069 ownership label.
-    """
-    env = os.environ if environ is None else environ
-    worker = env.get("PYTEST_XDIST_WORKER", "")
-    match = re.fullmatch(r"gw(\d+)", worker)
-    idx = int(match.group(1)) if match else 0
-    udp_base = int(env.get("CBROWSER_E2E_UDP_BASE", "30000")) + idx * 1000
-    http_base = 35000 + idx * 1000
-    octet = 251 + idx
-    if octet > 255 or udp_base < 1 or udp_base + 991 > 65535 or http_base > 65535:
-        raise ValueError(
-            f"xdist worker index out of range: {idx} "
-            f"(octet 10.{octet}.0.0/16 / UDP {udp_base} / HTTP {http_base} "
-            "exceeds IPv4 octet or port limits; max gw4)"
-        )
-    return {
-        "CBROWSER_E2E_UDP_BASE": str(udp_base),
-        "CBROWSER_E2E_HTTP_BASE": str(http_base),
-        "CBROWSER_E2E_MEDIA_POOL": f"10.{octet}.0.0/16",
-        "CBROWSER_INSTANCE_ID": f"e2e-lane-{idx}",
-    }
-
-
 IMAGE_ID_RE = re.compile(r"^sha256:[0-9a-f]{64}$")
 
 
@@ -293,69 +253,3 @@ def collect_image_identity_evidence(
         for name in REQUIRED_E2E_ENV
         if is_image_env_var(name) and env.get(name)
     }
-
-
-def free_udp_port_span(
-    count: int = 2,
-    *,
-    start: int | None = None,
-    end: int | None = None,
-) -> int:
-    """Return a base port with ``count`` consecutive free loopback UDP ports.
-
-    ``CBROWSER_E2E_UDP_BASE`` partitions the default span so two
-    concurrent real-topology lanes on one Docker daemon cannot allocate
-    the same Supervisor mux port.
-    """
-    import socket
-
-    if start is None:
-        start = int(os.environ.get("CBROWSER_E2E_UDP_BASE", "30000"))
-    if end is None:
-        end = start + 990
-    for base in range(start, end - count + 1):
-        sockets = []
-        try:
-            for offset in range(count):
-                sock = socket.socket(socket.AF_INET, socket.SOCK_DGRAM)
-                sock.bind(("127.0.0.1", base + offset))
-                sockets.append(sock)
-            return base
-        except OSError:
-            continue
-        finally:
-            for sock in sockets:
-                sock.close()
-    raise RuntimeError("No free consecutive UDP port range found")
-
-
-def select_free_e2e_udp_base(
-    *,
-    preferred: int = 30000,
-    span: int = 5000,
-    is_free: Callable[[int], bool] | None = None,
-) -> int:
-    """Return ``preferred`` when unoccupied, else the first free fallback UDP base."""
-    import socket
-
-    def _default_is_free(port: int) -> bool:
-        sock = socket.socket(socket.AF_INET, socket.SOCK_DGRAM)
-        try:
-            sock.bind(("127.0.0.1", port))
-            return True
-        except OSError:
-            return False
-        finally:
-            sock.close()
-
-    probe = is_free or _default_is_free
-    seen: set[int] = set()
-    candidates: list[int] = []
-    for cand in (preferred, 40000, 45000, 50000, 55000, 35000):
-        if cand not in seen and cand + span <= 65536:
-            seen.add(cand)
-            candidates.append(cand)
-    for cand in candidates:
-        if all(probe(port) for port in range(cand, cand + span)):
-            return cand
-    raise RuntimeError("No free E2E UDP base range found")

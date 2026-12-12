@@ -1,7 +1,7 @@
 ---
 slug: gate_verification
 status: active
-tasks: [t0134, t0125, baseline, t0076, t0088, t0091, t0096]
+tasks: [t0134, t0125, baseline, t0076, t0088, t0091, t0096, t0376, t0370, t0371]
 ---
 # 需求规范：门禁与验证体系 (gate_verification)
 
@@ -13,7 +13,7 @@ tasks: [t0134, t0125, baseline, t0076, t0088, t0091, t0096]
     - `unit`、`integration` 与 `e2e` 套件统一拆分为多 worker 并行阶段（`-n <workers> -m "not serial"`，`CBROWSER_GATE_WORKERS` 默认 `4`）与单进程串行阶段（`-n 0 -m "serial"`），由 `scripts/merge_junit.py` 合并为单一 JUnit XML，确保用例不重不漏。
     - 当某一阶段无匹配用例返回 pytest 退出码 `5` 时自动放行另一阶段结果；仅当两阶段均为空时判门禁失败。
 2. **默认模式与证据归档模式**：
-    - 默认模式按固定顺序串行 fail-fast 执行：`protocol_drift_check` -> `requirements_check` -> `contract` -> `unit` -> `integration` -> `design_lint` -> `design_check` -> `frontend_test` -> `frontend_build`（开启 `CBROWSER_RUN_E2E=1` 时追加容器包校验与 `e2e`）。
+    - 默认模式按固定顺序串行 fail-fast 执行：`protocol_drift_check` -> `requirements_check` -> `contract` -> `unit` -> `integration` -> `design_lint` -> `design_check` -> `frontend_test` -> `frontend_build`（开启 `CBROWSER_RUN_E2E=1` 时追加单核 `e2e`）。
     - 设置 `CBROWSER_GATE_EVIDENCE_DIR=<dir>` 时启用证据模式：先清理该目录旧运行残留防止假绿，后端组与前端组并发运行，每项输出经 `scripts/redact_evidence.py` 脱敏落盘并汇总生成 `manifest.json`，任一 suite 非零则总退出码非零。
 3. **只读设计检查与离线前端构建**：
     - 门禁只执行只读 `design:lint` 与 `design:check`（不运行会改写受跟踪文件的 `design:tokens`），门禁前后工作树受跟踪文件保持零改动。
@@ -28,6 +28,6 @@ tasks: [t0134, t0125, baseline, t0076, t0088, t0091, t0096]
 
 ## 3. 依赖锁、弃用告警与仓库卫生门禁
 
-- **契约与依赖防漂移**：`protocol_drift_check` 执行 `scripts/export_state_protocol.py --check` 与 `npm --prefix src/frontend run check:api`；`requirements_check` 执行 `scripts/generate_requirements.sh --check` 校验各组导出清单与 `uv.lock` 一致。
+- **契约与依赖防漂移**：`protocol_drift_check` 执行 `npm --prefix src/frontend run check:api` 校验 OpenAPI 生成类型一致性；`requirements_check` 执行 `scripts/generate_requirements.sh --check` 校验 `core` / `zygote` / `gate` 导出清单与 `uv.lock` 一致（已退役 `export_state_protocol.py` 与旧多服务镜像包校验）。
 - **严格弃用告警策略**：`pyproject.toml` 配置 `error::DeprecationWarning`，除显式登记的第三方库警告外，任何新增弃用调用均使测试直接失败。
 - **路径隐私与无代际自指门禁**：`tests/unit/test_repo_hygiene.py` 拦截全部受跟踪及未忽略新文件中的开发者本机家目录路径泄漏；`tests/unit/test_t051_generation_hygiene.py` 拦截现行交付面中的产品代际自指短语。

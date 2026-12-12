@@ -1,11 +1,11 @@
 ---
 slug: engine_upgrade_fingerprint_gate
 status: active
-tasks: [baseline, t0086, t0346]
+tasks: [baseline, t0086, t0346, t0370]
 ---
 # 需求规范：引擎制品固定与本地指纹升级门禁 (engine_upgrade_fingerprint_gate)
 
-本规约定义 `cloakbrowser==0.6.4` 引擎制品完整性固定清单（`src/backend/cbrowser/engine_artifacts.py`）与本地多上下文指纹回归验证工具（`src/backend/cbrowser/fingerprint_verification/`）的门禁契约。实测基准数据见 `docs/tasks/t0068_profile_fingerprint_verification/measurement_report.md`。
+本规约定义 `cloakbrowser==0.6.4` 引擎制品完整性固定清单（`src/backend/cbrowser/engine_artifacts.py`，依赖根 `uv.lock` 锁定的 `cryptography` 执行 Ed25519 验签）。原独立 `cbrowser/fingerprint_verification/` 离线探针工具已随 `t0370` 清退零可达旧资产时移除；引擎制品校验与沙箱确定性硬件指纹边界保留有效。实测基准数据见 `docs/tasks/t0068_profile_fingerprint_verification/measurement_report.md`。
 
 ## 1. 引擎制品固定与完整性校验
 

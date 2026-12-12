@@ -118,33 +118,10 @@ run_suite() {
   echo "=== suite: $name: exit $code"
 }
 
-# Single-core image package check: verify surviving requirements-based images
-# when their env vars are configured.
-verify_image_packages_all() {
-  local pairs=(
-    "CBROWSER_RUNTIME_TEST_IMAGE:config/docker/browser_runtime/requirements.txt"
-    "CBROWSER_API_TEST_IMAGE:config/docker/api_runtime/requirements.txt"
-  )
-  local rc=0 pair var req id
-  for pair in "${pairs[@]}"; do
-    var="${pair%%:*}"
-    req="${pair#*:}"
-    id="${!var:-}"
-    if [ -z "$id" ]; then
-      echo "image_packages: skipped ($var unset)" >&2
-      rc=77
-    else
-      "$PY" scripts/verify_image_packages.py --image "$id" --requirements "$req" || rc=1
-    fi
-  done
-  return "$rc"
-}
-
-# Single-core protocol drift check: verify active state protocol schema and
-# generated OpenAPI TypeScript types stay in sync.
+# Single-core protocol drift check: verify generated OpenAPI TypeScript types
+# match schemas/openapi/cbrowser_v1.json cleanly.
 protocol_drift_check() {
-  env PYTHONPATH=src/backend "$PY" scripts/export_state_protocol.py --check \
-    && npm run check:api --prefix src/frontend
+  npm run check:api --prefix src/frontend
 }
 
 # E2E runs a single-process collection preflight first. In required mode a
@@ -154,13 +131,6 @@ protocol_drift_check() {
 run_e2e_suite() {
   local junit="$1" basetemp="$2"
   export CBROWSER_E2E_REQUIRED=1
-  if [ -z "${CBROWSER_E2E_UDP_BASE:-}" ]; then
-    CBROWSER_E2E_UDP_BASE="$(
-      env PYTHONPATH=tests/fixtures "$PY" -c \
-        "from e2e_env import select_free_e2e_udp_base; print(select_free_e2e_udp_base())"
-    )"
-    export CBROWSER_E2E_UDP_BASE
-  fi
   if ! env PYTHONPATH=src/backend:tests/fixtures "$PY" -m pytest tests/e2e \
       --collect-only -q -n 0; then
     return 2
@@ -236,23 +206,15 @@ fi
 cleanup_containers
 
 if [ "${CBROWSER_RUN_E2E:-0}" = "1" ]; then
-  SUITE_ORDER="$SUITE_ORDER image_packages e2e"
-fi
-if [ "${CBROWSER_REQUIRE_REAL_ENGINE:-0}" = "1" ]; then
-  SUITE_ORDER="$SUITE_ORDER real_engine"
+  SUITE_ORDER="$SUITE_ORDER e2e"
 fi
 
 # The product CBROWSER_FONTS_DIR must not leak into any gate suite: when
 # set, the API binds a default font set to every new Profile and the
-# Supervisor container cannot see that host directory, so real-stack E2E
-# starts fail with font_set_unavailable. E2E reads the same persistent
+# cbrowser-zygote container cannot see that host directory, so real-stack
+# E2E starts fail with font_set_unavailable. E2E reads the same persistent
 # directory through the dedicated CBROWSER_E2E_FONTS_DIR instead.
 unset CBROWSER_FONTS_DIR
-
-
-if [ "${CBROWSER_REQUIRE_REAL_ENGINE:-0}" != "1" ]; then
-  echo "gate: real_engine NOT_RUN (set CBROWSER_REQUIRE_REAL_ENGINE=1 for the container probe suite)"
-fi
 
 # ---------------- evidence mode: concurrent groups (t044 AC-008) ----------------
 if [ -n "$EVIDENCE_DIR" ]; then
@@ -285,14 +247,8 @@ if [ -n "$EVIDENCE_DIR" ]; then
   wait "$pid_frontend" || true
 
   if [ "${CBROWSER_RUN_E2E:-0}" = "1" ]; then
-    run_suite image_packages "verify_image_packages.py per runtime image" \
-      verify_image_packages_all
     run_suite e2e "env PYTHONPATH=src/backend:tests/fixtures pytest tests/e2e -q -n $WORKERS" \
       run_e2e_suite "$EVIDENCE_DIR/junit/e2e.xml" "$SCRATCH/basetemp/e2e"
-  fi
-  if [ "${CBROWSER_REQUIRE_REAL_ENGINE:-0}" = "1" ]; then
-    run_suite real_engine "bash scripts/run_automation_probe.sh" \
-      bash scripts/run_automation_probe.sh
   fi
 
   if finish_evidence; then exit 0; else exit 1; fi
@@ -310,10 +266,5 @@ run_frontend_test
 npm run build --prefix src/frontend
 
 if [ "${CBROWSER_RUN_E2E:-0}" = "1" ]; then
-  verify_image_packages_all
   run_e2e_suite "$SCRATCH/junit/e2e.xml" "$SCRATCH/basetemp/e2e"
-fi
-
-if [ "${CBROWSER_REQUIRE_REAL_ENGINE:-0}" = "1" ]; then
-  bash scripts/run_automation_probe.sh
 fi

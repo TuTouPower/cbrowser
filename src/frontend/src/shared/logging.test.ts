@@ -63,6 +63,21 @@ describe("frontendLog", () => {
     ).toBe("<redacted> ghi <redacted> keep-me");
   });
 
+  it("masks cookies, passwords, bearer tokens and URL userinfo", () => {
+    const cleaned = redactLogText(
+      "Cookie: cbrowser_session=abc123; cbrowser_csrf=csrf456 password=hunter2 Authorization: Bearer tok-xyz http://alice:pw@proxy.test:8080",
+    );
+    for (const secret of ["abc123", "csrf456", "hunter2", "tok-xyz", "alice", "pw"]) {
+      expect(cleaned).not.toContain(secret);
+    }
+    expect(cleaned).toContain("cbrowser_session=<redacted>");
+    expect(cleaned).toContain("cbrowser_csrf=<redacted>");
+    expect(cleaned).toContain("password=<redacted>");
+    expect(cleaned).toContain("Authorization=<redacted>");
+    expect(cleaned).toContain("http://<redacted>@proxy.test:8080");
+    expect(redactLogText("Bearer bare-tok-999")).toBe("Bearer <redacted>");
+  });
+
   it("never writes to the console", () => {
     const errorSpy = vi.spyOn(console, "error").mockImplementation(() => {});
     const logSpy = vi.spyOn(console, "log").mockImplementation(() => {});

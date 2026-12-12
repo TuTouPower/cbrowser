@@ -1,6 +1,6 @@
 import { useState } from "react";
 import { motion } from "motion/react";
-import { Download, Unlink } from "lucide-react";
+import { Unlink } from "lucide-react";
 import { useI18n, type TranslationKey } from "../../i18n";
 import { useApiClient } from "../../shared/api/client_context";
 import type { ApiClient } from "../../shared/api/client";
@@ -17,8 +17,6 @@ import {
   useDeleteImportBindingMutation,
   useProfileImportBindingQuery,
 } from "./useProfilesQuery";
-import { ChromeImportDialog } from "./ChromeImportDialog";
-import { useDesktopCapabilities } from "../desktop/useDesktopCapabilities";
 import { formatRelativeTime } from "./formatRelativeTime";
 
 const TYPE_ORDER = [
@@ -57,11 +55,9 @@ export function ProfileImportBindingSection({
   const api = client ?? contextClient;
   const binding = useProfileImportBindingQuery(profileId, api);
   const unbind = useDeleteImportBindingMutation(api);
-  const capabilities = useDesktopCapabilities();
   const toast = useToast();
   const [confirming, setConfirming] = useState(false);
   const [error, setError] = useState<string | null>(null);
-  const [importOpen, setImportOpen] = useState(false);
 
   const handleUnbind = async () => {
     setError(null);
@@ -97,20 +93,6 @@ export function ProfileImportBindingSection({
         <h2 className="font-ui text-headline-md text-balance text-on-surface">
           {t("importBindingTitle")}
         </h2>
-        {capabilities.isDesktop && (
-          <Button
-            data-testid="profile-import-binding-reimport"
-            size="sm"
-            variant="secondary"
-            onClick={() => setImportOpen(true)}
-          >
-            <Download
-              aria-hidden="true"
-              className="size-(--component-icon-sm-size) shrink-0"
-            />
-            <span>{t("importBindingReimport")}</span>
-          </Button>
-        )}
       </div>
 
       {binding.isLoading ? (
@@ -277,14 +259,6 @@ export function ProfileImportBindingSection({
           {t("importBindingNone")}
         </p>
       )}
-
-      <ChromeImportDialog
-        open={importOpen}
-        onOpenChange={setImportOpen}
-        importPort={capabilities.import_port ?? null}
-        defaultTargetProfileId={profileId}
-        client={api}
-      />
     </section>
   );
 }

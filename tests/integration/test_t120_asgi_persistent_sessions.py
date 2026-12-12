@@ -118,14 +118,12 @@ def _first_pair_val(line: str) -> str:
 class AsgiPersistentAdminSessionsIntegrationTest(unittest.TestCase):
     def test_no_bare_sessions_dict_in_next_core_sources(self) -> None:
         repo_root = Path(__file__).resolve().parents[2]
-        for rel in (
-            "src/backend/cbrowser/next_core/control_server.py",
-            "src/backend/cbrowser/next_core/asgi_app.py",
-        ):
-            src = (repo_root / rel).read_text(encoding="utf-8")
+        next_core_dir = repo_root / "src" / "backend" / "cbrowser" / "next_core"
+        for py_path in sorted(next_core_dir.glob("*.py")):
+            src = py_path.read_text(encoding="utf-8")
             tree = ast.parse(src)
             attrs = [n.attr for n in ast.walk(tree) if isinstance(n, ast.Attribute)]
-            self.assertNotIn("_sessions", attrs, f"bare _sessions attribute left in {rel}")
+            self.assertNotIn("_sessions", attrs, f"bare _sessions attribute left in {py_path.name}")
 
     def test_cookies_and_across_restart_survival_for_all_entrypoints(self) -> None:
         now = [1_700_100_000.0]

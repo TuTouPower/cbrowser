@@ -1,6 +1,6 @@
 # ADR：桌面应用包名统一为 `CBrowser.app`（2026-12-09）
 
-> **状态**：`Accepted`（落地于 `scripts/build_desktop_app.py`、`scripts/desktop_app.py`、`src/desktop/Info.plist.template`、`src/desktop/shell/main.swift`）
+> **状态**：`Retired`（已于 2026-12-12 经 `t0376` 彻底退役 macOS 独立桌面应用，原落地文件已移除）
 > **关联任务**：`t0351`、`t0359`
 
 ## 背景

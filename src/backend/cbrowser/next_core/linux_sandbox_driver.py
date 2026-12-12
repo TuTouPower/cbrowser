@@ -18,10 +18,13 @@ import os
 import xml.etree.ElementTree as ET
 from dataclasses import dataclass
 from pathlib import Path
-from typing import Any
+from typing import TYPE_CHECKING, Any
 
-from .sandbox_zygote import EgressRuleSet, SandboxRuntimeSpec
-from .state_store import ProfileRecord
+from .sandbox_types import EgressRuleSet
+
+if TYPE_CHECKING:
+    from .sandbox_zygote import SandboxRuntimeSpec
+    from .state_store import ProfileRecord
 
 CJK_REJECT_LANGS: tuple[str, ...] = ("zh", "zh-cn", "zh-tw", "zh-hk", "zh-mo", "zh-sg")
 

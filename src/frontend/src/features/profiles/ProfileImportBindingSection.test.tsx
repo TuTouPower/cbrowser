@@ -57,17 +57,6 @@ function makeStub(initial: ImportBindingResponse | null) {
   });
   const stub = {
     chromeImport: { getBinding, deleteBinding },
-    system: {
-      capabilities: vi.fn(async () => ({
-        runtime_mode: "container",
-        container_mode: true,
-        remote_display_supported: true,
-        window_activation_supported: false,
-        runnable_platforms: ["windows", "macos"],
-        ip_protection_level: "container_netns",
-        import_port: 56662,
-      })),
-    },
   } as unknown as ApiClient;
   return { stub, getBinding, deleteBinding };
 }
@@ -126,7 +115,7 @@ describe("ProfileImportBindingSection", () => {
       screen.getByTitle("2026-12-09T05:00:00+08:00"),
     ).toBeInTheDocument();
     expect(screen.getByText(en.importBindingConflictHint)).toBeInTheDocument();
-    // t0368: Chrome 重新导入入口仅桌面 APP 显示，容器模式隐藏（桩为 container）。
+    // Container mode displays source binding and unbind action without the retired desktop re-import button.
     expect(screen.queryByTestId("profile-import-binding-reimport")).toBeNull();
   });
 

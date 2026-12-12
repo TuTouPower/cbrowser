@@ -7,7 +7,10 @@ while fixing Loopholes #04, #05, #11, and #12.
 
 from __future__ import annotations
 
+import array
 import enum
+import struct
+import sys
 import zlib
 from dataclasses import dataclass
 
@@ -262,3 +265,131 @@ class SurfaceSessionController:
         if self.clipboard_mode != ClipboardMode.SEAMLESS:
             return None
         return self.sandbox_clipboard_text
+
+
+SURFACE_MAGIC = b"CBSF"
+AUDIO_MAGIC = b"CBAU"
+_HEADER_STRUCT = struct.Struct("!4sIBhhH")
+_TILE_STRUCT = struct.Struct("!HHHHI")
+_AUDIO_HEADER_STRUCT = struct.Struct("!4sIHBBI")
+_MODE_TO_BYTE = {
+    StreamMode.STATIC_ZERO_FRAME: 0,
+    StreamMode.LOSSLESS_DIRTY_TILES: 1,
+    StreamMode.REGIONAL_MOTION: 2,
+}
+_BYTE_TO_MODE = {v: k for k, v in _MODE_TO_BYTE.items()}
+
+
+@dataclass(frozen=True)
+class AudioFramePacket:
+    seq: int
+    sample_rate: int
+    channels: int
+    is_audible: bool
+    pcm_s16le: bytes
+    compressed_bytes: int
+
+
+def encode_audio_packet(
+    *,
+    seq: int,
+    pcm_s16le: bytes,
+    sample_rate: int = 24000,
+    channels: int = 1,
+    audible_peak_threshold: int = 96,
+) -> tuple[bytes, bool]:
+    """Pack a 16-bit little-endian PCM chunk into a binary ``CBAU`` packet with audible energy flag."""
+    even_len = len(pcm_s16le) & ~1
+    is_audible = False
+    if even_len >= 2:
+        samples = array.array("h")
+        samples.frombytes(pcm_s16le[:even_len])
+        if sys.byteorder != "little":
+            samples.byteswap()
+        peak = max((abs(s) for s in samples), default=0)
+        is_audible = peak >= audible_peak_threshold
+    compressed = zlib.compress(pcm_s16le, level=1)
+    flags = 1 if is_audible else 0
+    header = _AUDIO_HEADER_STRUCT.pack(
+        AUDIO_MAGIC,
+        seq & 0xFFFFFFFF,
+        sample_rate,
+        channels,
+        flags,
+        len(compressed),
+    )
+    return header + compressed, is_audible
+
+
+def decode_audio_packet(buf: bytes) -> AudioFramePacket:
+    """Unpack a binary ``CBAU`` buffer back into an ``AudioFramePacket``."""
+    if len(buf) < _AUDIO_HEADER_STRUCT.size:
+        raise ValueError("truncated audio packet header")
+    magic, seq, sample_rate, channels, flags, length = _AUDIO_HEADER_STRUCT.unpack_from(buf, 0)
+    if magic != AUDIO_MAGIC:
+        raise ValueError(f"invalid audio packet magic: {magic!r}")
+    end = _AUDIO_HEADER_STRUCT.size + length
+    if end > len(buf):
+        raise ValueError("truncated audio packet payload")
+    pcm = zlib.decompress(buf[_AUDIO_HEADER_STRUCT.size : end])
+    return AudioFramePacket(
+        seq=seq,
+        sample_rate=sample_rate,
+        channels=channels,
+        is_audible=bool(flags & 1),
+        pcm_s16le=pcm,
+        compressed_bytes=length,
+    )
+
+
+def encode_surface_packet(pkt: SurfaceFramePacket) -> bytes:
+    """Pack a dirty-rect surface frame into a zero-Base64 binary wire buffer."""
+    parts = [
+        _HEADER_STRUCT.pack(
+            SURFACE_MAGIC,
+            pkt.frame_seq,
+            _MODE_TO_BYTE[pkt.mode],
+            pkt.scroll_dx,
+            pkt.scroll_dy,
+            len(pkt.tiles),
+        )
+    ]
+    for x, y, w, h, compressed in pkt.tiles:
+        parts.append(_TILE_STRUCT.pack(x, y, w, h, len(compressed)))
+        parts.append(compressed)
+    return b"".join(parts)
+
+
+def decode_surface_packet(buf: bytes) -> SurfaceFramePacket:
+    """Unpack a binary wire buffer back into a ``SurfaceFramePacket``."""
+    if len(buf) < _HEADER_STRUCT.size:
+        raise ValueError("truncated surface packet header")
+    magic, seq, mode_b, dx, dy, tile_count = _HEADER_STRUCT.unpack_from(buf, 0)
+    if magic != SURFACE_MAGIC:
+        raise ValueError(f"invalid surface packet magic: {magic!r}")
+    if mode_b not in _BYTE_TO_MODE:
+        raise ValueError(f"unknown stream mode byte: {mode_b}")
+
+    offset = _HEADER_STRUCT.size
+    tiles: list[tuple[int, int, int, int, bytes]] = []
+    transmitted = 0
+    for _ in range(tile_count):
+        if offset + _TILE_STRUCT.size > len(buf):
+            raise ValueError("truncated tile header")
+        x, y, w, h, length = _TILE_STRUCT.unpack_from(buf, offset)
+        offset += _TILE_STRUCT.size
+        if offset + length > len(buf):
+            raise ValueError("truncated tile payload")
+        payload = buf[offset : offset + length]
+        offset += length
+        tiles.append((x, y, w, h, payload))
+        transmitted += length
+
+    return SurfaceFramePacket(
+        frame_seq=seq,
+        mode=_BYTE_TO_MODE[mode_b],
+        scroll_dx=dx,
+        scroll_dy=dy,
+        tiles=tuple(tiles),
+        transmitted_bytes=transmitted,
+    )
