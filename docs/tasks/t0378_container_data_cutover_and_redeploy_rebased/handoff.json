@@ -1,0 +1,16 @@
+{
+  "tid": "t0378",
+  "attempt": 1,
+  "execution_id": "50493ddf9bd04928a12ec02477253627",
+  "status": "done",
+  "delivery_mode": "standard",
+  "branch": "t0378_container_data_cutover_and_redeploy_rebased",
+  "base_sha": "b967bf5408848481db3366de5d673a153aeba991",
+  "spec_source_sha": "b967bf5408848481db3366de5d673a153aeba991",
+  "tests": "`CBROWSER_RUN_E2E=1 scripts/run_gates.sh` 证据模式（`<repo>/.scratch/t0378_gate_evidence_e2e_r2/manifest.json`，`all_passed: true`，`cleanup_exit_code: 0`）：`protocol_drift_check`、`requirements_check`、`design_lint`、`design_check`、`frontend_build` 全 `exit_code=0`；`contract` 416 passed / 1 skipped（417 cases >= 417）、`unit` 412 passed + 34 subtests + 1 serial（413 cases >= 400）、`integration` 22 passed（22 cases >= 22）、`frontend_test` 106 文件 842 passed（>= 835）。",
+  "blackbox": "1）同次 `CBROWSER_RUN_E2E=1` `e2e` 套件（注入最新双镜像 digest 及 `CBROWSER_RUNTIME_{ENGINE,GEOIP}_CACHE`）12 / 12 全部通过（1 passed parallel in 6.39s + 11 passed serial in 24.52s >= 7）；2）宿主机实机运行栈验证 11/173/0/2/2 数据对账、#1 `CBSF` 流、43470B PNG 预览、`nftables`、代理测速、`cbrowser-agent status` 与 `run` CDP 往返及停机清理、冷备 `SHA256SUMS` 6/6 `OK`、遗留桌面路径全清理与 `docker ps` 无关容器零影响。",
+  "review": "`review_code`（`review_code.md` Round 2）与 `review_test`（`review_test.md` Round 2）双路均 PASS（`reviewed_scope: e4fde08185c54ff2`，全部 4 条 `[deploy]` AC 均为 `TICK-VALID`；Round 1 唯一 `minor` 发现 `t0378_test_f0001` 已修复并经 Round 2 核验，Round 2 零新 finding）。",
+  "review_scope": "e4fde08185c54ff2",
+  "follow_up_tasks": [],
+  "findings": []
+}
