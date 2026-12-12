@@ -4,8 +4,8 @@ slug: "fix_rolling_number_shadow_dom_inner_text"
 title: "修复 RollingNumber 在真实浏览器渲染 Shadow DOM 导致诊断面板 innerText 为空及 test_p192 失败"
 kind: "bug"
 created_at: "2026-12-12T22:32:16+08:00"
-status: "draft"
-delivery_mode: ""
+status: "done"
+delivery_mode: "direct"
 resolution: ""
 branch: ""
 worktree: ""
@@ -29,7 +29,9 @@ front matter 只经 `task.py` 修改；reviewer 只写对应 `review_*.md`。
 
 创建期不预测实施步骤。只记有追溯价值的内容；无事项时写“无”。
 
-无
+- 在 `src/frontend/src/shared/ui/MotionPrimitives.test.tsx` 新增 `t0377` 真浏览器模式用例如期捕获 `<number-flow-react>` 缺 `.sr-only` / `aria-hidden`（TDD 红阶段失败）。
+- 在 `src/frontend/src/shared/ui/MotionPrimitives.tsx` 将 `RollingNumber` 环境检测改为运行时 `canUseNumberFlow()`，并在真浏览器分支外包 `<span className="relative inline-block tabular-nums">` + `<span className="sr-only">{formattedText}</span>`，对 `<NumberFlow>` 传 `aria-hidden="true"`；符合 `docs/blueprint/conventions.md` 的 `.sr-only` 直接父元素 `relative` 包含块规范。
+- 2026-12-13T03:01:16+08:00 | finished: draft -> done (delivery_mode=direct; base=84d6b4884a31)
 
 ## Review 处置
 
@@ -48,16 +50,16 @@ front matter 只经 `task.py` 修改；reviewer 只写对应 `review_*.md`。
 ### 验收与验证
 
 - task：[`task.md`](task.md)
-- 结果：全部满足 / 未满足
-- 测试：待执行时填写
-- 黑盒：待执行时填写
-- review：待执行时填写
-- AC 判定：见 `task.md` 行内打勾
+- 结果：全部满足
+- 测试：`scripts/run_gates.sh` 证据模式（`.scratch/t0377_gate_evidence/manifest.json`，`all_passed: true`）：`protocol_drift_check`、`requirements_check`、`design_lint`、`design_check`、`frontend_build` 均 exit 0；`contract`（416 passed, 1 skipped / 417 cases）、`unit`（412 passed, 34 subtests passed + 1 serial / 413 cases）、`integration`（22 passed / 22 cases）、`frontend_test`（106 files, 842/842 cases）全部通过。
+- 黑盒：`env PYTHONPATH=src/backend:tests/fixtures .scratch/gate_venv/bin/python -m pytest -q tests/e2e/test_p192_real_browser_ui_e2e.py` 真实 Chromium 端到端实测通过（1 passed in 3.51s，诊断面板 `[data-testid="sess-diag-frames-decoded"].inner_text()` 正确读取帧数）。
+- review：无（`delivery_mode=direct`，跳过独立审阅）
+- AC 判定：草稿直修不适用
 
 ### 结果摘要
 
-- 待执行时填写；遗留只写引用，不复制正文
+- 修复 `RollingNumber` 在真实浏览器下仅于 Shadow DOM 渲染数字导致 light DOM `innerText` 为空及 `test_p192` 诊断计数断言失败的问题，同步保持 `@number-flow/react` 滚动动画与单次无障碍播报。
 
 ### 长期文档闭环
 
-在 active spec 的 front matter `tasks` 清单中登记当前 tid（`task.py specs --json`）；无长期 spec 变更时写 `- specs_index: not_applicable: 具体原因`。正式 spike 须有 report、现存 finding、采纳结论、后续 tid 或无需后续理由；finish 会检查这些引用。
+- 已在 `docs/specs/ui_design_system.md` front matter `tasks` 清单登记 `t0377` 并补充 `.sr-only` / `aria-hidden` 契约说明。

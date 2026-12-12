@@ -141,11 +141,14 @@ export function SmoothHeight({
   );
 }
 
-const CAN_USE_NUMBER_FLOW =
-  typeof window !== "undefined" &&
-  typeof Element !== "undefined" &&
-  typeof Element.prototype.animate === "function" &&
-  !IS_JSDOM;
+function canUseNumberFlow(): boolean {
+  return (
+    typeof window !== "undefined" &&
+    typeof Element !== "undefined" &&
+    typeof Element.prototype.animate === "function" &&
+    !(typeof navigator !== "undefined" && /jsdom/i.test(navigator.userAgent))
+  );
+}
 
 /**
  * Tabular rolling numeric counter backed by `@number-flow/react` in real browsers,
@@ -174,25 +177,24 @@ export function RollingNumber({
     }
   }, [value, locales, format]);
 
-  if (!CAN_USE_NUMBER_FLOW) {
-    return (
-      <span className={cn("tabular-nums", className)}>
-        {prefix ?? ""}
-        {formattedFallback}
-        {suffix ?? ""}
-      </span>
-    );
+  const formattedText = `${prefix ?? ""}${formattedFallback}${suffix ?? ""}`;
+
+  if (!canUseNumberFlow()) {
+    return <span className={cn("tabular-nums", className)}>{formattedText}</span>;
   }
 
   return (
-    <NumberFlow
-      value={value}
-      format={format}
-      locales={locales}
-      prefix={prefix}
-      suffix={suffix}
-      className={cn("tabular-nums", className)}
-    />
+    <span className={cn("relative inline-block tabular-nums", className)}>
+      <span className="sr-only">{formattedText}</span>
+      <NumberFlow
+        aria-hidden="true"
+        value={value}
+        format={format}
+        locales={locales}
+        prefix={prefix}
+        suffix={suffix}
+      />
+    </span>
   );
 }
 

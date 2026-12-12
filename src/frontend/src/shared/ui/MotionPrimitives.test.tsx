@@ -49,6 +49,87 @@ describe("ui-motion-craft primitives & stress invariants", () => {
     expect(screen.getByTestId("metric")).toHaveTextContent("128ms");
   });
 
+  it("RollingNumber preserves light-DOM readable text and aria-hidden Shadow DOM NumberFlow in real-browser mode (t0377)", () => {
+    const originalUserAgentDescriptor = Object.getOwnPropertyDescriptor(
+      window.navigator,
+      "userAgent",
+    );
+    const originalAnimateDescriptor = Object.getOwnPropertyDescriptor(
+      Element.prototype,
+      "animate",
+    );
+
+    Object.defineProperty(window.navigator, "userAgent", {
+      configurable: true,
+      value:
+        "Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) AppleWebKit/537.36 Chrome/131.0.0.0 Safari/537.36",
+    });
+    Object.defineProperty(Element.prototype, "animate", {
+      configurable: true,
+      writable: true,
+      value: vi.fn(() => ({
+        finished: Promise.resolve(),
+        cancel: vi.fn(),
+        finish: vi.fn(),
+      })),
+    });
+
+    try {
+      const { unmount } = render(
+        <div data-testid="browser-metric">
+          <RollingNumber
+            value={42}
+            format={{ useGrouping: false }}
+            suffix="ms"
+          />
+        </div>,
+      );
+
+      const container = screen.getByTestId("browser-metric");
+      expect(container).toHaveTextContent("42ms");
+      const flowEl = container.querySelector("number-flow-react");
+      expect(flowEl).not.toBeNull();
+      expect(flowEl).toHaveAttribute("aria-hidden", "true");
+      const srNode = container.querySelector(".sr-only");
+      expect(srNode).not.toBeNull();
+      expect(srNode).toHaveTextContent("42ms");
+      expect(srNode?.parentElement?.className).toContain("relative");
+      unmount();
+
+      render(
+        <div data-testid="browser-metric-updated">
+          <RollingNumber
+            value={128}
+            format={{ useGrouping: false }}
+            suffix="ms"
+          />
+        </div>,
+      );
+      const updated = screen.getByTestId("browser-metric-updated");
+      expect(updated).toHaveTextContent("128ms");
+      expect(updated.querySelector(".sr-only")).toHaveTextContent("128ms");
+    } finally {
+      if (originalUserAgentDescriptor) {
+        Object.defineProperty(
+          window.navigator,
+          "userAgent",
+          originalUserAgentDescriptor,
+        );
+      } else {
+        delete (window.navigator as { userAgent?: string }).userAgent;
+      }
+      if (originalAnimateDescriptor) {
+        Object.defineProperty(
+          Element.prototype,
+          "animate",
+          originalAnimateDescriptor,
+        );
+      } else {
+        delete (Element.prototype as { animate?: unknown }).animate;
+      }
+    }
+  });
+
   it("SmoothHeight renders dynamic content without clipping or blocking updates", () => {
     function DynamicCard() {
       const [expanded, setExpanded] = useState(false);

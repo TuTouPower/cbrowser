@@ -1,7 +1,7 @@
 ---
 slug: ui_design_system
 status: active
-tasks: [t0133, t0132, t0130, t0121, t0119, t0118, baseline, t0075, t0077, t0078, t0079, t0099, t0104, t0108, t0371]
+tasks: [t0133, t0132, t0130, t0121, t0119, t0118, baseline, t0075, t0077, t0078, t0079, t0099, t0104, t0108, t0371, t0377]
 ---
 # 需求规范：设计系统、视口滚动隔离与应用外壳 (ui_design_system)
 
@@ -20,7 +20,7 @@ tasks: [t0133, t0132, t0130, t0121, t0119, t0118, baseline, t0075, t0077, t0078,
 
 1. **物理弹簧、微交互缓动与无障碍降级（`motion/react` + `@number-flow/react`）**：
     - 顶层 `AppProviders` 统一挂载 `<MotionConfig reducedMotion="user">`，结合 `globals.css` 的 `@media (prefers-reduced-motion: reduce)` 使系统开启「减少动态效果」时位移自动降级为瞬时透明度切换。
-    - 全仓禁用 `transition-all` 与交互入口上的 `ease-in` / `ease-in-out`：按钮与可点击控件统一采用强减速曲线 `cubic-bezier(0.23, 1, 0.32, 1)`（`150ms`）与 `.tactile-press`（`active:scale(0.97)`）按压反馈；空间状态切换（侧栏主导航、列表/卡片切换器、详情四标签页、分页当前页、设置语言切换）采用作用域隔离的共享 `layoutId` 滑移胶囊；卡片网格与制品列表增删筛选接入 `popLayout` + `layout="position"` FLIP 滑移归位；动态表单与内联错误区通过 `SmoothHeight`（`ResizeObserver`）平滑伸缩；动态数字统一启用 `tabular-nums` 与 `RollingNumber`（`@number-flow/react`）防水平字宽抖动；一键复制按钮具备 `Copy -> Check` 微模糊形变与目标区域 `.copy-sweep-active` 高亮扫光。
+    - 全仓禁用 `transition-all` 与交互入口上的 `ease-in` / `ease-in-out`：按钮与可点击控件统一采用强减速曲线 `cubic-bezier(0.23, 1, 0.32, 1)`（`150ms`）与 `.tactile-press`（`active:scale(0.97)`）按压反馈；空间状态切换（侧栏主导航、列表/卡片切换器、详情四标签页、分页当前页、设置语言切换）采用作用域隔离的共享 `layoutId` 滑移胶囊；卡片网格与制品列表增删筛选接入 `popLayout` + `layout="position"` FLIP 滑移归位；动态表单与内联错误区通过 `SmoothHeight`（`ResizeObserver`）平滑伸缩；动态数字统一启用 `tabular-nums` 与 `RollingNumber`（`@number-flow/react`）防水平字宽抖动（真实浏览器由 `relative inline-block` 容器同步渲染 `.sr-only` 轻 DOM 文本并对 `<number-flow-react>` 标 `aria-hidden="true"`，保障 `innerText` 与无障碍可读性）；一键复制按钮具备 `Copy -> Check` 微模糊形变与目标区域 `.copy-sweep-active` 高亮扫光。
     - 远端浏览器画面区保持 `0ms` 零动画干扰且严禁在画面容器上施加持续 `blur` 或高开销滤镜。
 2. **视口滚动锁定与无障碍定位包含块**：
     - `src/frontend/src/styles/globals.css` 锁定 `html, body, #root` 为 `height: 100%; overflow: hidden; overscroll-behavior: none;`，全屏与认证视图统一采用 `h-dvh` / `min-h-dvh`；`AppLayout` 外壳（`relative flex h-dvh overflow-hidden`）与 `<main>`（`relative flex min-h-none min-w-none flex-1 flex-col overflow-y-auto`）作为非会话路由的唯一纵向滚动容器。

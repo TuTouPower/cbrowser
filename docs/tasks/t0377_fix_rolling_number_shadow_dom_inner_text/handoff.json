@@ -1,0 +1,11 @@
+{
+  "tid": "t0377",
+  "status": "done",
+  "delivery_mode": "direct",
+  "base_sha": "84d6b4884a319a7ea182b5d1d1bac4698d3a7e69",
+  "tests": "`scripts/run_gates.sh` 证据模式（`.scratch/t0377_gate_evidence/manifest.json`，`all_passed: true`）：`protocol_drift_check`、`requirements_check`、`design_lint`、`design_check`、`frontend_build` 均 exit 0；`contract`（416 passed, 1 skipped / 417 cases）、`unit`（412 passed, 34 subtests passed + 1 serial / 413 cases）、`integration`（22 passed / 22 cases）、`frontend_test`（106 files, 842/842 cases）全部通过。",
+  "blackbox": "`env PYTHONPATH=src/backend:tests/fixtures .scratch/gate_venv/bin/python -m pytest -q tests/e2e/test_p192_real_browser_ui_e2e.py` 真实 Chromium 端到端实测通过（1 passed in 3.51s，诊断面板 `[data-testid=\"sess-diag-frames-decoded\"].inner_text()` 正确读取帧数）。",
+  "review": "无（`delivery_mode=direct`，跳过独立审阅）",
+  "follow_up_tasks": [],
+  "findings": []
+}
