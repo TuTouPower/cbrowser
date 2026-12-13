@@ -367,7 +367,7 @@ export function SessionPane({
         remoteWidth={profile.screen_width || 1920}
         remoteHeight={profile.screen_height || 1080}
         focused={!split || active}
-        clipboardMode={profile.clipboard_sync ? "paste_only" : "isolated"}
+        clipboardMode={profile.clipboard_sync ? "seamless" : "isolated"}
         audioMuted={session.audioMuted}
         wsUrl={surfaceWsUrl}
         testId={SESS_IFRAME}

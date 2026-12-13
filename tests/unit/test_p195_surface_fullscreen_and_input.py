@@ -504,3 +504,73 @@ class P195SurfaceFullscreenAndInputTest(unittest.TestCase):
                 srv_task.cancel()
 
         asyncio.run(_run())
+
+    def test_t0388_explicit_paste_kind_and_clipboard_update_uds_broadcast(self) -> None:
+        import socket
+
+        class _PasteRecordingInjector(_RecordingInputInjector):
+            def __init__(self) -> None:
+                super().__init__()
+                self.pasted: list[str] = []
+
+            def paste_utf8_text(self, text: str) -> bool:
+                self.pasted.append(text)
+                return True
+
+        async def _run() -> None:
+            daemon = GuestSandboxDaemon(width=64, height=64, control_sock=None)
+            daemon.reader = _StubFramebufferReader(64, 64)  # type: ignore[assignment]
+            injector = _PasteRecordingInjector()
+            daemon.input_injector = injector  # type: ignore[attr-defined]
+            daemon._cdp_port = 9222
+
+            async def _page_focused() -> bool:
+                # Even when a web page DOM has focus, explicit InputKind.PASTE uses X11 Ctrl+V paste
+                return True
+
+            daemon._cdp_page_has_focus = _page_focused  # type: ignore[method-assign]
+
+            srv_sock, cli_sock = socket.socketpair(socket.AF_UNIX, socket.SOCK_STREAM)
+            srv_reader, srv_writer = await asyncio.open_unix_connection(sock=srv_sock)
+            cli_reader, cli_writer = await asyncio.open_unix_connection(sock=cli_sock)
+            srv_task = asyncio.create_task(daemon._handle_client(srv_reader, srv_writer))
+            clip_task = asyncio.create_task(daemon._clipboard_broadcast_loop())
+
+            backend = DockerSandboxBackend(zygote_image="cbrowser-zygote:2.0.0")
+            clip_q = backend.subscribe_clipboard("prf_clip")
+
+            from cbrowser.next_core.guest_daemon import KIND_JSON, read_uds_frame, write_uds_frame
+
+            try:
+                self.assertIsNotNone(await read_uds_frame(cli_reader))
+                handle = DockerSandboxHandle(
+                    profile_id="prf_clip",
+                    container_name="cb-clip",
+                    container_id="cid",
+                    sock_path=self.root / "guest.sock",
+                    spec_dir=self.root,
+                    reader=cli_reader,
+                    writer=cli_writer,
+                )
+                handle.pump_task = asyncio.create_task(backend._pump_uds(handle))
+
+                await backend.forward_input(
+                    "prf_clip",
+                    handle,
+                    InputEventFrame(viewer_id="vw1", kind=InputKind.PASTE, text="OMNIBOX_AND_PAGE_PASTE"),
+                )
+                self.assertEqual(injector.pasted, ["OMNIBOX_AND_PAGE_PASTE"])
+
+                daemon._emit_clipboard_update_sync("REMOTE_COPIED_UTF8_你好")
+                got = await asyncio.wait_for(clip_q.get(), timeout=2.0)
+                self.assertEqual(got, "REMOTE_COPIED_UTF8_你好")
+            finally:
+                backend.unsubscribe_clipboard("prf_clip", clip_q)
+                daemon._stop_event.set()
+                clip_task.cancel()
+                if handle.pump_task is not None:
+                    handle.pump_task.cancel()
+                cli_writer.close()
+                srv_task.cancel()
+
+        asyncio.run(_run())

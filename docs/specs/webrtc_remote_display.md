@@ -1,7 +1,7 @@
 ---
 slug: webrtc_remote_display
 status: active
-tasks: [t0127, t0125, t0121, baseline, t0004, t0006, t0007, t0014, t0015, t0019, t0022, t0023, t0024, t0026, t0043, t0039, t0042, t0054, t0058, t0061, t0064, t0063, t0069, t0097, t0102, t0108, t0117, t0371, t0372]
+tasks: [t0127, t0125, t0121, baseline, t0004, t0006, t0007, t0014, t0015, t0019, t0022, t0023, t0024, t0026, t0043, t0039, t0042, t0054, t0058, t0061, t0064, t0063, t0069, t0097, t0102, t0108, t0117, t0371, t0372, t0388]
 ---
 # 需求规范：远程画面流传输、原生输入与多窗工作台
 
@@ -21,7 +21,7 @@ tasks: [t0127, t0125, t0121, baseline, t0004, t0006, t0007, t0014, t0015, t0019,
 - **原生 `<canvas>` 渲染**：工作台直接挂载 `<canvas>` 解码绘制 `CBSF` 脏块并按远端物理分辨率精确映射指针坐标，不绘制模拟外层浏览器地址栏或标签栏。
 - **键鼠、IME 与失焦按键释放**：直接采集鼠标移动/点击、滚轮、键盘按键及宿主输入法组合完成文本（`TEXT_COMMIT`）转发至沙箱；查看器切换焦点或断开连接时，`SurfaceSessionController` 自动合成并释放未松开的修饰键/鼠标按键防止远端卡键。
 - **三级剪贴板隐私门控与纯净画面**：
-    - `NativeSurfaceCanvas` 仅监听浏览器标准 `onPaste` 事件，在 `clipboard_mode` 允许（默认 `paste_only`）时将用户主动粘贴的纯文本经 `action: "paste"` 提交远端；`isolated`（`clipboard_sync=false`）模式下阻断粘贴。
+    - `NativeSurfaceCanvas` 监听浏览器标准 `onPaste` 事件，在 `clipboard_mode` 允许（默认 `seamless`）时将用户主动粘贴的纯文本经 `action: "paste"` 提交远端；`isolated`（`clipboard_sync=false`）模式下阻断跨端粘贴和复制。macOS 的 Ctrl+V 不触发原生粘贴事件，仅在可信按键时通过安全上下文读取一次宿主剪贴板，检查焦点、连接与同步模式后发送，拒绝授权时跳过。仅 `seamless` 向聚焦端发送 `clipboard_update`，安全上下文允许写回宿主剪贴板。切换立即生效，不要求重启。
     - 前端不调用后台 `navigator.clipboard.readText()` 轮询读取宿主机剪贴板，已连接会话画面保持零常驻浮层遮挡（所有工具栏浮层均为用户点击或悬停按需呼出）。
 
 ## 3. 1–6 窗单一统一工作台（`UnifiedWorkbench`）
@@ -39,5 +39,5 @@ tasks: [t0127, t0125, t0121, baseline, t0004, t0006, t0007, t0014, t0015, t0019,
 
 - [x] AC-001：同源 `/stream/{id}/surface` 在会话或 `Origin` 非法时以 `4401` 拒绝，合法接入后正常传输二进制 `CBSF` 画面与 `CBAU` 音频并精确映射键鼠/IME 输入。
 - [x] AC-002：`/session` 入口页通过 `status=running_exact` 准确展示全部运行中环境；`UnifiedWorkbench` 支持 1–6 窗自由分屏、拖拽换位与分隔线调比例且画布零重挂载。
-- [x] AC-003：剪贴板仅经 `onPaste` 按 `clipboard_mode` 受控提交，会话画面零常驻浮层遮挡；专注模式悬停顶边退出且不劫持 `Esc`。
+- [x] AC-003：剪贴板仅经用户主动粘贴 按 `clipboard_mode` 受控提交，会话画面零常驻浮层遮挡；专注模式悬停顶边退出且不劫持 `Esc`。
 - [x] AC-004：关闭或刷新外部标签页仅断开当前查看器连接，不停止运行中的浏览器沙箱。

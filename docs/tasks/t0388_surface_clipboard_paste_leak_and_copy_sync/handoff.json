@@ -1,0 +1,16 @@
+{
+  "tid": "t0388",
+  "attempt": 2,
+  "execution_id": "a5928f2399dd4185a6edd40ed9ba0f90",
+  "status": "done",
+  "delivery_mode": "standard",
+  "branch": "t0388_surface_clipboard_paste_leak_and_copy_sync",
+  "base_sha": "361ddcd79a47e2083f58fe24b86d5c13db3be3b3",
+  "spec_source_sha": "361ddcd79a47e2083f58fe24b86d5c13db3be3b3",
+  "tests": "完整门禁通过，契约 416 通过、1 跳过，后端单元 651、集成 23、前端 844 全过，构建、设计与依赖检查通过。",
+  "blackbox": "CBROWSER_RUN_E2E=1 scripts/run_gates.sh 通过 13 项。真实 Chromium、ASGI 核心与 Zygote 容器验证输入框、地址栏、复制剪切和隔离，另有独立 core 镜像测试。",
+  "review": "Round 2 code/test PASS，首轮两项已修，无遗留。",
+  "review_scope": "3333392df9b92348",
+  "follow_up_tasks": [],
+  "findings": []
+}

@@ -41,7 +41,7 @@ def normalize_profile_patch(
     prof = store.profiles[pid]
     for k, v in raw.items():
         if k == "clipboard_sync":
-            changes["clipboard_mode"] = "paste_only" if bool(v) else "isolated"
+            changes["clipboard_mode"] = "seamless" if bool(v) else "isolated"
         elif k == "notes":
             changes["notes"] = "" if v is None else str(v)
         elif k == "locale":

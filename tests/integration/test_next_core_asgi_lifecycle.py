@@ -509,3 +509,179 @@ class NextCoreAsgiLifecycleIntegrationTest(unittest.TestCase):
             self.assertFalse((dl_dir / "report.pdf").exists())
 
         asyncio.run(_run())
+
+    def test_t0388_bidirectional_clipboard_ws_sync_and_live_isolated_gate(self) -> None:
+        import time
+
+        from cbrowser.next_core import InputEventFrame, InputKind
+
+        class _RecordingBackend:
+            is_container_backend = False
+
+            def __init__(self) -> None:
+                self.inputs: list[tuple[str, InputEventFrame]] = []
+
+            async def spawn(self, prof: Any, spec: Any, *, proxy_url: str | None = None) -> dict[str, str]:
+                return {"pid": prof.profile_id}
+
+            async def stop(self, profile_id: str, handle: Any, *, max_wait_sec: float = 15.0) -> None:
+                pass
+
+            async def refresh_egress(self, profile_id: str, handle: Any, rules: Any) -> None:
+                pass
+
+            async def forward_input(self, profile_id: str, handle: Any, event: InputEventFrame) -> None:
+                self.inputs.append((profile_id, event))
+
+            async def capture_preview(self, profile_id: str, handle: Any) -> bytes | None:
+                return None
+
+            async def read_pending_write_bytes(self, profile_id: str, handle: Any) -> int | None:
+                return 0
+
+            def subscribe_frames(self, profile_id: str) -> asyncio.Queue[bytes]:
+                return asyncio.Queue()
+
+            def unsubscribe_frames(self, profile_id: str, queue: asyncio.Queue[bytes]) -> None:
+                pass
+
+        async def _run() -> None:
+            rec_backend = _RecordingBackend()
+            app = create_asgi_app(
+                data_root=self.root / "data_clip",
+                admin_credential=self.cred,
+                allowed_origin=self.origin,
+                static_dir=self.static_dir,
+                sandbox_backend=rec_backend,
+            )
+            fdir = self.root / "src_fonts_clip"
+            fdir.mkdir()
+            (fdir / "SegoeUI.ttf").write_bytes(b"TTF" * 64)
+            font_rec = app.hub.vault.import_and_seal_directory(
+                asset_kind="font_set",
+                source_dir=fdir,
+                platform="windows",
+            )
+            try:
+                st, hdrs, raw = await self._http(
+                    "POST",
+                    "/api/v1/auth/login",
+                    body={"password": self.cred},
+                    app_override=app,
+                )
+                self.assertEqual(st, 200)
+                csrf = json.loads(raw.decode("utf-8"))["csrf_token"]
+                cookie_hdr = "; ".join(
+                    v.decode("latin1").split(";", 1)[0] for k, v in hdrs if k == b"set-cookie"
+                ).encode("latin1")
+                mut_headers = [
+                    (b"cookie", cookie_hdr),
+                    (b"x-csrf-token", csrf.encode("latin1")),
+                    (b"origin", self.origin.encode("latin1")),
+                ]
+
+                st, _, pr_raw = await self._http(
+                    "POST",
+                    "/api/v1/profiles",
+                    body={
+                        "name": "ClipSyncEnv",
+                        "clipboard_sync": True,
+                        "font_set_id": font_rec.asset_id,
+                    },
+                    headers=mut_headers,
+                    app_override=app,
+                )
+                self.assertEqual(st, 201)
+                prof = json.loads(pr_raw.decode("utf-8"))
+                self.assertTrue(prof["clipboard_sync"])
+                self.assertEqual(prof["clipboard_mode"], "seamless")
+                pid = prof["id"]
+
+                ws_q: asyncio.Queue[dict[str, Any]] = asyncio.Queue()
+                ws_out: list[dict[str, Any]] = []
+
+                async def ws_recv() -> dict[str, Any]:
+                    return await ws_q.get()
+
+                async def ws_send(msg: dict[str, Any]) -> None:
+                    ws_out.append(msg)
+
+                await ws_q.put({"type": "websocket.connect"})
+                await ws_q.put(
+                    {
+                        "type": "websocket.receive",
+                        "text": json.dumps({"action": "clipboard_mode", "mode": "seamless"}),
+                    }
+                )
+                await ws_q.put(
+                    {
+                        "type": "websocket.receive",
+                        "text": json.dumps({"action": "paste", "text": "HOST_CLIP_1"}),
+                    }
+                )
+
+                ws_task = asyncio.create_task(
+                    app(
+                        {
+                            "type": "websocket",
+                            "path": f"/stream/{pid}/surface",
+                            "headers": [(b"cookie", cookie_hdr), (b"origin", self.origin.encode("latin1"))],
+                        },
+                        ws_recv,
+                        ws_send,
+                    )
+                )
+
+                deadline = time.monotonic() + 5.0
+                while len(rec_backend.inputs) < 1 and time.monotonic() < deadline:
+                    await asyncio.sleep(0.02)
+                self.assertTrue(
+                    any(ev.kind == InputKind.PASTE and ev.text == "HOST_CLIP_1" for _, ev in rec_backend.inputs),
+                    rec_backend.inputs,
+                )
+
+                app.hub.coordinator.publish_clipboard_update(pid, "SANDBOX_COPY_1")
+                deadline = time.monotonic() + 5.0
+                while not any(
+                    "clipboard_update" in m.get("text", "") for m in ws_out
+                ) and time.monotonic() < deadline:
+                    await asyncio.sleep(0.02)
+                clip_msgs = [json.loads(m["text"]) for m in ws_out if "clipboard_update" in m.get("text", "")]
+                self.assertEqual(clip_msgs, [{"type": "clipboard_update", "text": "SANDBOX_COPY_1"}])
+
+                st, _, patch_raw = await self._http(
+                    "PATCH",
+                    f"/api/v1/profiles/{pid}",
+                    body={"clipboard_sync": False},
+                    headers=mut_headers,
+                    app_override=app,
+                )
+                self.assertEqual(st, 200)
+                patched = json.loads(patch_raw.decode("utf-8"))
+                self.assertFalse(patched["clipboard_sync"])
+                self.assertEqual(patched["clipboard_mode"], "isolated")
+                self.assertFalse(patched["config_pending"])
+
+                before_count = len(rec_backend.inputs)
+                await ws_q.put(
+                    {
+                        "type": "websocket.receive",
+                        "text": json.dumps({"action": "paste", "text": "BLOCKED_PASTE"}),
+                    }
+                )
+                await ws_q.put({
+                    "type": "websocket.receive",
+                    "text": json.dumps({"action": "input", "kind": "paste", "text": "BLOCKED_RAW"}),
+                })
+                app.hub.coordinator.publish_clipboard_update(pid, "BLOCKED_COPY")
+                await asyncio.sleep(0.1)
+                await ws_q.put({"type": "websocket.disconnect"})
+                await ws_task
+
+                self.assertEqual(len(rec_backend.inputs), before_count)
+                clip_msgs_after = [json.loads(m["text"]) for m in ws_out if "clipboard_update" in m.get("text", "")]
+                self.assertEqual(clip_msgs_after, [{"type": "clipboard_update", "text": "SANDBOX_COPY_1"}])
+            finally:
+                app.hub.store.close()
+
+        asyncio.run(_run())

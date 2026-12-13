@@ -125,6 +125,7 @@ class ZygoteSandboxCoordinator:
         self._lifecycle_locks: dict[str, asyncio.Lock] = {}
         self._frame_subscribers: dict[str, set[asyncio.Queue[bytes]]] = {}
         self._audio_subscribers: dict[str, set[asyncio.Queue[bytes]]] = {}
+        self._clipboard_subscribers: dict[str, set[asyncio.Queue[str]]] = {}
 
         self._last_monotonic: float | None = None
         self._last_wall: float | None = None
@@ -193,6 +194,38 @@ class ZygoteSandboxCoordinator:
         if self.backend is not None and hasattr(self.backend, "is_audio_recently_audible"):
             audible = bool(self.backend.is_audio_recently_audible(profile_id))
             self.activities.setdefault(profile_id, ActiveActivitySignals()).unmuted_audio_playing = audible
+
+    def subscribe_clipboard(self, profile_id: str) -> asyncio.Queue[str]:
+        if self.backend is not None and hasattr(self.backend, "subscribe_clipboard"):
+            return self.backend.subscribe_clipboard(profile_id)
+        q: asyncio.Queue[str] = asyncio.Queue(maxsize=32)
+        self._clipboard_subscribers.setdefault(profile_id, set()).add(q)
+        return q
+
+    def unsubscribe_clipboard(self, profile_id: str, queue: asyncio.Queue[str]) -> None:
+        if self.backend is not None and hasattr(self.backend, "unsubscribe_clipboard"):
+            self.backend.unsubscribe_clipboard(profile_id, queue)
+            return
+        subs = self._clipboard_subscribers.get(profile_id)
+        if subs is not None:
+            subs.discard(queue)
+
+    def publish_clipboard_update(self, profile_id: str, text: str) -> None:
+        if not text:
+            return
+        if self.backend is not None and hasattr(self.backend, "_publish_clipboard_update"):
+            self.backend._publish_clipboard_update(profile_id, text)
+            return
+        for q in list(self._clipboard_subscribers.get(profile_id, ())):
+            if q.full():
+                try:
+                    q.get_nowait()
+                except asyncio.QueueEmpty:
+                    pass
+            try:
+                q.put_nowait(text)
+            except asyncio.QueueFull:
+                pass
 
     async def forward_input(self, profile_id: str, event: InputEventFrame) -> None:
         if self.backend is not None and profile_id in self.active_handles:

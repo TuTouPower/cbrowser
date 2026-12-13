@@ -114,7 +114,7 @@ async def handle_profile_routes(
         plat = str(body.get("fingerprint_platform") or "windows")
         clip_mode = body.get("clipboard_mode")
         if clip_mode is None and "clipboard_sync" in body:
-            clip_mode = "paste_only" if bool(body["clipboard_sync"]) else "isolated"
+            clip_mode = "seamless" if bool(body["clipboard_sync"]) else "isolated"
         font_id = body.get("font_set_id") or default_font_set_map(hub.vault).get(plat)
         prof = hub.store.create_profile(
             name=str(body["name"]),
@@ -128,7 +128,7 @@ async def handle_profile_routes(
             timezone=body.get("timezone"),
             color_scheme=str(body.get("color_scheme") or "light"),
             mute_audio=bool(body.get("mute_audio", False)),
-            clipboard_mode=str(clip_mode or "paste_only"),
+            clipboard_mode=str(clip_mode or "seamless"),
             capture_preview=bool(body.get("capture_preview", True)),
             disable_idle_sleep=bool(body.get("disable_idle_sleep", False)),
             allow_extensions=bool(body.get("allow_extensions", False)),

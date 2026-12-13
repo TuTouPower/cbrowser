@@ -164,6 +164,36 @@ class CleanSlateCoreTestSuite(unittest.TestCase):
         self.assertTrue(ctrl.explicit_paste_from_host("tab_b", "explicit_otp_8899"))
         self.assertIsNone(ctrl.read_sandbox_clipboard_to_host("tab_b"))
 
+    def test_t0388_seamless_clipboard_gating_and_store_mapping(self) -> None:
+        prof = self.store.create_profile(name="SeamlessProf", font_set_id=self.win_font.asset_id)
+        self.assertEqual(prof.clipboard_mode, "seamless")
+
+        ctrl = SurfaceSessionController(
+            remote_width=1920,
+            remote_height=1080,
+            clipboard_mode=ClipboardMode.SEAMLESS,
+        )
+        ctrl.attach_viewer("vw_a")
+        ctrl.attach_viewer("vw_b")
+        ctrl.focus_viewer("vw_a")
+
+        self.assertTrue(ctrl.receive_sandbox_clipboard("vw_a", "copied_from_remote"))
+        self.assertEqual(ctrl.sandbox_clipboard_text, "copied_from_remote")
+        self.assertEqual(ctrl.read_sandbox_clipboard_to_host("vw_a"), "copied_from_remote")
+        self.assertFalse(ctrl.receive_sandbox_clipboard("vw_b", "copied_from_remote"))
+        self.assertFalse(ctrl.receive_sandbox_clipboard("vw_a", ""))
+
+        ctrl.clipboard_mode = ClipboardMode.ISOLATED
+        self.assertFalse(ctrl.receive_sandbox_clipboard("vw_a", "blocked_isolated"))
+        self.assertFalse(ctrl.explicit_paste_from_host("vw_a", "blocked_paste"))
+
+        updated = self.store.update_profile(prof.profile_id, clipboard_mode="isolated")
+        self.assertEqual(updated.clipboard_mode, "isolated")
+        self.assertEqual(updated.current_config_version, prof.current_config_version)
+        reopened = self.store.update_profile(prof.profile_id, clipboard_mode="seamless")
+        self.assertEqual(reopened.clipboard_mode, "seamless")
+        self.assertEqual(reopened.current_config_version, prof.current_config_version)
+
     def test_loophole_06_dynamic_proxy_dns_hot_refresh_and_four_way_diagnostics(self) -> None:
         current_ips = [("203.0.113.10",)]
 
