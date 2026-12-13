@@ -948,6 +948,15 @@ class SiteContext:
         target = await self.ensure_target()
         return await self.session.set_input_files(target, ref, list(files))
 
+    async def set_file_input_by_selector(
+        self, selector: str, files: list[str]
+    ) -> dict:
+        """Set files on a (possibly hidden) input matched by CSS selector."""
+        target = await self.ensure_target()
+        return await self.session.set_input_files_by_selector(
+            target, selector, list(files)
+        )
+
     def find_ref(
         self,
         *,

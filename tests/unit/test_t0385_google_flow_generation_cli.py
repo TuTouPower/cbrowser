@@ -1,0 +1,1421 @@
+"""t0385: Google Flow site adapter (generation CLI)."""
+
+from __future__ import annotations
+
+import json
+from pathlib import Path
+from typing import Any
+
+import pytest
+
+from cbrowser.agent_executor.sites import flow as flow_mod
+from cbrowser.agent_executor.sites.cli import run_site_command
+from cbrowser.agent_executor.sites.errors import SiteError
+from cbrowser.agent_executor.sites.flow import (
+    FLOW_ADAPTER,
+    _looks_like_media,
+    _norm_asset_id,
+    _normalize_tiles,
+    _resolve_project,
+    _wait_new_tile,
+    classify_flow_error,
+    parse_ffprobe_streams,
+    parse_model_menu,
+)
+from cbrowser.agent_executor.sites.registry import load_registry
+from cbrowser.agent_executor.sites.runtime import EnvCredentialProvider, SiteContext
+
+
+def _node(ref: str, role: str, name: str, tag: str = "button", attrs: dict | None = None) -> dict:
+    return {"ref": ref, "role": role, "name": name, "tag": tag, "attrs": attrs or {}}
+
+
+class FakeSession:
+    """Stateful fake CDP session mirroring the Flow composer UI."""
+
+    def __init__(self) -> None:
+        self.profile_id = "prf_fake"
+        self.runtime_instance_id = "rt-1"
+        self.active_target_id: str | None = None
+        self.url = "about:blank"
+        self.title = ""
+        self.body = ""
+        self.calls: list[tuple[str, Any]] = []
+        self.clicked_names: list[str] = []
+        self.inputs: list[str] = []
+        self.selector_files: list[list[str]] = []
+        self.nodes: list[dict] = []
+        self.settings_label = ""
+        self.project_rows: list[dict] = []
+        self.tile_queue: list[list[dict]] = []
+        self.viewer_video_src = ""
+        self.logged_in = False
+        self.character_rows: list[dict] = []
+
+    # -- harness surface -------------------------------------------------
+    async def list_targets(self) -> list[dict]:
+        return [{"target_id": "t-1", "url": self.url}]
+
+    async def new_page(self, url: str | None = None) -> dict:
+        self.calls.append(("new_page", url))
+        self.active_target_id = "t-1"
+        if url:
+            self.url = url
+        return {"target_id": "t-1"}
+
+    async def adopt(self, target_id: str) -> dict:
+        self.calls.append(("adopt", target_id))
+        self.active_target_id = target_id
+        return {"target_id": target_id}
+
+    async def navigate(self, target_id: str, url: str) -> dict:
+        self.calls.append(("navigate", url))
+        self.url = url
+        return {}
+
+    async def wait_for(self, target_id: str, expression: str, timeout_ms: int) -> dict:
+        self.calls.append(("wait_for", expression))
+        return {"value": True}
+
+    async def wait_for_target_count(self, count: int, timeout_ms: int) -> dict:
+        return {}
+
+    async def snapshot(self, target_id: str) -> dict:
+        self.calls.append(("snapshot", target_id))
+        return {"target_id": target_id, "nodes": [dict(n) for n in self.nodes]}
+
+    def _add(self, node: dict) -> None:
+        if not any(n.get("ref") == node["ref"] for n in self.nodes):
+            self.nodes.append(node)
+
+    def _remove_menuitems(self) -> None:
+        self.nodes = [n for n in self.nodes if n.get("role") != "menuitem"]
+
+    async def click(self, target_id: str, ref: str) -> dict:
+        node = next((n for n in self.nodes if n.get("ref") == ref), None)
+        name = str(node.get("name", "")) if node else ""
+        self.calls.append(("click", ref))
+        self.clicked_names.append(name)
+        if ref == "confirm-del":
+            self.nodes = [n for n in self.nodes if n.get("ref") not in ("dlg", "confirm-del")]
+            self.project_rows = [r for r in self.project_rows if not str(r.get("id", "")).endswith("proj-1")]
+        elif ref == "card-del":
+            self._add(_node("dlg", "dialog", "Are you sure you want to delete this project?", tag="MAT-DIALOG-CONTAINER"))
+            self._add(_node("confirm-del", "button", "Delete project"))
+        elif ref == "np-create":
+            self.url = "https://flow.google.com/project/created-123"
+        elif name == "Save project title":
+            if self.inputs:
+                for row in self.project_rows:
+                    if str(row.get("id", "")).endswith("proj-1"):
+                        row["name"] = self.inputs[-1]
+        elif name == "Edit project title":
+            self._add(_node("title-in", "textbox", "", tag="INPUT", attrs={"class": "title-input"}))
+            self._add(_node("save-title", "button", "Save project title"))
+        elif name == "New project":
+            self._add(_node("np-name", "textbox", "", tag="input"))
+            self._add(_node("np-create", "button", "Create"))
+        elif name == "Download media":
+            self._add(_node("fmt-720", "menuitem", "720p Original size"))
+            self._add(_node("fmt-1080", "menuitem", "1080p Upscaled"))
+        elif name == "More options":
+            self._add(_node("extend-btn", "button", "Extend"))
+        elif name == "Create character":
+            self._add(_node("char-name", "textbox", "Character name", tag="input"))
+            self._add(_node("char-save", "button", "Save"))
+        elif ref == "char-save":
+            self.character_rows.append(
+                {"name": self.inputs[-1] if self.inputs else "Hero", "src": ""}
+            )
+        elif name == "Delete" and node is not None and node.get("role") == "button":
+            self.character_rows = []
+        elif name == "Select model family":
+            self._remove_menuitems()
+            if self.settings_label.strip().startswith("Video"):
+                self._add(_node("mi-omni", "menuitem", "Omni 1.2 Flash"))
+                self._add(_node("mi-veo", "menuitem", "Veo 3.1 - Lite"))
+                self._add(_node("mi-veo-lp", "menuitem", "Veo 3.1 - Lite [Lower Priority]"))
+            else:
+                self._add(_node("mi-nano-pro", "menuitem", "\U0001f34c Nano Banana Pro Leaving Dec 22"))
+                self._add(_node("mi-nano", "menuitem", "\U0001f34c Nano Banana 3"))
+        elif node is not None and node.get("role") == "menuitem":
+            self._remove_menuitems()
+            if "Nano Banana" in name:
+                self.settings_label = f"{name}\ncrop_9_16\nx2"
+                self.body = f"{name}\ncrop_9_16\nx2 What do you want to create?"
+            elif "Veo" in name:
+                self.body = f"{self.body} {name}"
+        elif name == "Video" and node is not None and node.get("role") == "radio":
+            self.settings_label = "Video \u00b7 720p \u00b7 8s\ncrop_9_16\nx2"
+        elif name in ("Add ingredients to the prompt box", "Start"):
+            self._add(_node("upload-media", "button", "Upload media"))
+        elif node is not None and str(node.get("tag", "")).upper() in ("FLOW-IMAGE-TILE", "FLOW-VIDEO-TILE"):
+            self._add(_node("dl-media", "button", "Download media"))
+        return {"x": 1, "y": 2}
+
+    async def input_text(self, target_id: str, ref: str, text: str) -> dict:
+        self.calls.append(("input", (ref, text)))
+        self.inputs.append(text)
+        return {}
+
+    async def press_key(self, target_id: str, key: str, ref: str | None = None) -> dict:
+        self.calls.append(("press_key", key))
+        if key == "Escape":
+            self._remove_menuitems()
+        return {"key": key}
+
+    async def set_input_files(self, target_id: str, ref: str, files: list[str]) -> dict:
+        self.calls.append(("set_input_files", (ref, list(files))))
+        return {}
+
+    async def set_input_files_by_selector(self, target_id: str, selector: str, files: list[str]) -> dict:
+        self.calls.append(("set_input_files_by_selector", (selector, list(files))))
+        self.selector_files.append(list(files))
+        return {}
+
+    async def extract(self, target_id: str, expression: str) -> dict:
+        self.calls.append(("extract", expression))
+        if expression.startswith("location.href ="):
+            self.url = json.loads(expression.split("=", 1)[1].strip())
+            return {"value": self.url}
+        if expression == "location.href":
+            return {"value": self.url}
+        if expression == "document.title":
+            return {"value": self.title}
+        if "newProject" in expression:
+            return {"value": {"newProject": self.logged_in}}
+        if '[class*="character"]' in expression:
+            return {"value": list(self.character_rows)}
+        if "const v = document.querySelector('video')" in expression:
+            return {"value": self.viewer_video_src}
+        if "'Settings trigger'" in expression:
+            return {"value": self.settings_label}
+        if "flow-project-card" in expression:
+            return {"value": list(self.project_rows)}
+        if "flow-image-tile, flow-video-tile" in expression:
+            if len(self.tile_queue) > 1:
+                return {"value": self.tile_queue.pop(0)}
+            return {"value": list(self.tile_queue[-1]) if self.tile_queue else []}
+        if "location.href +" in expression:
+            return {"value": f"{self.url}\n{self.title}\n{self.body[:2000]}"}
+        if "innerText.slice(0, 500)" in expression:
+            return {"value": self.body[:500]}
+        if expression == "(document.body ? document.body.innerText : '')":
+            return {"value": self.body}
+        return {"value": None}
+
+    async def cleanup(self) -> dict:
+        return {}
+
+    async def close(self) -> None:
+        return None
+
+
+class FakeControl:
+    def __init__(self) -> None:
+        self.pushed: list[tuple[str, str]] = []
+        self.artifacts_queue: list[dict] = [{"items": []}]
+        self.pulled: list[str] = []
+        self.pull_bytes = b"\xff\xd8\xff\xe0fakejpegpayload"
+
+    async def get_profile(self, selector: str) -> dict:
+        return {"profile_id": "prf_fake", "proxy_id": "prx_1"}
+
+    async def push_artifact(self, selector: str, path: Any, remote_name: str | None = None) -> dict:
+        name = remote_name or Path(str(path)).name
+        self.pushed.append((selector, name))
+        return {"sandbox_path": f"/exchange/uploads/{name}"}
+
+    async def list_artifacts(self, selector: str) -> dict:
+        if len(self.artifacts_queue) > 1:
+            return self.artifacts_queue.pop(0)
+        return self.artifacts_queue[-1]
+
+    async def pull_artifact(self, selector: str, name: str, out_path: Any) -> dict:
+        dest = Path(out_path)
+        dest.parent.mkdir(parents=True, exist_ok=True)
+        dest.write_bytes(self.pull_bytes)
+        self.pulled.append(name)
+        return {"bytes": len(self.pull_bytes)}
+
+
+class FakeConfig:
+    def __init__(self) -> None:
+        self.values: dict[tuple[str, str], str] = {}
+
+    def get_value(self, site: str, key: str) -> str | None:
+        return self.values.get((site, key))
+
+    def set_value(self, site: str, key: str, value: str) -> None:
+        self.values[(site, key)] = value
+
+
+def _ctx(session: FakeSession, action_name: str, *, control: Any = None, **kw: Any) -> SiteContext:
+    action = FLOW_ADAPTER.action(action_name)
+    assert action is not None
+    kw.setdefault("credential_provider", EnvCredentialProvider())
+    return SiteContext(
+        session=session,
+        adapter=FLOW_ADAPTER,
+        action=action,
+        profile_selector="Demo",
+        profile_id="prf_fake",
+        runtime_instance_id="rt-1",
+        base_url="https://flow.google.com",
+        control_client=control or FakeControl(),
+        poll_interval=0.01,
+        **kw,
+    )
+
+
+def _handler(name: str):
+    action = FLOW_ADAPTER.action(name)
+    assert action is not None and action.handler is not None
+    return action.handler
+
+
+def _image_composer(session: FakeSession) -> None:
+    session.settings_label = "\U0001f34c Nano Banana 3\ncrop_9_16\nx2"
+    session.body = "What do you want to create?"
+    session.nodes = [
+        _node("fam", "button", "Select model family"),
+        _node("prompt", "textbox", "What do you want to create?", tag="div"),
+        _node("gen", "button", "Start generation", tag="FLOW-GENERATE-ICON-BUTTON"),
+        _node("host0", "none", "", tag="FLOW-IMAGE-TILE"),
+    ]
+
+
+def _video_composer(session: FakeSession, *, credit_line: str = "Generating will use 48 credits") -> None:
+    session.settings_label = "\U0001f34c Nano Banana 3\ncrop_16_9\nx1"
+    session.body = f"What do you want to create? {credit_line}"
+    session.nodes = [
+        _node("trig", "button", "Settings trigger"),
+        _node("r-image", "radio", "Image"),
+        _node("r-video", "radio", "Video"),
+        _node("r-frames", "radio", "Frames"),
+        _node("r-ingredients", "radio", "Ingredients"),
+        _node("r-720", "radio", "720p"),
+        _node("fam", "button", "Select model family"),
+        _node("prompt", "textbox", "What do you want to create?", tag="div"),
+        _node("gen", "button", "Start generation", tag="FLOW-GENERATE-ICON-BUTTON"),
+        _node("slot-start", "button", "Start"),
+        _node("host0", "none", "", tag="FLOW-VIDEO-TILE"),
+    ]
+
+
+def _fresh_image_row() -> dict:
+    return {
+        "kind": "image",
+        "id": "",
+        "text": "Red cube on white background",
+        "src": "https://flow.google.com/asb/TOKIMG123=s512-rw",
+        "poster": "",
+    }
+
+
+# ----------------------------------------------------------------------
+# Registry / schema
+# ----------------------------------------------------------------------
+
+
+def test_registry_policy_alias_and_actions() -> None:
+    registry = load_registry(include_env=False)
+    adapter = registry.require("flow")
+    assert adapter.network_policy == "overseas_proxy"
+    assert "google_flow" in adapter.aliases
+    assert {a.name for a in adapter.actions} == {
+        "models", "status", "account", "balance",
+        "projects-list", "projects-create", "projects-rename", "projects-delete",
+        "projects-set-default", "projects-get-default", "projects-items",
+        "image", "video", "upscale", "download",
+        "assets-list", "assets-find", "assets-delete",
+        "video-extend", "video-refs",
+        "characters-create", "characters-list", "characters-delete",
+    }
+
+
+async def test_schema_lists_flow_actions(capsys: pytest.CaptureFixture[str]) -> None:
+    code = await run_site_command(["schema", "flow"])
+    payload = json.loads(capsys.readouterr().out.strip())
+    assert code == 0
+    assert {a["name"] for a in payload["data"]["actions"]} == {a.name for a in FLOW_ADAPTER.actions}
+
+
+async def test_cli_requires_profile_and_confirm(tmp_path: Path, capsys: pytest.CaptureFixture[str]) -> None:
+    code = await run_site_command(
+        ["flow", "status"],
+        session_factory=lambda **kw: FakeSession(),
+        control_factory=lambda **kw: FakeControl(),
+    )
+    payload = json.loads(capsys.readouterr().out.strip())
+    assert code != 0 and payload["error"]["code"] == "profile_required"
+
+    code = await run_site_command(
+        ["flow", "image", "--profile", "Demo", "--lock-dir", str(tmp_path / "l")],
+        session_factory=lambda **kw: FakeSession(),
+        control_factory=lambda **kw: FakeControl(),
+    )
+    payload = json.loads(capsys.readouterr().out.strip())
+    assert code != 0 and payload["error"]["code"] == "confirmation_required"
+
+    code = await run_site_command(
+        ["flow", "projects-delete", "--profile", "Demo", "--project", "p1", "--lock-dir", str(tmp_path / "l")],
+        session_factory=lambda **kw: FakeSession(),
+        control_factory=lambda **kw: FakeControl(),
+    )
+    payload = json.loads(capsys.readouterr().out.strip())
+    assert code != 0 and payload["error"]["code"] == "confirmation_required"
+    # Handler-gated (draft level): refusal carries the asset count.
+    assert payload["error"]["details"]["asset_count"] == 0
+
+
+# ----------------------------------------------------------------------
+# Pure helpers
+# ----------------------------------------------------------------------
+
+
+def test_classify_flow_error() -> None:
+    assert classify_flow_error("blocked by safety policy") == "safety_rejected"
+    assert classify_flow_error("Prohibited content") == "safety_rejected"
+    assert classify_flow_error("solve the captcha") == "risk_rejected"
+    assert classify_flow_error("Unusual traffic detected") == "risk_rejected"
+    assert classify_flow_error("network timeout") == "transient_error"
+    assert classify_flow_error("") == "transient_error"
+
+
+def test_parse_ffprobe_streams() -> None:
+    parsed = parse_ffprobe_streams(
+        {
+            "streams": [
+                {"codec_type": "video", "codec_name": "h264", "width": 720, "height": 1280},
+                {"codec_type": "audio", "codec_name": "aac"},
+            ],
+            "format": {"duration": "8.042667"},
+        }
+    )
+    assert parsed["has_audio"] is True
+    assert parsed["width"] == 720 and parsed["height"] == 1280
+    assert parsed["short_side"] == 720
+    assert parsed["duration"] == pytest.approx(8.042667)
+
+    silent = parse_ffprobe_streams({"streams": [{"codec_type": "video", "width": 10, "height": 10}]})
+    assert silent["has_audio"] is False and silent["duration"] == 0.0
+    assert parse_ffprobe_streams({})["short_side"] == 0
+    assert parse_ffprobe_streams(None)["has_audio"] is False  # type: ignore[arg-type]
+
+
+def test_parse_model_menu_hints_and_deprecated() -> None:
+    videos = parse_model_menu(
+        ["Omni 1.2 Flash", "Veo 3.1 - Lite", "Veo 3.1 - Lite"], kind_hint="video"
+    )
+    assert [m["name"] for m in videos] == ["Omni 1.2 Flash", "Veo 3.1 - Lite"]
+    assert all(m["type"] == "video" and m["durations"] == [8] for m in videos)
+
+    images = parse_model_menu(
+        ["\U0001f34c Nano Banana Pro Leaving Dec 22", "Nano Banana 3"], kind_hint="image"
+    )
+    assert images[0]["deprecated"] is True
+    assert images[1]["deprecated"] is False
+    assert images[0]["max_ref_images"] == 12
+    assert all(m["aspects"] == ["16:9", "9:16"] for m in videos + images)
+    assert all(m["limits_source"] == "platform_observed" for m in videos + images)
+    assert all(m["supports_upscale"] and m["supports_video_extend"] for m in videos)
+    assert not any(m["supports_upscale"] for m in images)
+
+    # No hint: keyword classification still works.
+    assert parse_model_menu(["Veo 3"])[0]["type"] == "video"
+    assert parse_model_menu(["Nano Banana 2"])[0]["type"] == "image"
+
+
+def test_norm_asset_id_and_tile_derivation() -> None:
+    assert _norm_asset_id("TOK123=s512-rw") == "TOK123"
+    assert _norm_asset_id("TOK123=s1024") == "TOK123"
+    assert _norm_asset_id("VIDTOKEN?Expires=1&Signature=x") == "VIDTOKEN"
+    assert _norm_asset_id("  VIDTOKEN  ") == "VIDTOKEN"
+    assert _norm_asset_id("") == ""
+
+    rows = _normalize_tiles(
+        [
+            {"kind": "image", "id": "", "text": "", "src": "https://flow.google.com/asb/TOK9=s512-rw", "poster": ""},
+            {"kind": "video", "id": "", "text": "play_circle", "src": "", "poster": ""},
+            "junk",
+        ]
+    )
+    assert rows[0]["id"] == "TOK9"
+    assert rows[0]["status"] == "succeeded"
+    assert rows[1]["id"] == "" and rows[1]["status"] == "generating"
+
+
+def test_looks_like_media() -> None:
+    assert _looks_like_media(b"\x00\x00\x00\x18ftypmp42xxxx", "video") is True
+    assert _looks_like_media(b"<html>not media", "video") is False
+    assert _looks_like_media(b"\xff\xd8\xff\xe0jpegdata", "image") is True
+    assert _looks_like_media(b"\x89PNG\r\n\x1a\ndata", "image") is True
+    assert _looks_like_media(b"RIFF\x00\x00\x00\x00WEBP", "image") is True
+    assert _looks_like_media(b"\xff\xd8\xff\xe0jpegdata", "video") is False
+    assert _looks_like_media(b"short", "image") is False
+
+
+# ----------------------------------------------------------------------
+# Parameter gates (no session interaction before validation)
+# ----------------------------------------------------------------------
+
+
+async def test_image_param_gates_touch_no_session() -> None:
+    session = FakeSession()
+    ctx = _ctx(session, "image")
+    handler = _handler("image")
+
+    with pytest.raises(SiteError) as exc:
+        await handler(ctx, {"prompt": "x", "model": "Nano Banana 3", "aspect": "1:1", "out": "o.jpg"})
+    assert exc.value.code == "invalid_params"
+
+    with pytest.raises(SiteError) as exc:
+        await handler(
+            ctx,
+            {
+                "prompt": "x",
+                "model": "Nano Banana 3",
+                "ref_image": [f"r{i}.png" for i in range(13)],
+                "out": "o.jpg",
+            },
+        )
+    assert exc.value.code == "invalid_params"
+
+    with pytest.raises(SiteError) as exc:
+        await handler(ctx, {"model": "Nano Banana 3", "out": "o.jpg"})
+    assert exc.value.code == "invalid_params"
+    assert exc.value.details["charge_status"] == "not_charged"
+    assert session.calls == []
+
+
+async def test_video_param_gates_touch_no_session() -> None:
+    session = FakeSession()
+    ctx = _ctx(session, "video")
+    handler = _handler("video")
+    base = {"prompt": "p", "model": "Veo 3.1", "start_frame": "s.png", "out": "o.mp4"}
+
+    with pytest.raises(SiteError) as exc:
+        await handler(ctx, {**base, "duration": 2})
+    assert exc.value.code == "invalid_params"
+
+    with pytest.raises(SiteError) as exc:
+        await handler(ctx, {**base, "duration": 16})
+    assert exc.value.code == "invalid_params"
+
+    with pytest.raises(SiteError) as exc:
+        await handler(ctx, {**base, "duration": 12, "end_frame": "e.png"})
+    assert exc.value.code == "invalid_params"
+    assert "10" in exc.value.message
+
+    with pytest.raises(SiteError) as exc:
+        await handler(ctx, {**base, "aspect": "4:3"})
+    assert exc.value.code == "invalid_params"
+    assert session.calls == []
+
+
+async def test_video_refs_and_extend_gates() -> None:
+    session = FakeSession()
+    refs_ctx = _ctx(session, "video-refs")
+    with pytest.raises(SiteError) as exc:
+        await _handler("video-refs")(refs_ctx, {"prompt": "p", "model": "Veo 3.1", "out": "o.mp4"})
+    assert exc.value.code == "invalid_params"
+
+    with pytest.raises(SiteError) as exc:
+        await _handler("video-refs")(
+            refs_ctx,
+            {
+                "prompt": "p",
+                "model": "Veo 3.1",
+                "ref_image": [f"r{i}.png" for i in range(6)],
+                "out": "o.mp4",
+            },
+        )
+    assert exc.value.code == "invalid_params"
+
+    extend_ctx = _ctx(session, "video-extend")
+    with pytest.raises(SiteError) as exc:
+        await _handler("video-extend")(
+            extend_ctx,
+            {"asset_id": "v1", "prompt": "p", "duration": 11, "out": "o.mp4"},
+        )
+    assert exc.value.code == "invalid_params"
+    assert session.calls == []
+
+
+async def test_resolve_project_never_auto_creates() -> None:
+    session = FakeSession()
+    ctx = _ctx(session, "image")
+    with pytest.raises(SiteError) as exc:
+        await _resolve_project(ctx, {})
+    assert exc.value.code == "invalid_params"
+    assert exc.value.details.get("charge_status") == "not_charged"
+
+    config = FakeConfig()
+    config.set_value("flow", "default_project", "proj-9")
+    ctx2 = _ctx(session, "image", config=config)
+    project_id, url = await _resolve_project(ctx2, {})
+    assert project_id == "proj-9"
+    assert url.endswith("/project/proj-9")
+
+
+# ----------------------------------------------------------------------
+# Generation flows (stateful fake composer)
+# ----------------------------------------------------------------------
+
+
+async def test_image_text_to_image_verbatim_prompt_and_receipt(tmp_path: Path) -> None:
+    session = FakeSession()
+    _image_composer(session)
+    fresh = _fresh_image_row()
+    session.tile_queue = [[], [fresh], [fresh]]
+    control = FakeControl()
+    control.artifacts_queue = [
+        {"items": []},
+        {"items": [{"name": "Red_cube.jpg", "direction": "download"}]},
+    ]
+    ctx = _ctx(session, "image", control=control)
+    prompt = 'a "quoted" cube \u2014 caf\u00e9\nsecond line'
+    data = await _handler("image")(
+        ctx,
+        {
+            "prompt": prompt,
+            "model": "Nano Banana 3",
+            "aspect": "9:16",
+            "project": "proj-1",
+            "out": str(tmp_path / "out.jpg"),
+        },
+    )
+    assert session.inputs == [prompt]  # prompt passed through verbatim
+    assert data["model"] == "Nano Banana 3"
+    assert data["asset_id"] == "TOKIMG123"  # rendition suffix normalized
+    assert data["charge_status"] == "charged"
+    assert Path(data["path"]).read_bytes().startswith(b"\xff\xd8\xff")
+
+
+async def test_image_with_reference_uploads_via_exchange(tmp_path: Path) -> None:
+    session = FakeSession()
+    _image_composer(session)
+    session.nodes.append(_node("add-ing", "button", "Add ingredients to the prompt box"))
+    fresh = _fresh_image_row()
+    session.tile_queue = [[], [fresh], [fresh]]
+    control = FakeControl()
+    control.artifacts_queue = [
+        {"items": []},
+        {"items": [{"name": "Red_cube.jpg", "direction": "download"}]},
+    ]
+    ctx = _ctx(session, "image", control=control)
+    data = await _handler("image")(
+        ctx,
+        {
+            "prompt": "make it blue",
+            "model": "Nano Banana 3",
+            "aspect": "9:16",
+            "project": "proj-1",
+            "ref_image": ["ref.png"],
+            "out": str(tmp_path / "out.jpg"),
+        },
+    )
+    assert control.pushed == [("Demo", "ref.png")]
+    assert session.selector_files == [["/exchange/uploads/ref.png"]]
+    assert data["refs"] == ["/exchange/uploads/ref.png"]
+
+
+async def test_video_max_cost_refusal_never_submits() -> None:
+    session = FakeSession()
+    _video_composer(session)
+    control = FakeControl()
+    ctx = _ctx(session, "video", control=control)
+    with pytest.raises(SiteError) as exc:
+        await _handler("video")(
+            ctx,
+            {
+                "prompt": "push in",
+                "model": "Veo 3.1",
+                "aspect": "9:16",
+                "duration": 4,
+                "resolution": "720p",
+                "max_cost": 1,
+                "start_frame": "start.png",
+                "project": "proj-1",
+                "out": "o.mp4",
+            },
+        )
+    assert exc.value.code == "transient_error"
+    assert exc.value.details["charge_status"] == "not_charged"
+    assert exc.value.details["estimate"] == 48
+    # Refusal happens before any upload or generate click.
+    assert "Start generation" not in session.clicked_names
+    assert control.pushed == []
+
+
+async def test_video_max_cost_refusal_when_estimate_invisible() -> None:
+    session = FakeSession()
+    _video_composer(session, credit_line="")
+    ctx = _ctx(session, "video")
+    with pytest.raises(SiteError) as exc:
+        await _handler("video")(
+            ctx,
+            {
+                "prompt": "push in",
+                "model": "Veo 3.1",
+                "aspect": "9:16",
+                "max_cost": 100,
+                "start_frame": "start.png",
+                "project": "proj-1",
+                "out": "o.mp4",
+            },
+        )
+    assert exc.value.code == "transient_error"
+    assert "not visible" in exc.value.message
+    assert exc.value.details["charge_status"] == "not_charged"
+    assert "Start generation" not in session.clicked_names
+
+
+def _fake_mp4_download(url: str, dest: Path) -> int:
+    payload = b"\x00\x00\x00\x18ftypmp42" + b"\x00" * 64
+    dest.parent.mkdir(parents=True, exist_ok=True)
+    dest.write_bytes(payload)
+    return len(payload)
+
+
+def _video_happy_params(tmp_path: Path) -> dict:
+    return {
+        "prompt": "slow push in",
+        "model": "Veo 3.1",
+        "aspect": "9:16",
+        "duration": 4,
+        "resolution": "720p",
+        "max_cost": 100,
+        "start_frame": "start.png",
+        "project": "proj-1",
+        "out": str(tmp_path / "vid.mp4"),
+    }
+
+
+def _setup_video_success(session: FakeSession) -> None:
+    _video_composer(session)
+    session.viewer_video_src = "https://flow-content.google/video/uuid-1?Expires=1&Signature=x"
+    fresh = {
+        "kind": "video",
+        "id": "",
+        "text": "play_circle",
+        "src": "https://flow.google.com/asb/VIDTOK9",
+        "poster": "",
+    }
+    session.tile_queue = [[], [fresh], [fresh]]
+
+
+_PROBE_OK = {
+    "has_audio": True,
+    "width": 720,
+    "height": 1280,
+    "short_side": 720,
+    "duration": 8.042667,
+}
+
+
+async def test_video_frames_happy_path(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    session = FakeSession()
+    _setup_video_success(session)
+    monkeypatch.setattr(flow_mod, "_download_file", _fake_mp4_download)
+    monkeypatch.setattr(flow_mod, "_probe_video", lambda path: dict(_PROBE_OK))
+    control = FakeControl()
+    ctx = _ctx(session, "video", control=control)
+    data = await _handler("video")(ctx, _video_happy_params(tmp_path))
+    assert data["model"] == "Veo 3.1 - Lite"  # full effective menu name
+    assert data["asset_id"] == "VIDTOK9"
+    assert data["charge_status"] == "charged"
+    assert data["cost_estimate"] == 48
+    # Receipt reports PROBED actuals (platform-fixed 8s), not the
+    # requested duration/resolution.
+    assert data["duration"] == 8.042667
+    assert data["duration_verified"] is True
+    assert data["resolution"] == "720p"
+    assert data["resolution_verified"] is True
+    assert data["audio_verified"] is True
+    assert session.inputs == ["slow push in"]  # prompt verbatim on video path too
+    assert session.selector_files == [["/exchange/uploads/start.png"]]
+    assert "Frames" in session.clicked_names
+    assert (tmp_path / "vid.mp4").read_bytes()[4:8] == b"ftyp"
+
+
+async def test_video_no_audio_track_fails_with_charged_anchor(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    session = FakeSession()
+    _setup_video_success(session)
+    monkeypatch.setattr(flow_mod, "_download_file", _fake_mp4_download)
+    monkeypatch.setattr(
+        flow_mod, "_probe_video", lambda path: {**_PROBE_OK, "has_audio": False}
+    )
+    ctx = _ctx(session, "video")
+    with pytest.raises(SiteError) as exc:
+        await _handler("video")(ctx, _video_happy_params(tmp_path))
+    assert exc.value.code == "verification_failed"
+    assert exc.value.details["charge_status"] == "charged"
+    assert exc.value.details["asset_id"] == "VIDTOK9"
+
+
+async def test_wait_new_tile_outcomes() -> None:
+    # Timeout with no new media -> submitted_outcome_unknown, never retry.
+    session = FakeSession()
+    session.tile_queue = [[]]
+    ctx = _ctx(session, "video")
+    with pytest.raises(SiteError) as exc:
+        await _wait_new_tile(ctx, 0, timeout=0.5, kind="video")
+    assert exc.value.code == "submitted_outcome_unknown"
+    assert exc.value.details["charge_status"] == "unknown"
+
+    # Risk signal in page body.
+    session2 = FakeSession()
+    session2.tile_queue = [[]]
+    session2.body = "Please complete the captcha; unusual traffic detected"
+    ctx2 = _ctx(session2, "video")
+    with pytest.raises(SiteError) as exc2:
+        await _wait_new_tile(ctx2, 0, timeout=5.0, kind="video")
+    assert exc2.value.code == "risk_rejected"
+
+    # Safety signal in page body.
+    session3 = FakeSession()
+    session3.tile_queue = [[]]
+    session3.body = "Content blocked: safety policy violation"
+    ctx3 = _ctx(session3, "video")
+    with pytest.raises(SiteError) as exc3:
+        await _wait_new_tile(ctx3, 0, timeout=5.0, kind="video")
+    assert exc3.value.code == "safety_rejected"
+    assert exc3.value.details["charge_status"] == "not_charged"
+
+
+# ----------------------------------------------------------------------
+# Download / find / projects
+# ----------------------------------------------------------------------
+
+
+async def test_download_normalizes_suffixed_id(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    session = FakeSession()
+    session.nodes = [_node("host0", "none", "", tag="FLOW-VIDEO-TILE")]
+    session.viewer_video_src = "https://flow-content.google/video/uuid-2?Expires=1&Signature=y"
+    session.tile_queue = [
+        [
+            {
+                "kind": "video",
+                "id": "",
+                "text": "play_circle",
+                "src": "https://flow.google.com/asb/VIDTOK9=s512-rw",
+                "poster": "",
+            }
+        ]
+    ]
+
+    def _fake_download(url: str, dest: Path) -> int:
+        payload = b"\x00\x00\x00\x18ftypmp42" + b"\x00" * 32
+        dest.write_bytes(payload)
+        return len(payload)
+
+    monkeypatch.setattr(flow_mod, "_download_file", _fake_download)
+    ctx = _ctx(session, "download")
+    data = await _handler("download")(
+        ctx,
+        {
+            "asset_id": "VIDTOK9=s512-rw",
+            "project": "proj-1",
+            "out": str(tmp_path / "v.mp4"),
+        },
+    )
+    assert data["asset_id"] == "VIDTOK9"
+    assert data["charge_status"] == "not_charged"
+    assert (tmp_path / "v.mp4").read_bytes()[4:8] == b"ftyp"
+
+
+async def test_assets_find_matches_suffixed_id() -> None:
+    session = FakeSession()
+    session.tile_queue = [
+        [
+            {
+                "kind": "image",
+                "id": "",
+                "text": "Red cube",
+                "src": "https://flow.google.com/asb/TOK77=s512-rw",
+                "poster": "",
+            }
+        ]
+    ]
+    ctx = _ctx(session, "assets-find")
+    data = await _handler("assets-find")(
+        ctx, {"asset_id": "TOK77=s512-rw", "project": "proj-1"}
+    )
+    assert len(data["items"]) == 1
+    assert data["items"][0]["id"] == "TOK77"
+
+
+async def test_assets_delete_via_viewer_menu() -> None:
+    session = FakeSession()
+    session.nodes = [
+        _node("host0", "none", "", tag="FLOW-IMAGE-TILE"),
+        _node("more", "button", "More options"),
+        _node("del", "button", "Delete"),
+    ]
+    row = _fresh_image_row()
+    session.tile_queue = [[row], []]
+    ctx = _ctx(session, "assets-delete", confirm=True)
+    data = await _handler("assets-delete")(ctx, {"asset_id": "TOKIMG123", "project": "proj-1"})
+    assert data["deleted"] is True
+    assert data["asset_id"] == "TOKIMG123"
+    assert data["charge_status"] == "not_charged"
+    assert "More options" in session.clicked_names
+    assert "Delete" in session.clicked_names
+
+
+async def test_projects_delete_handler_reports_count_without_confirm() -> None:
+    session = FakeSession()
+    session.tile_queue = [[_fresh_image_row(), _fresh_image_row()]]
+    ctx = _ctx(session, "projects-delete", confirm=False)
+    with pytest.raises(SiteError) as exc:
+        await _handler("projects-delete")(ctx, {"project": "proj-1"})
+    assert exc.value.code == "confirmation_required"
+    assert exc.value.details["asset_count"] == 2
+    assert exc.value.details["project_id"] == "proj-1"
+
+
+async def test_projects_set_and_get_default() -> None:
+    session = FakeSession()
+    session.project_rows = [
+        {"id": "proj-1", "name": "One", "url": "https://flow.google.com/project/proj-1", "card_text": ""},
+    ]
+    config = FakeConfig()
+    set_ctx = _ctx(session, "projects-set-default", config=config)
+    data = await _handler("projects-set-default")(set_ctx, {"project": "proj-1"})
+    assert data == {"default_project": "proj-1"}
+    assert config.get_value("flow", "default_project") == "proj-1"
+
+    get_ctx = _ctx(session, "projects-get-default", config=config)
+    assert await _handler("projects-get-default")(get_ctx, {}) == {"default_project": "proj-1"}
+
+    with pytest.raises(SiteError) as exc:
+        await _handler("projects-set-default")(set_ctx, {"project": "missing"})
+    assert exc.value.code == "invalid_params"
+
+
+async def test_status_and_balance() -> None:
+    session = FakeSession()
+    session.body = "Welcome to Flow"
+    ctx = _ctx(session, "status")
+    status = await _handler("status")(ctx, {})
+    assert status["logged_in"] is False
+
+    session.logged_in = True
+    status2 = await _handler("status")(_ctx(session, "status"), {})
+    assert status2["logged_in"] is True
+
+    bal_ctx = _ctx(session, "balance")
+    balance = await _handler("balance")(bal_ctx, {})
+    assert balance == {"balance": None, "available": False}
+
+    session.body = "You have 1,234 credits remaining"
+    balance2 = await _handler("balance")(_ctx(session, "balance"), {})
+    assert balance2 == {"balance": 1234, "available": True}
+
+
+# ----------------------------------------------------------------------
+# Projects CRUD / assets / secondary capabilities (review round 1)
+# ----------------------------------------------------------------------
+
+
+def _project_rows() -> list[dict]:
+    return [
+        {"id": "proj-1", "name": "One", "url": "https://flow.google.com/project/proj-1", "card_text": ""},
+        {"id": "proj-2", "name": "Two", "url": "https://flow.google.com/project/proj-2", "card_text": ""},
+    ]
+
+
+async def test_projects_list_and_items() -> None:
+    session = FakeSession()
+    session.project_rows = _project_rows()
+    listed = await _handler("projects-list")(_ctx(session, "projects-list"), {})
+    assert [p["id"] for p in listed["projects"]] == ["proj-1", "proj-2"]
+    assert listed["projects"][0]["name"] == "One"
+
+    session.tile_queue = [[_fresh_image_row(), _fresh_image_row()]]
+    items = await _handler("projects-items")(
+        _ctx(session, "projects-items"), {"project": "proj-1"}
+    )
+    assert items["project_id"] == "proj-1"
+    assert len(items["items"]) == 2
+    assert items["items"][0]["id"] == "TOKIMG123"
+
+
+async def test_projects_create_lands_on_project_page() -> None:
+    session = FakeSession()
+    session.nodes = [_node("np-btn", "button", "New project")]
+    data = await _handler("projects-create")(
+        _ctx(session, "projects-create", confirm=True), {"name": "Fresh One"}
+    )
+    assert data["project_id"] == "created-123"
+    assert data["name"] == "Fresh One"
+    assert session.inputs == ["Fresh One"]
+
+
+async def test_projects_rename_via_card_edit() -> None:
+    session = FakeSession()
+    session.project_rows = _project_rows()
+    session.nodes = [
+        _node("a1", "link", "Open project", tag="a", attrs={"href": "/project/proj-1"}),
+        _node("edit1", "button", "Edit project title"),
+        _node("a2", "link", "Open project", tag="a", attrs={"href": "/project/proj-2"}),
+    ]
+    data = await _handler("projects-rename")(
+        _ctx(session, "projects-rename", confirm=True),
+        {"project": "proj-1", "new_name": "Renamed One"},
+    )
+    assert data == {"project_id": "proj-1", "name": "Renamed One"}
+    assert session.inputs == ["Renamed One"]
+
+
+async def test_projects_delete_confirm_success_path() -> None:
+    session = FakeSession()
+    session.project_rows = _project_rows()
+    session.nodes = [
+        _node("a1", "link", "Open project", tag="a", attrs={"href": "/project/proj-1"}),
+        _node("card-del", "button", "Delete project"),
+    ]
+    session.tile_queue = [[_fresh_image_row()]]
+    data = await _handler("projects-delete")(
+        _ctx(session, "projects-delete", confirm=True), {"project": "proj-1"}
+    )
+    assert data["deleted"] is True
+    assert data["asset_count"] == 1
+    assert [r["id"] for r in session.project_rows] == ["proj-2"]
+
+
+async def test_assets_list_returns_tiles() -> None:
+    session = FakeSession()
+    session.tile_queue = [[_fresh_image_row()]]
+    data = await _handler("assets-list")(_ctx(session, "assets-list"), {"project": "proj-1"})
+    assert data["project_id"] == "proj-1"
+    assert [i["id"] for i in data["items"]] == ["TOKIMG123"]
+
+
+async def test_upscale_success_and_not_found(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    session = FakeSession()
+    session.nodes = [_node("host0", "none", "", tag="FLOW-VIDEO-TILE")]
+    row = {
+        "kind": "video",
+        "id": "",
+        "text": "play_circle",
+        "src": "https://flow.google.com/asb/VIDTOK9",
+        "poster": "",
+    }
+    session.tile_queue = [[row]]
+    ctx = _ctx(session, "upscale", confirm=True)
+    with pytest.raises(SiteError) as exc:
+        await _handler("upscale")(
+            ctx,
+            {"asset_id": "missing", "project": "proj-1", "out": str(tmp_path / "u.mp4")},
+        )
+    assert exc.value.code == "target_not_found"
+
+    control = FakeControl()
+    control.pull_bytes = b"\x00\x00\x00\x18ftypmp42" + b"\x00" * 64
+    control.artifacts_queue = [
+        {"items": []},
+        {"items": []},
+        {"items": [{"name": "clip_1080p.mp4", "direction": "download"}]},
+    ]
+    monkeypatch.setattr(
+        flow_mod,
+        "_probe_video",
+        lambda path: {
+            "has_audio": True,
+            "width": 1080,
+            "height": 1920,
+            "short_side": 1080,
+            "duration": 8.04,
+        },
+    )
+    ctx2 = _ctx(session, "upscale", control=control, confirm=True)
+    data = await _handler("upscale")(
+        ctx2,
+        {"asset_id": "VIDTOK9", "project": "proj-1", "out": str(tmp_path / "u.mp4")},
+    )
+    assert data["asset_id"] == "VIDTOK9"
+    assert data["charge_status"] == "charged"
+    assert data["resolution"] == {"width": 1080, "height": 1920, "short_side": 1080}
+    assert data["resolution_verified"] is True
+    assert "1080p Upscaled" in session.clicked_names
+
+
+async def test_characters_list_and_unsupported_branches() -> None:
+    # Unsupported: no Characters entry in the sidebar.
+    session = FakeSession()
+    session.nodes = [_node("x", "button", "Home")]
+    ctx = _ctx(session, "characters-list")
+    with pytest.raises(SiteError) as exc:
+        await _handler("characters-list")(ctx, {"project": "proj-1"})
+    assert exc.value.code == "unsupported_capability"
+    assert exc.value.details["charge_status"] == "not_charged"
+
+    # Success: entry present, rows extracted.
+    session2 = FakeSession()
+    session2.nodes = [_node("chars", "button", "Characters")]
+    session2.character_rows = [{"name": "Hero", "src": "https://img/hero.jpg"}]
+    data = await _handler("characters-list")(
+        _ctx(session2, "characters-list"), {"project": "proj-1"}
+    )
+    assert data["characters"] == [{"name": "Hero", "src": "https://img/hero.jpg"}]
+
+    # Create entry missing -> unsupported_capability (never fake success).
+    session3 = FakeSession()
+    session3.nodes = [_node("chars", "button", "Characters")]
+    with pytest.raises(SiteError) as exc3:
+        await _handler("characters-create")(
+            _ctx(session3, "characters-create", confirm=True),
+            {"name": "Hero", "project": "proj-1"},
+        )
+    assert exc3.value.code == "unsupported_capability"
+
+    # Delete of an unknown character -> target_not_found.
+    session4 = FakeSession()
+    session4.nodes = [_node("chars", "button", "Characters")]
+    session4.character_rows = []
+    with pytest.raises(SiteError) as exc4:
+        await _handler("characters-delete")(
+            _ctx(session4, "characters-delete", confirm=True),
+            {"name": "Ghost", "project": "proj-1"},
+        )
+    assert exc4.value.code == "target_not_found"
+
+
+async def test_video_extend_unsupported_without_option() -> None:
+    session = FakeSession()
+    session.nodes = [_node("host0", "none", "", tag="FLOW-VIDEO-TILE")]
+    row = {
+        "kind": "video",
+        "id": "",
+        "text": "play_circle",
+        "src": "https://flow.google.com/asb/VIDTOK9",
+        "poster": "",
+    }
+    session.tile_queue = [[row]]
+    ctx = _ctx(session, "video-extend", confirm=True)
+    with pytest.raises(SiteError) as exc:
+        await _handler("video-extend")(
+            ctx,
+            {
+                "asset_id": "VIDTOK9",
+                "prompt": "continue",
+                "duration": 5,
+                "project": "proj-1",
+                "out": "o.mp4",
+            },
+        )
+    assert exc.value.code == "unsupported_capability"
+    assert exc.value.details["charge_status"] == "not_charged"
+
+
+async def test_video_extend_success(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    session = FakeSession()
+    session.nodes = [
+        _node("host0", "none", "", tag="FLOW-VIDEO-TILE"),
+        _node("more", "button", "More options"),
+        _node("prompt", "textbox", "What do you want to create?", tag="div"),
+        _node("gen", "button", "Start generation", tag="FLOW-GENERATE-ICON-BUTTON"),
+    ]
+    session.viewer_video_src = "https://flow-content.google/video/uuid-3?Expires=1&Signature=z"
+    old_row = {
+        "kind": "video",
+        "id": "",
+        "text": "play_circle",
+        "src": "https://flow.google.com/asb/VIDTOK9",
+        "poster": "",
+    }
+    fresh = {
+        "kind": "video",
+        "id": "",
+        "text": "play_circle",
+        "src": "https://flow.google.com/asb/VIDTOK10",
+        "poster": "",
+    }
+    session.tile_queue = [[old_row], [], [fresh], [fresh]]
+    monkeypatch.setattr(flow_mod, "_download_file", _fake_mp4_download)
+    monkeypatch.setattr(flow_mod, "_probe_video", lambda path: dict(_PROBE_OK))
+    data = await _handler("video-extend")(
+        _ctx(session, "video-extend", confirm=True),
+        {
+            "asset_id": "VIDTOK9",
+            "prompt": "continue the push in",
+            "duration": 5,
+            "project": "proj-1",
+            "out": str(tmp_path / "ext.mp4"),
+        },
+    )
+    assert data["asset_id"] == "VIDTOK10"
+    assert data["charge_status"] == "charged"
+    assert data["duration"] == 8.042667
+    assert data["duration_verified"] is True
+    assert "Extend" in session.clicked_names
+
+
+async def test_video_refs_success(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    session = FakeSession()
+    _video_composer(session)
+    session.nodes.append(_node("add-ing", "button", "Add ingredients to the prompt box"))
+    session.viewer_video_src = "https://flow-content.google/video/uuid-4?Expires=1&Signature=w"
+    fresh = {
+        "kind": "video",
+        "id": "",
+        "text": "play_circle",
+        "src": "https://flow.google.com/asb/VIDTOK11",
+        "poster": "",
+    }
+    session.tile_queue = [[], [fresh], [fresh]]
+    monkeypatch.setattr(flow_mod, "_download_file", _fake_mp4_download)
+    monkeypatch.setattr(flow_mod, "_probe_video", lambda path: dict(_PROBE_OK))
+    control = FakeControl()
+    data = await _handler("video-refs")(
+        _ctx(session, "video-refs", control=control, confirm=True),
+        {
+            "prompt": "cube dance",
+            "model": "Veo 3.1",
+            "aspect": "9:16",
+            "ref_image": ["ref.png"],
+            "project": "proj-1",
+            "out": str(tmp_path / "refs.mp4"),
+        },
+    )
+    assert data["asset_id"] == "VIDTOK11"
+    assert data["charge_status"] == "charged"
+    assert data["audio_verified"] is True
+    assert session.selector_files == [["/exchange/uploads/ref.png"]]
+
+
+async def test_recovery_find_then_download_without_regeneration(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    session = FakeSession()
+    session.nodes = [_node("host0", "none", "", tag="FLOW-VIDEO-TILE")]
+    session.viewer_video_src = "https://flow-content.google/video/uuid-5?Expires=1&Signature=v"
+    session.tile_queue = [
+        [
+            {
+                "kind": "video",
+                "id": "",
+                "text": "play_circle",
+                "src": "https://flow.google.com/asb/VIDTOK9=s512-rw",
+                "poster": "",
+            }
+        ]
+    ]
+    monkeypatch.setattr(flow_mod, "_download_file", _fake_mp4_download)
+
+    found = await _handler("assets-find")(
+        _ctx(session, "assets-find"),
+        {"asset_id": "VIDTOK9=s512-rw", "project": "proj-1"},
+    )
+    assert len(found["items"]) == 1
+    recovered_id = found["items"][0]["id"]
+
+    session.clicked_names.clear()
+    data = await _handler("download")(
+        _ctx(session, "download"),
+        {
+            "asset_id": recovered_id,
+            "project": "proj-1",
+            "out": str(tmp_path / "recovered.mp4"),
+        },
+    )
+    assert data["charge_status"] == "not_charged"
+    # Recovery chain never submits a new generation.
+    assert "Start generation" not in session.clicked_names
+    assert (tmp_path / "recovered.mp4").read_bytes()[4:8] == b"ftyp"
+
+
+async def test_models_handler_enumerates_both_families() -> None:
+    session = FakeSession()
+    _video_composer(session)  # starts in image mode
+    session.project_rows = _project_rows()
+    # No --project and no configured default: falls back to first project.
+    data = await _handler("models")(_ctx(session, "models"), {})
+    by_type = {}
+    for model in data["models"]:
+        by_type.setdefault(model["type"], []).append(model)
+    assert {m["name"] for m in by_type["image"]} == {
+        "\U0001f34c Nano Banana Pro Leaving Dec 22",
+        "\U0001f34c Nano Banana 3",
+    }
+    assert {m["name"] for m in by_type["video"]} == {
+        "Omni 1.2 Flash",
+        "Veo 3.1 - Lite",
+        "Veo 3.1 - Lite [Lower Priority]",
+    }
+    assert all(m["aspects"] == ["16:9", "9:16"] for m in data["models"])
+    assert by_type["image"][0]["deprecated"] is True
+
+
+async def test_video_probe_unavailable_receipt_nulls(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    session = FakeSession()
+    _setup_video_success(session)
+    monkeypatch.setattr(flow_mod, "_download_file", _fake_mp4_download)
+    monkeypatch.setattr(
+        flow_mod,
+        "_probe_video",
+        lambda path: {
+            "has_audio": None,
+            "width": 0,
+            "height": 0,
+            "short_side": 0,
+            "duration": 0.0,
+        },
+    )
+    data = await _handler("video")(
+        _ctx(session, "video"), _video_happy_params(tmp_path)
+    )
+    # Unprobed fields are explicit nulls, never requested values.
+    assert data["duration"] is None
+    assert data["duration_verified"] is False
+    assert data["resolution"] is None
+    assert data["resolution_verified"] is False
+    assert data["audio_verified"] is None
+
+
+def _upscale_fake() -> tuple[FakeSession, FakeControl]:
+    session = FakeSession()
+    session.nodes = [_node("host0", "none", "", tag="FLOW-VIDEO-TILE")]
+    session.tile_queue = [
+        [
+            {
+                "kind": "video",
+                "id": "",
+                "text": "play_circle",
+                "src": "https://flow.google.com/asb/VIDTOK9",
+                "poster": "",
+            }
+        ]
+    ]
+    control = FakeControl()
+    control.pull_bytes = b"\x00\x00\x00\x18ftypmp42" + b"\x00" * 64
+    control.artifacts_queue = [
+        {"items": []},
+        {"items": []},
+        {"items": [{"name": "clip_1080p.mp4", "direction": "download"}]},
+    ]
+    return session, control
+
+
+async def test_upscale_short_side_below_1080_fails(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    session, control = _upscale_fake()
+    monkeypatch.setattr(
+        flow_mod,
+        "_probe_video",
+        lambda path: {
+            "has_audio": True,
+            "width": 720,
+            "height": 1280,
+            "short_side": 720,
+            "duration": 8.04,
+        },
+    )
+    with pytest.raises(SiteError) as exc:
+        await _handler("upscale")(
+            _ctx(session, "upscale", control=control, confirm=True),
+            {"asset_id": "VIDTOK9", "project": "proj-1", "out": str(tmp_path / "u.mp4")},
+        )
+    assert exc.value.code == "verification_failed"
+    assert exc.value.details["charge_status"] == "charged"
+    assert exc.value.details["short_side"] == 720
+
+
+async def test_upscale_probe_unavailable_is_unverified(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    session, control = _upscale_fake()
+    monkeypatch.setattr(
+        flow_mod,
+        "_probe_video",
+        lambda path: {
+            "has_audio": None,
+            "width": 0,
+            "height": 0,
+            "short_side": 0,
+            "duration": 0.0,
+        },
+    )
+    data = await _handler("upscale")(
+        _ctx(session, "upscale", control=control, confirm=True),
+        {"asset_id": "VIDTOK9", "project": "proj-1", "out": str(tmp_path / "u.mp4")},
+    )
+    assert data["charge_status"] == "unknown"
+    assert data["resolution"] is None
+    assert data["resolution_verified"] is False
+
+
+async def test_download_rejects_non_media_bytes(tmp_path: Path) -> None:
+    session = FakeSession()
+    session.nodes = [_node("host0", "none", "", tag="FLOW-IMAGE-TILE")]
+    session.tile_queue = [[_fresh_image_row()]]
+    control = FakeControl()
+    control.pull_bytes = b"<html>please sign in to continue</html>"
+    control.artifacts_queue = [
+        {"items": []},
+        {"items": [{"name": "Red_cube.jpg", "direction": "download"}]},
+    ]
+    ctx = _ctx(session, "download", control=control)
+    out = tmp_path / "o.jpg"
+    with pytest.raises(SiteError) as exc:
+        await _handler("download")(
+            ctx, {"asset_id": "TOKIMG123", "project": "proj-1", "out": str(out)}
+        )
+    assert exc.value.code == "transient_error"
+    assert exc.value.details["charge_status"] == "not_charged"
+    assert not out.exists()
+
+
+def test_download_file_host_allowlist(tmp_path: Path) -> None:
+    with pytest.raises(ValueError, match="allowlist"):
+        flow_mod._download_file("https://example.com/x.mp4", tmp_path / "x.mp4")
+    with pytest.raises(ValueError, match="allowlist"):
+        flow_mod._download_file("https://127.0.0.1/x.mp4", tmp_path / "x.mp4")
+
+
+async def test_characters_create_verified_in_list() -> None:
+    session = FakeSession()
+    session.nodes = [
+        _node("chars", "button", "Characters"),
+        _node("create-entry", "button", "Create character"),
+    ]
+    data = await _handler("characters-create")(
+        _ctx(session, "characters-create", confirm=True),
+        {"name": "Hero", "project": "proj-1"},
+    )
+    assert data["state"] == "created"
+    assert data["name"] == "Hero"
+    assert session.inputs == ["Hero"]
+
+
+async def test_characters_delete_anchored_and_verified() -> None:
+    session = FakeSession()
+    session.nodes = [
+        _node("chars", "button", "Characters"),
+        _node("del-char", "button", "Delete"),
+    ]
+    session.character_rows = [{"name": "Hero", "src": "https://img/hero.jpg"}]
+    data = await _handler("characters-delete")(
+        _ctx(session, "characters-delete", confirm=True),
+        {"name": "Hero", "project": "proj-1"},
+    )
+    assert data["deleted"] is True
+    assert session.character_rows == []
