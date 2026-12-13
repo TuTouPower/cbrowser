@@ -35,7 +35,7 @@
 ## 3. 原生 `CBSF/CBAU` 画布与 1–6 窗统一工作台
 
 - **原生画布解码与零延迟合成**：会话舞台统一通过 `next_workbench/NativeSurfaceCanvas.tsx` 连接同源 `/stream/{profileId}/surface` 二进制 WebSocket，直接解码 `CBSF` 脏矩形画面帧绘制到锁死远端物理分辨率的 `<canvas>`（画面容器零动画干扰、零持续模糊滤镜），并通过 Web Audio 播放 `CBAU` PCM 音频流（按标签页在 `sessionStorage` 独立记忆静音状态）。
-- **输入与按需粘贴门控**：直接采集鼠标、滚轮、键盘与原生 IME 组合完成文本提交远端；剪贴板仅通过浏览器标准 `onPaste` 事件按环境 `clipboard_mode` 按需向远端发送文本，不后台读取 `navigator.clipboard.readText()`。
+- **输入与按需粘贴门控**：直接采集鼠标、滚轮、键盘与原生 IME 组合完成文本提交远端；剪贴板通过浏览器标准 `onPaste` 事件按环境 `clipboard_mode` 按需向远端发送文本，同步开启时，Cmd+C/X 映射至远端 Ctrl+C/X。macOS 的 Ctrl+V 不触发原生粘贴事件，仅在可信按键时通过安全上下文读取一次宿主剪贴板，检查焦点、连接与同步模式后发送，拒绝授权时跳过。仅聚焦的双向会话在安全上下文接收远端复制文本并写入宿主剪贴板，拒绝授权时静默处理。隔离时快捷键仅操作远端剪贴板。前端不后台读取 `navigator.clipboard.readText()`。
 - **单一统一工作台（`UnifiedWorkbench`）**：单窗（`/session/:profileId`）与多窗（`/session?view=split`，保存在本标签页 `sessionStorage` 的 `cbrowser.workbench`）共用同一顶栏 `SessionHeader`、动态舞台（`1–6` 格）与右侧 300px 可折叠 `SessionDetailsPanel`；单多窗切换、拖拽标题栏换位/停靠、分隔线调比例、临时放大与全屏专注模式（顶部边缘悬停弹簧呼出退出条，不响应 `Esc` 退出）全程保持画布组件零重挂载。
 
 ## 4. 构建与前端验证入口

@@ -21,6 +21,7 @@ import ctypes.util
 import json
 import logging
 import os
+import select
 import shutil
 import signal
 import struct
@@ -316,13 +317,250 @@ class _XSelectionEvent(ctypes.Structure):
     ]
 
 
+class _XFixesSelectionNotifyEvent(ctypes.Structure):
+    _fields_ = [
+        ("type", ctypes.c_int),
+        ("serial", ctypes.c_ulong),
+        ("send_event", ctypes.c_int),
+        ("display", ctypes.c_void_p),
+        ("window", ctypes.c_ulong),
+        ("subtype", ctypes.c_int),
+        ("owner", ctypes.c_ulong),
+        ("selection", ctypes.c_ulong),
+        ("timestamp", ctypes.c_ulong),
+        ("selection_timestamp", ctypes.c_ulong),
+    ]
+
+
 class _XEvent(ctypes.Union):
     _fields_ = [
         ("type", ctypes.c_int),
         ("xselectionrequest", _XSelectionRequestEvent),
         ("xselection", _XSelectionEvent),
+        ("xfixes_sel", _XFixesSelectionNotifyEvent),
         ("pad", ctypes.c_long * 24),
     ]
+
+
+class _X11ClipboardBridge:
+    """Single-thread X11 CLIPBOARD owner & XFixes selection watcher.
+
+    Owns its own dedicated Display* connection exclusively on its background
+    event thread so Xlib is never touched across threads:
+    - Answers Chrome's TARGETS / UTF8_STRING / TEXT / STRING requests on paste
+    - Listens for external X11 CLIPBOARD updates via XFixesSelectionNotify
+      (ignoring self-owned paste windows to prevent echo loops)
+    """
+
+    _MAX_CLIPBOARD_BYTES = 1024 * 1024  # 1 MiB cap
+
+    def __init__(
+        self,
+        display_name: str,
+        x11: ctypes.CDLL,
+        on_clipboard_change: Any = None,
+    ) -> None:
+        self._display_name = display_name
+        self._x11 = x11
+        self._on_clipboard_change = on_clipboard_change
+        self._xfixes: ctypes.CDLL | None = None
+        xfixes_path = ctypes.util.find_library("Xfixes") or "libXfixes.so.3"
+        try:
+            xf = ctypes.CDLL(xfixes_path)
+            xf.XFixesQueryExtension.argtypes = [ctypes.c_void_p, ctypes.POINTER(ctypes.c_int), ctypes.POINTER(ctypes.c_int)]
+            xf.XFixesQueryExtension.restype = ctypes.c_int
+            xf.XFixesSelectSelectionInput.argtypes = [ctypes.c_void_p, ctypes.c_ulong, ctypes.c_ulong, ctypes.c_ulong]
+            self._xfixes = xf
+        except OSError:
+            self._xfixes = None
+
+        self._wake_r, self._wake_w = os.pipe()
+        os.set_blocking(self._wake_r, False)
+        self._cmd_lock = threading.Lock()
+        self._pending_paste: tuple[bytes, threading.Event, threading.Event] | None = None
+        self._stop = threading.Event()
+        self._ready = threading.Event()
+        self._started_ok = False
+        self._thread = threading.Thread(target=self._run, name="cbrowser-x11-clip", daemon=True)
+        self._thread.start()
+        self._ready.wait(timeout=2.0)
+
+    def _wake(self) -> None:
+        try:
+            os.write(self._wake_w, b"\x01")
+        except OSError:
+            pass
+
+    def _drain_wake(self) -> None:
+        while True:
+            try:
+                if not os.read(self._wake_r, 64):
+                    break
+            except BlockingIOError:
+                break
+            except OSError:
+                break
+
+    def set_paste_text(self, text: str) -> threading.Event | None:
+        if not self._started_ok or self._stop.is_set():
+            return None
+        ack = threading.Event()
+        served = threading.Event()
+        with self._cmd_lock:
+            self._pending_paste = (text.encode("utf-8"), ack, served)
+        self._wake()
+        if not ack.wait(timeout=0.5):
+            return None
+        return served
+
+    def _run(self) -> None:
+        x11 = self._x11
+        dpy = x11.XOpenDisplay(self._display_name.encode("ascii"))
+        if not dpy:
+            self._ready.set()
+            return
+
+        root = x11.XDefaultRootWindow(dpy)
+        win = x11.XCreateSimpleWindow(dpy, root, 0, 0, 1, 1, 0, 0, 0)
+        atom_clipboard = x11.XInternAtom(dpy, b"CLIPBOARD", 0)
+        atom_targets = x11.XInternAtom(dpy, b"TARGETS", 0)
+        atom_utf8 = x11.XInternAtom(dpy, b"UTF8_STRING", 0)
+        atom_text = x11.XInternAtom(dpy, b"TEXT", 0)
+        atom_string = x11.XInternAtom(dpy, b"STRING", 0)
+        atom_atom = x11.XInternAtom(dpy, b"ATOM", 0)
+        atom_timestamp = x11.XInternAtom(dpy, b"TIMESTAMP", 0)
+        atom_incr = x11.XInternAtom(dpy, b"INCR", 0)
+        atom_read_prop = x11.XInternAtom(dpy, b"CBROWSER_CLIP_READ", 0)
+
+        xfixes_ev_base: int | None = None
+        if self._xfixes is not None:
+            ev_b = ctypes.c_int()
+            err_b = ctypes.c_int()
+            if self._xfixes.XFixesQueryExtension(dpy, ctypes.byref(ev_b), ctypes.byref(err_b)):
+                xfixes_ev_base = int(ev_b.value)
+                self._xfixes.XFixesSelectSelectionInput(dpy, win, atom_clipboard, 1 | 2 | 4)
+        x11.XSync(dpy, 0)
+
+        x_fd = int(x11.XConnectionNumber(dpy))
+        paste_data = b""
+        served_ev: threading.Event | None = None
+
+        self._started_ok = True
+        self._ready.set()
+        ev = _XEvent()
+
+        try:
+            while not self._stop.is_set():
+                # Process any pending paste ownership command first
+                pending_cmd = None
+                with self._cmd_lock:
+                    if self._pending_paste is not None:
+                        pending_cmd = self._pending_paste
+                        self._pending_paste = None
+                if pending_cmd is not None:
+                    paste_data, ack_ev, served_ev = pending_cmd
+                    x11.XSetSelectionOwner(dpy, atom_clipboard, win, 0)
+                    x11.XSync(dpy, 0)
+                    ack_ev.set()
+
+                while x11.XPending(dpy) > 0:
+                    x11.XNextEvent(dpy, ctypes.byref(ev))
+                    if ev.type == 30:  # SelectionRequest
+                        req = ev.xselectionrequest
+                        resp = _XEvent()
+                        resp.xselection.type = 31  # SelectionNotify
+                        resp.xselection.display = req.display
+                        resp.xselection.requestor = req.requestor
+                        resp.xselection.selection = req.selection
+                        resp.xselection.target = req.target
+                        resp.xselection.time = req.time
+                        prop = req.property if req.property else req.target
+                        if req.target == atom_targets:
+                            arr = (ctypes.c_ulong * 5)(atom_targets, atom_timestamp, atom_utf8, atom_text, atom_string)
+                            x11.XChangeProperty(dpy, req.requestor, prop, atom_atom, 32, 0, arr, 5)
+                            resp.xselection.property = prop
+                        elif req.target == atom_timestamp:
+                            ts_arr = (ctypes.c_ulong * 1)(0)
+                            x11.XChangeProperty(dpy, req.requestor, prop, atom_timestamp, 32, 0, ts_arr, 1)
+                            resp.xselection.property = prop
+                        elif req.target in (atom_utf8, atom_text, atom_string) and paste_data:
+                            buf = ctypes.create_string_buffer(paste_data, len(paste_data))
+                            x11.XChangeProperty(dpy, req.requestor, prop, req.target, 8, 0, buf, len(paste_data))
+                            resp.xselection.property = prop
+                            if served_ev is not None:
+                                served_ev.set()
+                        else:
+                            resp.xselection.property = 0
+                        x11.XSendEvent(dpy, req.requestor, 0, 0, ctypes.byref(resp))
+                        x11.XFlush(dpy)
+                    elif ev.type == 29:  # SelectionClear
+                        paste_data = b""
+                        served_ev = None
+                    elif xfixes_ev_base is not None and ev.type == xfixes_ev_base:
+                        xs = ev.xfixes_sel
+                        if xs.subtype == 0 and xs.owner and xs.owner != win and xs.selection == atom_clipboard:
+                            x11.XConvertSelection(dpy, atom_clipboard, atom_utf8, atom_read_prop, win, 0)
+                            x11.XFlush(dpy)
+                    elif ev.type == 31:  # SelectionNotify (answer to our XConvertSelection)
+                        sel_ev = ev.xselection
+                        if sel_ev.selection != atom_clipboard:
+                            continue
+                        if sel_ev.property == 0:
+                            if sel_ev.target == atom_utf8:
+                                x11.XConvertSelection(dpy, atom_clipboard, atom_string, atom_read_prop, win, 0)
+                                x11.XFlush(dpy)
+                            continue
+                        atype = ctypes.c_ulong()
+                        afmt = ctypes.c_int()
+                        nitems = ctypes.c_ulong()
+                        bytes_after = ctypes.c_ulong()
+                        data_ptr = ctypes.c_void_p()
+                        rc = x11.XGetWindowProperty(
+                            dpy,
+                            win,
+                            sel_ev.property,
+                            0,
+                            self._MAX_CLIPBOARD_BYTES // 4,
+                            1,
+                            0,
+                            ctypes.byref(atype),
+                            ctypes.byref(afmt),
+                            ctypes.byref(nitems),
+                            ctypes.byref(bytes_after),
+                            ctypes.byref(data_ptr),
+                        )
+                        text_out = ""
+                        if rc == 0 and data_ptr.value:
+                            try:
+                                if atype.value != atom_incr and afmt.value == 8 and not bytes_after.value and nitems.value > 0:
+                                    raw = ctypes.string_at(data_ptr.value, nitems.value)
+                                    enc = "latin-1" if atype.value == atom_string else "utf-8"
+                                    text_out = raw.decode(enc, errors="replace")
+                            finally:
+                                x11.XFree(data_ptr)
+                        if text_out and self._on_clipboard_change is not None:
+                            self._on_clipboard_change(text_out)
+
+                if x11.XPending(dpy) > 0:
+                    continue
+                with self._cmd_lock:
+                    if self._pending_paste is not None:
+                        continue
+                readable, _, _ = select.select([x_fd, self._wake_r], [], [], 0.25)
+                if self._wake_r in readable:
+                    self._drain_wake()
+        finally:
+            with suppress(Exception):
+                x11.XDestroyWindow(dpy, win)
+                x11.XCloseDisplay(dpy)
+
+    def close(self) -> None:
+        self._stop.set()
+        self._wake()
+        self._thread.join(timeout=1.0)
+        for fd in (self._wake_r, self._wake_w):
+            with suppress(OSError):
+                os.close(fd)
 
 
 class X11InputInjector:
@@ -330,7 +568,14 @@ class X11InputInjector:
 
     _SCRATCH_KEYCODE = 247
 
-    def __init__(self, display_name: str, width: int, height: int) -> None:
+    def __init__(
+        self,
+        display_name: str,
+        width: int,
+        height: int,
+        *,
+        on_clipboard_change: Any = None,
+    ) -> None:
         self.display_name = display_name
         self.width = width
         self.height = height
@@ -343,6 +588,8 @@ class X11InputInjector:
         self._x11.XOpenDisplay.restype = ctypes.c_void_p
         self._x11.XCloseDisplay.argtypes = [ctypes.c_void_p]
         self._x11.XCloseDisplay.restype = ctypes.c_int
+        self._x11.XConnectionNumber.argtypes = [ctypes.c_void_p]
+        self._x11.XConnectionNumber.restype = ctypes.c_int
         self._x11.XDefaultRootWindow.argtypes = [ctypes.c_void_p]
         self._x11.XDefaultRootWindow.restype = ctypes.c_ulong
         self._x11.XCreateSimpleWindow.argtypes = [
@@ -363,6 +610,32 @@ class X11InputInjector:
         self._x11.XInternAtom.restype = ctypes.c_ulong
         self._x11.XSetSelectionOwner.argtypes = [ctypes.c_void_p, ctypes.c_ulong, ctypes.c_ulong, ctypes.c_ulong]
         self._x11.XSetSelectionOwner.restype = ctypes.c_int
+        self._x11.XConvertSelection.argtypes = [
+            ctypes.c_void_p,
+            ctypes.c_ulong,
+            ctypes.c_ulong,
+            ctypes.c_ulong,
+            ctypes.c_ulong,
+            ctypes.c_ulong,
+        ]
+        self._x11.XConvertSelection.restype = ctypes.c_int
+        self._x11.XGetWindowProperty.argtypes = [
+            ctypes.c_void_p,
+            ctypes.c_ulong,
+            ctypes.c_ulong,
+            ctypes.c_long,
+            ctypes.c_long,
+            ctypes.c_int,
+            ctypes.c_ulong,
+            ctypes.POINTER(ctypes.c_ulong),
+            ctypes.POINTER(ctypes.c_int),
+            ctypes.POINTER(ctypes.c_ulong),
+            ctypes.POINTER(ctypes.c_ulong),
+            ctypes.POINTER(ctypes.c_void_p),
+        ]
+        self._x11.XGetWindowProperty.restype = ctypes.c_int
+        self._x11.XFree.argtypes = [ctypes.c_void_p]
+        self._x11.XFree.restype = ctypes.c_int
         self._x11.XChangeProperty.argtypes = [
             ctypes.c_void_p,
             ctypes.c_ulong,
@@ -427,6 +700,13 @@ class X11InputInjector:
         self._dpy = self._x11.XOpenDisplay(display_name.encode("ascii"))
         if not self._dpy:
             raise RuntimeError(f"cannot open X11 display for XTest: {display_name!r}")
+        self._dpy_lock = threading.Lock()
+        self._held_keycodes: dict[str, int] = {}
+        self._clip_bridge = _X11ClipboardBridge(
+            display_name,
+            self._x11,
+            on_clipboard_change=on_clipboard_change,
+        )
 
     def _clamp(self, x: int, y: int) -> tuple[int, int]:
         return (
@@ -443,6 +723,30 @@ class X11InputInjector:
         self._x11.XSync(self._dpy, 0)
 
     def dispatch(
+        self,
+        kind: str,
+        *,
+        code: str = "",
+        key: str = "",
+        text: str = "",
+        x: int = 0,
+        y: int = 0,
+        delta_x: float = 0.0,
+        delta_y: float = 0.0,
+    ) -> bool:
+        with self._dpy_lock:
+            return self._dispatch_unlocked(
+                kind,
+                code=code,
+                key=key,
+                text=text,
+                x=x,
+                y=y,
+                delta_x=delta_x,
+                delta_y=delta_y,
+            )
+
+    def _dispatch_unlocked(
         self,
         kind: str,
         *,
@@ -496,6 +800,10 @@ class X11InputInjector:
                 return False
             if kc == 0:
                 return False
+            if kind == "key_down":
+                self._held_keycodes[code] = kc
+            else:
+                self._held_keycodes.pop(code, None)
             self._xtst.XTestFakeKeyEvent(self._dpy, kc, 1 if kind == "key_down" else 0, 0)
             self._x11.XFlush(self._dpy)
             return True
@@ -512,81 +820,44 @@ class X11InputInjector:
     def paste_utf8_text(self, text: str) -> bool:
         """Deliver arbitrary UTF-8 (CJK/emoji) into any focused X11 widget (Omnibox, dialogs, etc.).
 
-        Temporarily owns the X11 CLIPBOARD selection to answer Chromium's UTF8_STRING
-        request triggered by an XTest Ctrl+V keystroke, with zero external CLI tools.
+        Claims X11 CLIPBOARD via the persistent clipboard bridge (synced via XSync),
+        isolates conflicting held modifiers/KeyV, and dispatches a clean Ctrl+V.
         """
         if not self._dpy or not text:
             return False
-        sel_dpy = self._x11.XOpenDisplay(self.display_name.encode("ascii"))
-        if not sel_dpy:
+        served = self._clip_bridge.set_paste_text(text)
+        if served is None:
             return False
-        root = self._x11.XDefaultRootWindow(sel_dpy)
-        win = self._x11.XCreateSimpleWindow(sel_dpy, root, 0, 0, 1, 1, 0, 0, 0)
-        atom_clipboard = self._x11.XInternAtom(sel_dpy, b"CLIPBOARD", 0)
-        atom_targets = self._x11.XInternAtom(sel_dpy, b"TARGETS", 0)
-        atom_utf8 = self._x11.XInternAtom(sel_dpy, b"UTF8_STRING", 0)
-        atom_text = self._x11.XInternAtom(sel_dpy, b"TEXT", 0)
-        atom_string = self._x11.XInternAtom(sel_dpy, b"STRING", 0)
-        atom_atom = self._x11.XInternAtom(sel_dpy, b"ATOM", 0)
-        self._x11.XSetSelectionOwner(sel_dpy, atom_clipboard, win, 0)
-        self._x11.XFlush(sel_dpy)
 
-        data = text.encode("utf-8")
-        served = threading.Event()
-        stop = threading.Event()
+        with self._dpy_lock:
+            # Release KeyV and conflicting non-Control modifiers before synthesizing Ctrl+V.
+            for conflict_code in ("KeyV", "MetaLeft", "MetaRight", "AltLeft", "AltRight", "ShiftLeft", "ShiftRight"):
+                kc = self._held_keycodes.pop(conflict_code, None)
+                if kc:
+                    self._xtst.XTestFakeKeyEvent(self._dpy, kc, 0, 0)
+            ctrl_already_held = "ControlLeft" in self._held_keycodes or "ControlRight" in self._held_keycodes
+            kc_ctrl = int(self._x11.XKeysymToKeycode(self._dpy, 0xFFE3))
+            kc_v = int(self._x11.XKeysymToKeycode(self._dpy, ord("v")))
+            if not kc_ctrl or not kc_v:
+                return False
+            if not ctrl_already_held:
+                self._xtst.XTestFakeKeyEvent(self._dpy, kc_ctrl, 1, 0)
+            self._xtst.XTestFakeKeyEvent(self._dpy, kc_v, 1, 0)
+            self._xtst.XTestFakeKeyEvent(self._dpy, kc_v, 0, 0)
+            if not ctrl_already_held:
+                self._xtst.XTestFakeKeyEvent(self._dpy, kc_ctrl, 0, 0)
+            self._x11.XSync(self._dpy, 0)
 
-        def _serve_clipboard() -> None:
-            ev = _XEvent()
-            while not stop.is_set():
-                while self._x11.XPending(sel_dpy) > 0:
-                    self._x11.XNextEvent(sel_dpy, ctypes.byref(ev))
-                    if ev.type == 30:  # SelectionRequest
-                        req = ev.xselectionrequest
-                        resp = _XEvent()
-                        resp.xselection.type = 31  # SelectionNotify
-                        resp.xselection.display = req.display
-                        resp.xselection.requestor = req.requestor
-                        resp.xselection.selection = req.selection
-                        resp.xselection.target = req.target
-                        resp.xselection.time = req.time
-                        prop = req.property if req.property else req.target
-                        if req.target == atom_targets:
-                            arr = (ctypes.c_ulong * 4)(atom_targets, atom_utf8, atom_text, atom_string)
-                            self._x11.XChangeProperty(sel_dpy, req.requestor, prop, atom_atom, 32, 0, arr, 4)
-                            resp.xselection.property = prop
-                        elif req.target in (atom_utf8, atom_text, atom_string):
-                            buf = ctypes.create_string_buffer(data, len(data))
-                            self._x11.XChangeProperty(sel_dpy, req.requestor, prop, req.target, 8, 0, buf, len(data))
-                            resp.xselection.property = prop
-                            served.set()
-                        else:
-                            resp.xselection.property = 0
-                        self._x11.XSendEvent(sel_dpy, req.requestor, 0, 0, ctypes.byref(resp))
-                        self._x11.XFlush(sel_dpy)
-                    elif ev.type == 29:  # SelectionClear
-                        return
-                time.sleep(0.005)
-
-        thread = threading.Thread(target=_serve_clipboard, daemon=True)
-        thread.start()
-        try:
-            self.dispatch("key_down", code="ControlLeft", key="Control")
-            self.dispatch("key_down", code="KeyV", key="v")
-            self.dispatch("key_up", code="KeyV", key="v")
-            self.dispatch("key_up", code="ControlLeft", key="Control")
-            served.wait(timeout=0.5)
-            time.sleep(0.04)
-            return served.is_set()
-        finally:
-            stop.set()
-            thread.join(timeout=0.3)
-            self._x11.XDestroyWindow(sel_dpy, win)
-            self._x11.XCloseDisplay(sel_dpy)
+        served.wait(timeout=0.5)
+        time.sleep(0.02)
+        return served.is_set()
 
     def close(self) -> None:
-        if self._dpy:
-            self._x11.XCloseDisplay(self._dpy)
-            self._dpy = None
+        self._clip_bridge.close()
+        with self._dpy_lock:
+            if self._dpy:
+                self._x11.XCloseDisplay(self._dpy)
+                self._dpy = None
 
 
 async def write_uds_frame(writer: asyncio.StreamWriter, kind: int, payload: bytes) -> None:
@@ -693,6 +964,8 @@ class GuestSandboxDaemon:
         self._last_write_bytes: int = 0
         self._audio_seq: int = 0
         self._stop_event = asyncio.Event()
+        self._clipboard_queue: asyncio.Queue[str] = asyncio.Queue(maxsize=32)
+        self._loop: asyncio.AbstractEventLoop | None = None
         self._cdp_ws: Any = None
         self._cdp_ws_url: str | None = None
         self._cdp_seq: int = 1
@@ -752,7 +1025,12 @@ class GuestSandboxDaemon:
             self.openbox_proc = None
         self.reader = X11FramebufferReader(self.display, self.width, self.height)
         try:
-            self.input_injector = X11InputInjector(self.display, self.width, self.height)
+            self.input_injector = X11InputInjector(
+                self.display,
+                self.width,
+                self.height,
+                on_clipboard_change=self._emit_clipboard_update_sync,
+            )
         except Exception:  # noqa: BLE001
             self.input_injector = None
         self._launch_browser_if_configured()
@@ -1009,6 +1287,53 @@ class GuestSandboxDaemon:
                         self._client_locks.pop(w, None)
             await asyncio.sleep(1.0 / 25.0)
 
+    def _enqueue_clipboard_text(self, text: str) -> None:
+        if not text:
+            return
+        if self._clipboard_queue.full():
+            with suppress(asyncio.QueueEmpty):
+                self._clipboard_queue.get_nowait()
+        with suppress(asyncio.QueueFull):
+            self._clipboard_queue.put_nowait(text)
+
+    def _emit_clipboard_update_sync(self, text: str) -> None:
+        if not text:
+            return
+        loop = self._loop
+        if loop is not None and not loop.is_closed():
+            try:
+                running = asyncio.get_running_loop()
+            except RuntimeError:
+                running = None
+            if running is loop:
+                self._enqueue_clipboard_text(text)
+            else:
+                with suppress(RuntimeError):
+                    loop.call_soon_threadsafe(self._enqueue_clipboard_text, text)
+        else:
+            self._enqueue_clipboard_text(text)
+
+    async def _clipboard_broadcast_loop(self) -> None:
+        if self._loop is None:
+            self._loop = asyncio.get_running_loop()
+        while not self._stop_event.is_set():
+            try:
+                text = await asyncio.wait_for(self._clipboard_queue.get(), timeout=0.25)
+            except TimeoutError:
+                continue
+            if not self._clients or not text:
+                continue
+            payload = json.dumps({"event": "clipboard_update", "text": text}).encode("utf-8")
+            dead: list[asyncio.StreamWriter] = []
+            for w in list(self._clients):
+                try:
+                    await self._send_client_frame(w, KIND_JSON, payload)
+                except OSError:
+                    dead.append(w)
+            for w in dead:
+                self._clients.discard(w)
+                self._client_locks.pop(w, None)
+
     async def _audio_capture_loop(self) -> None:
         silent_streak = 0
         while not self._stop_event.is_set():
@@ -1171,7 +1496,15 @@ class GuestSandboxDaemon:
 
                     dispatched = False
                     driver_used = "x11_xtest"
-                    if ev_kind in {"ime_preedit", "text_commit"}:
+                    if ev_kind == "paste":
+                        if self.input_injector is not None and hasattr(self.input_injector, "paste_utf8_text"):
+                            driver_used = "x11_clipboard_paste"
+                            dispatched = await asyncio.to_thread(self.input_injector.paste_utf8_text, ev_text)
+                        elif self._cdp_port is not None and await self._cdp_page_has_focus():
+                            driver_used = "cdp_ime"
+                            cdp_cmd = translate_structured_input_to_cdp("text_commit", text=ev_text)
+                            dispatched = await self._dispatch_cdp_input(cdp_cmd.method, cdp_cmd.params)
+                    elif ev_kind in {"ime_preedit", "text_commit"}:
                         page_focused = False
                         if self._cdp_port is not None:
                             page_focused = await self._cdp_page_has_focus()
@@ -1267,6 +1600,7 @@ class GuestSandboxDaemon:
             writer.close()
 
     async def serve(self) -> None:
+        self._loop = asyncio.get_running_loop()
         self.start_display_stack()
         servers: list[asyncio.AbstractServer] = []
         if self.control_sock is not None:
@@ -1282,11 +1616,13 @@ class GuestSandboxDaemon:
             servers.append(tcp_server)
         cap_task = asyncio.create_task(self._capture_loop())
         aud_task = asyncio.create_task(self._audio_capture_loop())
+        clip_task = asyncio.create_task(self._clipboard_broadcast_loop())
         try:
             await self._stop_event.wait()
         finally:
             cap_task.cancel()
             aud_task.cancel()
+            clip_task.cancel()
             for srv in servers:
                 srv.close()
                 await srv.wait_closed()

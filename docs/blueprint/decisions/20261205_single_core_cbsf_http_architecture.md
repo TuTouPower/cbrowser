@@ -28,7 +28,7 @@
     - 业务状态由 `AuthoritativeStateStore`（`state_checkpoint.json` + 逐行 CRC32 `state_wal.jsonl`）持久化，彻底退役 SQLAlchemy ORM 与 Alembic 迁移链；存量 SQLite 数据经 `scripts/cutover_clean_slate.py`（`seal-legacy` -> `migrate-seal`）无损校验迁入。
     - 管理员登录会话由 `AdminSessionStore` 独立原子持久化于 `/data/auth/admin_sessions.json`（`0600`，SHA-256 摘要，默认 30 天 TTL），与业务恢复点（`CowSnapshotStore`）物理正交；平台字体集与受管扩展封存于只读 `SealedAssetVault`（`/data/vault`）。
 3. **原生二进制 `CBSF/CBAU` 表面流与零第三方前端画布**：
-    - 退役 Selkies 2.2.1 服务端包、Web 客户端静态资源与 UDP mux 端口池；远程画面按脏矩形增量编码为二进制 `CBSF` 帧（静止零帧 / 无损脏块 / 区域运动），音频编码为压缩 PCM `CBAU` 帧，前端由 `NativeSurfaceCanvas` 与 `UnifiedWorkbench`（1–6 窗）直接解码交互，剪贴板仅通过标准 `onPaste` 按需受控发送。
+    - 退役 Selkies 2.2.1 服务端包、Web 客户端静态资源与 UDP mux 端口池；远程画面按脏矩形增量编码为二进制 `CBSF` 帧（静止零帧 / 无损脏块 / 区域运动），音频编码为压缩 PCM `CBAU` 帧，前端由 `NativeSurfaceCanvas` 与 `UnifiedWorkbench`（1–6 窗）直接解码交互，剪贴板通过标准 `onPaste` 按需受控发送。macOS 的 Ctrl+V 不触发原生粘贴事件，仅在可信按键时通过安全上下文读取一次宿主剪贴板，检查焦点、连接与同步模式后发送，拒绝授权时跳过。2026-12-14 补充（t0388）：网页与地址栏共用 X11 选区和 Ctrl+V，避免重复注入。XFixes 监听外部选区所有者变化，忽略自身写入。双向模式下经现有表面连接向聚焦端回传纯文本，不写日志或检查点。
 4. **默认明文 HTTP 监听与动态传输安全适配**：
     - `cbrowser-core` 默认在容器 `8080` 端口提供明文 HTTP 服务并映射宿主回环 `56661` 端口（默认允许本机回环双源，亦支持 `--tls-dir` 内置 TLS 或外层反向代理 `X-Forwarded-Proto: https`）；Cookie `Secure` 标记按当前请求真实协议动态设置，前端一键复制按 `window.isSecureContext` 自动开闭。
 5. **表级 `nftables` 出站隔离与确定性生效时区**：

@@ -210,6 +210,7 @@ async def _dispatch_surface_command(
     cmd: dict[str, Any],
     *,
     send: Any,
+    store: AuthoritativeStateStore,
     coordinator: ZygoteSandboxCoordinator,
     profile_id: str,
     viewer_id: str,
@@ -218,15 +219,23 @@ async def _dispatch_surface_command(
     audio_seq_local: int,
 ) -> tuple[bool, int]:
     action = cmd.get("action")
+    prof_rec = store.profiles.get(profile_id)
     if action == "focus":
         await _forward_viewer_events(coordinator, profile_id, surf.focus_viewer(viewer_id))
     elif action == "blur":
         await _forward_viewer_events(coordinator, profile_id, surf.blur_viewer(viewer_id))
     elif action == "clipboard_mode":
-        surf.clipboard_mode = ClipboardMode(str(cmd["mode"]))
+        requested = ClipboardMode(str(cmd["mode"]))
+        if prof_rec is None or prof_rec.clipboard_mode == "isolated":
+            surf.clipboard_mode = ClipboardMode.ISOLATED
+        else:
+            surf.clipboard_mode = requested
     elif action == "audio_control":
         return bool(cmd.get("enabled", True)), audio_seq_local
     elif action == "input":
+        # Paste requires the dedicated gesture and profile gate below.
+        if cmd.get("kind") == InputKind.PASTE.value:
+            return audio_enabled, audio_seq_local
         ev = InputEventFrame(
             viewer_id=viewer_id,
             kind=InputKind(str(cmd["kind"])),
@@ -241,11 +250,13 @@ async def _dispatch_surface_command(
         if surf.handle_input(ev):
             await coordinator.forward_input(profile_id, ev)
     elif action == "paste":
+        if prof_rec is None or prof_rec.clipboard_mode == "isolated":
+            return audio_enabled, audio_seq_local
         text = str(cmd.get("text", ""))
         if surf.explicit_paste_from_host(viewer_id, text):
             await coordinator.forward_input(
                 profile_id,
-                InputEventFrame(viewer_id=viewer_id, kind=InputKind.TEXT_COMMIT, text=text),
+                InputEventFrame(viewer_id=viewer_id, kind=InputKind.PASTE, text=text),
             )
     elif action == "push_damage":
         rects = [
@@ -312,6 +323,7 @@ async def handle_surface_websocket(
     coordinator.activities[profile_id].viewer_count = len(surf.active_viewers)
     frame_q = coordinator.subscribe_surface_frames(profile_id)
     audio_q = coordinator.subscribe_audio_frames(profile_id)
+    clipboard_q = coordinator.subscribe_clipboard(profile_id)
     audio_enabled = True
     audio_seq_local = 0
     await send({"type": "websocket.accept"})
@@ -347,8 +359,23 @@ async def handle_surface_websocket(
             if audio_enabled and (prof_rec is None or not prof_rec.mute_audio):
                 await send({"type": "websocket.send", "bytes": audio_bytes})
 
+    async def _pump_clipboard() -> None:
+        while True:
+            clip_text = await clipboard_q.get()
+            prof_rec = store.profiles.get(profile_id)
+            if prof_rec is None or prof_rec.clipboard_mode != "seamless":
+                continue
+            if surf.receive_sandbox_clipboard(viewer_id, clip_text):
+                await send(
+                    {
+                        "type": "websocket.send",
+                        "text": json.dumps({"type": "clipboard_update", "text": clip_text}),
+                    }
+                )
+
     pump_task = asyncio.create_task(_pump_frames())
     audio_task = asyncio.create_task(_pump_audio())
+    clipboard_task = asyncio.create_task(_pump_clipboard())
     try:
         while True:
             ws_msg = await receive()
@@ -359,6 +386,7 @@ async def handle_surface_websocket(
                 audio_enabled, audio_seq_local = await _dispatch_surface_command(
                     cmd,
                     send=send,
+                    store=store,
                     coordinator=coordinator,
                     profile_id=profile_id,
                     viewer_id=viewer_id,
@@ -369,12 +397,16 @@ async def handle_surface_websocket(
     finally:
         pump_task.cancel()
         audio_task.cancel()
+        clipboard_task.cancel()
         with suppress(asyncio.CancelledError):
             await pump_task
         with suppress(asyncio.CancelledError):
             await audio_task
+        with suppress(asyncio.CancelledError):
+            await clipboard_task
         coordinator.unsubscribe_surface_frames(profile_id, frame_q)
         coordinator.unsubscribe_audio_frames(profile_id, audio_q)
+        coordinator.unsubscribe_clipboard(profile_id, clipboard_q)
         for ev in surf.detach_viewer(viewer_id):
             with suppress(Exception):
                 await coordinator.forward_input(profile_id, ev)

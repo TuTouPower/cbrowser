@@ -63,10 +63,10 @@ CBROWSER_RUN_E2E=1 scripts/run_gates.sh
 |suite|最小用例数|计数来源|
 |---|---|---|
 |`contract`|417|pytest JUnit `testcase` 计数|
-|`unit`|400|并行与 `serial` 两阶段合并 JUnit|
-|`integration`|22|并行与 `serial` 两阶段合并 JUnit|
-|`frontend_test`|835|Vitest JSON `numTotalTests`|
-|`e2e`|7|并行与 `serial` 两阶段合并 JUnit（`CBROWSER_RUN_E2E=1` 时必跑）|
+|`unit`|403|并行与 `serial` 两阶段合并 JUnit|
+|`integration`|23|并行与 `serial` 两阶段合并 JUnit|
+|`frontend_test`|837|Vitest JSON `numTotalTests`|
+|`e2e`|8|并行与 `serial` 两阶段合并 JUnit（`CBROWSER_RUN_E2E=1` 时必跑）|
 
 2. **共享门禁环境与容器租约回收**：
     - `scripts/gate_run.py` 使用 `fcntl.flock` 协调共享门禁虚拟环境（`.scratch/gate_venv`，按 `scripts/gate-requirements.txt` 哈希戳复用）与当前工作树构建产物独占锁。

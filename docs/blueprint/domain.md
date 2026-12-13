@@ -37,7 +37,7 @@
     - 内部 `sleeping` 空闲休眠态对公开 API 归一化投影为 `stopped`（保留 `sleep_defer_reason` 诊断信息），再次打开会话或发起启动即唤醒。
 2. **无租约多端连接与三级剪贴板模式**：
     - 不设排他控制租约（`ControlSession`）；同一环境支持多个前端标签页或分屏窗格同时接入。
-    - `clipboard_mode` 支持 `isolated`（完全隔离，对应 `clipboard_sync=False`）、`paste_only`（默认，仅允许浏览器标准 `onPaste` 按需向远端粘贴，对应 `clipboard_sync=True`）与 `bidirectional`。
+    - `clipboard_mode` 支持 `isolated`（完全隔离，对应 `clipboard_sync=False`）、`paste_only`（仅允许主动粘贴）与 `seamless`（默认，对应 `clipboard_sync=True`，主动粘贴并接收远端复制或剪切的纯文本）。旧检查点中的 `paste_only` 在加载时升级为 `seamless`，隔离模式保持不变。
 
 ## 3. 配置字段三分法与联动不变量
 

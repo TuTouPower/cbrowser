@@ -23,6 +23,7 @@ import {
   type MouseEvent,
   type WheelEvent,
 } from "react";
+import { canWriteClipboard, isBrowserSecureContext } from "../shared/clipboard";
 import {
   decodeAudioPacketBinary,
   decodeSurfacePacketBinary,
@@ -267,6 +268,7 @@ export function NativeSurfaceCanvas({
   onConnectionStateChange,
   sendWireMessage,
 }: NativeSurfaceCanvasProps) {
+  const surfaceRootRef = useRef<HTMLDivElement | null>(null);
   const canvasRef = useRef<HTMLCanvasElement | null>(null);
   const imeInputRef = useRef<HTMLTextAreaElement | null>(null);
   const wsRef = useRef<WebSocket | null>(null);
@@ -276,6 +278,11 @@ export function NativeSurfaceCanvas({
   const audioEnergyRef = useRef<number>(0);
   const audioMutedRef = useRef<boolean>(audioMuted);
   audioMutedRef.current = audioMuted;
+  const focusedRef = useRef<boolean>(focused);
+  focusedRef.current = focused;
+  const clipboardModeRef = useRef<ClipboardTier>(clipboardMode);
+  clipboardModeRef.current = clipboardMode;
+  const internalFocusTransferRef = useRef<boolean>(false);
   const playerRef = useRef<SurfaceWebAudioPlayer | null>(null);
   if (playerRef.current === null) {
     playerRef.current = new SurfaceWebAudioPlayer(audioMuted);
@@ -302,6 +309,12 @@ export function NativeSurfaceCanvas({
 
   const effectiveWidth = liveDims?.width ?? remoteWidth;
   const effectiveHeight = liveDims?.height ?? remoteHeight;
+
+  const hasSurfaceFocus = (): boolean =>
+    focusedRef.current &&
+    document.visibilityState === "visible" &&
+    document.hasFocus() &&
+    !!surfaceRootRef.current?.contains(document.activeElement);
 
   const emitWire = (payload: Record<string, unknown>): void => {
     sendWireMessage?.(profileId, payload);
@@ -335,12 +348,67 @@ export function NativeSurfaceCanvas({
     wsRef.current = sock;
     sock.onopen = () => {
       statusCbRef.current?.(buildStatus(true));
-      if (focused) {
+      if (wsRef.current !== sock) return;
+      if (focusedRef.current) {
         sock.send(JSON.stringify({ action: "focus" }));
       }
-      sock.send(JSON.stringify({ action: "clipboard_mode", mode: clipboardMode }));
+      sock.send(JSON.stringify({ action: "clipboard_mode", mode: clipboardModeRef.current }));
       sock.send(JSON.stringify({ action: "audio_control", enabled: !audioMutedRef.current }));
     };
+    const fallbackCopyToHostClipboard = (text: string): void => {
+      if (typeof document === "undefined" || typeof document.execCommand !== "function") {
+        return;
+      }
+      const container = surfaceRootRef.current ?? document.body;
+      if (!container) {
+        return;
+      }
+      const prevActive = document.activeElement instanceof HTMLElement ? document.activeElement : null;
+      const ta = document.createElement("textarea");
+      ta.value = text;
+      ta.dataset.clipboardWriter = "1";
+      ta.setAttribute("aria-hidden", "true");
+      ta.setAttribute("readonly", "");
+      ta.style.position = "fixed";
+      ta.style.top = "0";
+      ta.style.left = "0";
+      ta.style.width = "1px";
+      ta.style.height = "1px";
+      ta.style.opacity = "0";
+      ta.style.pointerEvents = "none";
+      container.appendChild(ta);
+      internalFocusTransferRef.current = true;
+      try {
+        ta.focus({ preventScroll: true });
+        ta.select();
+        document.execCommand("copy");
+      } catch {
+        // Ignore host clipboard denial errors
+      } finally {
+        if (focusedRef.current && imeInputRef.current) {
+          imeInputRef.current.focus({ preventScroll: true });
+        } else if (prevActive && prevActive.isConnected) {
+          prevActive.focus({ preventScroll: true });
+        }
+        ta.remove();
+        internalFocusTransferRef.current = false;
+      }
+    };
+
+    const canSyncToHost = (): boolean =>
+      wsRef.current === sock &&
+      sock.readyState === WebSocket.OPEN &&
+      clipboardModeRef.current === "seamless" &&
+      hasSurfaceFocus() &&
+      canWriteClipboard();
+
+    const writeHostClipboardText = (text: string): void => {
+      if (!text || !canSyncToHost()) return;
+      void navigator.clipboard.writeText(text).catch(() => {
+        if (canSyncToHost()) fallbackCopyToHostClipboard(text);
+      });
+    };
+
     sock.onmessage = (event) => {
       if (typeof event.data === "string") {
         try {
@@ -353,6 +421,8 @@ export function NativeSurfaceCanvas({
             msg.height > 0
           ) {
             setLiveDims({ width: msg.width, height: msg.height });
+          } else if (msg.type === "clipboard_update" && typeof msg.text === "string") {
+            writeHostClipboardText(msg.text);
           }
         } catch {
           // Ignore malformed text frame
@@ -475,12 +545,66 @@ export function NativeSurfaceCanvas({
     ev.keyCode === 229 ||
     ev.which === 229;
 
+  const releaseMetaKeysOnly = (): void => {
+    for (const metaCode of ["MetaLeft", "MetaRight"] as const) {
+      if (heldKeysRef.current.delete(metaCode)) {
+        emitWire({ action: "input", kind: "key_up", code: metaCode });
+      }
+    }
+  };
+
+  const synthesizeCtrlCombo = (code: string, key: string): void => {
+    const ctrlAlreadyHeld =
+      heldKeysRef.current.has("ControlLeft") || heldKeysRef.current.has("ControlRight");
+    if (!ctrlAlreadyHeld) {
+      emitWire({ action: "input", kind: "key_down", code: "ControlLeft", key: "Control" });
+    }
+    emitWire({ action: "input", kind: "key_down", code, key });
+    emitWire({ action: "input", kind: "key_up", code, key });
+    if (!ctrlAlreadyHeld) {
+      emitWire({ action: "input", kind: "key_up", code: "ControlLeft", key: "Control" });
+    }
+  };
+
   const handleKeyDown = (ev: KeyboardEvent<HTMLDivElement>): void => {
     playerRef.current?.resumeOnGesture();
     if (!focused || isImeKeyEvent(ev)) {
       return;
     }
-    const isClipboardCombo = (ev.metaKey || ev.ctrlKey) && (ev.code === "KeyV" || ev.code === "KeyC");
+    const hasCmdOrCtrl = ev.metaKey || ev.ctrlKey;
+    if (clipboardMode !== "isolated" && ev.code === "KeyV" && hasCmdOrCtrl && !ev.altKey) {
+      releaseMetaKeysOnly();
+      // macOS does not dispatch a paste event for Control+V.
+      if (ev.ctrlKey && !ev.metaKey && navigator.platform.startsWith("Mac")) {
+        ev.preventDefault();
+        const socket = wsRef.current;
+        if (!ev.repeat && ev.nativeEvent.isTrusted && isBrowserSecureContext() && navigator.clipboard?.readText) {
+          void navigator.clipboard.readText().then((text) => {
+            if (text && socket === wsRef.current && hasSurfaceFocus() &&
+                clipboardModeRef.current !== "isolated") {
+              emitWire({ action: "paste", text });
+            }
+          }).catch(() => {
+            // Permission denied. Never substitute stale sandbox contents.
+          });
+        }
+      }
+      return;
+    }
+    const isMappedShortcutCode =
+      ev.code === "KeyC" ||
+      ev.code === "KeyX" ||
+      (clipboardMode === "isolated" && ev.code === "KeyV");
+    if (isMappedShortcutCode && ev.metaKey && !ev.ctrlKey && !ev.altKey && !ev.shiftKey) {
+      ev.preventDefault();
+      if (!ev.repeat) {
+        releaseMetaKeysOnly();
+        synthesizeCtrlCombo(ev.code, ev.key);
+      }
+      return;
+    }
+    const isClipboardCombo =
+      hasCmdOrCtrl && (ev.code === "KeyV" || ev.code === "KeyC" || ev.code === "KeyX");
     if (!isClipboardCombo && PREVENT_HOST_DEFAULT_CODES.has(ev.code)) {
       ev.preventDefault();
     }
@@ -536,15 +660,22 @@ export function NativeSurfaceCanvas({
   };
 
   const handlePaste = (ev: ClipboardEvent<HTMLDivElement>): void => {
+    ev.preventDefault();
     if (!focused || clipboardMode === "isolated") {
-      ev.preventDefault();
       return;
     }
     const text = ev.clipboardData.getData("text/plain");
     if (text) {
-      ev.preventDefault();
       emitWire({ action: "paste", text });
     }
+  };
+
+  const handleHostCopyOrCut = (ev: ClipboardEvent<HTMLDivElement>): void => {
+    const target = ev.target as HTMLElement | null;
+    if (target?.dataset?.clipboardWriter === "1") {
+      return;
+    }
+    ev.preventDefault();
   };
 
   const handlePointerDown = (ev: MouseEvent<HTMLCanvasElement>): void => {
@@ -597,6 +728,7 @@ export function NativeSurfaceCanvas({
 
   return (
     <div
+      ref={surfaceRootRef}
       data-testid={testId ?? `sess-surface-${profileId}`}
       data-stage={dataStage}
       data-workbench-pane={workbenchPane ? "" : undefined}
@@ -605,7 +737,10 @@ export function NativeSurfaceCanvas({
       aria-label={`Privacy Browser Surface ${profileId}`}
       onMouseDown={() => onFocusRequest(profileId)}
       onBlur={(ev) => {
-        if (!ev.currentTarget.contains(ev.relatedTarget as Node | null)) {
+        if (
+          !internalFocusTransferRef.current &&
+          !ev.currentTarget.contains(ev.relatedTarget as Node | null)
+        ) {
           releaseHeldInputs();
         }
       }}
@@ -615,6 +750,8 @@ export function NativeSurfaceCanvas({
       onCompositionUpdate={handleCompositionUpdate}
       onCompositionEnd={handleCompositionEnd}
       onPaste={handlePaste}
+      onCopy={handleHostCopyOrCut}
+      onCut={handleHostCopyOrCut}
       className="relative flex h-full w-full items-center justify-center overflow-hidden bg-stage outline-none"
     >
       <textarea

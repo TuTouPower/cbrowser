@@ -36,6 +36,7 @@ class InputKind(str, enum.Enum):
     WHEEL = "wheel"
     IME_PREEDIT = "ime_preedit"
     TEXT_COMMIT = "text_commit"
+    PASTE = "paste"
 
 
 @dataclass(frozen=True)
@@ -265,6 +266,17 @@ class SurfaceSessionController:
         if self.clipboard_mode != ClipboardMode.SEAMLESS:
             return None
         return self.sandbox_clipboard_text
+
+    def receive_sandbox_clipboard(self, viewer_id: str, sandbox_text: str) -> bool:
+        """Accept sandbox clipboard text only for the focused viewer in SEAMLESS mode."""
+        if not sandbox_text:
+            return False
+        if viewer_id != self.focused_viewer_id:
+            return False
+        if self.clipboard_mode != ClipboardMode.SEAMLESS:
+            return False
+        self.sandbox_clipboard_text = sandbox_text
+        return True
 
 
 SURFACE_MAGIC = b"CBSF"

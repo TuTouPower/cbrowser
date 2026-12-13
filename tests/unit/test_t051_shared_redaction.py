@@ -210,3 +210,18 @@ def test_clipboard_text_is_never_logged(caplog: pytest.LogCaptureFixture) -> Non
     with caplog.at_level(logging.DEBUG):
         assert controller.explicit_paste_from_host("vw_1", clipboard_text) is True
     assert clipboard_text not in caplog.text
+
+
+def test_t0388_seamless_clipboard_receive_never_logs(caplog: pytest.LogCaptureFixture) -> None:
+    controller = SurfaceSessionController(
+        remote_width=1280,
+        remote_height=800,
+        clipboard_mode=ClipboardMode.SEAMLESS,
+    )
+    controller.attach_viewer("vw_1")
+    controller.focus_viewer("vw_1")
+    secret_copy = "super-secret-remote-copied-token"
+    with caplog.at_level(logging.DEBUG):
+        assert controller.receive_sandbox_clipboard("vw_1", secret_copy) is True
+        assert controller.read_sandbox_clipboard_to_host("vw_1") == secret_copy
+    assert secret_copy not in caplog.text

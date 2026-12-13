@@ -149,4 +149,284 @@ describe("p195 NativeSurfaceCanvas fullscreen scaling, letterbox coords, and X11
       { action: "input", kind: "key_up", code: "KeyA" },
     ]);
   });
+
+  it("t0388: opens with the current clipboard mode and focus after changes during connection", () => {
+    const props = {
+      profileId: "connecting",
+      remoteWidth: 800,
+      remoteHeight: 600,
+      wsUrl: "ws://localhost/stream/connecting/surface",
+      onFocusRequest: () => undefined,
+    };
+    const { rerender } = render(
+      <NativeSurfaceCanvas {...props} focused={false} clipboardMode="isolated" />,
+    );
+    const sock = FakeSurfaceSocket.instances[0]!;
+    sock.readyState = 0;
+    sock.sent = [];
+    rerender(<NativeSurfaceCanvas {...props} focused clipboardMode="seamless" />);
+    sock.readyState = FakeSurfaceSocket.OPEN;
+    sock.onopen?.();
+    expect(sock.sent).toContainEqual({ action: "clipboard_mode", mode: "seamless" });
+    expect(sock.sent).toContainEqual({ action: "focus" });
+  });
+
+  it("t0388: suppresses remote KeyV leak on Cmd+V/Ctrl+V, maps Cmd+C/Cmd+X to remote Ctrl shortcuts, and syncs clipboard_update only in focused seamless secure context", async () => {
+    Object.defineProperty(window, "isSecureContext", {
+      value: true,
+      configurable: true,
+    });
+    const writeText = vi.fn(async () => undefined);
+    const readText = vi.fn(async () => "should-never-read");
+    Object.defineProperty(navigator, "clipboard", {
+      value: { writeText, readText },
+      configurable: true,
+    });
+
+    const { rerender } = render(
+      <NativeSurfaceCanvas
+        profileId="prf_clip"
+        remoteWidth={1920}
+        remoteHeight={1080}
+        focused={true}
+        clipboardMode="seamless"
+        wsUrl="ws://127.0.0.1:56661/stream/prf_clip/surface"
+        onFocusRequest={() => undefined}
+      />,
+    );
+
+    const sock = FakeSurfaceSocket.instances[0]!;
+    act(() => {
+      sock.onopen?.();
+    });
+    const surfaceRoot = screen.getByTestId("sess-surface-prf_clip");
+    const imeInput = surfaceRoot.querySelector("textarea")!;
+
+    // 1. Cmd+V: releases held MetaLeft, never sends key_down KeyV, lets onPaste emit paste
+    sock.sent = [];
+    fireEvent.keyDown(imeInput, { code: "MetaLeft", key: "Meta", metaKey: true });
+    const cmdVNotPrevented = fireEvent.keyDown(imeInput, {
+      code: "KeyV",
+      key: "v",
+      metaKey: true,
+    });
+    expect(cmdVNotPrevented).toBe(true);
+    fireEvent.paste(imeInput, {
+      clipboardData: { getData: (fmt: string) => (fmt === "text/plain" ? "HOST_PASTE_1" : "") },
+    });
+    fireEvent.keyUp(imeInput, { code: "MetaLeft", key: "Meta" });
+    expect(sock.sent).toEqual([
+      { action: "input", kind: "key_down", code: "MetaLeft", key: "Meta" },
+      { action: "input", kind: "key_up", code: "MetaLeft" },
+      { action: "paste", text: "HOST_PASTE_1" },
+    ]);
+
+    // 2. Ctrl+V: never sends key_down KeyV (avoids double paste), lets onPaste emit paste
+    sock.sent = [];
+    fireEvent.keyDown(imeInput, { code: "ControlLeft", key: "Control", ctrlKey: true });
+    const ctrlVNotPrevented = fireEvent.keyDown(imeInput, {
+      code: "KeyV",
+      key: "v",
+      ctrlKey: true,
+    });
+    expect(ctrlVNotPrevented).toBe(true);
+    fireEvent.paste(imeInput, {
+      clipboardData: { getData: (fmt: string) => (fmt === "text/plain" ? "HOST_PASTE_2" : "") },
+    });
+    fireEvent.keyUp(imeInput, { code: "ControlLeft", key: "Control" });
+    expect(sock.sent).toEqual([
+      { action: "input", kind: "key_down", code: "ControlLeft", key: "Control" },
+      { action: "paste", text: "HOST_PASTE_2" },
+      { action: "input", kind: "key_up", code: "ControlLeft", key: "Control" },
+    ]);
+
+    // 3. Cmd+C & Cmd+X: prevents host default, releases MetaLeft, synthesizes remote Ctrl+C / Ctrl+X
+    for (const [code, key] of [
+      ["KeyC", "c"],
+      ["KeyX", "x"],
+    ] as const) {
+      sock.sent = [];
+      fireEvent.keyDown(imeInput, { code: "MetaLeft", key: "Meta", metaKey: true });
+      const evAllowed = fireEvent.keyDown(imeInput, { code, key, metaKey: true });
+      expect(evAllowed).toBe(false);
+      fireEvent.keyUp(imeInput, { code: "MetaLeft", key: "Meta" });
+      expect(sock.sent).toEqual([
+        { action: "input", kind: "key_down", code: "MetaLeft", key: "Meta" },
+        { action: "input", kind: "key_up", code: "MetaLeft" },
+        { action: "input", kind: "key_down", code: "ControlLeft", key: "Control" },
+        { action: "input", kind: "key_down", code, key },
+        { action: "input", kind: "key_up", code, key },
+        { action: "input", kind: "key_up", code: "ControlLeft", key: "Control" },
+      ]);
+    }
+
+    // 4. Ctrl+Shift+C (DevTools) is NOT intercepted as copy shortcut
+    sock.sent = [];
+    fireEvent.keyDown(imeInput, { code: "ControlLeft", key: "Control", ctrlKey: true });
+    fireEvent.keyDown(imeInput, {
+      code: "ShiftLeft",
+      key: "Shift",
+      ctrlKey: true,
+      shiftKey: true,
+    });
+    fireEvent.keyDown(imeInput, {
+      code: "KeyC",
+      key: "C",
+      ctrlKey: true,
+      shiftKey: true,
+    });
+    expect(sock.sent).toContainEqual({
+      action: "input",
+      kind: "key_down",
+      code: "KeyC",
+      key: "C",
+    });
+    fireEvent.keyUp(imeInput, { code: "KeyC", key: "C" });
+    fireEvent.keyUp(imeInput, { code: "ShiftLeft", key: "Shift" });
+    fireEvent.keyUp(imeInput, { code: "ControlLeft", key: "Control" });
+
+    const toolbar = document.createElement("button");
+    document.body.appendChild(toolbar);
+    toolbar.focus();
+    sock.onmessage?.({ data: JSON.stringify({ type: "clipboard_update", text: "OUTSIDE" }) });
+    expect(writeText).not.toHaveBeenCalled();
+    toolbar.remove();
+    imeInput.focus();
+
+    // 5. Remote clipboard_update writes to host clipboard when focused + seamless + secure context
+    act(() => {
+      sock.onmessage?.({
+        data: JSON.stringify({ type: "clipboard_update", text: "SANDBOX_COPIED_1" }),
+      });
+    });
+    expect(writeText).toHaveBeenCalledWith("SANDBOX_COPIED_1");
+    expect(readText).not.toHaveBeenCalled();
+
+    // 6. Unfocused pane or non-secure LAN HTTP silently skips host clipboard write
+    writeText.mockClear();
+    rerender(
+      <NativeSurfaceCanvas
+        profileId="prf_clip"
+        remoteWidth={1920}
+        remoteHeight={1080}
+        focused={false}
+        clipboardMode="seamless"
+        wsUrl="ws://127.0.0.1:56661/stream/prf_clip/surface"
+        onFocusRequest={() => undefined}
+      />,
+    );
+    act(() => {
+      sock.onmessage?.({
+        data: JSON.stringify({ type: "clipboard_update", text: "IGNORED_UNFOCUSED" }),
+      });
+    });
+    expect(writeText).not.toHaveBeenCalled();
+
+    Object.defineProperty(window, "isSecureContext", {
+      value: false,
+      configurable: true,
+    });
+    rerender(
+      <NativeSurfaceCanvas
+        profileId="prf_clip"
+        remoteWidth={1920}
+        remoteHeight={1080}
+        focused={true}
+        clipboardMode="seamless"
+        wsUrl="ws://127.0.0.1:56661/stream/prf_clip/surface"
+        onFocusRequest={() => undefined}
+      />,
+    );
+    act(() => {
+      sock.onmessage?.({
+        data: JSON.stringify({ type: "clipboard_update", text: "IGNORED_INSECURE" }),
+      });
+    });
+    expect(writeText).not.toHaveBeenCalled();
+
+    // 7. When navigator.clipboard.writeText rejects (e.g. Playwright headless without clipboard-write perm),
+    // fallback uses execCommand("copy") and restores focus to imeInput without emitting blur.
+    Object.defineProperty(window, "isSecureContext", {
+      value: true,
+      configurable: true,
+    });
+    imeInput.focus();
+    const failingWriteText = vi.fn(async () => {
+      throw new DOMException("NotAllowedError");
+    });
+    Object.defineProperty(navigator, "clipboard", {
+      value: { writeText: failingWriteText, readText },
+      configurable: true,
+    });
+    const origExecCommand = document.execCommand;
+    const execCommandSpy = vi.fn(() => true);
+    document.execCommand = execCommandSpy;
+    sock.sent = [];
+    try {
+      await act(async () => {
+        sock.onmessage?.({
+          data: JSON.stringify({ type: "clipboard_update", text: "FALLBACK_HOST_SYNC" }),
+        });
+        await Promise.resolve();
+        await Promise.resolve();
+      });
+      expect(failingWriteText).toHaveBeenCalledWith("FALLBACK_HOST_SYNC");
+      expect(execCommandSpy).toHaveBeenCalledWith("copy");
+      expect(document.activeElement).toBe(imeInput);
+      expect(sock.sent).toEqual([]);
+      execCommandSpy.mockClear();
+      await act(async () => {
+        sock.onmessage?.({ data: JSON.stringify({ type: "clipboard_update", text: "LATE" }) });
+        imeInput.blur();
+      });
+      expect(execCommandSpy).not.toHaveBeenCalled();
+      expect(document.activeElement).not.toBe(imeInput);
+    } finally {
+      document.execCommand = origExecCommand;
+    }
+
+    // 8. Isolated mode blocks host paste/write, while mapping Cmd+V/C/X to sandbox-local Ctrl+V/C/X
+    writeText.mockClear();
+    Object.defineProperty(navigator, "clipboard", {
+      value: { writeText, readText },
+      configurable: true,
+    });
+    rerender(
+      <NativeSurfaceCanvas
+        profileId="prf_clip"
+        remoteWidth={1920}
+        remoteHeight={1080}
+        focused={true}
+        clipboardMode="isolated"
+        wsUrl="ws://127.0.0.1:56661/stream/prf_clip/surface"
+        onFocusRequest={() => undefined}
+      />,
+    );
+    sock.sent = [];
+    fireEvent.keyDown(imeInput, { code: "MetaLeft", key: "Meta", metaKey: true });
+    const isoCmdVAllowed = fireEvent.keyDown(imeInput, {
+      code: "KeyV",
+      key: "v",
+      metaKey: true,
+    });
+    expect(isoCmdVAllowed).toBe(false);
+    fireEvent.paste(imeInput, {
+      clipboardData: { getData: () => "BLOCKED_HOST_PASTE" },
+    });
+    fireEvent.keyUp(imeInput, { code: "MetaLeft", key: "Meta" });
+    expect(sock.sent).toEqual([
+      { action: "input", kind: "key_down", code: "MetaLeft", key: "Meta" },
+      { action: "input", kind: "key_up", code: "MetaLeft" },
+      { action: "input", kind: "key_down", code: "ControlLeft", key: "Control" },
+      { action: "input", kind: "key_down", code: "KeyV", key: "v" },
+      { action: "input", kind: "key_up", code: "KeyV", key: "v" },
+      { action: "input", kind: "key_up", code: "ControlLeft", key: "Control" },
+    ]);
+    act(() => {
+      sock.onmessage?.({
+        data: JSON.stringify({ type: "clipboard_update", text: "BLOCKED_REMOTE_COPY" }),
+      });
+    });
+    expect(writeText).not.toHaveBeenCalled();
+  });
 });

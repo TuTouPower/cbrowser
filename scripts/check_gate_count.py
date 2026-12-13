@@ -11,10 +11,10 @@ from pathlib import Path
 # Reviewed single-core baselines (recalibrated after t0370/t0371 cleanup); maintained with docs/blueprint/testing.md.
 MINIMUM_CASES = {
     "contract": 417,
-    "unit": 400,
-    "integration": 22,
-    "e2e": 7,
-    "frontend_test": 835,
+    "unit": 403,
+    "integration": 23,
+    "e2e": 8,
+    "frontend_test": 837,
 }
 logger = logging.getLogger(__name__)
 

@@ -126,7 +126,7 @@ class ProfileRecord:
     locale: str = "en-US"
     timezone: str | None = None
     mute_audio: bool = False
-    clipboard_mode: str = "paste_only"
+    clipboard_mode: str = "seamless"
     capture_preview: bool = True
     disable_idle_sleep: bool = False
     allow_extensions: bool = False
@@ -238,6 +238,8 @@ def _deserialize_profile_record(raw: dict[str, Any]) -> ProfileRecord:
     rt = RuntimeProjection(**_pick_fields(rt_raw, _RUNTIME_FIELD_NAMES))
     ext_ids = tuple(raw.get("extension_ids", ()))
     cleaned = _pick_fields(raw, _PROFILE_FIELD_NAMES)
+    if cleaned.get("clipboard_mode") == "paste_only":
+        cleaned["clipboard_mode"] = "seamless"
     cleaned["runtime"] = rt
     cleaned["extension_ids"] = ext_ids
     return ProfileRecord(**cleaned)
@@ -691,7 +693,7 @@ class AuthoritativeStateStore:
         timezone: str | None = None,
         color_scheme: str = "light",
         mute_audio: bool = False,
-        clipboard_mode: str = "paste_only",
+        clipboard_mode: str = "seamless",
         capture_preview: bool = True,
         disable_idle_sleep: bool = False,
         allow_extensions: bool = False,

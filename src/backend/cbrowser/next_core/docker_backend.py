@@ -91,6 +91,7 @@ class DockerSandboxBackend:
         self.chrome_binary_in_container = chrome_binary_in_container
         self._frame_subscribers: dict[str, set[asyncio.Queue[bytes]]] = {}
         self._audio_subscribers: dict[str, set[asyncio.Queue[bytes]]] = {}
+        self._clipboard_subscribers: dict[str, set[asyncio.Queue[str]]] = {}
         self._last_audible_monotonic: dict[str, float] = {}
         self._bridge_ready = False
 
@@ -429,6 +430,30 @@ class DockerSandboxBackend:
             return False
         return (time.monotonic() - last_ts) <= window_sec
 
+    def subscribe_clipboard(self, profile_id: str) -> asyncio.Queue[str]:
+        q: asyncio.Queue[str] = asyncio.Queue(maxsize=32)
+        self._clipboard_subscribers.setdefault(profile_id, set()).add(q)
+        return q
+
+    def unsubscribe_clipboard(self, profile_id: str, queue: asyncio.Queue[str]) -> None:
+        subs = self._clipboard_subscribers.get(profile_id)
+        if subs is not None:
+            subs.discard(queue)
+
+    def _publish_clipboard_update(self, profile_id: str, text: str) -> None:
+        if not text:
+            return
+        for q in list(self._clipboard_subscribers.get(profile_id, ())):
+            if q.full():
+                try:
+                    q.get_nowait()
+                except asyncio.QueueEmpty:
+                    pass
+            try:
+                q.put_nowait(text)
+            except asyncio.QueueFull:
+                pass
+
     async def _pump_uds(self, handle: DockerSandboxHandle) -> None:
         assert handle.reader is not None
         try:
@@ -454,6 +479,8 @@ class DockerSandboxBackend:
                         q = handle.cdp_queues.get(conn_id)
                         if q is not None:
                             await q.put(msg)
+                    elif ev_kind == "clipboard_update":
+                        self._publish_clipboard_update(handle.profile_id, str(msg.get("text") or ""))
                     else:
                         await handle.reply_queue.put(msg)
         finally:
