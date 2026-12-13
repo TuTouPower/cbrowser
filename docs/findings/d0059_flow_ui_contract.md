@@ -17,4 +17,10 @@ slug: "flow_ui_contract"
     - 格式菜单项在打开动画期点击可落空（分发成功≠激活），须点击至菜单关闭；对话框动画期点击可落背板误触取消。
     - 新生成瓦片先出现乐观临时 asb token，数秒内换为持久 token，资产 ID 须两次连续轮询稳定后认定；图片 token 带 `=s512-rw` 等渲染后缀，资产身份须归一化剥离。
     - 首页项目卡按钮为 `Edit project title`（内联 `input.title-input` + `Save project title`）与 `Delete project`（确认对话框内同名按钮）；首页水合滞后于 DOM 就绪，早期点击可无响应须重试至表单/对话框实际出现。
+    - 生产回归补充（2026-12-14，US-thd 长项目实测）：
+        - `Upload media` 在真实浏览器下由动态孤立 `<input type=file>` 触发，直接点击会弹出 Linux GTK 原生文件框阻塞；改用原生 CDP `Page.setInterceptFileChooserDialog` + `Page.fileChooserOpened` + `DOM.setFileInputFiles(backendNodeId=...)`（零 JS/DOM 注入，不触发扩展篡改检测），并在异步上传完成后重开选择器点选就绪项直至 `FLOW-PROMPT-BOX` 缩略图计数实增。
+        - 大项目（39+ 瓦片）启用虚拟滚动，新生成瓦片插到顶部同时底部卸出，导致 DOM 瓦片总数不变；须以提交前基线 ID 集合差集检测新瓦片，并通过 `Reuse prompt` / 文件名 `aria-label` 跳过本地上传参考图瓦片。
+        - 图像模式画幅入口为 `Aspect ratio: <current>` 按钮展开的 `menuitemradio`（如 `16:9 Widescreen`）；设置面板默认 `x2` 输出（`Omni 1.2 Flash` `x1` 为 24 积分、`x2` 为 48 积分），须显式锁定 `x1`。
+        - 新生成视频瓦片的会话内 `ANqvLO...` 临时 token 在重载后会轮换为持久 `AEOJRH...` token，导致独立 `upscale` 命令 `target_not_found`；`video` 动作支持 `upscale_1080p=true` 在同会话内直接点 `1080p Upscaled`（带菜单展开沉降延迟防动画期误点 720p），并让 `download`/`upscale` 轮询等待懒水合瓦片加载。
+        - 风控页提示含 `We noticed some unusual activity`（与 `unusual traffic` 并列），须归类为 `risk_rejected` 立即熔断。
 - 现状：有效

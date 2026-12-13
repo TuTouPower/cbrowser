@@ -1419,3 +1419,295 @@ async def test_characters_delete_anchored_and_verified() -> None:
     )
     assert data["deleted"] is True
     assert session.character_rows == []
+
+
+# ----------------------------------------------------------------------
+# Live-hardened fixes (native CDP file chooser, virtual scroll, x1 lock,
+# in-session 1080p upscale, lazy tile hydration, unusual activity risk)
+# ----------------------------------------------------------------------
+
+
+def test_classify_flow_error_unusual_activity() -> None:
+    msg = (
+        "We noticed some unusual activity. Note that browser extensions that "
+        "modify the page may cause issues."
+    )
+    assert classify_flow_error(msg) == "risk_rejected"
+
+
+async def test_executor_session_file_chooser_interception() -> None:
+    from cbrowser.agent_executor.session import ExecutorSession
+
+    sent: list[tuple[str, dict, str | None]] = []
+
+    class _StubCdp:
+        async def send(
+            self,
+            method: str,
+            params: dict | None = None,
+            *,
+            session_id: str | None = None,
+            timeout: float = 30.0,
+        ) -> dict:
+            sent.append((method, dict(params or {}), session_id))
+            return {}
+
+    sess = ExecutorSession("ws://127.0.0.1:1", "tok", "prf_1", "rt-1")
+    sess._client = _StubCdp()  # type: ignore[assignment]
+    sess._target_sessions["t-1"] = "s-1"
+    sess._session_targets["s-1"] = "t-1"
+
+    await sess.set_intercept_file_chooser("t-1", True)
+    sess._handle_event(
+        {
+            "method": "Page.fileChooserOpened",
+            "sessionId": "s-1",
+            "params": {"frameId": "f-1", "mode": "selectSingle", "backendNodeId": 42},
+        }
+    )
+    evt = await sess.wait_file_chooser("t-1", timeout=2.0)
+    assert evt["backendNodeId"] == 42
+    assert evt["mode"] == "selectSingle"
+
+    await sess.set_input_files_by_backend_id("t-1", 42, ["/exchange/uploads/start.jpg"])
+    await sess.set_intercept_file_chooser("t-1", False)
+
+    assert sent == [
+        ("Page.setInterceptFileChooserDialog", {"enabled": True}, "s-1"),
+        (
+            "DOM.setFileInputFiles",
+            {"backendNodeId": 42, "files": ["/exchange/uploads/start.jpg"]},
+            "s-1",
+        ),
+        ("Page.setInterceptFileChooserDialog", {"enabled": False}, "s-1"),
+    ]
+
+
+async def test_select_aspect_state_aware_menuitemradio_and_x1_lock() -> None:
+    class _AspectSession(FakeSession):
+        def __init__(self) -> None:
+            super().__init__()
+            self.aspect_current = "9:16"
+            self.x1_checked = False
+            self.settings_label = "Nano Banana 3\ncrop_9_16\nx2"
+            self.nodes = [
+                _node("trig", "button", "Settings trigger"),
+                _node("r-img", "radio", "Image"),
+                _node("r-vid", "radio", "Video"),
+                _node("asp-btn", "button", "Aspect ratio: 9:16"),
+                _node("r-x1", "radio", "x1"),
+                _node("r-x2", "radio", "x2"),
+            ]
+
+        async def click(self, target_id: str, ref: str) -> dict:
+            node = next((n for n in self.nodes if n.get("ref") == ref), None)
+            name = str(node.get("name", "")) if node else ""
+            res = await super().click(target_id, ref)
+            if name.startswith("Aspect ratio:"):
+                self._add(_node("mi-16-9", "menuitemradio", "16:9 Widescreen"))
+                self._add(_node("mi-9-16", "menuitemradio", "9:16 Stories"))
+            elif name == "16:9 Widescreen":
+                self.aspect_current = "16:9"
+                self.settings_label = "Nano Banana 3\ncrop_16_9\nx2"
+                self.nodes = [
+                    n for n in self.nodes if n.get("role") != "menuitemradio"
+                ]
+                for n in self.nodes:
+                    if n["ref"] == "asp-btn":
+                        n["name"] = "Aspect ratio: 16:9"
+            elif name == "x1":
+                self.x1_checked = True
+            return res
+
+        async def extract(self, target_id: str, expression: str) -> dict:
+            if "=== 'x1'" in expression:
+                return {"value": self.x1_checked}
+            return await super().extract(target_id, expression)
+
+    session = _AspectSession()
+    ctx = _ctx(session, "image")
+    await flow_mod._select_aspect(ctx, "16:9")
+
+    # Must NOT blindly click Settings trigger when panel is already open.
+    assert "Settings trigger" not in session.clicked_names
+    assert "Aspect ratio: 9:16" in session.clicked_names
+    assert "16:9 Widescreen" in session.clicked_names
+    assert "x1" in session.clicked_names
+    assert session.x1_checked is True
+
+
+async def test_wait_new_tile_virtual_scroll_baseline_ids_and_skips_uploads() -> None:
+    session = FakeSession()
+    old_a = {"kind": "image", "id": "", "src": "https://flow.google.com/asb/OLD1=s512-rw", "poster": "", "hasReuse": True, "isUpload": False}
+    old_b = {"kind": "image", "id": "", "src": "https://flow.google.com/asb/OLD2=s512-rw", "poster": "", "hasReuse": True, "isUpload": False}
+    uploaded_ref = {"kind": "image", "id": "", "src": "https://flow.google.com/asb/UPREF1=s512-rw", "poster": "", "hasReuse": False, "isUpload": True}
+    generated = {"kind": "image", "id": "", "src": "https://flow.google.com/asb/NEWGEN1=s512-rw", "poster": "", "hasReuse": True, "isUpload": False}
+    # Virtual scroll caps DOM tile list at 3 items even after new items prepend.
+    after_frame = [uploaded_ref, generated, old_a]
+    session.tile_queue = [after_frame, after_frame]
+    ctx = _ctx(session, "image")
+    tile = await _wait_new_tile(
+        ctx,
+        baseline=3,
+        baseline_ids={"OLD1", "OLD2", "OLD3"},
+        timeout=5.0,
+        kind="image",
+    )
+    assert tile["id"] == "NEWGEN1"
+    assert tile["_index"] == 1
+
+
+class _FileChooserFakeSession(FakeSession):
+    """FakeSession exposing native CDP file-chooser interception."""
+
+    def __init__(self, *, attach_after_reopen: bool) -> None:
+        super().__init__()
+        self.attach_after_reopen = attach_after_reopen
+        self.intercept_calls: list[bool] = []
+        self.backend_uploads: list[tuple[int, list[str]]] = []
+        self.prompt_box_imgs = 0
+        self.reopened = False
+        self.start_clicks = 0
+
+    async def set_intercept_file_chooser(self, target_id: str, enabled: bool) -> dict:
+        self.intercept_calls.append(enabled)
+        return {"enabled": enabled}
+
+    async def wait_file_chooser(self, target_id: str, *, timeout: float | None = None) -> dict:
+        return {"frameId": "f-1", "mode": "selectSingle", "backendNodeId": 77}
+
+    async def set_input_files_by_backend_id(
+        self, target_id: str, backend_node_id: int, files: list[str]
+    ) -> dict:
+        self.backend_uploads.append((backend_node_id, list(files)))
+        return {}
+
+    async def click(self, target_id: str, ref: str) -> dict:
+        node = next((n for n in self.nodes if n.get("ref") == ref), None)
+        if node and node.get("name") == "Start":
+            self.start_clicks += 1
+            if self.start_clicks >= 2:
+                self.reopened = True
+        return await super().click(target_id, ref)
+
+    async def extract(self, target_id: str, expression: str) -> dict:
+        if "FLOW-PROMPT-BOX" in expression:
+            return {"value": self.prompt_box_imgs}
+        if "uploaded_in_grid_stale_picker" in expression:
+            if not self.attach_after_reopen:
+                return {"value": {"state": "uploading"}}
+            if not self.reopened:
+                return {"value": {"state": "uploaded_in_grid_stale_picker"}}
+            self.prompt_box_imgs = 1
+            return {"value": {"state": "clicked"}}
+        if "cdk-overlay-backdrop" in expression:
+            return {"value": False}
+        return await super().extract(target_id, expression)
+
+
+async def test_upload_frame_file_chooser_refuses_silent_t2v(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    session = _FileChooserFakeSession(attach_after_reopen=False)
+    session.nodes = [_node("slot-start", "button", "Start")]
+    ctx = _ctx(session, "video")
+
+    async def _fast_wait(*args: Any, **kwargs: Any) -> bool:
+        return False
+
+    monkeypatch.setattr(flow_mod, "_wait_and_attach_uploads", _fast_wait)
+    with pytest.raises(SiteError) as exc:
+        await flow_mod._upload_frame(ctx, "start.jpg", "Start")
+    assert exc.value.code == "transient_error"
+    assert exc.value.details["charge_status"] == "not_charged"
+    assert "refusing silent t2v" in exc.value.message
+    assert session.intercept_calls == [True, False]
+    assert len(session.backend_uploads) == 1 and session.backend_uploads[0][0] == 77
+
+
+async def test_upload_frame_file_chooser_attaches_after_stale_picker_reopen() -> None:
+    session = _FileChooserFakeSession(attach_after_reopen=True)
+    session.nodes = [_node("slot-start", "button", "Start")]
+    ctx = _ctx(session, "video")
+    sandbox_path = await flow_mod._upload_frame(ctx, "start.jpg", "Start")
+    assert sandbox_path.startswith("/exchange/uploads/start_")
+    assert session.intercept_calls == [True, False]
+    assert len(session.backend_uploads) == 1 and session.backend_uploads[0][0] == 77
+    assert session.start_clicks == 2  # reopened stale picker once
+    assert session.prompt_box_imgs == 1
+
+
+async def test_video_in_session_upscale_1080p_retries_after_720p_miss(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    session = FakeSession()
+    _setup_video_success(session)
+    control = FakeControl()
+    control.pull_bytes = b"\x00\x00\x00\x18ftypmp42" + b"\x00" * 64
+    control.artifacts_queue = [
+        {"items": []},
+        {"items": [{"name": "clip_720.mp4", "direction": "download"}]},
+        {"items": [{"name": "clip_720.mp4", "direction": "download"}]},
+        {
+            "items": [
+                {"name": "clip_720.mp4", "direction": "download"},
+                {"name": "clip_1080.mp4", "direction": "download"},
+            ]
+        },
+    ]
+    probes = [
+        {"has_audio": True, "width": 720, "height": 1280, "short_side": 720, "duration": 8.0},
+        {"has_audio": True, "width": 1080, "height": 1920, "short_side": 1080, "duration": 8.0},
+        {"has_audio": True, "width": 1080, "height": 1920, "short_side": 1080, "duration": 8.0},
+    ]
+    monkeypatch.setattr(flow_mod, "_probe_video", lambda path: probes.pop(0) if len(probes) > 1 else probes[0])
+    ctx = _ctx(session, "video", control=control)
+    params = {**_video_happy_params(tmp_path), "upscale_1080p": True}
+    data = await _handler("video")(ctx, params)
+    assert data["resolution"] == "1080p"
+    assert data["width"] == 1080 and data["height"] == 1920
+    assert data["resolution_verified"] is True
+    assert control.pulled == ["clip_720.mp4", "clip_1080.mp4"]
+
+
+async def test_download_and_upscale_wait_for_lazy_tile_hydration(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    video_row = {
+        "kind": "video",
+        "id": "",
+        "text": "play_circle",
+        "src": "https://flow.google.com/asb/VIDLAZY9",
+        "poster": "",
+    }
+    session = FakeSession()
+    session.nodes = [_node("host0", "none", "", tag="FLOW-VIDEO-TILE")]
+    session.viewer_video_src = "https://flow-content.google/video/uuid-lazy?Expires=1&Signature=a"
+    session.tile_queue = [[], [], [video_row]]
+    monkeypatch.setattr(flow_mod, "_download_file", _fake_mp4_download)
+    dl = await _handler("download")(
+        _ctx(session, "download"),
+        {"asset_id": "VIDLAZY9", "project": "proj-1", "out": str(tmp_path / "dl.mp4")},
+    )
+    assert dl["asset_id"] == "VIDLAZY9"
+    assert (tmp_path / "dl.mp4").read_bytes()[4:8] == b"ftyp"
+
+    session2, control2 = _upscale_fake()
+    session2.tile_queue = [[], [], [video_row]]
+    monkeypatch.setattr(
+        flow_mod,
+        "_probe_video",
+        lambda path: {
+            "has_audio": True,
+            "width": 1080,
+            "height": 1920,
+            "short_side": 1080,
+            "duration": 8.0,
+        },
+    )
+    up = await _handler("upscale")(
+        _ctx(session2, "upscale", control=control2, confirm=True),
+        {"asset_id": "VIDLAZY9", "project": "proj-1", "out": str(tmp_path / "up.mp4")},
+    )
+    assert up["asset_id"] == "VIDLAZY9"
+    assert up["resolution_verified"] is True

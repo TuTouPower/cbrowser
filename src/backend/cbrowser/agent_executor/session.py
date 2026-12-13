@@ -138,6 +138,7 @@ class ExecutorSession:
         self._target_sessions: dict[str, str] = {}  # target_id -> sessionId
         self._session_targets: dict[str, str] = {}  # sessionId -> target_id
         self._snapshots: dict[str, dict[str, RefEntry]] = {}
+        self._file_choosers: dict[str, asyncio.Queue[dict[str, Any]]] = {}
         self._attach_tasks: set[asyncio.Task] = set()
         self._initial_snapshots = initial_snapshots or {}
         self._initial_ledger = initial_ledger or {}
@@ -252,6 +253,7 @@ class ExecutorSession:
             if session_id is not None:
                 self._session_targets.pop(session_id, None)
             self._snapshots.pop(target_id, None)
+            self._file_choosers.pop(target_id, None)
             if self.active_target_id == target_id:
                 self.active_target_id = None
         elif method == "Page.javascriptDialogOpening":
@@ -273,6 +275,12 @@ class ExecutorSession:
             target_id = self._session_targets.get(session_id) if session_id else None
             if target_id is not None:
                 self.dialogs.record_closed(target_id)
+        elif method == "Page.fileChooserOpened":
+            session_id = msg.get("sessionId")
+            target_id = self._session_targets.get(session_id) if session_id else None
+            if target_id is not None:
+                queue = self._file_choosers.setdefault(target_id, asyncio.Queue())
+                queue.put_nowait(dict(params))
 
     async def _attach_safe(self, target_id: str) -> None:
         try:
@@ -900,6 +908,57 @@ class ExecutorSession:
         await self._client.send(
             "DOM.setFileInputFiles",
             {"nodeId": node_id, "files": list(files)},
+            session_id=session_id,
+            timeout=self.step_timeout,
+        )
+        return {}
+
+    async def set_intercept_file_chooser(
+        self, target_id: str, enabled: bool
+    ) -> dict:
+        """Suppress native OS file dialogs via CDP Page.setInterceptFileChooserDialog.
+
+        Zero page-JS or DOM mutation: Chromium intercepts the file chooser inside
+        Blink and emits ``Page.fileChooserOpened`` with ``backendNodeId`` + ``mode``.
+        """
+        session_id = await self.attach(target_id)
+        if enabled:
+            queue = self._file_choosers.setdefault(target_id, asyncio.Queue())
+            while not queue.empty():
+                try:
+                    queue.get_nowait()
+                except asyncio.QueueEmpty:
+                    break
+        await self._client.send(
+            "Page.setInterceptFileChooserDialog",
+            {"enabled": bool(enabled)},
+            session_id=session_id,
+            timeout=self.step_timeout,
+        )
+        return {"enabled": bool(enabled)}
+
+    async def wait_file_chooser(
+        self, target_id: str, *, timeout: float | None = None
+    ) -> dict[str, Any]:
+        """Await the next ``Page.fileChooserOpened`` event for *target_id*."""
+        queue = self._file_choosers.setdefault(target_id, asyncio.Queue())
+        wait_s = self.step_timeout if timeout is None else max(0.1, float(timeout))
+        try:
+            return await asyncio.wait_for(queue.get(), timeout=wait_s)
+        except asyncio.TimeoutError:
+            raise SessionError(
+                "step_timeout",
+                f"file chooser did not open within {wait_s:.1f}s",
+            ) from None
+
+    async def set_input_files_by_backend_id(
+        self, target_id: str, backend_node_id: int, files: list[str]
+    ) -> dict:
+        """Set files directly on a file input identified by CDP ``backendNodeId``."""
+        session_id = await self.attach(target_id)
+        await self._client.send(
+            "DOM.setFileInputFiles",
+            {"backendNodeId": int(backend_node_id), "files": list(files)},
             session_id=session_id,
             timeout=self.step_timeout,
         )

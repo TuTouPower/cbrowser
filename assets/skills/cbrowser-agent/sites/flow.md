@@ -44,16 +44,18 @@ cbrowser-agent site flow projects-delete --profile <selector> --confirm --projec
 cbrowser-agent site flow image --profile <selector> --confirm --prompt <提示词> --model "Nano Banana 3" --aspect 9:16 --project <id> [--ref-image <本地路径> ...] --out <本地路径>
 ```
 
-- 文生图与带 1~12 张本地参考图的图生图共用 `image`；参考图经 `/exchange` 推入沙箱，隐藏文件框经选择器设文件（页面同时存在多个上传入口时须保证选择器恰一命中）。
+- 文生图与带 1~12 张本地参考图的图生图共用 `image`；参考图经 `/exchange` 推入沙箱，点击 `Upload media` 前开启原生 CDP 文件选择拦截（`Page.setInterceptFileChooserDialog` → `Page.fileChooserOpened` → `DOM.setFileInputFiles(backendNodeId=...)`，不弹系统文件框且不篡改页面 JS/DOM），等待后台上传完成后自动在选择器选中并校验已挂载入 `FLOW-PROMPT-BOX` 才提交。
+- 设置面板自动状态感知并锁定单出图 `x1`（Flow 默认 `x2` 会翻倍消耗积分）；画幅下拉菜单精确匹配 `menuitemradio`（如 `16:9 Widescreen` / `9:16 Stories`）。
 - 输出走查看器全分辨率下载（非缩略图）：图片为浏览器直下 JPG/PNG 后拉取落盘。
 
 ## 5. 视频生成与费用预检
 
 ```bash
-cbrowser-agent site flow video --profile <selector> --confirm --prompt <提示词> --model "Veo 3.1" --aspect 9:16 --duration 4 --resolution 720p --max-cost 100 --start-frame <本地图> [--end-frame <本地图>] --project <id> --out <本地路径>
+cbrowser-agent site flow video --profile <selector> --confirm --prompt <提示词> --model "Veo 3.1" --aspect 9:16 --duration 4 --resolution 720p --max-cost 100 [--upscale-1080p] --start-frame <本地图> [--end-frame <本地图>] --project <id> --out <本地路径>
 ```
 
-- 首帧（与可选尾帧）走设置面板 **Frames** 模式 Start/End 槽位上传；Frames 不可用时回退 Ingredients 上传。首尾帧同传时适配器强制校验时长上限 ≤ 10 秒。
+- 首帧（与可选尾帧）走设置面板 **Frames** 模式 Start/End 槽位上传（原生 CDP 文件选择拦截 + 强制验证 `FLOW-PROMPT-BOX` 挂载成功，未挂上立即以 `not_charged` 拒绝提交，严防静默退化为文生视频）；Frames 不可用时回退 Ingredients 上传。首尾帧同传时适配器强制校验时长上限 ≤ 10 秒。
+- 传 `--upscale-1080p`（或在 `--params-file` 中设 `"upscale_1080p": true`）时，视频生成完成当场在当前会话内通过查看器下载 `1080p Upscaled`（0 额外积分，规避重进项目后临时 `ANqvLO...` 令牌轮换导致独立 `upscale` 找不到瓦片的问题；若菜单动画期误触 720p 会自动关闭并重试一次）。
 - **费用上限预检**：提交前读取页面可见预估文案 `Generating will use N credits`；`--max-cost` 场景下预估不可见或超限即在提交前拒绝（`charge_status=not_charged`），绝不先扣费。
 - 平台无时长选择控件（现行模型固定约 8 秒）：`--duration` 仅做范围校验（3~15 秒），回执回报 ffprobe 实测时长/分辨率（不可探测时为 `null` 并标 `*_verified=false`），并强制校验原生音轨（无可读音轨时以 `verification_failed` + `charged` 报错并锚定资产）。
 - `video-extend`（续写）与 `video-refs`（纯参考图生视频，1~5 张）为次要能力：入口在场且后置验证通过才报成功，菜单缺失时明确返回 `unsupported_capability`。
@@ -71,11 +73,11 @@ cbrowser-agent site flow assets-delete --profile <selector> --confirm --asset-id
 - `upscale` 走查看器下载菜单的 `1080p Upscaled` 格式（服务端处理约 30 秒）；短边不足 1080 时以 `verification_failed` 报错并携带实测值，不可探测时回报 `unknown` + 未验证标记。
 - `download` 只下载不生成、不二次扣费；签名过期的资产先 `assets-find` 按规范化 ID 找回再下载。视频优先取播放器签名 CDN 直链并校验魔数，图片走查看器浏览器下载经 `/exchange/downloads` 拉取；三路落盘前统一校验魔数（HTML 错误页不得冒充媒体）。
 - 查看器下载菜单（`270p Animated GIF` / `720p Original size` / `1080p Upscaled` / `4K Upscaled · 50 credits`）在打开动画期点击可落空，须点击至菜单实际关闭；对话框动画期点击可落背板误触取消，须等动画沉降。
-- 资产 ID：瓦片无 DOM id，身份取媒体 URL token 并剥离图片渲染后缀（如 `=s512-rw`）；新生成瓦片先出现乐观临时 token，连续两次轮询 token 稳定后才认定。
+- 资产 ID：瓦片无 DOM id，身份取媒体 URL token 并剥离图片渲染后缀（如 `=s512-rw`）；大项目虚拟滚动下 DOM 瓦片总数恒定，因此新瓦片检测按提交前基线 ID 差集匹配并自动跳过本地上传参考图瓦片（`isUpload` / 无 `Reuse prompt`）；连续两次轮询 token 稳定后才认定。`download` / `upscale` 自动短暂轮询等待懒水合瓦片加载。
 
 ## 7. 错误分类
 
-- `risk_rejected`：平台风控/验证码信号，立即停手不重试。
+- `risk_rejected`：平台风控/验证码信号（含 `unusual activity` / `unusual traffic` / `captcha`），立即停手不重试。
 - `safety_rejected`：内容安全策略拒绝。
 - `transient_error`：临时性错误（含费用预检拒绝、下载字节非媒体）。
 - `submitted_outcome_unknown`：已提交但结果未知，改用 `assets-find` / `download` 找回，严禁自动重试生成。

@@ -30,6 +30,7 @@ import json
 import os
 import re
 import time
+from collections.abc import Awaitable, Callable
 from dataclasses import dataclass, field
 from pathlib import Path
 from typing import Any, Protocol
@@ -956,6 +957,71 @@ class SiteContext:
         return await self.session.set_input_files_by_selector(
             target, selector, list(files)
         )
+
+    async def upload_via_file_chooser(
+        self,
+        trigger: Callable[[], Awaitable[Any]],
+        files: list[str],
+        *,
+        selector_fallback: str = 'input[type="file"]',
+        timeout: float = 15.0,
+    ) -> dict[str, Any]:
+        """Trigger a page upload button and feed sandbox file(s) via native CDP interception.
+
+        Uses ``Page.setInterceptFileChooserDialog`` + ``Page.fileChooserOpened`` +
+        ``DOM.setFileInputFiles(backendNodeId=...)`` so no native OS file dialog
+        ever opens and zero page JS/DOM is mutated. Falls back to
+        ``set_file_input_by_selector`` when running against minimal test fakes
+        that do not implement file-chooser interception.
+        """
+        target = await self.ensure_target()
+        file_list = list(files)
+        if not file_list:
+            return {"mode": "selectMultiple", "uploaded": [], "remaining": [], "via": "noop"}
+        if not hasattr(self.session, "set_intercept_file_chooser"):
+            await trigger()
+            try:
+                await self.wait_for_expression(
+                    f"document.querySelectorAll({json.dumps(selector_fallback)}).length > 0",
+                    timeout_ms=int(timeout * 1000),
+                )
+            except Exception:  # noqa: BLE001 - selector set below decides with clear error
+                pass
+            await self.set_file_input_by_selector(selector_fallback, file_list)
+            return {
+                "mode": "selectMultiple",
+                "uploaded": file_list,
+                "remaining": [],
+                "via": "selector",
+            }
+        await self.session.set_intercept_file_chooser(target, True)
+        try:
+            await trigger()
+            event = await self.session.wait_file_chooser(target, timeout=timeout)
+            backend_id = event.get("backendNodeId")
+            mode = str(event.get("mode") or "selectSingle")
+            batch = (
+                file_list
+                if (mode == "selectMultiple" or len(file_list) == 1)
+                else [file_list[0]]
+            )
+            if backend_id is not None:
+                await self.session.set_input_files_by_backend_id(
+                    target, int(backend_id), batch
+                )
+            else:
+                await self.set_file_input_by_selector(selector_fallback, batch)
+            return {
+                "mode": mode,
+                "uploaded": batch,
+                "remaining": file_list[len(batch) :],
+                "via": "file_chooser",
+            }
+        finally:
+            try:
+                await self.session.set_intercept_file_chooser(target, False)
+            except Exception:  # noqa: BLE001 - best-effort restore
+                pass
 
     def find_ref(
         self,
