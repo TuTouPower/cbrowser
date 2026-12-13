@@ -1967,7 +1967,7 @@ FLOW_ADAPTER = SiteAdapter(
     aliases=("google_flow",),
     base_url=BASE,
     actions=(
-        ActionDef("models", level="read", description="列出可用图像/视频模型", handler=_models),
+        ActionDef("models", level="read", description="列出可用图像/视频模型", params_schema=_p(project="string", project_id="string"), handler=_models),
         ActionDef("status", level="read", description="登录态验活", handler=_status),
         ActionDef("account", level="read", description="账号信息", handler=_account),
         ActionDef("balance", level="read", description="积分余额（页面可见时）", handler=_balance),

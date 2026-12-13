@@ -1,0 +1,16 @@
+{
+  "tid": "t0386",
+  "attempt": 1,
+  "execution_id": "e9aced739f3842e0b432e0a2f0657c98",
+  "status": "done",
+  "delivery_mode": "standard",
+  "branch": "t0386_skill_fallback_and_site_workflow",
+  "base_sha": "dc3ec6cabc06db6583e26b6e9e553abca8121d08",
+  "spec_source_sha": "563591870544eee124c688c8170236caff858688",
+  "tests": "契约测试 7 例通过；全量 `scripts/run_gates.sh` 通过（exit 0，修复后树复跑，含 contract/unit/integration/frontend）",
+  "blackbox": "无真实部署面（纯文档/手册/契约测试同步），以门禁与契约测试为黑盒证据",
+  "review": "Round 1 PASS（2 minor 已修）；Round 2 PASS（新 minor 1 条已修）；待 Round 3 确认指纹与打勾一致性",
+  "review_scope": "4b4c1dc301106c6d",
+  "follow_up_tasks": [],
+  "findings": []
+}

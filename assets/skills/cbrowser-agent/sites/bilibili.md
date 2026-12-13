@@ -1,5 +1,7 @@
 # 哔哩哔哩（`bilibili.com`）
 
+> **优先路径**：先用固化站点命令 `cbrowser-agent site bilibili <action> --profile <selector>`（`cbrowser-agent site schema bilibili` 查参数）；下文手工操作仅作兜底与排障参考。
+
 面向搜索、热榜、动态、视频/UP主信息、字幕、评论与 AI 总结获取的 `cbrowser-agent` 实战指南。
 
 > **能力范围说明**：仅沉淀**检索与信息获取**能力，不涉及自动发评论/点赞；**视频与音频下载统一交给本机 `yt-dlp`**，不在浏览器内重复造轮子。

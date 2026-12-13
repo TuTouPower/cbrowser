@@ -1,5 +1,7 @@
 # 淘宝 / 天猫（`taobao.com` / `tmall.com`）
 
+> **优先路径**：先用固化站点命令 `cbrowser-agent site taobao <action> --profile <selector>`（`cbrowser-agent site schema taobao` 查参数）；下文手工操作仅作兜底与排障参考。
+
 面向淘宝与天猫商品搜索、商品信息提取及客服沟通的 `cbrowser-agent` 实战指南。
 
 ## 1. 登录态与严格反风控规则

@@ -1,5 +1,7 @@
 # FlowerCloud 机场（`flower.yt`）
 
+> **优先路径**：先用固化站点命令 `cbrowser-agent site flower <action> --profile <selector>`（`cbrowser-agent site schema flower` 查参数）；下文手工操作仅作兜底与排障参考。
+
 面向 FlowerCloud（WHMCS 客户中心）的 `cbrowser-agent` 实战指南，覆盖 Cloudflare 自动等待、会话过期检测、Bitwarden 联动自动登录，以及套餐有效期、余额与流量额度查询。
 
 > **网络要求**：需绑定海外代理（如美国节点）访问；直连易超时或被阻断。备选历史域名（以 Bitwarden 中记录为准）结构同为 WHMCS `clientarea.php`。

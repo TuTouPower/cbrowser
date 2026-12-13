@@ -1,5 +1,7 @@
 # 知乎（`zhihu.com` / `zhuanlan.zhihu.com`）
 
+> **优先路径**：先用固化站点命令 `cbrowser-agent site zhihu <action> --profile <selector>`（`cbrowser-agent site schema zhihu` 查参数）；下文手工操作仅作兜底与排障参考。
+
 面向搜索、热榜/问题/回答/文章/评论抓取，以及发布回答、评论与专栏文章的 `cbrowser-agent` 实战指南。
 
 ## 1. 登录态与核心踩坑红线

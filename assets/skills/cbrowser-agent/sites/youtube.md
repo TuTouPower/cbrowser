@@ -1,5 +1,7 @@
 # YouTube / 油管（`youtube.com`）
 
+> **优先路径**：先用固化站点命令 `cbrowser-agent site youtube <action> --profile <selector>`（`cbrowser-agent site schema youtube` 查参数）；下文手工操作仅作兜底与排障参考。
+
 面向登录态个性化信息流、条件搜索、频道/播放列表浏览与字幕读取的 `cbrowser-agent` 实战指南。
 
 > **网络与能力范围说明**：需绑定海外代理访问；仅沉淀**检索与信息获取**能力，不涉及自动发评论/点赞；**音视频下载、常规元数据与公开字幕统一交给本机 `yt-dlp`**。

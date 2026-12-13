@@ -1,5 +1,7 @@
 # V2EX（`v2ex.com`）
 
+> **优先路径**：先用固化站点命令 `cbrowser-agent site v2ex <action> --profile <selector>`（`cbrowser-agent site schema v2ex` 查参数）；下文手工操作仅作兜底与排障参考。
+
 面向主题/节点/回复获取、搜索策略以及依赖一次性 `once` Token 的发帖/回帖/签到的 `cbrowser-agent` 实战指南。
 
 > **网络与风控注意**：需海外代理访问；部分代理 IP（如实测美国节点）打开 `www.v2ex.com` 可能触发需要人工勾选的 **Cloudflare Turnstile**（超过 20 秒仍停留在 `Just a moment...`）。**一旦超时或出现 CF 人机验证，立即熔断交由用户在工作台 `http://127.0.0.1:56661/session/<profile_id>` 手动通过，严禁反复刷新硬撞。**

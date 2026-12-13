@@ -1,5 +1,7 @@
 # Linux.do（`linux.do`）
 
+> **优先路径**：先用固化站点命令 `cbrowser-agent site linux_do <action> --profile <selector>`（`cbrowser-agent site schema linux_do` 查参数）；下文手工操作仅作兜底与排障参考。
+
 面向 Discourse 社区搜索、读帖、获取 Markdown 原文以及发帖/回帖的 `cbrowser-agent` 实战指南。
 
 > **网络要求**：需绑定海外代理（建议美国静态家宽）；严禁裸 HTTP 请求（会直接触发 Cloudflare 403/JS Challenge）。

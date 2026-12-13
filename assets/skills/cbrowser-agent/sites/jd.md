@@ -1,5 +1,7 @@
 # 京东（`jd.com`）
 
+> **优先路径**：先用固化站点命令 `cbrowser-agent site jd <action> --profile <selector>`（`cbrowser-agent site schema jd` 查参数）；下文手工操作仅作兜底与排障参考。
+
 面向京东商品搜索、商品详情/价格提取与咚咚客服沟通的 `cbrowser-agent` 实战指南。
 
 ## 1. 登录态与风控检测
