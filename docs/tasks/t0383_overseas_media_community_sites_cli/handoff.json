@@ -1,0 +1,18 @@
+{
+  "tid": "t0383",
+  "attempt": 1,
+  "execution_id": "f84c5da827f8451c97838f104102756f",
+  "status": "done",
+  "delivery_mode": "standard",
+  "branch": "t0383_overseas_media_community_sites_cli",
+  "base_sha": "af7bd06b5480691ef3253a353bc1a4b65d250256",
+  "spec_source_sha": "563591870544eee124c688c8170236caff858688",
+  "tests": "`tests/unit/test_t0383_overseas_sites.py` 37 项全绿（queryId 动态提取唯一值、SAPISIDHASH/括号平衡/pot 校验、CF 等待与熔断、附件先行与单次提交、Reddit 草稿重开复核与父评论锚定），相邻站点套件同步回归全绿。",
+  "blackbox": "[deploy] AC-0006 已按条文在 173（#96）切换海外代理实测（twitter/youtube/linux_do 登录态、reddit 草稿存档、v2ex CF 熔断信封），测试后还原原代理并核验 `config_pending=false`（见实施笔记脱敏记录）；未执行任何公开发布/评论/私信写操作。",
+  "review": "末轮双轴 PASS（code/test 均 PASS、review_scope=ok、AC 全 TICK-VALID，AC-0006 trust_prior）；45 条 finding 中 42 条已修、3 条 minor 遗留（Reddit JS 克隆移除行未执行，Python 隔离层已覆盖行为）转新草稿 t0387；review/verify 上限经用户批准为 10。",
+  "review_scope": "dccb01c642de48b7",
+  "follow_up_tasks": [
+    "t0387"
+  ],
+  "findings": []
+}

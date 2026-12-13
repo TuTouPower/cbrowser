@@ -39,12 +39,12 @@
 
 <!-- /规范 -->
 
-- [ ] AC-0001：`cbrowser-agent site list` 注册包含 `twitter`、`youtube`、`linux_do`、`v2ex`、`reddit` 且网络策略均为 `overseas_proxy`；五站全部子命令可通过 `site schema` 自省并强制要求显式 `--profile`。
-- [ ] AC-0002：推特适配器能从主 bundle 文本动态提取对应操作的 `queryId`（无硬编码 `queryId`），解析视频变体时准确选取最高码率 `video/mp4` 并将图片 URL 规范化为 `?name=orig`，支持下载到本地目录；`post` / `reply` 严格按「先附件上传就绪、再填正文」顺序执行，未传 `--publish --confirm` 不点击提交且提交超时绝不自动重试。
-- [ ] AC-0003：YouTube 适配器能正确计算 `SAPISIDHASH` 鉴权头、用括号平衡法解析轻量 HTML 中的 `ytInitialPlayerResponse` 而不触发播放、截获带 `pot=` 字幕时严格校验 `v === videoId` 防串台，且不暴露下载音视频或自动评论/点赞命令。
-- [ ] AC-0004：Linux.do 与 V2EX 适配器在访问与请求链路中强制等待脱离 Cloudflare 挑战并在超时/Turnstile/429/图形验证码时立即熔断交人；所有自动登录凭据条目与参数均通过配置/CLI 传入且零明文输出；发帖与回帖未传 `--publish --confirm` 时不提交。
-- [ ] AC-0005：Reddit 适配器能解析开放 Shadow DOM 与 `shreddit-comment` 评论树并隔离父子正文；`draft-post`、`draft-comment` 与 `draft-reply` 严格止步于草稿保存与复核，不暴露任何触发 `Post` / `Comment` / `Send` 的写动作；代码与配置中不存在任何硬编码的 `173` 环境名。
-- [ ] [deploy] AC-0006：在指定测试环境（`173`，测试前核对并按需切换海外代理、测试后完整还原原代理配置）中执行五站只读核心命令及 Reddit 草稿校验，均返回合法结构化 JSON 或在遇到实时 CF Turnstile/登录墙时准确触发标准化熔断回执，且测试完成后原代理配置已恢复且 `config_pending` 为 `false`。
+- [x] AC-0001：`cbrowser-agent site list` 注册包含 `twitter`、`youtube`、`linux_do`、`v2ex`、`reddit` 且网络策略均为 `overseas_proxy`；五站全部子命令可通过 `site schema` 自省并强制要求显式 `--profile`。
+- [x] AC-0002：推特适配器能从主 bundle 文本动态提取对应操作的 `queryId`（无硬编码 `queryId`），解析视频变体时准确选取最高码率 `video/mp4` 并将图片 URL 规范化为 `?name=orig`，支持下载到本地目录；`post` / `reply` 严格按「先附件上传就绪、再填正文」顺序执行，未传 `--publish --confirm` 不点击提交且提交超时绝不自动重试。
+- [x] AC-0003：YouTube 适配器能正确计算 `SAPISIDHASH` 鉴权头、用括号平衡法解析轻量 HTML 中的 `ytInitialPlayerResponse` 而不触发播放、截获带 `pot=` 字幕时严格校验 `v === videoId` 防串台，且不暴露下载音视频或自动评论/点赞命令。
+- [x] AC-0004：Linux.do 与 V2EX 适配器在访问与请求链路中强制等待脱离 Cloudflare 挑战并在超时/Turnstile/429/图形验证码时立即熔断交人；所有自动登录凭据条目与参数均通过配置/CLI 传入且零明文输出；发帖与回帖未传 `--publish --confirm` 时不提交。
+- [x] AC-0005：Reddit 适配器能解析开放 Shadow DOM 与 `shreddit-comment` 评论树并隔离父子正文；`draft-post`、`draft-comment` 与 `draft-reply` 严格止步于草稿保存与复核，不暴露任何触发 `Post` / `Comment` / `Send` 的写动作；代码与配置中不存在任何硬编码的 `173` 环境名。
+- [x] [deploy] AC-0006：在指定测试环境（`173`，测试前核对并按需切换海外代理、测试后完整还原原代理配置）中执行五站只读核心命令及 Reddit 草稿校验，均返回合法结构化 JSON 或在遇到实时 CF Turnstile/登录墙时准确触发标准化熔断回执，且测试完成后原代理配置已恢复且 `config_pending` 为 `false`。
 
 ### 可测试性声明
 
