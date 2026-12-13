@@ -1,0 +1,18 @@
+{
+  "tid": "t0382",
+  "attempt": 1,
+  "execution_id": "b7027026728840a1af1a64ba12612c8c",
+  "status": "done",
+  "delivery_mode": "standard",
+  "branch": "t0382_domestic_ecommerce_sites_cli",
+  "base_sha": "4ca548133fa3eb6b0ca918b46420a0ae092dfa6c",
+  "spec_source_sha": "563591870544eee124c688c8170236caff858688",
+  "tests": "`tests/unit/test_t0382_domestic_ecommerce_sites.py` 42 项全绿（MTOP 双路、淘宝预热序、京东重试/实时价/passport、cs 锚定与门禁零副作用、toast 基线、长页计数），全量 unit 套件同步回归全绿。",
+  "blackbox": "[deploy] AC-0005 已在测试环境（选择器 `#96`，显式 `--allow-network-policy-mismatch`，未改其配置）实测三站 status/search/detail 只读命令均 ok（详见实施笔记脱敏记录）；未执行加购/发送/发布等写操作。",
+  "review": "Round 7 双轴 PASS（code/test 均 PASS、review_scope=ok、AC 全 TICK-VALID，AC-0005 trust_prior）；54 条 finding 中 50 条已修、4 条 minor 遗留（code f0020、test f0027/f0028/f0029/f0030 归并）转新草稿 t0387；review/verify 上限经用户批准为 10。",
+  "review_scope": "ad9c0ff63d298736",
+  "follow_up_tasks": [
+    "t0387"
+  ],
+  "findings": []
+}

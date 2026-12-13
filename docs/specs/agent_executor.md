@@ -1,7 +1,7 @@
 ---
 slug: agent_executor
 status: active
-tasks: [baseline, t0364, t0372, t0380, t0381]
+tasks: [baseline, t0364, t0372, t0380, t0381, t0382]
 ---
 # 需求规范：Agent 执行器与控制面统一 CLI（`cbrowser-agent`）
 
@@ -58,3 +58,4 @@ tasks: [baseline, t0364, t0372, t0380, t0381]
 - **公共执行底座**：严格复用 `ExecutorSession` 受控 CDP 会话、页面账本与 `/exchange` 文件桥（禁止裸 CDP/Playwright/Cookie 导出）；`about:blank` 域名等待、Cloudflare `Just a moment`/`Attention Required` 脱离等待、首页预热后再页内导航、同源 `fetch` 安全封装（`JSON.parse` 前将 16 位以上整数 ID 转字符串，空体/非 JSON 返回结构化结果）；风控熔断器命中验证码/滑块/Turnstile/`punish`/`baxia`/`risk_handler`/429/二次登录墙立即中止不重试，错误含稳定码、信号摘要与 `http://127.0.0.1:<port>/session/<profile_id>` 协同链接。
 - **配置与凭据**：非身份站点配置默认 `~/.config/cbrowser/sites.json`，经 `cbrowser.shared.atomic_write` 以 `0600` 原子写并拒绝任何 `profile`/`profile_id` 键（`invalid_site_config`），支持 `--config` 覆写路径；凭据仅经可配置提供者接口（Bitwarden/kkmail/环境变量适配）按别名注入，本仓库不硬编码条目名或路径，全部输出经脱敏器清洗（凭据值、卡号/CVV、订阅链接零明文）。
 - **内置站点适配器（t0381）**：`douyin`（消费端+创作者中心：SSR DOM 搜索/详情/评论、`sec_uid` 严格校验、`max_cursor` 分页与定时作品本地过滤、26 项指标大整数保真、话题/热点/合集/POI、私信读取、真实 CDP 点赞/回复/私信与「先附件后正文、默认草稿」上传）、`bilibili`（只读：WBI 签名（64 位重排表、`%20` 编码、`w_rid`）、view 付费权益预检、字幕/AI 总结/UP 信息、收藏夹；不暴露下载与发评论/点赞动作，与 `yt-dlp` 分工）、`zhihu`（search_v3 过滤穿插卡、`/feeds` 读回答、19 位 ID 保真、`paging.next` 同源改写、Comment v5、专栏 DOM 与懒加载图片优先级、默认草稿的写文章与需确认的写回答/评论/发想法）。三站均为 `domestic_direct`，共用 §5 框架门禁与风控熔断；`40362`、`-101/-111/-403/-352`/412 等信号即熔断交人。
+- **内置电商站点适配器（t0382）**：`xianyu`（MTOP SDK 同源直调优先、SDK 缺失回退 DOM；详情 MTOP `item.main.exContent` 解析；IM 列表/读取与真实 CDP 发送后尾行复检；发布默认待确认、`--publish --confirm` 才提交且图片上限 9 张经 `/exchange` 推送）、`taobao`（严格先首页预热停留再页内 `location.href` 跳转、绝不直接深链打开搜索/详情；CSS Modules 抗 hash 选择器与 `data-spm-act-id` 三层祖先兜底；JSONP 评价解析；`punish`/`baxia`/可见滑块 DOM 熔断；加购唯一按钮单次点击 + toast 复检、客服真实点击开窗并复检上屏，均需 `--confirm`）、`jd`（搜索冷启动空页最多重试 1 次；详情优先 `p.3.cn` 实时价并过滤 `-1.00`、360buyimg 缩略图转高清原图；加购经 `gate.action` 后复检购物车；客服真实 CDP 点击或直达 `jdcs`，`passport.jd.com` 二次登录墙立即熔断）。三站均为 `domestic_direct`，写动作未经 `--confirm` 拒绝执行。

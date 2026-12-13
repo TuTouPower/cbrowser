@@ -800,6 +800,52 @@ class SiteContext:
         target = await self.ensure_target()
         return await self.session.wait_for(target, expression, timeout_ms)
 
+    async def adopt_by_url_contains(self, needle: str) -> str | None:
+        """Adopt the first live page whose URL contains ``needle``."""
+        targets = await self.session.list_targets()
+        for item in targets or []:
+            if needle in str(item.get("url", "")):
+                adopted = await self.session.adopt(str(item["target_id"]))
+                self.target_id = str(adopted.get("target_id") or item["target_id"])
+                return self.target_id
+        return None
+
+    async def adopt_by_url_matching(self, predicate: Any) -> str | None:
+        """Adopt the unique live page whose URL satisfies ``predicate``.
+
+        Returns None when zero or multiple pages match — callers must
+        treat ambiguity as not-found rather than guessing (f0001).
+        """
+        targets = await self.session.list_targets()
+        matches = [t for t in targets or [] if predicate(str(t.get("url", "")))]
+        if len(matches) != 1:
+            return None
+        item = matches[0]
+        adopted = await self.session.adopt(str(item["target_id"]))
+        self.target_id = str(adopted.get("target_id") or item["target_id"])
+        return self.target_id
+
+    async def locate_unique_textbox(self, *, exclude_text: str | None = None) -> str:
+        """Locate the single textbox node; raise when absent or ambiguous (f0008)."""
+        nodes = await self.snapshot_nodes()
+        boxes = [
+            n
+            for n in nodes
+            if n.get("role") == "textbox"
+            and not (exclude_text and exclude_text in str(n.get("name", "")))
+        ]
+        if len(boxes) != 1:
+            raise SiteError(
+                "target_not_found",
+                f"expected exactly one textbox, found {len(boxes)}",
+                details={"count": len(boxes)},
+            )
+        self._cached_nodes = nodes
+        return str(boxes[0].get("ref", ""))
+
+    async def wait_for_target_count(self, count: int, *, timeout_ms: int = 10000) -> dict:
+        return await self.session.wait_for_target_count(count, timeout_ms)
+
     async def same_origin_fetch(
         self,
         url: str,

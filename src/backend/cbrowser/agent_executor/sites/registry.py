@@ -290,6 +290,11 @@ def validate_params(action: ActionDef, params: dict[str, Any]) -> None:
         if py_type is None:
             continue
         value = params[key]
+        if expected == "string" and isinstance(value, (int, float)) and not isinstance(value, bool):
+            # CLI token coercion turns pure-digit ids into ints; schema
+            # string params accept them back as their decimal text.
+            params[key] = str(value)
+            continue
         if expected == "integer" and isinstance(value, bool):
             valid = False
         elif expected == "number" and isinstance(value, bool):
