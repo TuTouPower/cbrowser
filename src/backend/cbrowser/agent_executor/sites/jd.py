@@ -12,7 +12,6 @@ from __future__ import annotations
 import asyncio
 import json
 import re
-import time
 from typing import Any
 from urllib.parse import quote, urlsplit
 
@@ -63,12 +62,20 @@ def should_retry_search(items: list, body_text: str) -> bool:
     return True
 
 
+_JD_ABORT_HOSTS = {"passport.jd.com": "login_wall"}
+
+
 async def _open(ctx: SiteContext, url: str, *, warmup: bool = False) -> str:
     if warmup:
         landed = await ctx.warmup_then_navigate(HOME, url)
     else:
         await ctx.open_page(url)
-        landed = await ctx.wait_for_host(urlsplit(url).hostname)
+        # A JD page that lands on the passport login wall is a terminal
+        # outcome: fail at once through the risk gate (signal from the host
+        # itself, so page text order cannot turn it into ``captcha``).
+        landed = await ctx.wait_for_host(
+            urlsplit(url).hostname or "", abort_hosts=_JD_ABORT_HOSTS
+        )
         await ctx.wait_cloudflare_clear()
         await ctx.assert_no_risk()
     return landed
@@ -238,9 +245,14 @@ async def _cart_list(ctx: SiteContext, params: dict) -> dict:
     if isinstance(data, dict):
         for group in data.get("groupList") or []:
             for item in (group or {}).get("items") or []:
+                sku = str(item.get("Id") or item.get("skuId") or "")
+                if not sku:
+                    # Rows without any id cannot be referenced by later
+                    # actions; dropping them keeps the list addressable.
+                    continue
                 items.append(
                     {
-                        "sku": str(item.get("Id") or item.get("skuId") or ""),
+                        "sku": sku,
                         "name": item.get("Name") or item.get("name", ""),
                         "price": item.get("Price") or item.get("price", ""),
                         "count": item.get("Count") or item.get("count"),
@@ -297,27 +309,9 @@ async def _assert_not_passport(ctx: SiteContext) -> None:
 
 
 async def _open_cs(ctx: SiteContext, url: str) -> None:
-    """Open a CS page, polling location for the passport wall (f0002)."""
+    """Open a CS page, failing on the passport wall as soon as it lands (f0002)."""
     await ctx.open_page(url)
-    deadline = time.monotonic() + 15.0
-    polls = 0
-    while True:
-        current = str(await ctx.evaluate("location.href") or "")
-        if _host_of(current) == "passport.jd.com":
-            raise ctx.risk_error(
-                "login_wall",
-                "jd customer-service secondary login wall (passport.jd.com); human scan required",
-            )
-        host = urlsplit(current).hostname or ""
-        if host == "jdcs.jd.com":
-            break
-        polls += 1
-        if polls >= 200 or time.monotonic() >= deadline:
-            raise SiteError(
-                "step_timeout",
-                f"jd CS page did not reach jdcs host (last url={current!r})",
-            )
-        await asyncio.sleep(ctx.poll_interval)
+    await ctx.wait_for_host("jdcs.jd.com", abort_hosts=_JD_ABORT_HOSTS)
     await ctx.assert_no_risk()
     await _assert_not_passport(ctx)
 

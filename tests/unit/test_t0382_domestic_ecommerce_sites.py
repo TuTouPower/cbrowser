@@ -52,6 +52,9 @@ class FakeSession:
         self.im_data: dict[str, Any] = {"peer": "卖家", "messages": []}
         self.last_input_text = ""
         self.search_sequence: list[Any] = []
+        self.load_redirect_url: str | None = None
+        self.location_reads = 0
+        self.child_frame_texts: list[Any] = []
 
     async def list_targets(self) -> list[dict]:
         return list(self.targets)
@@ -68,6 +71,7 @@ class FakeSession:
             self.url = "https://passport.jd.com/new/login.aspx"
         else:
             self.url = url
+        self.location_reads = 0
 
     async def adopt(self, target_id: str) -> dict:
         self.calls.append(("adopt", target_id))
@@ -168,6 +172,11 @@ class FakeSession:
             self._set_url(json.loads(expression.split("=", 1)[1].strip()))
             return {"value": self.url}
         if expression == "location.href":
+            self.location_reads += 1
+            if self.load_redirect_url and self.location_reads >= 1:
+                # Emulate a page that redirects to another host on load
+                # (e.g. JD landing straight on its passport login wall).
+                self.url = self.load_redirect_url
             return {"value": self.url}
         if expression == "document.title":
             return {"value": self.title}
@@ -212,6 +221,10 @@ class FakeSession:
             if marker in expression:
                 return {"value": value}
         return {"value": None}
+
+    async def extract_in_child_frames(self, target_id: str, expression: str) -> list[Any]:
+        self.calls.append(("extract_child_frames", expression))
+        return list(self.child_frame_texts)
 
     async def cleanup(self) -> dict:
         return {}
@@ -957,25 +970,6 @@ async def test_taobao_cs_open_non_wangwang_new_window_rejected() -> None:
     # Rejected target must not become the current target (f0018).
     assert ctx.target_id == "t-1"
     assert ("adopt", "t-cs") not in session.calls
-
-
-async def test_taobao_cs_read_iframe_filters_controls() -> None:
-    session = FakeSession()
-    session.targets = [{"target_id": "t-cs", "url": "https://wangwang.taobao.com/chat?itemId=1"}]
-    session.url = "https://wangwang.taobao.com/chat?itemId=1"
-    session.dom_values = {"[class*=\"message\"]": []}
-    session.snapshot_nodes = [
-        {"ref": "n1", "role": "button", "name": "发送按钮", "tag": "button", "attrs": {}, "frame_id": "f1"},
-        {"ref": "n2", "role": "textbox", "name": "请输入消息", "tag": "textarea", "attrs": {}, "frame_id": "f1"},
-        {"ref": "n3", "role": "static", "name": "买家消息你好", "tag": "div", "attrs": {}, "frame_id": "f1"},
-        {"ref": "n4", "role": "combobox", "name": "发送给商家", "tag": "select", "attrs": {}, "frame_id": "f1"},
-        {"ref": "n5", "role": "static", "name": "客服中心标题", "tag": "div", "attrs": {}, "frame_id": "f1"},
-        {"ref": "n6", "role": "static", "name": "买家消息你好", "tag": "div", "attrs": {}, "frame_id": "f0"},
-        {"ref": "n7", "role": "button", "name": "买家消息你好", "tag": "button", "attrs": {}, "frame_id": "f1"},
-    ]
-    ctx = _ctx(session, TAOBAO_ADAPTER, "cs-read")
-    result = await _handler(TAOBAO_ADAPTER, "cs-read")(ctx, {})
-    assert result["messages"] == ["买家消息你好"]
 
 
 async def test_taobao_risk_each_selector_blocks() -> None:

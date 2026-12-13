@@ -721,8 +721,15 @@ class SiteContext:
         expected_host: str | None = None,
         *,
         timeout_ms: int = 15000,
+        abort_hosts: dict[str, str] | None = None,
     ) -> str:
-        """Wait until location is not ``about:blank`` (and host matches)."""
+        """Wait until location is not ``about:blank`` (and host matches).
+
+        ``abort_hosts`` maps a host to a risk signal: landing there is a
+        terminal outcome for the action (e.g. ``passport.jd.com`` login wall),
+        so it fails at once through the risk gate instead of waiting out the
+        host timeout and reporting a misleading ``step_timeout``.
+        """
         deadline = time.monotonic() + timeout_ms / 1000.0
         last_url = ""
         while True:
@@ -730,6 +737,9 @@ class SiteContext:
             parts = urlsplit(last_url)
             host = parts.hostname or ""
             if parts.scheme in ("http", "https") and host:
+                signal = (abort_hosts or {}).get(host)
+                if signal:
+                    raise self.risk_error(signal, f"landed on {host} wall")
                 if expected_host is None or host == expected_host or host.endswith("." + expected_host):
                     return last_url
             if time.monotonic() >= deadline:
@@ -868,6 +878,12 @@ class SiteContext:
 
     async def evaluate(self, expression: str) -> Any:
         return await self._extract(expression)
+
+    async def evaluate_in_child_frames(self, expression: str) -> list[Any]:
+        """Evaluate ``expression`` inside every child iframe of the page."""
+        await self.ensure_target()
+        assert self.target_id is not None
+        return await self.session.extract_in_child_frames(self.target_id, expression)
 
     async def editors_cleared(self) -> bool:
         """True when every textarea/text-input/contenteditable is empty."""
