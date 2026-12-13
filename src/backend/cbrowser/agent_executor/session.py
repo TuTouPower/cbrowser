@@ -425,6 +425,11 @@ class ExecutorSession:
                     "frame_id": e.frame_id,
                     "tag": e.tag,
                     "attrs": e.attrs,
+                    # Stable cross-snapshot node identity (refs are
+                    # positional per snapshot and must never be compared
+                    # across snapshots; t0381 review f0014).
+                    "backend_node_id": e.backend_node_id,
+                    "signature": e.signature,
                 }
                 for e in entries
             ],

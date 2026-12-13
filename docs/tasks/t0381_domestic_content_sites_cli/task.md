@@ -32,11 +32,11 @@
 
 <!-- /规范 -->
 
-- [ ] AC-0001：`cbrowser-agent site list` 注册包含 `douyin`、`bilibili`、`zhihu` 且网络策略均为 `domestic_direct`；三个站点的全部子命令均可通过 `cbrowser-agent site schema <site>` 自省且强制要求显式 `--profile`。
-- [ ] AC-0002：抖音适配器在 `user-posts` 中拒绝不匹配 `^MS4wLjABAAAA[A-Za-z0-9_-]{8,}$` 的 `sec_uid`；在 `creator-works` 定时查询中从 `status=0` 结果按 `public_time > now` 过滤；在 `creator-metrics` 中无损保留 16 位以上长整数 ID 为字符串；在 `upload` 中通过 `/exchange` 推送本地文件且未传 `--publish --confirm` 时严格停留在安全草稿态。
-- [ ] AC-0003：B 站适配器正确生成 WBI 签名（按固定 64 位重排表计算 `mixinKey`，剔除 `[!'()*]`，query 空格编码为 `%20` 而非 `+`，计算 `w_rid`），在 `view` 输出中准确标注付费/VIP/充电权益字段，且不暴露任何评论/点赞写命令或音视频下载命令；遇 `-352` / `-403` / HTTP 412 非 JSON 响应时立即触发风控熔断而非抛解析异常。
-- [ ] AC-0004：知乎适配器在解析所有含 16 位以上整数 ID 的响应前保持 ID 为完整字符串不截断，将 `paging.next` 的 `https://api.zhihu.com/...` 改写为同源 `https://www.zhihu.com/api/v4/...`，查询问题回答使用 `/feeds` 端点，过滤搜索结果中非 `search_result` 卡片，并在命中 `40362` 时立即熔断交人；写文章默认停在草稿态，所有正式发布/写操作未经 `--confirm` 拒绝提交。
-- [ ] [deploy] AC-0005：在指定的国内直连测试环境（`173`）中执行 `douyin`、`bilibili`、`zhihu` 的只读核心命令（含登录态检查与搜索/热榜/列表读取），均返回合法结构化 JSON 且符合风控边界（若遇平台实时验证码或未登录态则准确触发标准化熔断回执而不重试硬撞），且生产代码中无任何对 `173` 的硬编码。
+- [x] AC-0001：`cbrowser-agent site list` 注册包含 `douyin`、`bilibili`、`zhihu` 且网络策略均为 `domestic_direct`；三个站点的全部子命令均可通过 `cbrowser-agent site schema <site>` 自省且强制要求显式 `--profile`。
+- [x] AC-0002：抖音适配器在 `user-posts` 中拒绝不匹配 `^MS4wLjABAAAA[A-Za-z0-9_-]{8,}$` 的 `sec_uid`；在 `creator-works` 定时查询中从 `status=0` 结果按 `public_time > now` 过滤；在 `creator-metrics` 中无损保留 16 位以上长整数 ID 为字符串；在 `upload` 中通过 `/exchange` 推送本地文件且未传 `--publish --confirm` 时严格停留在安全草稿态。
+- [x] AC-0003：B 站适配器正确生成 WBI 签名（按固定 64 位重排表计算 `mixinKey`，剔除 `[!'()*]`，query 空格编码为 `%20` 而非 `+`，计算 `w_rid`），在 `view` 输出中准确标注付费/VIP/充电权益字段，且不暴露任何评论/点赞写命令或音视频下载命令；遇 `-352` / `-403` / HTTP 412 非 JSON 响应时立即触发风控熔断而非抛解析异常。
+- [x] AC-0004：知乎适配器在解析所有含 16 位以上整数 ID 的响应前保持 ID 为完整字符串不截断，将 `paging.next` 的 `https://api.zhihu.com/...` 改写为同源 `https://www.zhihu.com/api/v4/...`，查询问题回答使用 `/feeds` 端点，过滤搜索结果中非 `search_result` 卡片，并在命中 `40362` 时立即熔断交人；写文章默认停在草稿态，所有正式发布/写操作未经 `--confirm` 拒绝提交。
+- [x] [deploy] AC-0005：在指定的国内直连测试环境（`173`）中执行 `douyin`、`bilibili`、`zhihu` 的只读核心命令（含登录态检查与搜索/热榜/列表读取），均返回合法结构化 JSON 且符合风控边界（若遇平台实时验证码或未登录态则准确触发标准化熔断回执而不重试硬撞），且生产代码中无任何对 `173` 的硬编码。
 
 ### 可测试性声明
 

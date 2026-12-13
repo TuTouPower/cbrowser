@@ -77,9 +77,33 @@ def describe_signature(node_name: str, attributes: dict[str, str]) -> str:
     return hashlib.sha256(f"{node_name}|{attrs}".encode()).hexdigest()[:16]
 
 
+_DISPLAY_ATTR_KEYS = (
+    "id",
+    "class",
+    "type",
+    "placeholder",
+    "contenteditable",
+    "data-testid",
+    "data-cid",
+    "data-comment-id",
+    "aria-pressed",
+    "aria-label",
+    "href",
+    "name",
+    "role",
+    "title",
+)
+
+
 def _display_attrs(attributes: dict[str, str]) -> dict[str, str]:
-    """Compact identification attributes for snapshot output."""
-    return {k: attributes[k] for k in ("id", "class") if k in attributes}
+    """Compact identification attributes for snapshot output.
+
+    Beyond id/class, keep the small set site adapters legitimately
+    locate by (input type, placeholder, contenteditable, testid,
+    pressed state) so snapshot consumers never depend on attributes
+    the real snapshot cannot provide (t0381 code review f0010).
+    """
+    return {k: attributes[k] for k in _DISPLAY_ATTR_KEYS if k in attributes}
 
 
 # DOM node names that are never snapshot entries on their own (document

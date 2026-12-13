@@ -466,6 +466,7 @@ async def _run_site_command(
             publish=publish,
             config=config,
             credential_provider=EnvCredentialProvider(),
+            control_client=_control(),
         )
         for secret in _seed_secrets():
             ctx.register_secret(secret)

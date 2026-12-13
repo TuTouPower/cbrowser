@@ -626,6 +626,7 @@ class SiteContext:
     publish: bool = False
     config: SiteConfigStore | None = None
     credential_provider: CredentialProvider | None = None
+    control_client: Any = None
     target_id: str | None = None
     poll_interval: float = 0.25
     _secrets: list[str] = field(default_factory=list)
@@ -740,6 +741,13 @@ class SiteContext:
         )
         return str(value or "")
 
+    async def full_body_text(self) -> str:
+        """Untruncated body text for post-submit occurrence counting."""
+        value = await self._extract(
+            "(document.body ? document.body.innerText : '')"
+        )
+        return str(value or "")
+
     async def assert_no_risk(self) -> None:
         signal = detect_risk_signal(await self.page_snapshot_text())
         if signal:
@@ -806,3 +814,234 @@ class SiteContext:
 
     async def evaluate(self, expression: str) -> Any:
         return await self._extract(expression)
+
+    async def editors_cleared(self) -> bool:
+        """True when every textarea/text-input/contenteditable is empty."""
+        result = await self.evaluate(
+            "Array.from(document.querySelectorAll('textarea,"
+            "input:not([type=\"submit\"]):not([type=\"button\"]):not([type=\"hidden\"]),"
+            "[contenteditable=\"true\"]'))"
+            ".every(e => !(((e.value ?? e.innerText) || '')).trim())"
+        )
+        return bool(result)
+
+    async def editor_node_cleared(self, editor_node: dict[str, Any] | None) -> bool:
+        """True when the specific editor node (by id/placeholder anchor) is empty."""
+        if not editor_node:
+            return await self.editors_cleared()
+        attrs = editor_node.get("attrs") or {}
+        selector: str | None = None
+        if attrs.get("id"):
+            selector = "#" + re.sub(r"[^A-Za-z0-9_-]+", "-", str(attrs["id"]))
+        elif attrs.get("placeholder"):
+            selector = "[placeholder=" + json.dumps(str(attrs["placeholder"]), ensure_ascii=False) + "]"
+        if not selector:
+            return await self.editors_cleared()
+        result = await self.evaluate(
+            f"(() => {{ const e = document.querySelector({json.dumps(selector)});"
+            " return e ? !(((e.value ?? e.innerText) || '')).trim() : true; })()"
+        )
+        # Selector miss means the editor unmounted after submit, which
+        # is a cleared state for verification purposes (f0023).
+        return bool(result)
+
+    async def verify_text_submitted(
+        self, text: str, pre_body: str, editor_node: dict[str, Any] | None = None
+    ) -> bool:
+        """Post-submit verification shared by comment/reply actions (f0016/f0020).
+
+        Success requires BOTH: the text occurrence count grew versus
+        the pre-submit body (a genuinely new comment node, not a
+        pre-existing quote or the editor's own text), AND the target
+        editor cleared.  Polled with a bounded wait because server
+        rendering lags the click.
+        """
+        pre_count = pre_body.count(text) if text else 0
+        deadline = time.monotonic() + 15.0
+        polls = 0
+        while True:
+            # Full body text (not the 2000-char risk-scan window):
+            # appended comments sit at the end of long pages (f0022).
+            post_body = await self.full_body_text()
+            if post_body.count(text) > pre_count and await self.editor_node_cleared(editor_node):
+                return True
+            polls += 1
+            if polls >= 200 or time.monotonic() >= deadline:
+                return False
+            await asyncio.sleep(self.poll_interval)
+
+    # -- snapshot/ref interaction (real CDP primitives only) -----------------
+
+    async def snapshot_nodes(self) -> list[dict[str, Any]]:
+        target = await self.ensure_target()
+        result = await self.session.snapshot(target)
+        if isinstance(result, dict):
+            return list(result.get("nodes", []) or [])
+        return []
+
+    async def click_ref(self, ref: str) -> dict:
+        target = await self.ensure_target()
+        return await self.session.click(target, ref)
+
+    async def input_ref(self, ref: str, text: str) -> dict:
+        target = await self.ensure_target()
+        return await self.session.input_text(target, ref, text)
+
+    async def press_key(self, key: str, ref: str | None = None) -> dict:
+        target = await self.ensure_target()
+        return await self.session.press_key(target, key, ref)
+
+    async def set_input_files(self, ref: str, files: list[str]) -> dict:
+        target = await self.ensure_target()
+        return await self.session.set_input_files(target, ref, list(files))
+
+    def find_ref(
+        self,
+        *,
+        testid: str | None = None,
+        text: str | None = None,
+        role: str | None = None,
+        tag: str | None = None,
+        attr_contains: tuple[str, str] | None = None,
+        exclude_text: str | None = None,
+    ) -> str | None:
+        return find_ref_in(
+            self._cached_nodes,
+            testid=testid,
+            text=text,
+            role=role,
+            tag=tag,
+            attr_contains=attr_contains,
+            exclude_text=exclude_text,
+        )
+
+    _cached_nodes: list[dict[str, Any]] = field(default_factory=list)
+
+    async def locate_ref(self, **criteria: Any) -> str | None:
+        self._cached_nodes = await self.snapshot_nodes()
+        return self.find_ref(**criteria)
+
+    async def locate_exact_name(self, name: str) -> str | None:
+        self._cached_nodes = await self.snapshot_nodes()
+        return find_ref_exact_name(self._cached_nodes, name)
+
+    # -- /exchange file bridge ------------------------------------------------
+
+    async def push_exchange_file(
+        self, local_path: str, remote_name: str | None = None
+    ) -> str:
+        """Push a host file into the sandbox; returns its sandbox_path."""
+        if self.control_client is None:
+            raise SiteError(
+                "connection_failed",
+                "no control client wired for /exchange push",
+                details={"profile_id": self.profile_id},
+            )
+        result = await self.control_client.push_artifact(
+            self.profile_selector, Path(local_path), remote_name=remote_name
+        )
+        if isinstance(result, dict) and result.get("sandbox_path"):
+            return str(result["sandbox_path"])
+        name = remote_name or Path(local_path).name
+        return f"/exchange/uploads/{name}"
+
+
+_INTERACTIVE_ROLES = {"button", "link", "textbox", "searchbox"}
+_INTERACTIVE_TAGS = {"button", "a", "input", "textarea"}
+
+
+def find_ref_in(
+    nodes: list[dict[str, Any]],
+    *,
+    testid: str | None = None,
+    text: str | None = None,
+    role: str | None = None,
+    tag: str | None = None,
+    attr_contains: tuple[str, str] | None = None,
+    exclude_text: str | None = None,
+) -> str | None:
+    """Find a snapshot ref by testid / visible text / role / tag / attr.
+
+    Text matching is two-pass (t0381 code review f0004): an exact name
+    match always wins over an earlier substring hit (so a ``发布作品``
+    link cannot shadow the ``发布`` button), and the substring fallback
+    is restricted to interactive nodes unless the caller pinned a
+    role/tag.  ``exclude_text`` drops nodes whose name contains it
+    (e.g. the search box when locating a comment textbox).
+    """
+    def _matches(node: dict, *, exact_text: bool) -> bool:
+        attrs = node.get("attrs") or {}
+        if testid is not None and attrs.get("data-testid") != testid:
+            return False
+        if role is not None and node.get("role") != role:
+            return False
+        if tag is not None and str(node.get("tag", "")).lower() != tag.lower():
+            return False
+        name = str(node.get("name", ""))
+        if exclude_text is not None and exclude_text in name:
+            return False
+        if text is not None:
+            if exact_text:
+                if name != text:
+                    return False
+            elif text not in name:
+                return False
+        if attr_contains is not None:
+            attr_name, needle = attr_contains
+            if needle not in str(attrs.get(attr_name, "")):
+                return False
+        return True
+
+    texts_order = [True, False] if text is not None else [False]
+    for exact in texts_order:
+        for node in nodes or []:
+            if not _matches(node, exact_text=exact):
+                continue
+            # Bare-text matching (exact or substring) without a pinned
+            # role/tag only lands on interactive nodes (f0013): a static
+            #「发布」label must never shadow the real button.
+            if (
+                text is not None
+                and role is None
+                and tag is None
+                and node.get("role") not in _INTERACTIVE_ROLES
+                and str(node.get("tag", "")).lower() not in _INTERACTIVE_TAGS
+            ):
+                continue
+            ref = node.get("ref")
+            if ref:
+                return str(ref)
+    return None
+
+
+def node_identity(node: dict[str, Any]) -> tuple[Any, ...] | None:
+    """Stable cross-snapshot identity for a snapshot node, if available.
+
+    Snapshot refs are positional (renumbered every snapshot), so they
+    must never be compared across snapshots.  ``backend_node_id`` (with
+    frame) is stable while the node lives; ``signature`` is the fallback.
+    """
+    backend = node.get("backend_node_id")
+    if backend is not None:
+        return ("backend", str(node.get("frame_id", "")), backend)
+    signature = node.get("signature")
+    if signature:
+        return ("signature", str(signature))
+    return None
+
+
+def find_ref_exact_name(nodes: list[dict[str, Any]], name: str) -> str | None:
+    """Find a ref whose node name (or its first line) equals ``name`` exactly.
+
+    Used for conversation-peer selection where a substring hit on a
+    differently-named conversation would misdirect messages (f0013).
+    """
+    target = name.strip()
+    for node in nodes or []:
+        node_name = str(node.get("name", ""))
+        first_line = node_name.splitlines()[0].strip() if node_name else ""
+        if node_name.strip() == target or first_line == target:
+            ref = node.get("ref")
+            if ref:
+                return str(ref)
+    return None
