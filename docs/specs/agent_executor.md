@@ -1,7 +1,7 @@
 ---
 slug: agent_executor
 status: active
-tasks: [baseline, t0364, t0372, t0380, t0381, t0382, t0383]
+tasks: [baseline, t0364, t0372, t0380, t0381, t0382, t0383, t0384]
 ---
 # 需求规范：Agent 执行器与控制面统一 CLI（`cbrowser-agent`）
 
@@ -60,3 +60,4 @@ tasks: [baseline, t0364, t0372, t0380, t0381, t0382, t0383]
 - **内置站点适配器（t0381）**：`douyin`（消费端+创作者中心：SSR DOM 搜索/详情/评论、`sec_uid` 严格校验、`max_cursor` 分页与定时作品本地过滤、26 项指标大整数保真、话题/热点/合集/POI、私信读取、真实 CDP 点赞/回复/私信与「先附件后正文、默认草稿」上传）、`bilibili`（只读：WBI 签名（64 位重排表、`%20` 编码、`w_rid`）、view 付费权益预检、字幕/AI 总结/UP 信息、收藏夹；不暴露下载与发评论/点赞动作，与 `yt-dlp` 分工）、`zhihu`（search_v3 过滤穿插卡、`/feeds` 读回答、19 位 ID 保真、`paging.next` 同源改写、Comment v5、专栏 DOM 与懒加载图片优先级、默认草稿的写文章与需确认的写回答/评论/发想法）。三站均为 `domestic_direct`，共用 §5 框架门禁与风控熔断；`40362`、`-101/-111/-403/-352`/412 等信号即熔断交人。
 - **内置电商站点适配器（t0382）**：`xianyu`（MTOP SDK 同源直调优先、SDK 缺失回退 DOM；详情 MTOP `item.main.exContent` 解析；IM 列表/读取与真实 CDP 发送后尾行复检；发布默认待确认、`--publish --confirm` 才提交且图片上限 9 张经 `/exchange` 推送）、`taobao`（严格先首页预热停留再页内 `location.href` 跳转、绝不直接深链打开搜索/详情；CSS Modules 抗 hash 选择器与 `data-spm-act-id` 三层祖先兜底；JSONP 评价解析；`punish`/`baxia`/可见滑块 DOM 熔断；加购唯一按钮单次点击 + toast 复检、客服真实点击开窗并复检上屏，均需 `--confirm`）、`jd`（搜索冷启动空页最多重试 1 次；详情优先 `p.3.cn` 实时价并过滤 `-1.00`、360buyimg 缩略图转高清原图；加购经 `gate.action` 后复检购物车；客服真实 CDP 点击或直达 `jdcs`，`passport.jd.com` 二次登录墙立即熔断）。三站均为 `domestic_direct`，写动作未经 `--confirm` 拒绝执行。
 - **内置海外站点适配器（t0383）**：`twitter`（GraphQL `queryId` 自页面 bundle 动态提取、最高码率 MP4 与 `?name=orig` 原图、发推/回复先附件后正文且提交超时绝不重试）、`youtube`（只读：`SAPISIDHASH`、括号平衡解析 `ytInitialPlayerResponse` 不触发播放、`pot=` 字幕按 `v` 校验截获；不提供下载/评论/点赞）、`linux_do`（Cloudflare 等待与 429 熔断、Discourse JSON API、登录遇 Turnstile 熔断、发帖/回帖默认待确认）、`v2ex`（Cloudflare 熔断、公开 JSON API、登录遇图形验证码停手、一次性 `once` 校验与每日签到复核）、`reddit`（搜索/信息流/帖子评论树隔离父子正文；写操作严格止步草稿：标题经 Shadow DOM 宿主点击后逐字 CDP 输入、`Save Draft` 保存并以 `draft` 参数/按钮翻转复检，无任何最终提交动作）。五站均为 `overseas_proxy`，共用 §5 框架门禁。
+- **内置海外工具站点适配器（t0384）**：`vcc`（别名 `vcc_agency`；登录前置 Turnstile 检测熔断且不手写 RSA/AES 登录 POST；余额/充值/每日消费/通知同源 API；卡片列表默认掩码卡号/有效期/CVV、详情揭示须 `--reveal-detail --confirm` 且原始值经框架输出脱敏零落盘；五类订单按路由表提取；未登录业务码映射 `login_wall` 熔断；无任何资金写动作）、`flower`（别名 `flower_yt`；域名参数/配置可覆盖、Cloudflare 等待与过期表单检测、凭据登录零明文、有效服务过滤、套餐流量提取且全部订阅链接强制脱敏、无重置/续费/付款动作）。两站均为 `overseas_proxy`，凭据仅经可配置提供者按别名注入。

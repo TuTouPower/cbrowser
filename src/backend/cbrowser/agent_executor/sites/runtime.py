@@ -176,6 +176,12 @@ _SUBSCRIPTION_HTTP_RE = re.compile(
     r"https?://[^\s\"'<>]*(?:/sub(?:scribe)?(?:/|[\?#\s\"'<>]|$)|token=[^\s\"'<>]+)[^\s\"'<>]*",
     re.IGNORECASE,
 )
+# Path-token subscription links (/link/<token>, /s/<token>, …) carry no
+# "token=" marker; long opaque path segments are treated as secrets.
+_SUBSCRIPTION_PATH_RE = re.compile(
+    r"https?://[^\s\"'<>]+/(?:link|sub|subscribe|s)/[A-Za-z0-9_\-]{8,}[^\s\"'<>]*",
+    re.IGNORECASE,
+)
 _GROUPED_CARD_RE = re.compile(r"\b\d{4}[- ]\d{4}[- ]\d{4}[- ]\d{4}\b")
 _CARD_CONTEXT_RE = re.compile(
     r"(?i)\b(card(?:_number|_no|num)?|cvv|cvc|pan)\b(\s*[:=]\s*)[^\s,\"'};]+"
@@ -195,6 +201,7 @@ def redact_sensitive_text(text: str, secrets: tuple[str, ...] = ()) -> str:
             out = out.replace(secret, REDACTED)
     out = _SUBSCRIPTION_URL_RE.sub(REDACTED, out)
     out = _SUBSCRIPTION_HTTP_RE.sub(REDACTED, out)
+    out = _SUBSCRIPTION_PATH_RE.sub(REDACTED, out)
     out = _GROUPED_CARD_RE.sub(REDACTED, out)
     out = _CARD_CONTEXT_RE.sub(rf"\1\2{REDACTED}", out)
     return _shared_redact(out)
