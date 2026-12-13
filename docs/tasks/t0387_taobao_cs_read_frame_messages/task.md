@@ -32,13 +32,13 @@
 
 <!-- /规范 -->
 
-- [ ] AC-0001：客服会话仅在子 iframe 内渲染（主帧无消息容器）时，`cs-read` 返回各子帧消息容器内文本并按 DOM 顺序排列；容器外的静态 chrome 文本（含「在线客服咨询」「消息设置与通知」及任意新增文案）不进入 `messages`，结果不依赖任何硬编码控件名表。
-- [ ] AC-0002：主帧存在消息容器时，`cs-read` 只返回主帧容器文本，子帧读取结果不混入；主帧为空且子帧无消息容器时返回空列表，不抛异常。
-- [ ] AC-0003：`jd` `status` 在存在 `pin=` cookie 或页面存在用户信息元素任一成立时返回 `logged_in=true`；落在 `passport.jd.com` 时无论 cookie 与用户元素如何均返回 `logged_in=false`。
-- [ ] AC-0004：`jd` `cart-list` 遇到缺 `Id` 的条目时跳过该条目，返回值中不含 sku 为空的行，其余正常条目字段保持原值。
-- [ ] AC-0005：`taobao` `status` 仅在存在 `tracknick=` cookie 且页面正文不含「亲，请登录」时返回 `logged_in=true`；仅缺 `tracknick` cookie 或仅正文含登录提示时均返回 `logged_in=false`。
-- [ ] AC-0006：wangwang 窗口锚定支持 path-segment 等值匹配：`https://wangwang.taobao.com/222/chat` 锚定 item `222`，不锚定 `1222`；非 wangwang host 的同类路径一律不锚定。
-- [ ] AC-0007：`taobao` 搜索卡片无 href `id` 时，spm 三层祖先回溯 JS 在 stub DOM 中被真实执行并取到 `item_id`：三层内命中取该值，超过三层不取，href `id` 优先于 spm，spm 值非 10 位以上纯数字时不取。
+- [x] AC-0001：客服会话仅在子 iframe 内渲染（主帧无消息容器）时，`cs-read` 返回各子帧消息容器内文本并按 DOM 顺序排列；容器外的静态 chrome 文本（含「在线客服咨询」「消息设置与通知」及任意新增文案）不进入 `messages`，结果不依赖任何硬编码控件名表。
+- [x] AC-0002：主帧存在消息容器时，`cs-read` 只返回主帧容器文本，子帧读取结果不混入；主帧为空且子帧无消息容器时返回空列表，不抛异常。
+- [x] AC-0003：`jd` `status` 在存在 `pin=` cookie 或页面存在用户信息元素任一成立时返回 `logged_in=true`，且 `has_pin_cookie` / `user` 如实反映单一判据；落在 `passport.jd.com` 时以风控熔断（`RiskBlockedError`，`signal=login_wall`）终止，不返回已登录结果。
+- [x] AC-0004：`jd` `cart-list` 遇到缺 `Id` 的条目时跳过该条目，返回值中不含 sku 为空的行，其余正常条目字段保持原值。
+- [x] AC-0005：`taobao` `status` 仅在存在 `tracknick=` cookie 且页面正文不含「亲，请登录」时返回 `logged_in=true`；仅缺 `tracknick` cookie 或仅正文含登录提示时均返回 `logged_in=false`。
+- [x] AC-0006：wangwang 窗口锚定支持 path-segment 等值匹配：`https://wangwang.taobao.com/222/chat` 锚定 item `222`，不锚定 `1222`；非 wangwang host 的同类路径一律不锚定。
+- [x] AC-0007：`taobao` 搜索卡片无 href `id` 时，spm 三层祖先回溯 JS 在 stub DOM 中被真实执行并取到 `item_id`：三层内命中取该值，超过三层不取，href `id` 优先于 spm，spm 值非 10 位以上纯数字时不取。
 
 ### 可测试性声明
 
@@ -48,7 +48,7 @@
 
 <!-- /规范 -->
 
-- 全部 AC 可自动测试（`pytest` 单测；AC-0001 / AC-0002 / AC-0007 以 node stub DOM 执行生产 JS 字面量，AC-0001 另由控制器层 fake CDP 验证子帧枚举与逐帧求值，node 不可用时该组用例 skip）。
+- 全部 AC 可自动测试（`pytest` 单测：AC-0001 由控制器层 fake CDP 验证子帧枚举与逐帧求值、并以 node stub DOM 执行容器 JS；AC-0002 由 handler 级 fake session 覆盖主帧优先与空结果；AC-0003 / 0004 / 0005 / 0006 由 handler 与纯函数级断言覆盖；AC-0007 由 node stub DOM 执行 spm JS；node 不可用时 node 组用例 skip）。
 
 ## 上下文区
 

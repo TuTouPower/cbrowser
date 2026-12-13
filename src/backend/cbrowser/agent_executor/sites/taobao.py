@@ -356,8 +356,12 @@ async def _cart_add(ctx: SiteContext, params: dict) -> dict:
 
 _CS_MESSAGES_JS = """
 (() => {
+  const selector = '[class*="message"], [class*="msg-item"], [class*="bubble"]';
   const texts = [];
-  for (const el of document.querySelectorAll('[class*="message"], [class*="msg-item"], [class*="bubble"]')) {
+  for (const el of document.querySelectorAll(selector)) {
+    // Nested containers repeat the same text (a bubble inside a message
+    // item, a list wrapping its items): keep the innermost match only.
+    if (el.querySelector(selector)) continue;
     const t = (el.innerText || '').trim();
     if (t) texts.push(t.slice(0, 500));
   }
@@ -387,24 +391,14 @@ async def _cs_read(ctx: SiteContext, params: dict) -> dict:
     texts = await ctx.evaluate(_CS_MESSAGES_JS)
     messages = [str(t) for t in texts or []]
     if not messages:
-        # CS chat commonly lives in a child frame: snapshot nodes from
-        # non-main frames carry the rendered message text (f0009).
-        # Only message-carrying roles pass; every widget role and known
-        # chrome labels are excluded (f0016/f0019).
-        _message_roles = {"static", "generic", "paragraph", "listitem", "log"}
-        _control_names = {
-            "发送", "发送按钮", "请输入消息", "请输入内容",
-            "客服中心标题", "发送给商家",
-        }
-        frame_texts = [
-            str(n.get("name", "")).strip()
-            for n in await ctx.snapshot_nodes()
-            if str(n.get("frame_id", "")) not in ("", "f0")
-            and str(n.get("name", "")).strip()
-            and n.get("role") in _message_roles
-            and str(n.get("name", "")).strip() not in _control_names
-        ]
-        messages = frame_texts
+        # CS chat commonly lives in a child frame. Read the same message
+        # containers inside every child frame instead of guessing which
+        # snapshot nodes are messages: static chrome (titles, notices)
+        # never sits in a message container, so no control-name table is
+        # needed (f0020).
+        for frame_texts in await ctx.evaluate_in_child_frames(_CS_MESSAGES_JS):
+            if isinstance(frame_texts, list):
+                messages.extend(str(t) for t in frame_texts)
     return {"messages": messages}
 
 

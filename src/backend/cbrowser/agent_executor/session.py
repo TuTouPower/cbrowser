@@ -15,6 +15,7 @@ from __future__ import annotations
 
 import asyncio
 import base64
+import logging
 import time
 from pathlib import Path
 from typing import Any
@@ -29,6 +30,8 @@ from .refs import (
     validate_ref,
 )
 from .transport import CdpClient, CdpError, CdpTimeoutError
+
+logger = logging.getLogger(__name__)
 
 
 class SessionError(CdpError):
@@ -795,6 +798,67 @@ class ExecutorSession:
             text = ((detail.get("exception") or {}).get("description")) or "evaluate failed"
             raise SessionError("cdp_error", f"evaluate failed: {text}")
         return {"value": (result.get("result") or {}).get("value")}
+
+    async def extract_in_child_frames(
+        self, target_id: str, expression: str
+    ) -> list[Any]:
+        """Evaluate ``expression`` in every child frame of the page.
+
+        Cross-frame widgets (chat panes, embedded players) render inside
+        iframes whose DOM is invisible to a main-frame evaluate. Each child
+        frame is entered through its own isolated world so page scripts
+        cannot observe or tamper with the probe. A frame that is gone or
+        raises is skipped: one broken frame never discards the others or
+        the main-frame result.
+        """
+        session_id = await self.attach(target_id)
+        frame_tree = await self._client.send(
+            "Page.getFrameTree", session_id=session_id, timeout=self.step_timeout
+        )
+        frames: list[tuple[str, str]] = []
+        _walk_frame_tree(frame_tree.get("frameTree", {}), frames)
+        results: list[Any] = []
+        for frame_id, _ in frames[1:]:
+            if not frame_id:
+                continue
+            try:
+                world = await self._client.send(
+                    "Page.createIsolatedWorld",
+                    {"frameId": frame_id, "worldName": "cbrowser-child-frame"},
+                    session_id=session_id,
+                    timeout=self.step_timeout,
+                )
+                context_id = world.get("executionContextId")
+                if context_id is None:
+                    logger.debug(
+                        "child frame %s has no isolated world context", frame_id
+                    )
+                    continue
+                result = await self._client.send(
+                    "Runtime.evaluate",
+                    {
+                        "expression": expression,
+                        "contextId": context_id,
+                        "returnByValue": True,
+                        "awaitPromise": True,
+                    },
+                    session_id=session_id,
+                    timeout=self.step_timeout,
+                )
+            except CdpError as exc:
+                logger.debug("child frame %s evaluate skipped: %s", frame_id, exc)
+                continue
+            if "exceptionDetails" in result:
+                logger.debug(
+                    "child frame %s evaluate raised in page context", frame_id
+                )
+                continue
+            value = (result.get("result") or {}).get("value")
+            if value is None:
+                logger.debug("child frame %s evaluate returned null", frame_id)
+                continue
+            results.append(value)
+        return results
 
     async def dialog_answer(
         self,

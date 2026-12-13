@@ -1,0 +1,16 @@
+{
+  "tid": "t0387",
+  "attempt": 1,
+  "execution_id": "59bde08976d34183bf5017156bc9a984",
+  "status": "done",
+  "delivery_mode": "standard",
+  "branch": "t0387_taobao_cs_read_frame_messages",
+  "base_sha": "f489e780f62fca72e2f2ed544cbe45a9fd6f57a4",
+  "spec_source_sha": "f489e780f62fca72e2f2ed544cbe45a9fd6f57a4",
+  "tests": "`CBROWSER_RUN_E2E=1 scripts/run_gates.sh`（证据 `.scratch/gate_evidence`）全绿：protocol_drift_check、requirements_check、contract 417、unit 673（下限 672，与 e2e/frontend 一样保留余量）、integration 23、design_lint、design_check、frontend_test 844、frontend_build、e2e 13 均 exit 0，`manifest.json` `all_passed=true`。",
+  "blackbox": "E2E 13 项真实 `cbrowser-core` + `cbrowser-zygote` 容器与 Chromium 用例通过（复用 `cbrowser-core:2.0.0` / `cbrowser-zygote:2.0.0` 交付镜像 sha 与 Linux 引擎、GeoIP 缓存），控制面、表面流、前端与导入面无回归。",
+  "review": "待 review 完成后填写",
+  "review_scope": "10aa24bb40a784fc",
+  "follow_up_tasks": [],
+  "findings": []
+}
