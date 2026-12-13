@@ -1,7 +1,7 @@
 ---
 slug: agent_executor
 status: active
-tasks: [baseline, t0364, t0372]
+tasks: [baseline, t0364, t0372, t0380]
 ---
 # 需求规范：Agent 执行器与控制面统一 CLI（`cbrowser-agent`）
 
@@ -49,3 +49,11 @@ tasks: [baseline, t0364, t0372]
 - **服务端受控 CDP 过滤（`next_core/cdp_automation.py:CdpTunnelFilter`）**：
     - 始终以稳定 CDP 错误（`-32000`，前缀 `cbrowser tunnel:`，客户端映射为 `tunnel_rejected`）拒绝 `Browser.close`、`Browser.setDownloadBehavior`、`Page.setDownloadBehavior`、`Emulation.set*` 全族、`Network.emulateNetworkConditions` 与 `Network.setUserAgentOverride`，保护沙箱生命周期、Artifact 下载对账与 CloakBrowser 内核级反指纹一致性。
     - 在隧道层维护观测页面集合作为最后一页保护兜底（拒绝关闭唯一剩余页面的 `Target.closeTarget` / `Page.close`），并按连接登记 `Page.addScriptToEvaluateOnNewDocument`，在客户端断开时自动发送 `Page.removeScriptToEvaluateOnNewDocument` 清理残留脚本。
+
+## 5. 站点适配器框架与 `cbrowser-agent site` 子命令（t0380）
+
+- **命令面**：`site list`、`site info <site>`、`site schema [site]` 与 `site <site> <action> --profile <selector> [params...]` 统一在 `stdout` 输出 `{"ok": true, "data": ...}` / `{"ok": false, "error": {"code", "message", "details"?}}` 信封；未知站点返回 `site_not_found` 且退出码非零。动作参数经 `--params '<json>'`、`--param k=v` 或自由 `--name value` 传入，保留字标志（`--profile`、`--adapter-dir`、`--confirm`、`--publish`、`--allow-network-policy-mismatch` 等）不进入业务参数。
+- **注册与发现**：类型化 `SiteAdapter`（名称/别名、网络策略、动作表）与 `ActionDef`（`read`/`draft`/`write`/`auth` 安全等级、参数 schema、确认要求、handler）构成注册表契约；内置适配器自动注册，外部 Python 适配器模块经 `--adapter-dir` 或 `CBROWSER_SITE_ADAPTER_DIR` 加载并按同名/别名覆写内置版，目录缺失或模块加载失败返回 `adapter_load_failed`，不写仓库文件。
+- **强制门禁**：动作执行强制显式 `--profile`（`profile_required`，永不读站点配置、永不猜测）；网络策略预检核对环境代理绑定（`domestic_direct` 要求无代理、`overseas_proxy` 要求有代理），不匹配返回 `network_policy_mismatch`，仅 `--allow-network-policy-mismatch` / `--skip-network-policy-check` 显式放行；不可逆写/公开发布动作未确认返回 `confirmation_required`；同 Profile 并发执行由串行锁拒绝（`profile_lock_conflict`）。
+- **公共执行底座**：严格复用 `ExecutorSession` 受控 CDP 会话、页面账本与 `/exchange` 文件桥（禁止裸 CDP/Playwright/Cookie 导出）；`about:blank` 域名等待、Cloudflare `Just a moment`/`Attention Required` 脱离等待、首页预热后再页内导航、同源 `fetch` 安全封装（`JSON.parse` 前将 16 位以上整数 ID 转字符串，空体/非 JSON 返回结构化结果）；风控熔断器命中验证码/滑块/Turnstile/`punish`/`baxia`/`risk_handler`/429/二次登录墙立即中止不重试，错误含稳定码、信号摘要与 `http://127.0.0.1:<port>/session/<profile_id>` 协同链接。
+- **配置与凭据**：非身份站点配置默认 `~/.config/cbrowser/sites.json`，经 `cbrowser.shared.atomic_write` 以 `0600` 原子写并拒绝任何 `profile`/`profile_id` 键（`invalid_site_config`），支持 `--config` 覆写路径；凭据仅经可配置提供者接口（Bitwarden/kkmail/环境变量适配）按别名注入，本仓库不硬编码条目名或路径，全部输出经脱敏器清洗（凭据值、卡号/CVV、订阅链接零明文）。

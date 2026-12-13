@@ -28,14 +28,14 @@
 
 <!-- /规范 -->
 
-- [ ] AC-0001：执行 `cbrowser-agent site list`、`cbrowser-agent site info <site>` 与 `cbrowser-agent site schema [site]` 均在 `stdout` 输出标准 JSON 信封（`{"ok": true, "data": ...}`），完整列出已注册站点的名称、网络策略、支持子命令、参数定义与安全等级（`read` / `draft` / `write` / `auth`）；查询未知站点时返回 `{"ok": false, "error": {"code": "site_not_found", ...}}` 且退出码非零。
-- [ ] AC-0002：执行任意站点动作 `cbrowser-agent site <site> <action>` 时，若未显式传入 `--profile` 则直接拒绝执行并返回结构化错误与非零退出码；CLI 既不从本地配置文件读取默认 Profile，也不隐式猜测环境。
-- [ ] AC-0003：传入 `--adapter-dir <dir>` 或设置 `CBROWSER_SITE_ADAPTER_DIR` 指向临时目录中的自定义/覆写适配器时，`site list`、`site schema` 与 `site <site> <action>` 均能发现并优先执行临时目录中的覆写版本，且不修改仓库内任何文件；目录不存在或加载失败时返回结构化错误而非静默吞错。
-- [ ] AC-0004：站点网络策略预检能在执行前核对目标 Profile 的代理配置与站点声明策略（`domestic_direct` 要求直连无代理，`overseas_proxy` 要求已绑定代理）；策略不匹配时默认拒绝执行并返回含明确诊断信息的 `network_policy_mismatch` 错误，仅在用户显式传入覆盖开关时放行。
-- [ ] AC-0005：公共页面执行辅助具备 `about:blank` 域名校验等待、Cloudflare `Just a moment` / `Attention Required` 脱离等待、先首页停留再页内导航预热，以及同源 `fetch` 安全封装（自动在 `JSON.parse` 前把 16 位及以上 JSON 整数 ID 转为字符串，且遇到空 body 或非 JSON HTML 响应时返回结构化结果而非触发异常关页）。
-- [ ] AC-0006：统一风控熔断器检测到验证码、滑块、Turnstile、`punish`/`baxia`/`risk_handler`、429 限流或二次登录墙信号时，立即中止后续步骤且不自动重试，输出标准 JSON 错误信封（含稳定风控错误码、触发信号摘要与对应环境的工作台人工协同 URL）。
-- [ ] AC-0007：写操作安全门禁对标记为不可逆写入或公开发布的动作强制校验显式确认参数（未确认时拒绝提交并返回 `confirmation_required` 结构化提示）；单 Profile 串行执行锁在同 Profile 并发调用时阻止重入冲突并返回可诊断错误。
-- [ ] AC-0008：非 Profile 站点配置文件采用 `0600` 原子写入且拒绝持久化 `profile` 键；凭据提供者辅助与脱敏器确保凭据值、卡号/CVV 与订阅链接在 `stdout`、`stderr` 与错误对象中零明文泄漏。
+- [x] AC-0001：执行 `cbrowser-agent site list`、`cbrowser-agent site info <site>` 与 `cbrowser-agent site schema [site]` 均在 `stdout` 输出标准 JSON 信封（`{"ok": true, "data": ...}`），完整列出已注册站点的名称、网络策略、支持子命令、参数定义与安全等级（`read` / `draft` / `write` / `auth`）；查询未知站点时返回 `{"ok": false, "error": {"code": "site_not_found", ...}}` 且退出码非零。
+- [x] AC-0002：执行任意站点动作 `cbrowser-agent site <site> <action>` 时，若未显式传入 `--profile` 则直接拒绝执行并返回结构化错误与非零退出码；CLI 既不从本地配置文件读取默认 Profile，也不隐式猜测环境。
+- [x] AC-0003：传入 `--adapter-dir <dir>` 或设置 `CBROWSER_SITE_ADAPTER_DIR` 指向临时目录中的自定义/覆写适配器时，`site list`、`site schema` 与 `site <site> <action>` 均能发现并优先执行临时目录中的覆写版本，且不修改仓库内任何文件；目录不存在或加载失败时返回结构化错误而非静默吞错。
+- [x] AC-0004：站点网络策略预检能在执行前核对目标 Profile 的代理配置与站点声明策略（`domestic_direct` 要求直连无代理，`overseas_proxy` 要求已绑定代理）；策略不匹配时默认拒绝执行并返回含明确诊断信息的 `network_policy_mismatch` 错误，仅在用户显式传入覆盖开关时放行。
+- [x] AC-0005：公共页面执行辅助具备 `about:blank` 域名校验等待、Cloudflare `Just a moment` / `Attention Required` 脱离等待、先首页停留再页内导航预热，以及同源 `fetch` 安全封装（自动在 `JSON.parse` 前把 16 位及以上 JSON 整数 ID 转为字符串，且遇到空 body 或非 JSON HTML 响应时返回结构化结果而非触发异常关页）。
+- [x] AC-0006：统一风控熔断器检测到验证码、滑块、Turnstile、`punish`/`baxia`/`risk_handler`、429 限流或二次登录墙信号时，立即中止后续步骤且不自动重试，输出标准 JSON 错误信封（含稳定风控错误码、触发信号摘要与对应环境的工作台人工协同 URL）。
+- [x] AC-0007：写操作安全门禁对标记为不可逆写入或公开发布的动作强制校验显式确认参数（未确认时拒绝提交并返回 `confirmation_required` 结构化提示）；单 Profile 串行执行锁在同 Profile 并发调用时阻止重入冲突并返回可诊断错误。
+- [x] AC-0008：非 Profile 站点配置文件采用 `0600` 原子写入且拒绝持久化 `profile` 键；凭据提供者辅助与脱敏器确保凭据值、卡号/CVV 与订阅链接在 `stdout`、`stderr` 与错误对象中零明文泄漏。
 
 ### 可测试性声明
 

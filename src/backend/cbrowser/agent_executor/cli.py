@@ -58,6 +58,7 @@ _SUBCOMMANDS = frozenset(
         "artifacts",
         "chrome-import",
         "run",
+        "site",
     }
 )
 
@@ -533,6 +534,13 @@ def build_subcommand_parser() -> argparse.ArgumentParser:
     ci_sub = p_ci.add_subparsers(dest="command", required=True)
     add_chrome_exporter_subparsers(ci_sub)
 
+    # -- site (t0380): dispatched by sites.cli before argparse sees it
+    p_site = sub.add_parser(
+        "site",
+        help="Run a typed site adapter action (list|info|schema|<site> <action>)",
+    )
+    p_site.add_argument("args", nargs=argparse.REMAINDER)
+
     return parser
 
 
@@ -790,6 +798,10 @@ async def _run_control_subcommand(args: argparse.Namespace) -> int:
         return await execute_chrome_import_command(args)
     if args.subcmd == "run":
         return await _run_action_mode(args)
+    if args.subcmd == "site":
+        from .sites.cli import run_site_command
+
+        return await run_site_command(list(getattr(args, "args", []) or []))
 
     ctl = ControlPlaneClient(
         base_url=getattr(args, "base_url", None),
@@ -825,6 +837,10 @@ async def _run_control_subcommand(args: argparse.Namespace) -> int:
 
 async def amain(argv: list[str] | None = None) -> int:
     raw_argv = list(sys.argv[1:] if argv is None else argv)
+    if raw_argv and raw_argv[0] == "site":
+        from .sites.cli import run_site_command
+
+        return await run_site_command(raw_argv[1:])
     if raw_argv and raw_argv[0] in _SUBCOMMANDS:
         args = build_subcommand_parser().parse_args(raw_argv)
         return await _run_control_subcommand(args)

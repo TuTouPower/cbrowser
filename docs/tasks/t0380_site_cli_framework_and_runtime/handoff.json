@@ -1,0 +1,16 @@
+{
+  "tid": "t0380",
+  "attempt": 1,
+  "execution_id": "574710e4a93241c7973b6959c1872569",
+  "status": "done",
+  "delivery_mode": "standard",
+  "branch": "t0380_site_cli_framework_and_runtime",
+  "base_sha": "563591870544eee124c688c8170236caff858688",
+  "spec_source_sha": "563591870544eee124c688c8170236caff858688",
+  "tests": "`tests/unit/test_t0380_site_framework.py` 与既有 `test_agent_executor_cli.py` 全绿（Round 4 复跑 41 passed），覆盖注册发现/临时覆写、显式 profile、网络预检、页面辅助、风控熔断、确认门禁、串行锁、0600 配置与脱敏；全量 unit 套件同步回归见实施笔记验证行。",
+  "blackbox": "以工作树代码运行 `python -m cbrowser.agent_executor.cli site list`（ok 信封、退出 0）与 `site info nope`（site_not_found、退出 1）实测；真实站点页面行为由 t0381-t0385 的 [deploy] AC 承担，本 task 无具体站点。",
+  "review": "Round 4 双轴 PASS（code/test 均 PASS、review_scope=ok、AC 8/8 TICK-VALID），15 条 finding 全部已修，零遗留。",
+  "review_scope": "f990eaa863e7ff0f",
+  "follow_up_tasks": [],
+  "findings": []
+}
