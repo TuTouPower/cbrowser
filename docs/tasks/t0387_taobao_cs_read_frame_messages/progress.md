@@ -4,17 +4,17 @@ slug: "taobao_cs_read_frame_messages"
 title: "淘宝 cs-read 子帧消息容器作用域读取与站点 JS 覆盖补强"
 kind: "bug"
 created_at: "2026-12-13T21:31:47+08:00"
-status: "draft"
+status: "todo"
 delivery_mode: ""
 resolution: ""
 branch: ""
 worktree: ""
-review_level: ""
+review_level: "single"
 review_limit: "5"
 verify_limit: "5"
 diff_anchor: ""
 spec_source_sha: ""
-depends_on: ""
+depends_on: "t0382"
 conflicts_with: ""
 note: "来源 t0382 遗留 minors：code f0020（cs-read iframe 回退硬编码控件名表，未见过的 static/generic chrome 仍穿透为消息）；test f0028（jd cart 无-sku 分支、jd status user/passport conjunct、taobao status tracknick/正文 conjunct 单删变异仍绿）；test f0029（wangwang path-segment 锚分支无测）；test f0030（taobao search spm 三层祖先 JS 无 Python harness 执行证据，建议固化 node stub DOM 单测）。"
 ---
@@ -29,7 +29,7 @@ front matter 只经 `task.py` 修改；reviewer 只写对应 `review_*.md`。
 
 创建期不预测实施步骤。只记有追溯价值的内容；无事项时写“无”。
 
-无
+- 2026-12-14T05:27:51+08:00 | promoted: draft -> todo (review_level=single)
 
 ## Review 处置
 
