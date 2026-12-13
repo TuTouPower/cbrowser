@@ -1,6 +1,6 @@
 ---
 name: cbrowser-agent
-description: 操控 cbrowser 隐私浏览器管理系统与沙箱内的 CloakBrowser 反指纹浏览器。支持查询/创建/配置/启停隐私环境（Profile）、管理与探测代理出口、签发 cbat_ 令牌、宿主机与隔离沙箱文件互传（/exchange）、将本机 Google Chrome 数据导入指定容器环境，以及通过受控 CDP 隧道执行页面导航、DOM/无障碍树快照（snapshot/ref）、点击输入、按键、JS 提取、弹窗应答、截图与人机协同，并内置常用网站（抖音、vcc.agency、flower.yt、闲鱼、淘宝、京东、推特 X、知乎、哔哩哔哩、YouTube、Linux.do、V2EX、Reddit）操作实战手册（sites/）。涉及 cbrowser、多身份隐私浏览器自动化或上述站点操作时使用。
+description: 操控 cbrowser 隐私浏览器管理系统与沙箱内的 CloakBrowser 反指纹浏览器。支持查询/创建/配置/启停隐私环境（Profile）、管理与探测代理出口、签发 cbat_ 令牌、宿主机与隔离沙箱文件互传（/exchange）、将本机 Google Chrome 数据导入指定容器环境，以及通过受控 CDP 隧道执行页面导航、DOM/无障碍树快照（snapshot/ref）、点击输入、按键、JS 提取、弹窗应答、截图与人机协同，并内置常用网站（抖音、vcc.agency、flower.yt、闲鱼、淘宝、京东、推特 X、知乎、哔哩哔哩、YouTube、Linux.do、V2EX、Reddit、Google Flow）操作实战手册（sites/）与 14 个固化站点适配器命令（`cbrowser-agent site`）。涉及 cbrowser、多身份隐私浏览器自动化或上述站点操作时使用。
 ---
 
 # cbrowser 与隐私浏览器操控指南（`cbrowser-agent`）
@@ -222,6 +222,25 @@ EOF
 - **`control_revoked`**：`cbat_` 令牌无效/已吊销，或 `Host`/`Origin` 被防重绑定围栏拦截；通过 `cbrowser-agent tokens list` / `issue` 核对凭据。
 - **失败自动清理与正常续用**：动作程序执行报错或超时取消时，CLI 自动执行 fail-safe 清理关闭本次新建的半成品受管页；动作程序成功退出时默认保留受管页供下一步调用继续操作，整个任务收尾时再显式执行 `cleanup`。
 
+### 3.4 固化站点命令（`site` 子命令，优先使用）
+
+已固化站点一律优先用确定性站点命令，不要再手工拼 `run` 动作程序摸索同源接口：
+
+```bash
+cbrowser-agent site list                              # 列出全部已注册站点（含别名与网络策略）
+cbrowser-agent site info <site>                       # 查看单个站点能力元数据
+cbrowser-agent site schema [site]                     # 查看动作参数 schema（不带站点名列全部）
+cbrowser-agent site <site> <action> --profile <selector> [--confirm] [动作参数...]
+```
+
+- **强制显式 `--profile`**：所有站点动作都必须显式传 `--profile <selector>`（支持 `prf_...`、`#<展示序号>` 或唯一环境名）；缺失返回 `profile_required`，框架永不从本地配置猜测环境。
+- **默认 JSON 信封**：成功输出 `{"ok": true, "data": ...}`，失败输出 `{"ok": false, "error": {"code", "message", "details"?}}` 并以非零码退出；先用 `site schema <site>` 查参数再调用，未知参数不要猜。
+- **确认与网络策略门禁**：不可逆写/公开发布动作未传 `--confirm`（发布类另需 `--publish`）返回 `confirmation_required`；执行前按站点 `network_policy` 预检环境代理绑定，不匹配返回 `network_policy_mismatch`（仅显式 `--allow-network-policy-mismatch` 放行）。
+- **单 Profile 串行**：同环境并发站点调用由串行锁拒绝（`profile_lock_conflict`），勿并发重试。
+- **外部适配器覆写**：临时新版站点适配器可经 `--adapter-dir <path>` 或 `CBROWSER_SITE_ADAPTER_DIR` 从系统临时目录加载并覆写同名内置版（见 §5.4 兜底闭环），加载失败返回 `adapter_load_failed` 且不改仓库文件。
+- **已固化 14 站索引**（子文档路径与网络要求以 §5.3 表为准）：`douyin`、`bilibili`、`zhihu`、`xianyu`、`taobao`、`jd`（国内直连）；`twitter`、`youtube`、`linux_do`、`v2ex`、`reddit`、`vcc`（别名 `vcc_agency`）、`flower`（别名 `flower_yt`）、`flow`（别名 `google_flow`，Google Flow 图像/视频生成）（海外代理）。
+- 固化命令未覆盖的站点或命令异常时，才按 §5.4 临时目录兜底流程处理；页面级手工操作经验见 `sites/<site>.md` 子文档。
+
 ______________________________________________________________________
 
 ## 4. 隐私反指纹与人机协同红线
@@ -239,7 +258,7 @@ ______________________________________________________________________
 
 ## 5. 常用网站操作实战经验与自动登录联动
 
-操作以下站点前，先按需读取同目录下对应 `sites/<site>.md` 子文档，遵循其中的同源接口、DOM 选择器与防风控边界。
+操作以下站点前，先按需读取同目录下对应 `sites/<site>.md` 子文档，遵循其中的同源接口、DOM 选择器与防风控边界。**优先使用 §3.4 固化站点命令**完成任务；子文档中的手工操作只作固化命令未覆盖时的兜底与排障参考。
 
 ### 5.1 通用实战避坑清单（高频必防）
 
@@ -254,7 +273,7 @@ ______________________________________________________________________
 3. **`extract` 必须 `try/catch` 包裹返回结构化对象**：避免网络抖动或 DOM 异常抛错触发 `cbrowser-agent run` 的 fail-safe 自动清理关掉正在操作的受管标签页。
 4. **弹窗 / 新窗口触发必须走真实 CDP `click`**：客服窗口、OAuth 弹窗等由 `window.open()` 唤起的动作，在 `extract` 中调用 `el.click()` 会因缺少真实用户手势被拦截；须先 `snapshot` 取 `ref` 再执行 CDP `click`，配合 `targets` / `wait_for_target_count` 捕获新标签页。
 5. **同源签名免逆向与大整数 ID 防截断**：抖音（`a_bogus`/`msToken`）、闲鱼（`window.lib.mtop.request`）、推特（从页面 bundle 动态抠 `queryId`）、知乎/Linux.do/VCC 均优先在已登录同源页内执行 `extract` 请求，禁止外部硬造签名；知乎/抖音 16+ 位长整数 ID 须在 `JSON.parse` 前用正则转字符串防精度丢失。
-6. **国内外代理严格隔离**：国内站点（抖音、B站、知乎、闲鱼、淘宝、京东）必须使用国内直连环境；海外站点（`vcc.agency`、`flower.yt`、X、YouTube、Linux.do、V2EX、Reddit）使用绑定海外代理的环境（临时切代理后务必执行 `profiles restart`，任务完成后按需还原配置，切勿在挂海外代理时刷新国内站标签页）。
+6. **国内外代理严格隔离**：国内站点（抖音、B站、知乎、闲鱼、淘宝、京东）必须使用国内直连环境；海外站点（`vcc.agency`、`flower.yt`、X、YouTube、Linux.do、V2EX、Reddit、Google Flow）使用绑定海外代理的环境（临时切代理后务必执行 `profiles restart`，任务完成后按需还原配置，切勿在挂海外代理时刷新国内站标签页）。
 7. **风控零容忍熔断**：一旦出现滑块、图形验证码、Turnstile 人工勾选、账号安全拦截（如抖音「为保护账号安全」、淘宝 `punish`/`baxia`、京东 `risk_handler`）、429 限流或二次登录墙，**立即停止该站点所有自动动作与重试**，切人机协同由用户在 `http://127.0.0.1:56661/session/<profile_id>` 处理。
 
 ### 5.2 自动登录联动（`oms`：`bitwarden-vault` + `kkmail-skill`）
@@ -282,3 +301,23 @@ ______________________________________________________________________
 |**Linux.do**|`sites/linux_do.md`|海外代理|CF `wait_for` 姿势、Discourse JSON API 搜索/热帖/Markdown 原文、发帖与回帖（`POST /posts.json` + CSRF）|
 |**V2EX**|`sites/v2ex.md`|海外代理|CF 挑战熔断、公开 JSON API、外部检索配合、`once` Token 机制下的发帖/回帖/签到|
 |**Reddit**|`sites/reddit.md`|海外代理|站内搜索、帖子详情与评论树、发帖草稿、顶层评论和楼中楼回复草稿|
+|**Google Flow**|`sites/flow.md`|海外代理|模型枚举与账号状态、项目 CRUD 与默认项目、文生图/图生图、首帧图生视频（含费用上限预检）、1080p 放大、资产下载找回与三态扣费回执|
+
+### 5.4 临时目录先执行再汇报（故障兜底闭环）
+
+发现任何固化脚本/CLI 有问题，或发现本 Skill 指引存在错误/遗漏时，**严禁直接原地改仓库生产脚本或半途放弃任务**。必须先在系统临时目录完成当前任务，执行结束后再统一向用户汇报：
+
+1. **建临时目录**：用 `mktemp -d` 创建系统临时工作区（如 `/tmp/tmp.XXXXXX`，macOS 可用系统临时目录），临时脚本/临时 Skill/探针程序一律只写该目录，不写仓库工作区。
+2. **写新版并先跑通**：在临时目录编写修正版脚本或临时 Skill 完成当前任务；站点适配器类问题优先写临时适配器模块并经 `--adapter-dir <临时目录>` 覆写验证（见 §3.4），不要改仓库内适配器源码。macOS 无 CDP 骨架时，先在临时目录最小验证（凭据/选择器/接口形状），再实机执行。
+3. **完成当前任务**：用临时产物把用户当前任务完整跑完并拿到可核验结果（页面状态、回执、落盘文件等），中途失败先修临时版重试，勿回头改仓库版。
+4. **事后汇报**：任务结束后统一向用户报告：原脚本/Skill 的具体问题（文件、现象、根因证据）、已验证的修复方案（临时产物路径与关键改动）、以及是否建议合入仓库正式修复。未经用户确认不要把临时产物直接写入仓库生产路径。
+
+### 5.5 站点经验沉淀工作流
+
+将有价值的网站实战经验沉淀为固化站点适配器时，按以下分步工作流执行（缺任一步不得宣布固化完成）：
+
+1. **探路验证**：在已登录页面用 `run` 程序做只读与轻量写探针，摸清真实路由、接口/DOM 结构、模型与参数上限、计费/下载机制；结论沉淀到 `docs/findings/`（一条目一文件）与 `docs/spikes/` 探针报告，未核实契约显式标记，不猜测。
+2. **复用价值与去硬编码审查**：判断经验是否值得固化（重复使用、确定性强、手工易错），剔除一切个人环境名、固定 Profile/代理、账号与本机路径——固化命令只认调用方显式传入的 `--profile`/参数。
+3. **契约设计**：设计 CLI 动作面与门禁——显式 `--profile`、默认 JSON 信封、`--confirm`/`--publish` 确认、网络策略预检、串行锁、错误码与三态扣费/状态回执、风控熔断与「已提交不确定绝不自动重试」；提示词等用户输入原样透传，禁止改写。
+4. **实现与验证**：编写适配器模块与单元测试（参数门禁、四类错误、状态机、原样透传、去硬编码），在指定测试环境完成实机端到端验收（每步生成类动作只执行一次并留脱敏证据），运行全量门禁。
+5. **同步与清理**：同步更新 `docs/specs/<slug>.md` 站点条目、`SKILL.md` 索引与 `sites/<site>.md` 子文档（注明固化命令优先、手工流程仅兜底），清理临时目录脚本与探针产物，确认仓库无个人环境残留后单提交收尾。

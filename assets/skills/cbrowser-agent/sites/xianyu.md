@@ -1,5 +1,7 @@
 # 闲鱼（`goofish.com`）
 
+> **优先路径**：先用固化站点命令 `cbrowser-agent site xianyu <action> --profile <selector>`（`cbrowser-agent site schema xianyu` 查参数）；下文手工操作仅作兜底与排障参考。
+
 面向二手商品检索、商品信息提取与买卖家 IM 客服沟通的 `cbrowser-agent` 实战指南。
 
 ## 1. 登录态与风控检测

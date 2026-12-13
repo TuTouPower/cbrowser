@@ -128,5 +128,38 @@ EOF
   2. Never mix accounts across profiles; each profile enforces its own kernel `nftables` proxy firewall, timezone, locale, and font set.
   3. On CAPTCHA, 2FA, or native permission prompts, stop automated clicking and ask the user to complete verification in `http://127.0.0.1:__DEFAULT_PORT__/session/<profile_id>` (multi-viewer `CBSF` surface shares the live browser seamlessly without disconnecting).
 
+## 4. Fixed Site Commands (`cbrowser-agent site`)
+
+Prefer deterministic fixed site commands over hand-written `run` programs for covered sites:
+
+```bash
+cbrowser-agent site list                                # list all registered sites (aliases + network policy)
+cbrowser-agent site info <site>                         # one site's capability metadata
+cbrowser-agent site schema [site]                       # action parameter schemas (omit site for all)
+cbrowser-agent site <site> <action> --profile <selector> [--confirm] [params...]
+```
+
+- **Explicit `--profile` is mandatory** on every site action (`prf_...`, `#<display_number>`, or unique profile name); missing returns `profile_required`. The framework never guesses a profile from local config.
+- **JSON envelope by default**: success prints `{"ok": true, "data": ...}`; failure prints `{"ok": false, "error": {"code", "message", "details"?}}` and exits non-zero. Check `site schema <site>` before calling.
+- **Confirmation & network gates**: irreversible/publishing actions require `--confirm` (publishing also `--publish`), otherwise `confirmation_required`; a network-policy precheck (`domestic_direct` vs `overseas_proxy`) returns `network_policy_mismatch` on mismatch. Same-profile calls are serialized (`profile_lock_conflict`).
+- **External adapters**: a fixed adapter can be overridden from a system temporary directory via `--adapter-dir <path>` or `CBROWSER_SITE_ADAPTER_DIR` (see section 5); load failures return `adapter_load_failed` and never modify the repository.
+- **All 14 registered sites**: `douyin`, `bilibili`, `zhihu`, `xianyu`, `taobao`, `jd` (`domestic_direct`); `twitter`, `youtube`, `linux_do`, `v2ex`, `reddit`, `vcc` (alias `vcc_agency`), `flower` (alias `flower_yt`), `flow` (alias `google_flow`, Google Flow image/video generation) (`overseas_proxy`). Per-site field experience lives in `assets/skills/cbrowser-agent/sites/<site>.md`.
+
+## 5. Temporary-Directory Fallback: Run First, Report After
+
+When any fixed script/CLI or this guide appears broken or wrong, do NOT edit repository production files in place and do NOT abandon the current task:
+
+1. Create a system temporary workspace first (`mktemp -d`).
+2. Write and run the corrected temporary script/skill there (for site-adapter bugs, prefer a temporary adapter module loaded via `--adapter-dir`) until the current task completes with verifiable results.
+3. Only after the task finishes, report to the user: the concrete defect (file, symptom, root-cause evidence), the verified fix (temporary artifact path + key changes), and whether it should land in the repository. Do not write temporary artifacts into repository production paths without user confirmation.
+
+## 6. Consolidating Site Experience into a Fixed Adapter
+
+1. **Probe first**: run read-only/lightweight probes on the logged-in site; record routes, API/DOM shape, model/parameter limits and billing/download mechanics as findings/spike reports. Never guess unverified contracts.
+2. **Reuse & de-hardcode review**: keep only repeatable, deterministic experience; strip every personal environment name, fixed profile/proxy, account and host path — fixed commands take only caller-supplied `--profile`/parameters.
+3. **Contract design**: explicit `--profile`, JSON envelope, `--confirm`/`--publish` gates, network-policy precheck, serial lock, stable error codes and tri-state charge/status receipts, risk breaker, and "submitted-but-unknown is never auto-retried". User text (prompts) is passed through verbatim.
+4. **Implement & verify**: adapter module + unit tests (parameter gates, four-way error classification, state machines, verbatim passthrough, no hardcoding), one-shot-per-step live verification in the designated test environment with de-identified evidence, and the full gate suite.
+5. **Sync & clean up**: update the spec site entry, the SKILL.md index and `sites/<site>.md` (fixed command first, manual flow as fallback only), delete temporary probe scripts, and confirm no personal-environment residue remains.
+
 [cbrowser-agent:skill] end of guide
 """.replace("__DEFAULT_PORT__", str(DEFAULT_HTTPS_PORT))

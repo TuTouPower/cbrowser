@@ -1,5 +1,7 @@
 # 抖音（`douyin.com` / `creator.douyin.com`）
 
+> **优先路径**：先用固化站点命令 `cbrowser-agent site douyin <action> --profile <selector>`（`cbrowser-agent site schema douyin` 查参数）；下文手工操作仅作兜底与排障参考。
+
 面向自媒体运营的 `cbrowser-agent` 实战指南，覆盖搜索、数据查询、评论与私信互动、点赞、草稿箱及作品发布。
 
 ## 1. 域名分工与登录态

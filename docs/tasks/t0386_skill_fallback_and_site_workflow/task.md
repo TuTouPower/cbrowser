@@ -29,10 +29,10 @@
 
 <!-- /规范 -->
 
-- [ ] AC-0001：`assets/skills/cbrowser-agent/SKILL.md` 与 `cbrowser-agent skill` 内置输出均完整覆盖 `cbrowser-agent site` 调用契约（显式 `--profile`、默认 JSON、全 14 站索引含 `flow`），且 `assets/skills/cbrowser-agent/sites/` 包含全部 14 个站点的对应子文档（含新增 `flow.md`）。
-- [ ] AC-0002：`SKILL.md` 与 `cbrowser-agent skill` 明确包含「脚本或 Skill 故障时先在系统临时目录创建/运行临时新版脚本与 Skill 完成任务，执行结束后再向用户汇报问题与修复方案」的强制操作规则，以及「如何将有价值的网站经验沉淀为固化站点脚本」的完整分步工作流。
-- [ ] AC-0003：`assets/skills/cbrowser-agent/sites/reddit.md` 及其他站点子文档中不再存在个人环境名（如 `173`）等硬编码环境指令，所有站点指引统一改为参数化 `--profile` 约定。
-- [ ] AC-0004：新增自动化契约测试验证已注册的全部站点适配器与 `SKILL.md` / `sites/` / `cbrowser-agent site list` 一致、必备规则章节存在且无个人环境硬编码，全量门禁 `scripts/run_gates.sh` 通过。
+- [x] AC-0001：`assets/skills/cbrowser-agent/SKILL.md` 与 `cbrowser-agent skill` 内置输出均完整覆盖 `cbrowser-agent site` 调用契约（显式 `--profile`、默认 JSON、全 14 站索引含 `flow`），且 `assets/skills/cbrowser-agent/sites/` 包含全部 14 个站点的对应子文档（含新增 `flow.md`）。
+- [x] AC-0002：`SKILL.md` 与 `cbrowser-agent skill` 明确包含「脚本或 Skill 故障时先在系统临时目录创建/运行临时新版脚本与 Skill 完成任务，执行结束后再向用户汇报问题与修复方案」的强制操作规则，以及「如何将有价值的网站经验沉淀为固化站点脚本」的完整分步工作流。
+- [x] AC-0003：`assets/skills/cbrowser-agent/sites/reddit.md` 及其他站点子文档中不再存在个人环境名（如 `173`）等硬编码环境指令，所有站点指引统一改为参数化 `--profile` 约定。
+- [x] AC-0004：新增自动化契约测试验证已注册的全部站点适配器与 `SKILL.md` / `sites/` / `cbrowser-agent site list` 一致、必备规则章节存在且无个人环境硬编码，全量门禁 `scripts/run_gates.sh` 通过。
 
 ### 可测试性声明
 

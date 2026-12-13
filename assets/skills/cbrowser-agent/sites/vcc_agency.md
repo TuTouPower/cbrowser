@@ -1,5 +1,7 @@
 # VCC 虚拟信用卡（`vcc.agency`）
 
+> **优先路径**：先用固化站点命令 `cbrowser-agent site vcc <action> --profile <selector>`（`cbrowser-agent site schema vcc` 查参数）；下文手工操作仅作兜底与排障参考。
+
 面向海外虚拟信用卡管理的 `cbrowser-agent` 实战指南，覆盖会话过期检测、自动重登（联动 Bitwarden / kkmail 与人机协同）、账户余额查询、名下虚拟卡列表及消费/财务明细查询。
 
 > **网络要求**：需要绑定海外（建议美国静态家宽）代理的 Profile 访问；国内直连不可达。

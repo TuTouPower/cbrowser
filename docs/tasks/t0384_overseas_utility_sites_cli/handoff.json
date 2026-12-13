@@ -1,0 +1,16 @@
+{
+  "tid": "t0384",
+  "attempt": 1,
+  "execution_id": "1aa1dddab3154d26a1631dd2b63d99d7",
+  "status": "done",
+  "delivery_mode": "standard",
+  "branch": "t0384_overseas_utility_sites_cli",
+  "base_sha": "88efea4ad2af07116b80f73bc713e262ea6bdf8c",
+  "spec_source_sha": "563591870544eee124c688c8170236caff858688",
+  "tests": "`tests/unit/test_t0384_overseas_utility_sites.py` 24 项全绿（掩码、揭示门禁零明文、五路由、Turnstile/TOTP、订阅全形态剥离、域名覆盖、登录墙映射），相邻站点套件同步回归全绿。",
+  "blackbox": "[deploy] AC-0004 已按条文在 173（#96）切换海外代理实测（vcc/flower status 与登录墙熔断回执），测试后还原原代理并核验 `config_pending=false`（见实施笔记脱敏记录）；修复后登录映射离线回归覆盖，未在修复后重跑部署（同环境同口径）。",
+  "review": "Round 6 双轴 PASS（code/test 均 PASS、review_scope=ok、AC 全 TICK-VALID，AC-0004 trust_prior）；25 条 finding 全部已修，零遗留；review/verify 上限经用户批准为 10。",
+  "review_scope": "05b510b41d2ee0f4",
+  "follow_up_tasks": [],
+  "findings": []
+}

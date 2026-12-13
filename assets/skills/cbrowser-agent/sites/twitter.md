@@ -1,5 +1,7 @@
 # 推特 / X（`x.com`）
 
+> **优先路径**：先用固化站点命令 `cbrowser-agent site twitter <action> --profile <selector>`（`cbrowser-agent site schema twitter` 查参数）；下文手工操作仅作兜底与排障参考。
+
 面向搜索用户、搜索推文、发布/回复推文以及**下载推文内最高画质视频与原图**的 `cbrowser-agent` 实战指南。
 
 > **网络要求**：需绑定海外（建议美国静态家宽）代理的 Profile 访问。

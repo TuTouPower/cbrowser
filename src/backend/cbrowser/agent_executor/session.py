@@ -425,6 +425,11 @@ class ExecutorSession:
                     "frame_id": e.frame_id,
                     "tag": e.tag,
                     "attrs": e.attrs,
+                    # Stable cross-snapshot node identity (refs are
+                    # positional per snapshot and must never be compared
+                    # across snapshots; t0381 review f0014).
+                    "backend_node_id": e.backend_node_id,
+                    "signature": e.signature,
                 }
                 for e in entries
             ],
@@ -854,6 +859,47 @@ class ExecutorSession:
         await self._client.send(
             "DOM.setFileInputFiles",
             {"nodeId": node_ids[0], "files": files},
+            session_id=session_id,
+            timeout=self.step_timeout,
+        )
+        return {}
+
+    async def set_input_files_by_selector(
+        self, target_id: str, selector: str, files: list[str]
+    ) -> dict:
+        """Set files on the unique element matching a CSS selector.
+
+        For hidden ``input[type=file]`` elements that never enter the
+        AX snapshot (no ref exists to validate).  Uses CDP
+        ``DOM.getDocument`` + ``DOM.querySelectorAll`` +
+        ``DOM.setFileInputFiles`` over the same fenced tunnel — no
+        extra protocol surface.  Requires exactly one match so files
+        can never silently land on the wrong upload entry.
+        """
+        session_id = await self.attach(target_id)
+        document = await self._client.send(
+            "DOM.getDocument",
+            {"depth": 0},
+            session_id=session_id,
+            timeout=self.step_timeout,
+        )
+        root_id = int(((document.get("root") or {}).get("nodeId") or 0))
+        found = await self._client.send(
+            "DOM.querySelectorAll",
+            {"nodeId": root_id, "selector": selector},
+            session_id=session_id,
+            timeout=self.step_timeout,
+        )
+        node_ids = found.get("nodeIds") or []
+        if len(node_ids) != 1:
+            raise SessionError(
+                "target_not_found",
+                f"selector {selector!r} matched {len(node_ids)} elements, expected exactly 1",
+            )
+        node_id = node_ids[0]
+        await self._client.send(
+            "DOM.setFileInputFiles",
+            {"nodeId": node_id, "files": list(files)},
             session_id=session_id,
             timeout=self.step_timeout,
         )

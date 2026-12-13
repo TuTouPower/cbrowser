@@ -34,11 +34,11 @@
 
 <!-- /规范 -->
 
-- [ ] AC-0001：`cbrowser-agent site list` 注册包含 `xianyu`、`taobao`、`jd` 且网络策略均为 `domestic_direct`；三站所有子命令均支持 `site schema` 自省并强制要求显式 `--profile`。
-- [ ] AC-0002：闲鱼适配器在 `search` 与 `detail` 中优先经页面 `window.lib.mtop.request` 调用并在 SDK 缺失时平滑回退 DOM 提取；`im-send` 未传 `--confirm` 时拒绝发送，确认发送后执行 3 秒末条消息一致性复检；`publish` 校验图片数上限为 9 并通过 `/exchange` 上传且未传 `--publish --confirm` 不触发正式发布。
-- [ ] AC-0003：淘宝适配器在 `search` 与 `detail` 执行流程中严格先加载 `https://www.taobao.com` 首页预热再在同标签页内跳转目标路由（绝不直接 `new_page` 跳深链）；具备 `data-spm-act-id` 兜底提取与 JSONP 评价解析；命中 `punish` / `baxia` / 可见滑块 DOM 时立即熔断不重试；`cart-add` 与 `cs-send` 未传 `--confirm` 拒绝执行。
-- [ ] AC-0004：京东适配器在 `search` 遇到非门禁、非真实无结果的 0 卡片冷启动空页时最多自动重试 1 次；`detail` 优先读取实时价格 API（过滤 `-1.00`）并自动将 `360buyimg.com` 缩略图转为高清原图 URL；`cs-open` 使用真实 CDP `click` 且遇到 `passport.jd.com` 二次登录门禁时立即返回人机协同熔断回执而非尝试撞库登录；`cart-add` 与 `cs-send` 未传 `--confirm` 拒绝执行。
-- [ ] [deploy] AC-0005：在指定的国内直连测试环境（`173`）中执行 `xianyu`、`taobao`、`jd` 的只读核心命令（登录态检查与商品搜索/详情提取），均返回合法结构化 JSON 或在触发平台实时风控/二次登录墙时准确返回标准化熔断回执而不重试硬撞，且生产代码中无任何对 `173` 的硬编码。
+- [x] AC-0001：`cbrowser-agent site list` 注册包含 `xianyu`、`taobao`、`jd` 且网络策略均为 `domestic_direct`；三站所有子命令均支持 `site schema` 自省并强制要求显式 `--profile`。
+- [x] AC-0002：闲鱼适配器在 `search` 与 `detail` 中优先经页面 `window.lib.mtop.request` 调用并在 SDK 缺失时平滑回退 DOM 提取；`im-send` 未传 `--confirm` 时拒绝发送，确认发送后执行 3 秒末条消息一致性复检；`publish` 校验图片数上限为 9 并通过 `/exchange` 上传且未传 `--publish --confirm` 不触发正式发布。
+- [x] AC-0003：淘宝适配器在 `search` 与 `detail` 执行流程中严格先加载 `https://www.taobao.com` 首页预热再在同标签页内跳转目标路由（绝不直接 `new_page` 跳深链）；具备 `data-spm-act-id` 兜底提取与 JSONP 评价解析；命中 `punish` / `baxia` / 可见滑块 DOM 时立即熔断不重试；`cart-add` 与 `cs-send` 未传 `--confirm` 拒绝执行。
+- [x] AC-0004：京东适配器在 `search` 遇到非门禁、非真实无结果的 0 卡片冷启动空页时最多自动重试 1 次；`detail` 优先读取实时价格 API（过滤 `-1.00`）并自动将 `360buyimg.com` 缩略图转为高清原图 URL；`cs-open` 使用真实 CDP `click` 且遇到 `passport.jd.com` 二次登录门禁时立即返回人机协同熔断回执而非尝试撞库登录；`cart-add` 与 `cs-send` 未传 `--confirm` 拒绝执行。
+- [x] [deploy] AC-0005：在指定的国内直连测试环境（`173`）中执行 `xianyu`、`taobao`、`jd` 的只读核心命令（登录态检查与商品搜索/详情提取），均返回合法结构化 JSON 或在触发平台实时风控/二次登录墙时准确返回标准化熔断回执而不重试硬撞，且生产代码中无任何对 `173` 的硬编码。
 
 ### 可测试性声明
 

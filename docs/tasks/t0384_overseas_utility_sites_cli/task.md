@@ -40,10 +40,10 @@
 
 <!-- /规范 -->
 
-- [ ] AC-0001：`cbrowser-agent site list` 注册包含 `vcc` 与 `flower` 且网络策略均为 `overseas_proxy`；两站所有子命令可通过 `site schema` 自省、强制要求显式 `--profile`，且不暴露任何资金变更、续费、支付或订阅重置命令。
-- [ ] AC-0002：VCC 适配器 `cards` 默认仅输出掩码卡号/有效期/CVV，请求完整卡片详情时强制校验 `--reveal-detail --confirm` 且脱敏日志不留痕；`login` 检测到人工 Turnstile 挑战时立即熔断交人而不尝试绕过，所有凭据来源均通过可配置参数注入且零明文回显。
-- [ ] AC-0003：FlowerCloud 适配器支持通过参数或配置覆盖 WHMCS 域名，内置 Cloudflare `wait_for` 脱离与过期判定；`services` 仅保留有效服务并过滤已删除/已取消项；`traffic` 准确提取套餐、到期日、重置日与流量数据，且强制脱敏剔除全部客户端订阅 URL（验证原始页面含订阅链接时输出 JSON 中绝不出现订阅明文 URL）。
-- [ ] [deploy] AC-0004：在指定测试环境（`173`，核对并按需切换海外代理、完成后完整还原原代理配置）中执行 `vcc` 与 `flower` 的只读查询命令，均返回合法结构化 JSON 或在遇到登录过期/Turnstile 时准确触发标准化熔断回执，且输出中无任何订阅链接或敏感凭据明文泄漏，生产代码零硬编码 `173`。
+- [x] AC-0001：`cbrowser-agent site list` 注册包含 `vcc` 与 `flower` 且网络策略均为 `overseas_proxy`；两站所有子命令可通过 `site schema` 自省、强制要求显式 `--profile`，且不暴露任何资金变更、续费、支付或订阅重置命令。
+- [x] AC-0002：VCC 适配器 `cards` 默认仅输出掩码卡号/有效期/CVV，请求完整卡片详情时强制校验 `--reveal-detail --confirm` 且脱敏日志不留痕；`login` 检测到人工 Turnstile 挑战时立即熔断交人而不尝试绕过，所有凭据来源均通过可配置参数注入且零明文回显。
+- [x] AC-0003：FlowerCloud 适配器支持通过参数或配置覆盖 WHMCS 域名，内置 Cloudflare `wait_for` 脱离与过期判定；`services` 仅保留有效服务并过滤已删除/已取消项；`traffic` 准确提取套餐、到期日、重置日与流量数据，且强制脱敏剔除全部客户端订阅 URL（验证原始页面含订阅链接时输出 JSON 中绝不出现订阅明文 URL）。
+- [x] [deploy] AC-0004：在指定测试环境（`173`，核对并按需切换海外代理、完成后完整还原原代理配置）中执行 `vcc` 与 `flower` 的只读查询命令，均返回合法结构化 JSON 或在遇到登录过期/Turnstile 时准确触发标准化熔断回执，且输出中无任何订阅链接或敏感凭据明文泄漏，生产代码零硬编码 `173`。
 
 ### 可测试性声明
 

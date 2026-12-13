@@ -1,0 +1,18 @@
+{
+  "tid": "t0385",
+  "attempt": 1,
+  "execution_id": "2ccf704442ab44799161553373db724f",
+  "status": "done",
+  "delivery_mode": "standard",
+  "branch": "t0385_google_flow_generation_cli",
+  "base_sha": "e0f3ca80979e99dd3b547b90af91d8bb1652a793",
+  "spec_source_sha": "563591870544eee124c688c8170236caff858688",
+  "tests": "新增 `tests/unit/test_t0385_google_flow_generation_cli.py` 44 例通过；全量单元 641 例通过（2026-12-14，gate venv）",
+  "blackbox": "指定测试环境七步实机验收通过（模型/余额、项目 CRUD、文生图、图生图、图生视频+费用拒绝、1080p 放大、下载失败找回），脱敏证据见实施笔记，ffprobe 与尺寸核验在案",
+  "review": "Round 1 双轴 FAIL（代码 11、测试 5）已逐项修复；Round 2 双轴 PASS（代码轴新增 minor 1 条已撤回，测试轴零新 finding），指纹一致",
+  "review_scope": "1cd13d2bde4b675e",
+  "follow_up_tasks": [],
+  "findings": [
+    "d0059"
+  ]
+}

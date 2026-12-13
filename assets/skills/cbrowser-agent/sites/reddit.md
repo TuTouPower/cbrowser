@@ -2,9 +2,11 @@
 
 桌面网页版站内检索、帖子与评论树阅读、帖子和回复草稿操作。通过 [cbrowser-agent](../SKILL.md) 操作沙箱内现有登录态。草稿验收停在 `Save Draft`、`Update Draft` 或 `Save Draft?` 对话框中的 `Save`。禁止触发最终 `Post`、`Comment`、`Send` 和提交快捷键。
 
+> **优先路径**：先用固化站点命令 `cbrowser-agent site reddit <action> --profile <selector>`（`cbrowser-agent site schema reddit` 查参数）；下文手工 `run` 操作仅作固化命令未覆盖时的兜底与排障参考。
+
 ## 1. 环境与页面结构
 
-- 使用名称为 173 的环境。先用 `profiles list --search 173` 核对环境名称、原代理和 Profile ID。随后使用该 ID 定位环境，展示序号可能与名称不同。需临时绑定美国代理时，检查代理探测结果中的国家和连通状态，更新后通过 `profiles restart` 生效，复核 `config_pending` 为 `false`。
+- 使用已绑定海外代理且已登录 Reddit 的环境，由调用方通过 `--profile <selector>` 显式指定（支持 `prf_...`、`#<展示序号>` 或唯一环境名，框架永不猜测）。先用 `profiles list`（可按名称 `--search <环境名>`）核对环境名称、原代理和 Profile ID（展示序号可能与名称不同）。需临时绑定美国代理时，检查代理探测结果中的国家和连通状态，更新后通过 `profiles restart` 生效，复核 `config_pending` 为 `false`，任务结束按原值还原。
 - 首页顶部含搜索框、`Create`（无障碍名称 `Create post`）、收件箱和账号菜单。左侧为导航与社区，中间是信息流，帖子详情页右侧可显示社区简介和规则。进入写操作前通过账号菜单核对当前账号。
 - Reddit 大量使用 Web Components。优先用 `snapshot` 的角色、名称和新鲜 `ref` 定位。控件只在开放 Shadow DOM 内时，通过限定宿主的 `extract` 检查可见性、标签和当前状态。点击后复核路由或控件状态，`click` 返回坐标仅说明事件已派发。
 - 遇到人机验证、账号安全拦截、二次登录墙、`You've been blocked by network security` 或 HTTP 429 时，停止本站自动操作和重试，按主技能交由人工处理。
@@ -36,4 +38,4 @@
 
 - 完成后用 `targets` 记录供验收的页面地址，尤其是草稿地址和父评论永久链接。保留标签页，跳过 `cleanup`。按原值恢复代理（原为直连时用 `--proxy none`），重启并核对 `proxy_id`、`config_pending` 与 `targets`。
 - 即使 `restore_session` 已启用，重启也可能只剩 Chrome 新标签页。以重启后的 `targets` 为准，交接前保留复核入口。未保存的编辑器内容也可能随重启丢失。
-- 在 173 环境的美国代理下核验了首页、全站及帖子搜索、社区选择、帖子草稿保存后重载，以及顶层评论和楼中楼草稿保存后重新展开。未执行公开发布或发送。
+- 曾在已登录的海外代理环境下核验首页、全站及帖子搜索、社区选择、帖子草稿保存后重载，以及顶层评论和楼中楼草稿保存后重新展开。未执行公开发布或发送。

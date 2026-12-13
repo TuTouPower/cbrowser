@@ -1,0 +1,16 @@
+{
+  "tid": "t0381",
+  "attempt": 1,
+  "execution_id": "efd76487bf3b4e3582cbedba35754db9",
+  "status": "done",
+  "delivery_mode": "standard",
+  "branch": "t0381_domestic_content_sites_cli",
+  "base_sha": "9da351b1f64b352d061455f18628bae58a03d9e7",
+  "spec_source_sha": "563591870544eee124c688c8170236caff858688",
+  "tests": "`tests/unit/test_t0381_domestic_content_sites.py` 53 项全绿（含 WBI 固定向量、真实 build_snapshot attrs 契约、positional-refs 编辑器差分、延迟关闭/渲染、服务端拒收、cid 容器锚定、长页窗外计数、selector-miss 卸载），全量 unit 套件同步回归全绿；既有 executor 测试无回归。",
+  "blackbox": "[deploy] AC-0005 已在测试环境（选择器 `#96`，显式 `--allow-network-policy-mismatch`，未改其配置）实测 douyin status/search、bilibili status/search、zhihu status/hot 只读命令均返回 ok 结构化 JSON（详见实施笔记脱敏记录）；未执行任何真实写操作。",
+  "review": "Round 8 双轴 PASS（code/test 均 PASS、review_scope=ok、AC 全 TICK-VALID，AC-0005 trust_prior），37 条 finding 全部已修，零遗留；review/verify 上限经用户批准由 5 改 10。",
+  "review_scope": "925e2f14447e9b0f",
+  "follow_up_tasks": [],
+  "findings": []
+}

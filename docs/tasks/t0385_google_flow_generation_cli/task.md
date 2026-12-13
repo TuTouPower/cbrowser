@@ -46,11 +46,11 @@
 
 <!-- /规范 -->
 
-- [ ] AC-0001：`cbrowser-agent site list` 注册包含 `flow`（网络策略 `overseas_proxy`）；`models` 输出全部可用图像与视频模型及必需限制字段（名称、支持画幅、最大参考图数、视频时长范围、下线标识）；`status` 与 `balance` 分别返回账号登录可用性与数值型剩余积分/额度；所有动作均强制显式 `--profile`。
-- [ ] AC-0002：项目管理命令完整覆盖列项目、新建、重命名、删除、读写默认项目与查看项目内容；未指定 `--project` 且未配置默认项目时直接报错而非静默新建空项目；删除项目前报告内容数量并在未显式确认时拒绝删除。
-- [ ] AC-0003：`image`（文生图与 1~12 张参考图生图）、`video`（首帧 + 可选尾帧、画幅、分辨率、3~15 秒时长、首尾帧同传时强制 ≤ 10 秒）与 `upscale` 严格原样透传提示词、强制显式指定模型并在结果中返回真实生效模型名与三态 `charge_status`（`charged` / `not_charged` / `unknown`）；`video` 在预估费用超出 `--max-cost` 时于提交前直接拒绝且 `charge_status` 为 `not_charged`。
-- [ ] AC-0004：错误模型稳定区分 `risk_rejected`、`safety_rejected`、`transient_error` 与 `submitted_outcome_unknown` 四类原因；提供按 ID 下载（`download`）、按项目与提示词检索（`assets-list` / `assets-find`）及删除资产（`assets-delete`），在提交后下载失败场景下可通过找回流程补下本地文件而不触发重复提交或重复扣费；次要能力（`video-extend`、`video-refs`、`characters-*`）按平台实际支持情况工作或明确返回 `unsupported_capability`。
-- [ ] [deploy] AC-0005：在指定测试环境 `Us thd` 上按顺序完成 7 步实机端到端验收（每步仅生成 1 次，生产代码零硬编码 `Us thd`）：1）列出可用模型并查余额；2）列项目、新建测试项目、重命名后再删除（并清理测试项目）；3）文生图 1 张竖屏存入测试项目，本地文件可打开且返回真实模型名正确；4）带 2 张参考图图生图 1 张，本地输出有效；5）图生视频 1 段约 4 秒竖屏，验证费用上限拒绝逻辑生效且产出带原生可读音轨的 H.264 mp4；6）放大至 1080p 成功且短边 ≥ 1080；7）故意触发一次下载失败后通过 `assets-find` + `download` 找回同一资产且核对前后余额无重复扣费。
+- [x] AC-0001：`cbrowser-agent site list` 注册包含 `flow`（网络策略 `overseas_proxy`）；`models` 输出全部可用图像与视频模型及必需限制字段（名称、支持画幅、最大参考图数、视频时长范围、下线标识）；`status` 与 `balance` 分别返回账号登录可用性与数值型剩余积分/额度；所有动作均强制显式 `--profile`。
+- [x] AC-0002：项目管理命令完整覆盖列项目、新建、重命名、删除、读写默认项目与查看项目内容；未指定 `--project` 且未配置默认项目时直接报错而非静默新建空项目；删除项目前报告内容数量并在未显式确认时拒绝删除。
+- [x] AC-0003：`image`（文生图与 1~12 张参考图生图）、`video`（首帧 + 可选尾帧、画幅、分辨率、3~15 秒时长、首尾帧同传时强制 ≤ 10 秒）与 `upscale` 严格原样透传提示词、强制显式指定模型并在结果中返回真实生效模型名与三态 `charge_status`（`charged` / `not_charged` / `unknown`）；`video` 在预估费用超出 `--max-cost` 时于提交前直接拒绝且 `charge_status` 为 `not_charged`。
+- [x] AC-0004：错误模型稳定区分 `risk_rejected`、`safety_rejected`、`transient_error` 与 `submitted_outcome_unknown` 四类原因；提供按 ID 下载（`download`）、按项目与提示词检索（`assets-list` / `assets-find`）及删除资产（`assets-delete`），在提交后下载失败场景下可通过找回流程补下本地文件而不触发重复提交或重复扣费；次要能力（`video-extend`、`video-refs`、`characters-*`）按平台实际支持情况工作或明确返回 `unsupported_capability`。
+- [x] [deploy] AC-0005：在指定测试环境 `Us thd` 上按顺序完成 7 步实机端到端验收（每步仅生成 1 次，生产代码零硬编码 `Us thd`）：1）列出可用模型并查余额；2）列项目、新建测试项目、重命名后再删除（并清理测试项目）；3）文生图 1 张竖屏存入测试项目，本地文件可打开且返回真实模型名正确；4）带 2 张参考图图生图 1 张，本地输出有效；5）图生视频 1 段约 4 秒竖屏，验证费用上限拒绝逻辑生效且产出带原生可读音轨的 H.264 mp4；6）放大至 1080p 成功且短边 ≥ 1080；7）故意触发一次下载失败后通过 `assets-find` + `download` 找回同一资产且核对前后余额无重复扣费。
 
 ### 可测试性声明
 
@@ -85,9 +85,9 @@
 
 <!-- /规范 -->
 
-- Google Flow 真实页面路由、内部 API/DOM 结构、模型列表与限制字段（含画幅、参考图上限、时长与下线标记）：`UNVERIFIED-SPIKE`，实施前在测试环境 `Us thd` 通过正式 Spike 探测 `https://flow.google.com/` 核实并记入 `docs/findings/`。
-- Google Flow 积分余额展示、提交前费用预估、项目 CRUD（含删除回收站/计数）与资产按 ID 下载接口：`UNVERIFIED-SPIKE`，同上在 `Us thd` 经只读及单次测试项目 Spike 核实。
-- Google Flow 视频放大 1080p、原生音轨输出及次要能力（视频续写、纯参考图生视频、项目角色库）的实际可用性：`UNVERIFIED-SPIKE`，同上在 `Us thd` 核实并记录能力边界。
+- 路由与数据形态已由 s0033 spike 核实（见 docs/findings/d0059）：首页 `/`（项目卡 `flow-project-card`，Open project 锚点 `/project/<uuid>`）、项目页 composer 为 FLOW-PROMPT-BOX + ProseMirror 提示词框、模型名以选择区文本显示（当前「🍌 Nano Banana 3」）、生成按钮 FLOW-GENERATE-ICON-BUTTON、侧边栏含 Images/Videos/Characters/Scenes/Uploads/Trash；数据走 batchexecute RPC（不透明、不直调）。模型完整清单与限制字段（画幅/参考图上限/时长/下线标记）在实施期通过模型选择菜单实测枚举。
+- 积分余额在首页/项目页正文未见显式数字（spike 结论），`balance` 实现期在设置/头像菜单内核对；提交前费用预估、项目 CRUD 与下载细节以 AC-0005 部署七步逐项实测为准（每步一次、不重试）。
+- 放大/音轨/次要能力（续写、纯参考图视频、角色库）：角色库入口已在侧边栏确认存在；放大与音轨以 AC-0005 第 5/6 步实测 ffprobe 结果为准，不支持即按 `unsupported_capability` 回执。
 
 ### 风险与回退
 
