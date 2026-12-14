@@ -1269,7 +1269,8 @@ async def _wait_and_attach_uploads(
 
         stale_ready_count = 0
         for fname in remaining:
-            stem_prefix = Path(fname).stem[:14]
+            stem = Path(fname).stem
+            stem_prefix = stem[:10] if stem.startswith("u_") else stem[:14]
             before_click = await _prompt_box_img_count(ctx) or 0
             status = await ctx.evaluate(
                 f"(() => {{"
@@ -1280,11 +1281,12 @@ async def _wait_and_attach_uploads(
                 " const opts = Array.from(document.querySelectorAll('[role=\"option\"]'));"
                 " if (opts.length === 0) return {state: 'picker_closed'};"
                 " const readyOpt = opts.find(o => { if (!nameOk(o)) return false;"
+                " if (o.getAttribute('aria-selected') === 'true') return false;"
                 " const img = o.querySelector('img'); return !!(img && img.complete && img.naturalWidth > 0); });"
                 " if (readyOpt) { readyOpt.click(); return {state: 'clicked'}; }"
                 " const inGrid = Array.from(document.querySelectorAll('flow-image-tile'))"
                 ".some(t => Array.from(t.querySelectorAll('[aria-label]'))"
-                ".some(e => (e.getAttribute('aria-label')||'').includes(full)));"
+                ".some(e => { const a = e.getAttribute('aria-label')||''; return a.includes(full) || (pref.length >= 8 && a.includes(pref)); }));"
                 " return {state: inGrid ? 'uploaded_in_grid_stale_picker' : 'uploading'};"
                 "})()"
             )
@@ -1327,11 +1329,12 @@ async def _wait_and_attach_uploads(
 
 
 def _unique_upload_name(ctx: SiteContext, local_path: str) -> str | None:
-    """Use a short unique remote filename on live CDP file-chooser sessions to avoid picker collisions."""
+    """Use a unique-prefixed remote filename on live CDP file-chooser sessions to avoid picker prefix collisions."""
     if not hasattr(ctx.session, "set_intercept_file_chooser"):
         return None
     pp = Path(local_path)
-    return f"{pp.stem[:12]}_{uuid.uuid4().hex[:5]}{pp.suffix}"
+    tail = re.sub(r"[^A-Za-z0-9_-]", "", pp.stem)[-8:] or "img"
+    return f"u_{uuid.uuid4().hex[:8]}_{tail}{pp.suffix}"
 
 
 async def _trigger_upload_media(ctx: SiteContext, *, missing_msg: str) -> None:
@@ -1428,7 +1431,7 @@ async def _upload_ingredients(ctx: SiteContext, local_paths: list[str]) -> list[
                 [Path(p).name for p in batch],
                 before_imgs + uploaded_count,
                 ingredients=True,
-                timeout=80.0,
+                timeout=120.0,
             )
             if not attached:
                 await _close_open_overlays(ctx)

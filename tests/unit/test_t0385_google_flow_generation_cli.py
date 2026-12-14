@@ -1630,7 +1630,7 @@ async def test_upload_frame_file_chooser_attaches_after_stale_picker_reopen() ->
     session.nodes = [_node("slot-start", "button", "Start")]
     ctx = _ctx(session, "video")
     sandbox_path = await flow_mod._upload_frame(ctx, "start.jpg", "Start")
-    assert sandbox_path.startswith("/exchange/uploads/start_")
+    assert sandbox_path.startswith("/exchange/uploads/u_") and sandbox_path.endswith("_start.jpg")
     assert session.intercept_calls == [True, False]
     assert len(session.backend_uploads) == 1 and session.backend_uploads[0][0] == 77
     assert session.start_clicks == 2  # reopened stale picker once
