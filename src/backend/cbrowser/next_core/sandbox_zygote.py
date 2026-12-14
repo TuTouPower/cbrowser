@@ -24,6 +24,7 @@ from typing import Any, Protocol
 
 from .identity_guard import HardwareProfile
 from .proxy_url_parser import ParsedProxyEndpoint, resolve_proxy_target_host
+from .render_wait_policy import RenderWaitTracker
 from .sandbox_types import CdpBackendBridge, EgressRuleSet
 from .state_store import AuthoritativeStateStore, ProfileRecord
 from .storage_cow import CowSnapshotStore, SealedAssetVault
@@ -141,11 +142,13 @@ class ZygoteSandboxCoordinator:
         self._capture_reclaim_tasks: dict[str, asyncio.Task[None]] = {}
         self._capture_viewer_epochs: dict[str, int] = {}
         self._capture_demand_handles: dict[str, Any] = {}
-        # Background-rendering occlusion (t0391), confirmed-delivery state.
-        self._background_rendering: dict[str, bool] = {}
-        self._background_sync_locks: dict[str, asyncio.Lock] = {}
-        self._cdp_tunnel_refs: dict[str, int] = {}
-        self._background_setter_warned: set[str] = set()
+        # Background-rendering occlusion + wait arbitration (t0391/t0396).
+        self._render_wait = RenderWaitTracker()
+        self._background_rendering = self._render_wait.rendered
+        self._background_sync_tasks: set[asyncio.Task[None]] = set()
+        self._refresh_activity_cb: Callable[[str], Any] | None = None
+        if self.backend is not None and hasattr(self.backend, "set_audible_callback"):
+            self.backend.set_audible_callback(self._on_backend_audible)
 
         self._last_monotonic: float | None = None
         self._last_wall: float | None = None
@@ -195,7 +198,7 @@ class ZygoteSandboxCoordinator:
 
     def publish_audio_frame(self, profile_id: str, packet_bytes: bytes) -> None:
         if len(packet_bytes) >= 16 and packet_bytes[:4] == b"CBAU" and (packet_bytes[11] & 1):
-            self.activities.setdefault(profile_id, ActiveActivitySignals()).unmuted_audio_playing = True
+            self._on_backend_audible(profile_id)
         if self.backend is not None and hasattr(self.backend, "_publish_audio_frame"):
             self.backend._publish_audio_frame(profile_id, packet_bytes)
             return
@@ -312,74 +315,72 @@ class ZygoteSandboxCoordinator:
             self._capture_demand_handles.pop(profile_id, None)
         return True
 
-    async def _send_background_rendering(self, profile_id: str, enabled: bool) -> bool:
-        """Deliver one occlusion toggle; True only on confirmed delivery.
-
-        Backends confirm by returning True (Docker backend validates the
-        guest ``applied``/``occluded`` reply); explicit False and send
-        exceptions both leave the recorded state untouched so the next
-        sync retries instead of deduping into a false state.
-        """
-        if self.backend is None or profile_id not in self.active_handles:
-            return False
-        handle = self.active_handles[profile_id]
-        setter = getattr(self.backend, "set_background_rendering", None)
-        if setter is None:
-            if profile_id not in self._background_setter_warned:
-                self._background_setter_warned.add(profile_id)
-                logger.warning(
-                    "backend lacks set_background_rendering; background_rendering enabled=%s for profile=%s not delivered",
-                    bool(enabled),
-                    profile_id,
-                )
-            return False
+    def _schedule_background_sync(self, profile_id: str) -> None:
         try:
-            result = await setter(profile_id, handle, bool(enabled))
-        except Exception:
-            logger.warning(
-                "background_rendering enabled=%s send failed profile=%s",
-                bool(enabled),
-                profile_id,
-                exc_info=True,
-            )
-            return False
-        if result is not True:
-            logger.warning(
-                "background_rendering enabled=%s not confirmed by guest profile=%s",
-                bool(enabled),
-                profile_id,
-            )
-            return False
-        self._background_rendering[profile_id] = bool(enabled)
-        return True
+            loop = asyncio.get_running_loop()
+        except RuntimeError:
+            return
+        task = loop.create_task(self.sync_background_rendering(profile_id))
+        self._background_sync_tasks.add(task)
+        task.add_done_callback(self._background_sync_tasks.discard)
+
+    def _on_backend_audible(self, profile_id: str) -> None:
+        self.activities.setdefault(profile_id, ActiveActivitySignals()).unmuted_audio_playing = True
+        self._schedule_background_sync(profile_id)
+
+    async def _send_background_rendering(
+        self, profile_id: str, enabled: bool, *, wait_mode: bool = False
+    ) -> bool:
+        return await self._render_wait.send_background_rendering(
+            profile_id,
+            handle=self.active_handles.get(profile_id),
+            backend=self.backend,
+            enabled=enabled,
+            wait_mode=wait_mode,
+        )
+
+    async def sync_background_rendering(self, profile_id: str) -> None:
+        await self._render_wait.sync_background_rendering(
+            profile_id,
+            handle_lookup=lambda: self.active_handles.get(profile_id),
+            sig_lookup=lambda: self.activities.get(profile_id),
+            backend=self.backend,
+            refresh_cb=self._refresh_activity_cb,
+        )
 
     async def _sync_background_rendering(self, profile_id: str) -> None:
-        """Engage occlusion only with zero viewers/automation/audio/transfers.
+        await self.sync_background_rendering(profile_id)
 
-        Unknown or missing activity state never engages. Restores are
-        driven immediately by viewer/automation arrivals; engagement
-        re-checks on reclaim completion and supervisor evaluations.
-        Serialized per profile so an in-flight engage cannot overwrite
-        a fresher restore decision.
-        """
-        lock = self._background_sync_locks.setdefault(profile_id, asyncio.Lock())
-        async with lock:
-            handle = self.active_handles.get(profile_id)
-            sig = self.activities.get(profile_id)
-            if handle is None or sig is None:
-                self._background_rendering.pop(profile_id, None)
-                return
-            desired = (
-                sig.viewer_count == 0
-                and sig.automation_sessions == 0
-                and self._cdp_tunnel_refs.get(profile_id, 0) == 0
-                and not sig.unmuted_audio_playing
-                and sig.active_downloads == 0
-                and sig.active_uploads == 0
-            )
-            if desired == self._background_rendering.get(profile_id, False):
-                return
-            await self._send_background_rendering(profile_id, desired)
+    async def set_cdp_tunnel_wait(
+        self,
+        profile_id: str,
+        tunnel_id: str,
+        *,
+        enabled: bool,
+        seq: int | None = None,
+        phase: str = "",
+    ) -> dict[str, Any]:
+        return await self._render_wait.set_tunnel_wait(
+            profile_id,
+            tunnel_id,
+            enabled=enabled,
+            seq=seq,
+            phase=phase,
+            handle_lookup=lambda: self.active_handles.get(profile_id),
+            sig_lookup=lambda: self.activities.get(profile_id),
+            backend=self.backend,
+            refresh_cb=self._refresh_activity_cb,
+        )
+
+    async def clear_cdp_tunnel_wait_if_active(self, profile_id: str, tunnel_id: str) -> bool:
+        return await self._render_wait.clear_tunnel_wait_if_active(
+            profile_id,
+            tunnel_id,
+            handle_lookup=lambda: self.active_handles.get(profile_id),
+            sig_lookup=lambda: self.activities.get(profile_id),
+            backend=self.backend,
+            refresh_cb=self._refresh_activity_cb,
+        )
 
     async def _reclaim_capture_after_grace(self, profile_id: str, epoch: int, handle: Any) -> None:
         try:
@@ -460,22 +461,20 @@ class ZygoteSandboxCoordinator:
         if not self.has_cdp_tunnel(profile_id):
             raise RuntimeError(f"cdp_tunnel_unavailable:{profile_id}")
         handle = self.active_handles[profile_id]
-        # Any live tunnel counts as automation activity here, including
-        # import-path tunnels that never touch automation_sessions.
-        self._cdp_tunnel_refs[profile_id] = self._cdp_tunnel_refs.get(profile_id, 0) + 1
+        tunnel_id = f"tun_{uuid.uuid4().hex[:12]}"
+        self._render_wait.register_tunnel(profile_id, tunnel_id)
         try:
-            async with self.backend.open_cdp_tunnel(profile_id, handle) as bridge:  # type: ignore[union-attr]
-                await self._sync_background_rendering(profile_id)
-                try:
-                    yield bridge
-                finally:
-                    await self._sync_background_rendering(profile_id)
+            await self.sync_background_rendering(profile_id)
+            async with self.backend.open_cdp_tunnel(profile_id, handle) as backend_bridge:  # type: ignore[union-attr]
+                bridge = CdpBackendBridge(
+                    send_text=backend_bridge.send_text,
+                    incoming=backend_bridge.incoming,
+                    tunnel_id=tunnel_id,
+                )
+                yield bridge
         finally:
-            remaining = self._cdp_tunnel_refs.get(profile_id, 1) - 1
-            if remaining > 0:
-                self._cdp_tunnel_refs[profile_id] = remaining
-            else:
-                self._cdp_tunnel_refs.pop(profile_id, None)
+            self._render_wait.unregister_tunnel(profile_id, tunnel_id)
+            await self.sync_background_rendering(profile_id)
 
     @staticmethod
     def _default_dns_resolver(host: str) -> tuple[str, ...]:
@@ -634,7 +633,7 @@ class ZygoteSandboxCoordinator:
         # A fresh instance starts with capture off (t0389); any demand state
         # belonged to the replaced handle.
         self._capture_demand_handles.pop(profile_id, None)
-        self._background_rendering.pop(profile_id, None)
+        self._render_wait.clear_profile(profile_id)
         if self.backend is not None:
             proxy_url = self._resolve_runtime_proxy_url(prof)
             try:
@@ -703,7 +702,7 @@ class ZygoteSandboxCoordinator:
         """Write-quiescence adaptive graceful stop (#14)."""
         self._cancel_capture_reclaim(profile_id)
         self._capture_demand_handles.pop(profile_id, None)
-        self._background_rendering.pop(profile_id, None)
+        self._render_wait.clear_profile(profile_id)
         if profile_id not in self.active_sandboxes:
             self.store.transition_runtime(
                 profile_id,

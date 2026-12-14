@@ -96,7 +96,11 @@ class DockerSandboxBackend:
         self._audio_subscribers: dict[str, set[asyncio.Queue[bytes]]] = {}
         self._clipboard_subscribers: dict[str, set[asyncio.Queue[str]]] = {}
         self._last_audible_monotonic: dict[str, float] = {}
+        self._audible_callback: Any = None
         self._bridge_ready = False
+
+    def set_audible_callback(self, callback: Any) -> None:
+        self._audible_callback = callback
 
     @property
     def _use_engine_uds_api(self) -> bool:
@@ -416,6 +420,8 @@ class DockerSandboxBackend:
     def _publish_audio_frame(self, profile_id: str, packet_bytes: bytes) -> None:
         if len(packet_bytes) >= 16 and packet_bytes[:4] == b"CBAU" and (packet_bytes[11] & 1):
             self._last_audible_monotonic[profile_id] = time.monotonic()
+            if self._audible_callback is not None:
+                self._audible_callback(profile_id)
         for q in list(self._audio_subscribers.get(profile_id, ())):
             if q.full():
                 try:
@@ -753,8 +759,18 @@ class DockerSandboxBackend:
         resp = await self._send_cmd(handle, {"action": "capture_demand", "enabled": bool(active)})
         return bool(resp is None or resp.get("ok", True))
 
-    async def set_background_rendering(self, profile_id: str, handle: DockerSandboxHandle, enabled: bool) -> bool:
-        resp = await self._send_cmd(handle, {"action": "background_rendering", "enabled": bool(enabled)})
+    async def set_background_rendering(
+        self,
+        profile_id: str,
+        handle: DockerSandboxHandle,
+        enabled: bool,
+        *,
+        wait_mode: bool = False,
+    ) -> bool:
+        resp = await self._send_cmd(
+            handle,
+            {"action": "background_rendering", "enabled": bool(enabled), "wait_mode": bool(wait_mode)},
+        )
         return bool(resp and resp.get("applied") and resp.get("occluded") is bool(enabled))
 
     async def stop(self, profile_id: str, handle: DockerSandboxHandle, *, max_wait_sec: float = 15.0) -> None:

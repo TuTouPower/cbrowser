@@ -59,7 +59,7 @@ cbrowser-zygote 沙箱容器（按活跃 Profile 创建，接入单一受管网�
 |`next_core/state_store.py`|`AuthoritativeStateStore`|内存权威状态图，所有变更先追加带逐行 CRC32 的 `state_wal.jsonl` 并支持 `state_checkpoint.json` 快照截断与断电尾帧恢复|
 |`next_core/session_store.py`|`AdminSessionStore`|独立于业务状态与恢复点的管理员会话持久化（`0600`，仅存令牌 SHA-256 与配对 CSRF），重启容器免重新登录且登出不可复活|
 |`next_core/storage_cow.py`|`CowSnapshotStore` / `SealedAssetVault`|负责 Profile 用户目录克隆/重置、瞬时写时复制恢复点（含磁盘余量门禁）及内容寻址不可变字体集/扩展资产封存|
-|`next_core/sandbox_zygote.py` & `docker_backend.py`|`ZygoteSandboxCoordinator` / `DockerSandboxBackend`|负责容器沙箱创建/停止、回环代理 `host.docker.internal` 映射、表面帧/音频订阅扇出、实时 PNG 预览抓取与空闲自动休眠评估|
+|`next_core/sandbox_zygote.py`、`render_wait_policy.py` & `docker_backend.py`|`ZygoteSandboxCoordinator` / `RenderWaitTracker` / `DockerSandboxBackend`|负责容器沙箱创建/停止、回环代理 `host.docker.internal` 映射、表面帧/音频订阅扇出、实时 PNG 预览抓取、多会话等待降耗仲裁与空闲自动休眠评估|
 |`next_core/guest_daemon.py` & `linux_sandbox_driver.py`|容器内守护与隔离驱动|沙箱内管理显示/音频/浏览器生命周期、生成隔离 `FONTCONFIG_FILE`、写入 GTK3 `Uploads` 书签，以及构建表级 `nftables` 出站规则|
 |`next_core/identity_guard.py` & `proxy_url_parser.py`|代理探测与生效时区推导|四格式代理 URL 解析、回环改写、`httpx` 显式代理出口探测、本地 GeoIP2 解析、代理权威 `inferred_timezone` 推导与 `manual -> proxy -> host` 生效时区解析|
 |`next_core/artifacts_and_extensions.py`|文件与扩展目录|Profile 上传/下载文件对账及配额管理，CRX2/CRX3/ZIP 扩展包校验、`_locales` 国际化回填与安全图标读取|
@@ -72,7 +72,7 @@ cbrowser-zygote 沙箱容器（按活跃 Profile 创建，接入单一受管网�
     - `Profile`、`ZygoteSandbox` 与前端查看器连接完全解耦；同一环境支持多个标签页或 `1–6` 窗分屏同时接入，所有连接均为可交互控制端，关闭或刷新页面绝不停止底层沙箱。
     - `SurfaceSessionController` 按画面变化在静止零帧（`STATIC_ZERO_FRAME`）、无损脏矩形（`LOSSLESS_DIRTY_TILES`）与区域运动（`REGIONAL_MOTION`）三态间切换，音频经 `CBAU` 帧独立传输并附带可听能量位。
     - **查看器驱动采集**：`ZygoteSandboxCoordinator.set_viewer_count` 是观看需求的唯一权威——首位查看器接入经 `capture_demand` 开启沙箱内持续抓取（关键帧请求重置差量基线，保证静止画面新查看器也收到完整首帧），最后一位查看器离开满 30 秒宽限才回传停采，宽限期内重连取消回收、过期回调以实例句柄与代次校验失效；内部常驻控制连接与自动化会话不构成观看需求。停采不触碰沙箱生命周期（免休眠环境实例标识与页面会话不变），显式预览在停采期强制一次性新鲜读屏且不开启持续抓取。
-    - **后台渲染遮蔽**：停采后若查看器、自动化会话、可听音频与传输均为空，`_sync_background_rendering` 经 `background_rendering` 命令使沙箱 iconify 浏览器窗口（页面进入浏览器原生 hidden 节流：rAF 停绘、timer 1 秒级继续），巡检 tick 持续复核；查看器/自动化到达即恢复映射，guest 在 input、CDP 打开、预览与观看需求到达时亦同步先行恢复，预览在遮蔽期临时恢复读屏后重新遮蔽。
+    - **后台渲染遮蔽与等待期降耗（t0391/t0396）**：停采后若查看器、自动化会话、可听音频与传输均为空，`_sync_background_rendering` 经 `background_rendering` 命令使沙箱 iconify 浏览器窗口（页面进入浏览器原生 hidden 节流：rAF 停绘、timer 1 秒级继续），巡检 tick 持续复核。当存在自动化会话时默认保持常驻（推迟休眠）与正常渲染；仅当全部活跃自动化隧道均显式进入等待态（`Cbrowser.setRenderWait(enabled=true)` 经 `RenderWaitTracker` 按单调 `seq` 仲裁）且无查看器/音频/上传/下载时才进入 `wait_mode` 遮蔽，期间仅放行 `WAIT_SAFE_CDP_METHODS`（如 `Runtime.evaluate`/`DOM.getDocument`/`Accessibility.getFullAXTree`），查看器、音频、传输、新增自动化会话到达或非安全 CDP 方法 / 交互动作前均同步经 `XMapWindow` + `IsViewable` + 焦点恢复正常可见渲染。
 2. **默认明文 HTTP 与动态安全传输适配**：
     - `cbrowser-core` 默认在容器 `8080` 端口提供 HTTP 服务并绑定宿主回环 `56661` 端口，同时支持 `--tls-dir` 内置 TLS 或外层反向代理 HTTPS（`X-Forwarded-Proto`）。导入面另起专用监听端口 `56662`，仅以 `127.0.0.1:${CBROWSER_IMPORT_PORT}:${CBROWSER_IMPORT_PORT}` 发布到宿主回环，局域网在 Docker 网络层不可达。
     - 会话与防跨站 Cookie 按当前请求真实协议动态附带 `Secure` 标记，前端一键复制按 `window.isSecureContext` 自动开闭。

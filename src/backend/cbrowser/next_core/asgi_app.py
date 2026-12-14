@@ -41,13 +41,49 @@ from .asgi_ws_streams import (
 from .cdp_automation import DEFAULT_IMPORT_PORT, AutomationController
 from .chrome_import_bundle import DEFAULT_MAX_BUNDLE_BYTES, IMPORT_TOKEN_PREFIX
 from .control_server import SingleCoreControlHub
+from .download_reconciler import is_download_dir_safe
 from .download_scheduler import create_download_sync_controller
+from .download_sync import is_temporary_download_filename
 from .proxy_url_parser import GeoResolver, TransportFetcher
-from .sandbox_zygote import SandboxBackend, ZygoteSandboxCoordinator
+from .sandbox_zygote import ActiveActivitySignals, SandboxBackend, ZygoteSandboxCoordinator
 from .serializers import format_error_response
 from .state_store import DEFAULT_HTTPS_PORT, AuthoritativeStateStore
 from .storage_cow import CowSnapshotStore, SealedAssetVault
 from .surface_stream import ClipboardMode, SurfaceSessionController
+
+
+async def _acquire_upload_guard(
+    method: str,
+    parts: list[str],
+    coordinator: ZygoteSandboxCoordinator,
+) -> tuple[str | None, ActiveActivitySignals | None]:
+    if not (
+        method == "POST"
+        and len(parts) == 5
+        and parts[:3] == ["api", "v1", "profiles"]
+        and parts[4] == "artifacts"
+    ):
+        return None, None
+    upload_pid = parts[3]
+    if upload_pid not in coordinator.active_sandboxes:
+        return None, None
+    upload_sig = coordinator.activities.get(upload_pid)
+    if upload_sig is None:
+        return None, None
+    upload_sig.active_uploads += 1
+    await coordinator.sync_background_rendering(upload_pid)
+    return upload_pid, upload_sig
+
+
+async def _release_upload_guard(
+    upload_pid: str | None,
+    upload_sig: ActiveActivitySignals | None,
+    coordinator: ZygoteSandboxCoordinator,
+) -> None:
+    if upload_sig is not None:
+        upload_sig.active_uploads = max(0, upload_sig.active_uploads - 1)
+        if upload_pid is not None:
+            await coordinator.sync_background_rendering(upload_pid)
 
 
 def create_asgi_app(
@@ -154,8 +190,30 @@ def create_asgi_app(
         store=store, coordinator=coordinator, artifacts=artifacts, hub=hub, supervisor_tick_sec=supervisor_tick_sec,
     )
 
+    def _refresh_temp_downloads(pid: str) -> None:
+        if pid not in coordinator.active_sandboxes:
+            return
+        dl_dir = is_download_dir_safe(artifacts.artifacts_root, pid)
+        if dl_dir is None:
+            return
+        try:
+            with os.scandir(dl_dir) as it:
+                temp_cnt = sum(
+                    1
+                    for entry in it
+                    if not entry.is_symlink() and is_temporary_download_filename(entry.name)
+                )
+        except OSError:
+            return
+        if temp_cnt > 0:
+            sig = coordinator.activities.setdefault(pid, ActiveActivitySignals())
+            sig.active_downloads = max(sig.active_downloads, temp_cnt)
+
+    coordinator._refresh_activity_cb = _refresh_temp_downloads
+
     async def _on_download_rearm(pid: str) -> None:
         await dl_sync.sync_profile(pid, 0.0)
+        await coordinator.sync_background_rendering(pid)
 
     automation._rearm_downloads_cb = _on_download_rearm
     coordinator.on_profile_stopped = _on_download_rearm
@@ -317,27 +375,7 @@ def create_asgi_app(
         # In-flight artifact uploads count as profile activity from body
         # receipt until the response is sent, so the idle/occlusion gates
         # can observe them across await points (t0391 review f0007).
-        upload_pid = (
-            parts[3]
-            if method == "POST" and len(parts) == 5 and parts[:3] == ["api", "v1", "profiles"] and parts[4] == "artifacts"
-            else None
-        )
-        upload_sig = (
-            coordinator.activities.get(upload_pid)
-            if upload_pid is not None and upload_pid in coordinator.active_sandboxes
-            else None
-        )
-        _upload_counted = False
-        if upload_sig is not None:
-            upload_sig.active_uploads += 1
-            _upload_counted = True
-
-        def _release_upload() -> None:
-            nonlocal _upload_counted
-            if _upload_counted and upload_sig is not None:
-                upload_sig.active_uploads = max(0, upload_sig.active_uploads - 1)
-                _upload_counted = False
-
+        upload_pid, upload_sig = await _acquire_upload_guard(method, parts, coordinator)
         try:
             raw_body = await read_http_body(receive)
             req_content_type = (extract_header(headers, "content-type") or "").lower()
@@ -399,7 +437,7 @@ def create_asgi_app(
             )
             await send_json(send, status, final_payload, extra_headers=extra_headers)
         finally:
-            _release_upload()
+            await _release_upload_guard(upload_pid, upload_sig, coordinator)
 
     app.hub = hub  # type: ignore[attr-defined]
     app.artifacts = artifacts  # type: ignore[attr-defined]

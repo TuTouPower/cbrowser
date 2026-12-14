@@ -288,6 +288,51 @@ class CdpClient:
         self._settle_pending()
 
 
+WAIT_SAFE_CDP_METHODS: frozenset[str] = frozenset(
+    {
+        "Accessibility.enable",
+        "Accessibility.getFullAXTree",
+        "Browser.getVersion",
+        "DOM.enable",
+        "DOM.getDocument",
+        "Page.enable",
+        "Page.getFrameTree",
+        "Runtime.callFunctionOn",
+        "Runtime.enable",
+        "Runtime.evaluate",
+        "Target.attachToTarget",
+        "Target.getTargets",
+        "Target.setDiscoverTargets",
+    }
+)
+
+
+def is_wait_safe_cdp_method(method: str | None) -> bool:
+    """Return True iff *method* may run in occluded wait mode without restore."""
+    return isinstance(method, str) and method in WAIT_SAFE_CDP_METHODS
+
+
+def extract_cdp_method(msg: Any) -> str | None:
+    """Extract the CDP JSON-RPC ``method`` string from raw text or parsed dict."""
+    if isinstance(msg, str):
+        parsed = decode_cdp_json_text(msg)
+    elif isinstance(msg, dict):
+        parsed = msg
+    else:
+        return None
+    if parsed is None:
+        return None
+    method = parsed.get("method")
+    return method if isinstance(method, str) else None
+
+
+def cdp_requires_window_restore(msg: Any, *, wait_mode: bool) -> bool:
+    """Return True unless *wait_mode* is active and *msg* is a wait-safe CDP method."""
+    if not wait_mode:
+        return True
+    return not is_wait_safe_cdp_method(extract_cdp_method(msg))
+
+
 __all__ = [
     "CdpClient",
     "CdpDisconnectedError",
@@ -297,9 +342,13 @@ __all__ = [
     "DEFAULT_CDP_WS_PING_INTERVAL",
     "DEFAULT_CDP_WS_PING_TIMEOUT",
     "TunnelRejectedError",
+    "WAIT_SAFE_CDP_METHODS",
     "bridge_cdp_call",
+    "cdp_requires_window_restore",
     "decode_cdp_json_text",
     "extract_bridge_cdp_payload",
+    "extract_cdp_method",
+    "is_wait_safe_cdp_method",
     "open_cdp_websocket",
     "ws_cdp_call",
 ]

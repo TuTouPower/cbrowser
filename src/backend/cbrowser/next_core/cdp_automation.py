@@ -410,9 +410,11 @@ class AutomationController:
         sig = self.coordinator.activities[profile_id]
         sig.automation_sessions += 1
         sig.idle_since_monotonic = None
+        await self.coordinator.sync_background_rendering(profile_id)
         try:
             yield f"unix:///run/cbrowser/socks/{profile_id}/cdp.sock#{spec.runtime_instance_id}"
         finally:
             sig.automation_sessions = max(0, sig.automation_sessions - 1)
+            await self.coordinator.sync_background_rendering(profile_id)
             if self._rearm_downloads_cb is not None:
                 await self._rearm_downloads_cb(profile_id)

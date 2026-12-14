@@ -30,7 +30,8 @@ import json
 import os
 import re
 import time
-from collections.abc import Awaitable, Callable
+from collections.abc import AsyncIterator, Awaitable, Callable
+from contextlib import asynccontextmanager
 from dataclasses import dataclass, field
 from pathlib import Path
 from typing import Any, Protocol
@@ -644,6 +645,31 @@ class SiteContext:
     @property
     def collaboration_url(self) -> str:
         return f"{self.base_url.rstrip('/')}/session/{self.profile_id}"
+
+    async def set_render_wait(self, enabled: bool, *, phase: str = "") -> bool:
+        setter = getattr(self.session, "set_render_wait", None)
+        if setter is None:
+            return False
+        return bool(await setter(enabled, phase=phase))
+
+    @asynccontextmanager
+    async def render_wait(self, phase: str = "") -> AsyncIterator[None]:
+        entered = await self.set_render_wait(True, phase=phase)
+        body_exc: BaseException | None = None
+        try:
+            yield
+        except BaseException as exc:
+            body_exc = exc
+            raise
+        finally:
+            if entered:
+                try:
+                    await self.set_render_wait(False, phase=phase)
+                except asyncio.CancelledError:
+                    raise
+                except BaseException:
+                    if body_exc is None:
+                        raise
 
     def register_secret(self, value: str) -> None:
         if value and value not in self._secrets:
