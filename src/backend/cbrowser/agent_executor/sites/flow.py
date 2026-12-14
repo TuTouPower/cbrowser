@@ -1685,7 +1685,7 @@ async def _download_via_viewer(
     if kind == "image" and not require_format:
         wait_budget = 40.0
     elif "1080p" in format_hint or "4K" in format_hint:
-        wait_budget = 210.0
+        wait_budget = 95.0
     else:
         wait_budget = 120.0
     deadline = time.monotonic() + wait_budget
