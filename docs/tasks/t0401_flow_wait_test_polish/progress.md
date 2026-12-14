@@ -4,8 +4,8 @@ slug: "flow_wait_test_polish"
 title: "t0400 评审遗留测试导入清理与锁/预算确定性加固"
 kind: "entry"
 created_at: "2026-12-15T02:07:37+08:00"
-status: "draft"
-delivery_mode: ""
+status: "done"
+delivery_mode: "direct"
 resolution: ""
 branch: ""
 worktree: ""
@@ -30,7 +30,10 @@ front matter 只经 `task.py` 修改；reviewer 只写对应 `review_*.md`。
 
 创建期不预测实施步骤。只记有追溯价值的内容；无事项时写“无”。
 
-无
+- 清理 `tests/unit/test_t0396_wait_error_recovery.py:14` 未使用导入 `SessionError` 与 `tests/unit/test_t0396_flow_wait_client.py:13` 未使用导入 `flow_mod`。
+- 将 `tests/unit/test_t0396_render_wait_arbitration.py:485` `_make_fake_x11_reader._read_lock` 从 `threading.RLock()` 对齐为与生产一致的非重入 `threading.Lock()`，并随已合入的 `t0393` 退役移除该文件第 399–406 行已失效的 `capture_preview` 动作断言。
+- 为 `tests/unit/test_t0396_wait_error_recovery.py` 的 `_download_via_viewer` 超时用例补充按轮次推进的确定性 `time.monotonic` 桩函数与 `0.5s` 预算，消除 2ms 墙钟抖动。
+- 2026-12-15T03:07:57+08:00 | finished: draft -> done (delivery_mode=direct; base=716b16bc6f40)
 
 ## Review 处置
 
@@ -49,15 +52,15 @@ front matter 只经 `task.py` 修改；reviewer 只写对应 `review_*.md`。
 ### 验收与验证
 
 - task：[`task.md`](task.md)
-- 结果：全部满足 / 未满足
-- 测试：待执行时填写（靶向单测与关联静态检查命令及结果）
-- 黑盒：待执行时填写（真实运行载体 + 端到端操作步骤 + 观测结果 + 实景证据目录；纯文档写「无运行时变更（纯文档）」）
-- review：待执行时填写
-- AC 判定：见 `task.md` 行内打勾
+- 结果：全部满足
+- 测试：`PYTHONPATH=src/backend .scratch/gate_venv/bin/python -m pytest -q tests/unit/test_t0396*.py tests/integration/test_t0396*.py tests/unit/test_t0391_background_rendering.py tests/unit/test_t0390_damage_capture.py tests/unit/test_repo_hygiene.py` 全通过（日志存 `.scratch/e2e_t0401/pytest.log`），且 `git diff --check` 无告警。
+- 黑盒：纯测试代码清理与确定性加固（无运行时源码或界面改动）；以非重入锁实跑与真实 ASGI/UDS 集成测试及 pytest 全绿日志为据，证据见 `.scratch/e2e_t0401/pytest.log`。
+- review：无（`delivery_mode=direct`，跳过独立审阅）
+- AC 判定：草稿直修不适用
 
 ### 结果摘要
 
-- 待执行时填写；遗留只写引用，不复制正文
+- 清理测试未使用导入、对齐非重入 `_read_lock`、消除墙钟预算抖动并同步移除已合入 `t0393` 退役的 `capture_preview` 遗留测试调用。
 
 ### 长期文档闭环
 

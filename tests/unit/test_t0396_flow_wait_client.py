@@ -10,7 +10,6 @@ from typing import Any
 import pytest
 
 from cbrowser.agent_executor.session import ExecutorSession
-from cbrowser.agent_executor.sites import flow as flow_mod
 from cbrowser.agent_executor.sites.errors import SiteError
 from cbrowser.agent_executor.sites.flow import _download_via_viewer, _wait_new_tile
 from cbrowser.agent_executor.sites.registry import ActionDef, SiteAdapter

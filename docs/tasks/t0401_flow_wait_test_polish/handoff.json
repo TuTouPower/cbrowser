@@ -1,0 +1,11 @@
+{
+  "tid": "t0401",
+  "status": "done",
+  "delivery_mode": "direct",
+  "base_sha": "716b16bc6f4085000d9dacdc531b69fdbdbec4d1",
+  "tests": "`PYTHONPATH=src/backend .scratch/gate_venv/bin/python -m pytest -q tests/unit/test_t0396*.py tests/integration/test_t0396*.py tests/unit/test_t0391_background_rendering.py tests/unit/test_t0390_damage_capture.py tests/unit/test_repo_hygiene.py` 全通过（日志存 `.scratch/e2e_t0401/pytest.log`），且 `git diff --check` 无告警。",
+  "blackbox": "纯测试代码清理与确定性加固（无运行时源码或界面改动）；以非重入锁实跑与真实 ASGI/UDS 集成测试及 pytest 全绿日志为据，证据见 `.scratch/e2e_t0401/pytest.log`。",
+  "review": "无（`delivery_mode=direct`，跳过独立审阅）",
+  "follow_up_tasks": [],
+  "findings": []
+}

@@ -395,14 +395,6 @@ async def test_guest_daemon_wait_mode_vs_interactive_restore_and_refusal(
         bg = await _rpc({"action": "background_rendering", "enabled": True, "wait_mode": True})
         assert bg["applied"] is True and bg["occluded"] is True
         assert daemon._background_wait_mode is True  # noqa: SLF001
-
-        # 2b. capture_preview fallback re-occludes preserving _background_wait_mode=True (f0001).
-        daemon.width, daemon.height = 1, 1
-        monkeypatch.setattr(daemon, "_cdp_call", lambda *a, **kw: asyncio.sleep(0, result={}))
-        prev = await _rpc({"action": "capture_preview"})
-        assert prev["ok"] is True
-        assert daemon._browser_occluded is True  # noqa: SLF001
-        assert daemon._background_wait_mode is True  # noqa: SLF001
         occlude_calls.clear()
 
         # 3. Wait-safe CDP methods MUST run WITHOUT un-occluding!
@@ -482,7 +474,7 @@ def _make_fake_x11_reader(
     reader._dpy = 123  # noqa: SLF001
     reader._root = 1  # noqa: SLF001
     reader._x11 = _FakeX11()  # noqa: SLF001
-    reader._read_lock = threading.RLock()  # noqa: SLF001
+    reader._read_lock = threading.Lock()  # noqa: SLF001
     reader._atom_pid = 10  # noqa: SLF001
     reader._atom_active_window = 20  # noqa: SLF001
     if has_target:

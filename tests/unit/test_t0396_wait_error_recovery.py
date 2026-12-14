@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import asyncio
 import json
+import time
 from pathlib import Path
 from typing import Any
 
@@ -11,7 +12,7 @@ import pytest
 
 from cbrowser.agent_executor.dialogs import DialogRecord
 from cbrowser.agent_executor.refs import RefEntry
-from cbrowser.agent_executor.session import ExecutorSession, SessionError
+from cbrowser.agent_executor.session import ExecutorSession
 from cbrowser.agent_executor.sites import flow as flow_mod
 from cbrowser.agent_executor.sites.errors import SiteError
 from cbrowser.agent_executor.sites.flow import FLOW_ADAPTER, _download_via_viewer, _wait_new_tile
@@ -271,8 +272,9 @@ async def test_download_via_viewer_format_clicked_timeout_exits_wait_and_raises_
 ) -> None:
     monkeypatch.setattr("cbrowser.agent_executor.sites.flow_wait._sleep", lambda _s: asyncio.sleep(0))
     monkeypatch.setattr("cbrowser.agent_executor.sites.flow_viewer_wait._sleep", lambda _s: asyncio.sleep(0))
-    monkeypatch.setattr("cbrowser.agent_executor.sites.flow_viewer_wait._download_budget_sec", lambda *a: 0.002)
+    monkeypatch.setattr("cbrowser.agent_executor.sites.flow_viewer_wait._download_budget_sec", lambda *a: 0.5)
 
+    ctl = _DirectCtl(b"")
     s = _WaitCapableSession()
     s.body = "Render still pending on server"
     s.nodes = [
@@ -280,9 +282,21 @@ async def test_download_via_viewer_format_clicked_timeout_exits_wait_and_raises_
         {"ref": "dl", "role": "button", "name": "Download media", "tag": "button", "attrs": {}},
         {"ref": "fmt", "role": "menuitem", "name": "1080p Upscaled", "tag": "div", "attrs": {}},
     ]
+
+    def _det_monotonic() -> float:
+        # Advance deterministically by poll count so scheduler jitter never skips download_ready wait.
+        if ctl.calls <= 1:
+            return 100.0
+        if ctl.calls == 2:
+            return 100.1
+        if ctl.calls == 3:
+            return 100.2
+        return 101.5
+
+    monkeypatch.setattr("cbrowser.agent_executor.sites.flow_viewer_wait.time.monotonic", _det_monotonic)
     with pytest.raises(SiteError) as exc:
         await _download_via_viewer(
-            _ctx(s, ctl=_DirectCtl(b"")),
+            _ctx(s, ctl=ctl),
             0,
             tmp_path / "never_landed.mp4",
             format_hint="1080p",
