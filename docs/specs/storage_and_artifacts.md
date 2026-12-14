@@ -17,8 +17,10 @@ status: active
     - 每个环境拥有独立的 `/data/artifacts/{profileId}/{uploads,downloads}` 目录，沙箱内分别挂载为 `/exchange/uploads`（配套注入 GTK3 文件选择器 `Uploads` 侧栏书签）与 `/exchange/downloads`，API 响应仅返回容器内逻辑路径 `container_path`。
     - `POST /api/v1/profiles/{profileId}/artifacts` 支持原始二进制流与 Base64 JSON 上传，执行单路径文件名清洗、配额检查与原子落盘，失败不留半截文件；前端多文件上传按序执行并在首个失败处停止，准确报告已成功数、失败文件名与未处理数。
     - `GET /api/v1/profiles/{profileId}/artifacts/{artifactId}` 固定以 `application/octet-stream` 附件形式下载，不按文件后缀在管理端内联渲染执行。
-2. **下载目录自动对账与事件通知**：
-    - 控制面在后台巡检与列表查询时调用 `reconcile_profile_downloads`：排除 `.crdownload` / `.part` / `.partial` / `.tmp` 等未完成临时文件（同时标记 `active_downloads` 阻止下载途中空闲休眠），对已完成新文件计算 SHA-256 自动入库并推送 SSE `artifacts_changed` 事件。
+2. **下载目录增量对账与事件通知**：
+    - 列表查询（`GET /api/v1/profiles/{profileId}/artifacts`）只读取索引，不扫描交换目录也不等待文件校验；控制面通过文件变更监听、低频元数据补偿巡检、受控 CDP 自动化断开、环境停止后钩子及配额释放唤醒在后台线程增量调用 `reconcile_profile_downloads`。
+    - 对已完成且未变的下载文件持久化源文件元数据指纹，周期巡检、服务重启、重复查询与自动化断开均零内容读取；同名同内容去重，同名同大小不同内容覆盖或原子替换可独立登记并取回各自版本。
+    - 排除 `.crdownload` / `.part` / `.partial` / `.download` / `.tmp` / CDP GUID 临时文件、符号链接与未满足写入静默窗口的文件（同时将进行中下载计入 `active_downloads` 阻止空闲休眠），超配额文件待空间恢复后补登，并发删除或校验中改写不产生半成品或已删除记录复活；新完成文件原子登记后推送 SSE `artifacts_changed` 事件。
     - 环境重置（`reset`）与克隆（`duplicate`）均不删除、不复制独立 Artifact 文件；环境删除（`delete`）在沙箱停止后同步清理所属全部 Artifact 与用户目录。
 
 ## 3. 受管扩展目录、元数据回填与安全图标端点

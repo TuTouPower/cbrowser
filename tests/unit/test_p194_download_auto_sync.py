@@ -143,7 +143,14 @@ class P194DownloadAutoSyncTest(unittest.TestCase):
         finally:
             store.close()
 
-    def test_asgi_artifacts_endpoint_auto_syncs_browser_downloads_and_updates_sleep_guard(self) -> None:
+    # Retired in t0395: removed `test_asgi_artifacts_endpoint_auto_syncs_browser_downloads_and_updates_sleep_guard`
+    # because it relied on `GET /api/v1/profiles/{id}/artifacts` synchronously scanning `/exchange/downloads`
+    # without ASGI lifespan running. Per t0395 AC-0001, list queries read only the catalog index, and
+    # completed downloads are discovered asynchronously via event-driven/compensating background sync.
+    # Replaced below by `test_t0395_asgi_background_download_auto_sync_sse_and_sleep_guard`.
+    def test_t0395_asgi_background_download_auto_sync_sse_and_sleep_guard(self) -> None:
+        import time
+
         app = create_asgi_app(
             data_root=self.root / "asgi_dl",
             admin_credential="admin-secret-999",
@@ -208,31 +215,63 @@ class P194DownloadAutoSyncTest(unittest.TestCase):
                 self.assertEqual(code, 200)
                 cookie = f"cbrowser_session={auth['session_token']}"
 
-                # Drop a partial .crdownload file -> supervisor reconcile marks active_downloads = 1
-                (dl_dir / "archive.zip.crdownload").write_bytes(b"partial...")
-                st, items = await _call_http("GET", f"/api/v1/profiles/{prof.profile_id}/artifacts", cookie=cookie)
-                self.assertEqual(st, 200)
-                self.assertEqual(items, [])
-                self.assertEqual(app.hub.coordinator.activities[prof.profile_id].active_downloads, 1)
+                in_q: asyncio.Queue[dict[str, Any]] = asyncio.Queue()
+                out_q: asyncio.Queue[dict[str, Any]] = asyncio.Queue()
+                await in_q.put({"type": "lifespan.startup"})
+                lifespan_task = asyncio.create_task(app({"type": "lifespan"}, in_q.get, out_q.put))
+                started = await asyncio.wait_for(out_q.get(), timeout=5.0)
+                self.assertEqual(started["type"], "lifespan.startup.complete")
+                _, sub_q = app.hub.subscribe_sse()
+                try:
+                    # Drop a partial .crdownload file -> background sync marks active_downloads = 1 without list query
+                    (dl_dir / "archive.zip.crdownload").write_bytes(b"partial...")
+                    deadline = time.monotonic() + 2.0
+                    while time.monotonic() < deadline:
+                        if app.hub.coordinator.activities[prof.profile_id].active_downloads == 1:
+                            break
+                        await asyncio.sleep(0.05)
+                    self.assertEqual(app.hub.coordinator.activities[prof.profile_id].active_downloads, 1)
 
-                # Complete download -> GET /artifacts immediately returns synced download & binary bytes match
-                (dl_dir / "archive.zip.crdownload").write_bytes(b"PK_FINAL_ZIP_PAYLOAD")
-                (dl_dir / "archive.zip.crdownload").rename(dl_dir / "archive.zip")
+                    st, items = await _call_http("GET", f"/api/v1/profiles/{prof.profile_id}/artifacts", cookie=cookie)
+                    self.assertEqual(st, 200)
+                    self.assertEqual(items, [])
 
-                st2, items2 = await _call_http("GET", f"/api/v1/profiles/{prof.profile_id}/artifacts", cookie=cookie)
-                self.assertEqual(st2, 200)
-                self.assertEqual(len(items2), 1)
-                self.assertEqual(items2[0]["name"], "archive.zip")
-                self.assertEqual(items2[0]["kind"], "download")
-                self.assertEqual(items2[0]["container_path"], "/exchange/downloads/archive.zip")
-                self.assertEqual(app.hub.coordinator.activities[prof.profile_id].active_downloads, 0)
+                    # Complete download via atomic rename -> SSE artifacts_changed arrives with zero list queries
+                    (dl_dir / "archive.zip.crdownload").write_bytes(b"PK_FINAL_ZIP_PAYLOAD")
+                    (dl_dir / "archive.zip.crdownload").rename(dl_dir / "archive.zip")
 
-                aid = items2[0]["id"]
-                st3, dl_bytes = await _call_http(
-                    "GET", f"/api/v1/profiles/{prof.profile_id}/artifacts/{aid}/download", cookie=cookie
-                )
-                self.assertEqual(st3, 200)
-                self.assertEqual(dl_bytes, b"PK_FINAL_ZIP_PAYLOAD")
+                    saw_sse = False
+                    deadline = time.monotonic() + 3.0
+                    while time.monotonic() < deadline:
+                        try:
+                            frame = await asyncio.wait_for(sub_q.get(), timeout=0.2)
+                            if "event: artifacts_changed" in frame and prof.profile_id in frame:
+                                saw_sse = True
+                                break
+                        except TimeoutError:
+                            pass
+                    self.assertTrue(saw_sse, "expected artifacts_changed SSE event after download completion")
+                    self.assertEqual(app.hub.coordinator.activities[prof.profile_id].active_downloads, 0)
+
+                    st2, items2 = await _call_http("GET", f"/api/v1/profiles/{prof.profile_id}/artifacts", cookie=cookie)
+                    self.assertEqual(st2, 200)
+                    self.assertEqual(len(items2), 1)
+                    self.assertEqual(items2[0]["name"], "archive.zip")
+                    self.assertEqual(items2[0]["kind"], "download")
+                    self.assertEqual(items2[0]["container_path"], "/exchange/downloads/archive.zip")
+
+                    aid = items2[0]["id"]
+                    st3, dl_bytes = await _call_http(
+                        "GET", f"/api/v1/profiles/{prof.profile_id}/artifacts/{aid}/download", cookie=cookie
+                    )
+                    self.assertEqual(st3, 200)
+                    self.assertEqual(dl_bytes, b"PK_FINAL_ZIP_PAYLOAD")
+                finally:
+                    app.hub.unsubscribe_sse(sub_q)
+                    await in_q.put({"type": "lifespan.shutdown"})
+                    done = await asyncio.wait_for(out_q.get(), timeout=5.0)
+                    self.assertEqual(done["type"], "lifespan.shutdown.complete")
+                    await asyncio.wait_for(lifespan_task, timeout=5.0)
 
             asyncio.run(_flow())
         finally:

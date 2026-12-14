@@ -1,0 +1,18 @@
+{
+  "tid": "t0395",
+  "attempt": 1,
+  "execution_id": "4d9d16bd5fc449f1bf01e943861804fa",
+  "status": "done",
+  "delivery_mode": "standard",
+  "branch": "t0395_incremental_download_reconciliation",
+  "base_sha": "094b221f451e67c5a55b10b88767ba81232fa4ce",
+  "spec_source_sha": "094b221f451e67c5a55b10b88767ba81232fa4ce",
+  "tests": "`tests/unit` 全量（734 passed + 1 serial passed，34 subtests）、`tests/integration` 全量（23 passed）以及定向增量同步/监听防休眠/并发断连/生命周期/卫生/依赖套件（47 passed，含 `test_t0395_incremental_download_sync.py` 7 passed、`test_t0395_download_watch_and_sleep_guard.py` 4 passed、`test_t0395_download_concurrency_and_disconnect.py` 5 passed、`test_t0395_download_lifecycle_integration.py` 1 passed、`test_next_core_asgi_lifecycle.py`、`test_p194_download_auto_sync.py`、`test_t0372_core_decouple_and_unified_cli.py`、`test_repo_hygiene.py`、`test_t051_generation_hygiene.py`、`test_t0370_legacy_cleanup_and_deps.py`）全部通过。",
+  "blackbox": "真实 Docker `cbrowser-core:2.0.0` + 6 个常驻 `cbrowser-zygote:2.0.0` 容器隔离基准（`.scratch/e2e_t0395/live_benchmark_ac0005.py`，`run_id=b17282c9`）与真实 Google Chrome + `cbrowser-core` UI SSE 验证（`.scratch/e2e_t0395/live_ui_and_sse_e2e.py`）：112 个合计 503,776,000 B（约 480.44 MiB）历史下载首次同步后，60s 空闲 cgroup CPU 中位数 1.3471%（proc1 0.7357%~1.0395% < 3%）、`/proc/1/io` `rchar_delta` 共 17,568 B（历史文件零读取）；60s 每秒 1 次列表查询中位延迟 3.708 ms（最大 80.593 ms）、cgroup CPU 中位数 1.4135%、`rchar_delta` 17,568 B；投放 1 MiB（1,048,576 B）新文件 0.3956 s 列表可见、0.4037 s 完成下载且 SHA-256 校验通过（`rchar_delta` 2,099,344 B），UI `/profiles/{id}/files` 无需刷新自动收到 SSE 并展示同名同大小覆盖两个版本（证据见 `.scratch/e2e_t0395/ac0005_report.json` 与 `.scratch/e2e_t0395/live_files_ui.png`）。",
+  "review": "`review_code.md` Round 3 判 PASS、`review_test.md` Round 3 判 PASS（全部 5 条 AC 均为 `TICK-VALID`，仅余 1 条非阻断 minor `t0395_code_f0010` 由 `t0399` 遗留跟进）",
+  "review_scope": "566262635d4caa2e",
+  "follow_up_tasks": [
+    "t0399"
+  ],
+  "findings": []
+}

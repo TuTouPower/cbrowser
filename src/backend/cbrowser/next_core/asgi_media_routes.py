@@ -3,7 +3,6 @@
 from __future__ import annotations
 
 import base64
-from collections.abc import Callable
 from pathlib import Path
 from typing import Any
 from urllib.parse import unquote
@@ -232,7 +231,6 @@ async def handle_extension_artifact_and_automation_routes(
     artifacts: ProfileArtifactCatalog,
     extensions: ManagedExtensionCatalog,
     automation: AutomationController,
-    sync_profile_downloads: Callable[[str], None],
 ) -> tuple[int, Any] | None:
     def _ser_ext(ext: Any) -> dict[str, Any]:
         return serialize_extension_v1(ext, vault=vault, extensions=extensions, store=store)
@@ -308,7 +306,6 @@ async def handle_extension_artifact_and_automation_routes(
         if hub.verify_session(sess) is None:
             return 401, format_error_response("unauthorized", "请先登录")
         pid = parts[3]
-        sync_profile_downloads(pid)
         return 200, [serialize_artifact_v1(a) for a in artifacts.list_for_profile(pid)]
 
     if len(parts) == 5 and parts[:3] == ["api", "v1", "profiles"] and parts[4] == "artifacts" and method == "POST":

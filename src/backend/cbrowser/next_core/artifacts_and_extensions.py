@@ -12,65 +12,71 @@ from __future__ import annotations
 
 import base64
 import hashlib
-import io
 import json
 import os
-import re
 import shutil
+import stat
 import struct
+import threading
 import uuid
-import zipfile
+from collections.abc import Callable
 from dataclasses import asdict, dataclass
 from pathlib import Path
+from typing import Any
 
+from .artifact_delete import delete_catalog_artifact
+from .download_reconciler import ArtifactMetadata, reconcile_catalog_downloads
+from .download_sync import (
+    DownloadFileState, is_temporary_download_filename, load_download_sync_state,
+    sanitize_filename, save_download_sync_state, stream_verify_and_copy,
+)
 from .state_store import AuthoritativeStateStore
 from .storage_cow import SealedAssetVault, atomic_write_bytes, utc_now_iso
 
-_SAFE_FILENAME_RE = re.compile(r"[^A-Za-z0-9._\-\u4e00-\u9fff ]+")
-_TEMP_DOWNLOAD_SUFFIXES = (".crdownload", ".part", ".partial", ".download", ".tmp")
-_CDP_GUID_NAME_RE = re.compile(
-    r"^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$",
-    re.IGNORECASE,
-)
-
-
-def is_temporary_download_filename(name: str) -> bool:
-    """Return True for in-flight Chromium/GTK temporary download files or internal CDP GUIDs."""
-    lowered = name.lower()
-    if name.startswith(".") or lowered.endswith(_TEMP_DOWNLOAD_SUFFIXES):
-        return True
-    return bool(_CDP_GUID_NAME_RE.fullmatch(name))
-
-
-def sanitize_filename(name: str) -> str:
-    base = Path(name).name.strip()
-    cleaned = _SAFE_FILENAME_RE.sub("_", base).strip(" .")
-    if not cleaned or cleaned in {".", ".."}:
-        return "unnamed_artifact"
-    return cleaned[:180]
-
-
-@dataclass(frozen=True)
-class ArtifactMetadata:
-    artifact_id: str
-    profile_id: str
-    direction: str  # "upload" | "download"
-    filename: str
-    size_bytes: int
-    sha256: str
-    created_at: str
+__all__ = [
+    "ArtifactMetadata", "ManagedExtensionCatalog", "ProfileArtifactCatalog",
+    "derive_chromium_extension_id", "is_temporary_download_filename", "sanitize_filename",
+]
 
 
 class ProfileArtifactCatalog:
     """Manages isolated `/exchange/uploads` and `/exchange/downloads` files per profile."""
 
-    def __init__(self, artifacts_root: Path, *, per_profile_quota_bytes: int = 10 * 1024 * 1024 * 1024) -> None:
+    def __init__(
+        self,
+        artifacts_root: Path,
+        *,
+        per_profile_quota_bytes: int = 10 * 1024 * 1024 * 1024,
+        on_quota_freed: Callable[[str], None] | None = None,
+    ) -> None:
         self.artifacts_root = artifacts_root
         self.per_profile_quota_bytes = per_profile_quota_bytes
+        self.on_quota_freed = on_quota_freed
         self.artifacts_root.mkdir(parents=True, exist_ok=True)
         self._index_path = self.artifacts_root / "artifacts_index.json"
+        self._sync_state_path = self.artifacts_root / "download_sync_state.json"
+        self._items_lock = threading.RLock()
+        self._locks_guard = threading.Lock()
+        self._reconcile_locks: dict[str, threading.RLock] = {}
         self._items: dict[str, ArtifactMetadata] = {}
+        self._sync_state: dict[str, dict[str, DownloadFileState]] = {}
+        self._settling_candidates: dict[str, dict[str, tuple[tuple[int, int, int, int, int], float]]] = {}
+        self._settling_deadlines: dict[str, float] = {}
+        self._purge_epochs: dict[str, int] = {}
+        self._mutation_epochs: dict[str, int] = {}
+        self._reconcile_epochs: dict[str, int] = {}
+        self._reconcile_active: dict[str, bool] = {}
+        self._pending_deletes: dict[str, dict[tuple[str, str], int]] = {}
         self._load()
+        self._sync_state = load_download_sync_state(self._sync_state_path)
+
+    def _profile_reconcile_lock(self, profile_id: str) -> threading.RLock:
+        with self._locks_guard:
+            lock = self._reconcile_locks.get(profile_id)
+            if lock is None:
+                lock = threading.RLock()
+                self._reconcile_locks[profile_id] = lock
+            return lock
 
     def _load(self) -> None:
         if not self._index_path.is_file():
@@ -83,6 +89,9 @@ class ProfileArtifactCatalog:
     def _save(self) -> None:
         body = {"items": [asdict(v) for v in sorted(self._items.values(), key=lambda x: x.created_at)]}
         atomic_write_bytes(self._index_path, json.dumps(body, ensure_ascii=False, sort_keys=True).encode("utf-8"))
+
+    def _save_sync_state(self) -> None:
+        save_download_sync_state(self._sync_state_path, self._sync_state)
 
     def exchange_uploads_dir(self, profile_id: str) -> Path:
         return self.artifacts_root / profile_id / "exchange" / "uploads"
@@ -102,18 +111,38 @@ class ProfileArtifactCatalog:
             pass
         return up_dir, dl_dir
 
-    def profile_used_bytes(self, profile_id: str) -> int:
+    def _profile_used_bytes_unlocked(self, profile_id: str) -> int:
         return sum(a.size_bytes for a in self._items.values() if a.profile_id == profile_id)
 
+    def profile_used_bytes(self, profile_id: str) -> int:
+        with self._items_lock:
+            return self._profile_used_bytes_unlocked(profile_id)
+
     def list_for_profile(self, profile_id: str) -> list[ArtifactMetadata]:
-        return [a for a in self._items.values() if a.profile_id == profile_id]
+        with self._items_lock:
+            return [a for a in self._items.values() if a.profile_id == profile_id]
+
+    def _has_quota_deferred_unlocked(self, profile_id: str) -> bool:
+        entries = self._sync_state.get(profile_id)
+        return bool(entries and any(st.status == "quota_deferred" for st in entries.values()))
+
+    def has_quota_deferred_downloads(self, profile_id: str) -> bool:
+        with self._items_lock:
+            return self._has_quota_deferred_unlocked(profile_id)
+
+    def next_settling_deadline(self) -> tuple[list[str], float | None]:
+        with self._items_lock:
+            if not self._settling_deadlines:
+                return [], None
+            return list(self._settling_deadlines.keys()), min(self._settling_deadlines.values())
 
     def read_artifact_bytes(self, profile_id: str, artifact_id: str) -> tuple[ArtifactMetadata, bytes]:
-        meta = self._items.get(artifact_id)
-        if meta is None or meta.profile_id != profile_id:
-            raise KeyError(f"artifact not found: {artifact_id}")
-        subdir = "uploads" if meta.direction == "upload" else "downloads"
-        fpath = self.artifacts_root / profile_id / subdir / f"{meta.artifact_id}_{meta.filename}"
+        with self._items_lock:
+            meta = self._items.get(artifact_id)
+            if meta is None or meta.profile_id != profile_id:
+                raise KeyError(f"artifact not found: {artifact_id}")
+            subdir = "uploads" if meta.direction == "upload" else "downloads"
+            fpath = self.artifacts_root / profile_id / subdir / f"{meta.artifact_id}_{meta.filename}"
         return meta, fpath.read_bytes()
 
     def store_artifact(
@@ -126,121 +155,76 @@ class ProfileArtifactCatalog:
     ) -> ArtifactMetadata:
         if direction not in {"upload", "download"}:
             raise ValueError(f"invalid artifact direction: {direction!r}")
-        if self.profile_used_bytes(profile_id) + len(content) > self.per_profile_quota_bytes:
-            raise RuntimeError("artifact_quota_exceeded")
 
         safe_name = sanitize_filename(filename)
         digest = hashlib.sha256(content).hexdigest()
         artifact_id = f"art_{uuid.uuid4().hex[:12]}"
         subdir = "uploads" if direction == "upload" else "downloads"
         dest = self.artifacts_root / profile_id / subdir / f"{artifact_id}_{safe_name}"
-        atomic_write_bytes(dest, content)
 
-        if direction == "upload":
-            up_dir, _ = self.ensure_exchange_dirs(profile_id)
-            atomic_write_bytes(up_dir / safe_name, content)
-
-        meta = ArtifactMetadata(
-            artifact_id=artifact_id,
-            profile_id=profile_id,
-            direction=direction,
-            filename=safe_name,
-            size_bytes=len(content),
-            sha256=digest,
-            created_at=utc_now_iso(),
-        )
-        self._items[artifact_id] = meta
-        self._save()
-        return meta
-
-    def reconcile_profile_downloads(self, profile_id: str) -> tuple[list[ArtifactMetadata], int]:
-        """Scan `/exchange/downloads` for completed browser downloads and sync into catalog.
-
-        Returns `(newly_registered_metadata_list, in_flight_temp_download_count)`.
-        Skips symlinks and `.crdownload`/`.tmp`/`.part`/CDP-GUID in-flight files, and
-        deduplicates by `(sanitized_filename, sha256)` so repeated scans are idempotent.
-        """
-        dl_dir = self.exchange_downloads_dir(profile_id)
-        if not dl_dir.is_dir():
-            return [], 0
-
-        existing_dl_keys = {
-            (a.filename, a.sha256)
-            for a in self._items.values()
-            if a.profile_id == profile_id and a.direction == "download"
-        }
-        newly_added: list[ArtifactMetadata] = []
-        active_temp_count = 0
-
-        for entry in sorted(dl_dir.iterdir(), key=lambda p: p.name):
-            if entry.is_symlink():
-                continue
-            if is_temporary_download_filename(entry.name):
-                if entry.is_file():
-                    active_temp_count += 1
-                continue
-            if not entry.is_file():
-                continue
-            try:
-                content = entry.read_bytes()
-            except OSError:
-                continue
-
-            safe_name = sanitize_filename(entry.name)
-            digest = hashlib.sha256(content).hexdigest()
-            if (safe_name, digest) in existing_dl_keys:
-                continue
-            if self.profile_used_bytes(profile_id) + len(content) > self.per_profile_quota_bytes:
-                continue
-
-            meta = self.store_artifact(
+        with self._items_lock:
+            if self._profile_used_bytes_unlocked(profile_id) + len(content) > self.per_profile_quota_bytes:
+                raise RuntimeError("artifact_quota_exceeded")
+            atomic_write_bytes(dest, content)
+            if direction == "upload":
+                up_dir, _ = self.ensure_exchange_dirs(profile_id)
+                atomic_write_bytes(up_dir / safe_name, content)
+            meta = ArtifactMetadata(
+                artifact_id=artifact_id,
                 profile_id=profile_id,
-                direction="download",
+                direction=direction,
                 filename=safe_name,
-                content=content,
+                size_bytes=len(content),
+                sha256=digest,
+                created_at=utc_now_iso(),
             )
-            existing_dl_keys.add((safe_name, digest))
-            newly_added.append(meta)
+            self._items[artifact_id] = meta
+            self._save()
+            return meta
 
-        return newly_added, active_temp_count
+    def _verify_or_stage_file(
+        self, entry_path: Path, expected_sig: tuple[int, int, int, int, int], *,
+        stage_dir: Path | None = None, safe_name: str = "",
+    ) -> tuple[str, Path | None, int] | None:
+        return stream_verify_and_copy(entry_path, expected_sig, stage_dir=stage_dir, safe_name=safe_name)
+
+    def reconcile_profile_downloads(self, profile_id: str, *, settle_seconds: float = 0.0) -> tuple[list[ArtifactMetadata], int]:
+        """Incrementally sync completed downloads in `/exchange/downloads` into catalog."""
+        return reconcile_catalog_downloads(self, profile_id, settle_seconds=settle_seconds)
+
+    def reconcile_profile_downloads_with_epoch(
+        self, profile_id: str, *, settle_seconds: float = 0.0
+    ) -> tuple[list[ArtifactMetadata], int, int]:
+        """Run `reconcile_profile_downloads` and allocate a monotonic epoch under the profile lock."""
+        with self._profile_reconcile_lock(profile_id):
+            added, active = self.reconcile_profile_downloads(profile_id, settle_seconds=settle_seconds)
+            with self._items_lock:
+                epoch = self._reconcile_epochs.get(profile_id, 0) + 1
+                self._reconcile_epochs[profile_id] = epoch
+            return added, active, epoch
 
     def delete_artifact(self, profile_id: str, artifact_id: str) -> None:
-        meta = self._items.get(artifact_id)
-        if meta is None or meta.profile_id != profile_id:
-            raise KeyError(f"artifact not found: {artifact_id}")
-        subdir = "uploads" if meta.direction == "upload" else "downloads"
-        fpath = self.artifacts_root / profile_id / subdir / f"{meta.artifact_id}_{meta.filename}"
-        fpath.unlink(missing_ok=True)
-        self._items.pop(artifact_id, None)
-
-        if meta.direction == "upload":
-            still_has_same_name = any(
-                a.profile_id == profile_id and a.direction == "upload" and a.filename == meta.filename
-                for a in self._items.values()
-            )
-            if not still_has_same_name:
-                (self.exchange_uploads_dir(profile_id) / meta.filename).unlink(missing_ok=True)
-        else:
-            dl_dir = self.exchange_downloads_dir(profile_id)
-            if dl_dir.is_dir():
-                for candidate in list(dl_dir.iterdir()):
-                    if candidate.is_symlink() or not candidate.is_file():
-                        continue
-                    if sanitize_filename(candidate.name) == meta.filename:
-                        try:
-                            if hashlib.sha256(candidate.read_bytes()).hexdigest() == meta.sha256:
-                                candidate.unlink(missing_ok=True)
-                        except OSError:
-                            pass
-        self._save()
+        delete_catalog_artifact(self, profile_id, artifact_id)
 
     def purge_profile_artifacts(self, profile_id: str) -> None:
-        for aid in [k for k, v in self._items.items() if v.profile_id == profile_id]:
-            self._items.pop(aid, None)
-        pdir = self.artifacts_root / profile_id
-        if pdir.exists():
-            shutil.rmtree(pdir)
-        self._save()
+        with self._profile_reconcile_lock(profile_id), self._items_lock:
+            self._purge_epochs[profile_id] = self._purge_epochs.get(profile_id, 0) + 1
+            self._mutation_epochs[profile_id] = self._mutation_epochs.get(profile_id, 0) + 1
+            self._reconcile_epochs[profile_id] = self._reconcile_epochs.get(profile_id, 0) + 1
+            self._pending_deletes.pop(profile_id, None)
+            for aid in [k for k, v in self._items.items() if v.profile_id == profile_id]:
+                self._items.pop(aid, None)
+            had_synced = any(st.status == "synced" for st in self._sync_state.pop(profile_id, {}).values())
+            self._settling_candidates.pop(profile_id, None)
+            self._settling_deadlines.pop(profile_id, None)
+            pdir = self.artifacts_root / profile_id
+            if pdir.is_symlink():
+                pdir.unlink(missing_ok=True)
+            elif pdir.exists():
+                shutil.rmtree(pdir)
+            self._save()
+            if had_synced:
+                self._save_sync_state()
 
 
 def derive_chromium_extension_id(public_key_der: bytes) -> str:
