@@ -17,6 +17,7 @@ diff_anchor: "0f12cdacbdbae404ab3b7f1526bf4d427bd65c04"
 spec_source_sha: "0f12cdacbdbae404ab3b7f1526bf4d427bd65c04"
 depends_on: ""
 conflicts_with: ""
+spec: "access_control,release_deployment"
 note: "来源 p200：单核默认切换明文 HTTP 部署（保留可选 TLS/反代 HTTPS）、动态判定认证 Cookie Secure 属性，并按安全上下文静默开关前端一键复制"
 ---
 

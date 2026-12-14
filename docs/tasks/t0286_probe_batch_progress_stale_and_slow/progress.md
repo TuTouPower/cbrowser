@@ -17,6 +17,7 @@ diff_anchor: ""
 spec_source_sha: ""
 depends_on: ""
 conflicts_with: ""
+spec: ""
 note: "已由 t095 完成：进度与结果正交化（已处理量推进）、受配额并发执行及 SSE 实时事件驱动刷新，已合入 main（原 fix_ref: t0095）"
 ---
 

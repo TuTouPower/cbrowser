@@ -17,6 +17,7 @@ diff_anchor: "6e4b0ffa62a97e17a3a206c4602d219e99dcabe1"
 spec_source_sha: "6e4b0ffa62a97e17a3a206c4602d219e99dcabe1"
 depends_on: ""
 conflicts_with: ""
+spec: "profile_management,ui_design_system,webrtc_remote_display"
 note: "合并 t109、t110；一项功能覆盖多会话、布局预设和自定义分区，统一验收。来源 p039，上限采用本次需求的六窗。"
 ---
 

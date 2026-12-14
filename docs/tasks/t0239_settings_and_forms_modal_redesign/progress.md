@@ -17,6 +17,7 @@ diff_anchor: ""
 spec_source_sha: ""
 depends_on: ""
 conflicts_with: ""
+spec: ""
 note: "transferred to t0074: 已合并转交 t074（设置弹窗重构与代理表单宽度对齐）"
 ---
 

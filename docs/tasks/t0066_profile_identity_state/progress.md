@@ -17,6 +17,7 @@ diff_anchor: ""
 spec_source_sha: ""
 depends_on: "t0062"
 conflicts_with: "t0061,t0062,t0065,t0069"
+spec: ""
 note: "合并 t070；p074/p089/p080 有效范围；保存配置保留数据、reset 全清、完整备份；取消身份模型与配额"
 ---
 

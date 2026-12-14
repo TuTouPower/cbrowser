@@ -17,6 +17,7 @@ diff_anchor: ""
 spec_source_sha: ""
 depends_on: ""
 conflicts_with: ""
+spec: ""
 note: "按开发铁律重判：AC-001 已由真实部署栈官方 Chrome 实测闭环（300px→归零→刷新保持、开关唯一），AC-006/AC-008 行为层已由前端状态机单测与 gate5 真实 E2E 覆盖，剩余长时观测/故障注入不产生新信息"
 ---
 

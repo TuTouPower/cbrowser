@@ -17,6 +17,7 @@ diff_anchor: ""
 spec_source_sha: ""
 depends_on: ""
 conflicts_with: "t0015"
+spec: ""
 note: "来源 docs/reviews/review_20261102_201727/adoption_decision.md; budget: review_limit: 5->6; Round 5 PASS 后修复 6 项 minor（限流来源、URL 转义、损坏事件隔离、属性初始化、重复校验器、文档）需要最终复核"
 ---
 

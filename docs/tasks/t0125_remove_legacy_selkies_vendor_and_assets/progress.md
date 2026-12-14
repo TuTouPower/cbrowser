@@ -17,6 +17,7 @@ diff_anchor: "0f12cdacbdbae404ab3b7f1526bf4d427bd65c04"
 spec_source_sha: "0f12cdacbdbae404ab3b7f1526bf4d427bd65c04"
 depends_on: ""
 conflicts_with: ""
+spec: "gate_verification,webrtc_remote_display"
 note: "来源 p201：彻底清理遗留 Selkies 前端静态资源、1994 个 jsdb JSON、vendor/wheel 脚本、未使用依赖与过时测试文档"
 ---
 

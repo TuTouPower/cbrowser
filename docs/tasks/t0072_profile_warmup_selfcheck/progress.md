@@ -17,6 +17,7 @@ diff_anchor: ""
 spec_source_sha: ""
 depends_on: "t0068"
 conflicts_with: "t0068"
+spec: ""
 note: "从 t068 分出 p086；默认不外发流量，产品与站点策略未确认，保留 BLOCKING; dropped: 用户明确不做 Persona、预热及自检；取消整项范围，不转 pending，不实施"
 ---
 

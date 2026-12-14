@@ -17,6 +17,7 @@ diff_anchor: ""
 spec_source_sha: ""
 depends_on: "t0035"
 conflicts_with: ""
+spec: "browser_isolation"
 note: "来源 plan_20261105_ui_redesign WP14+WP15；2026-11-05 按审阅前移到 UI task 之前，界面拆入 t036/t037/t039"
 ---
 

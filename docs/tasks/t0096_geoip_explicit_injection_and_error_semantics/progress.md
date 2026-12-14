@@ -17,6 +17,7 @@ diff_anchor: "482fe068aeef0a87f6c4c6de0493559b5f1306e4"
 spec_source_sha: "482fe068aeef0a87f6c4c6de0493559b5f1306e4"
 depends_on: ""
 conflicts_with: ""
+spec: "gate_verification,proxy_management"
 note: "用户 2026-11-20 授权（p153）：测速全失败真因为 t094 把探测迁入 API 进程后，GeoIP 路径靠隐式环境变量传递且只配给 supervisor，api 进程查不到数据库报 geoip_db_missing（84/88），前端兜底成笼统「测速失败」掩盖根因。按开发铁律从根修：依赖显式注入、配置按谁用谁配、错误语义保真、补真实路径查找测试。"
 ---
 

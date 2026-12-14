@@ -17,6 +17,7 @@ diff_anchor: ""
 spec_source_sha: ""
 depends_on: ""
 conflicts_with: ""
+spec: ""
 note: "transferred to t0114: 已核实根因及用户确认的同窗补空白标签页、两处停止入口保留数据范围并转交 t114"
 ---
 

@@ -16,6 +16,7 @@ diff_anchor: "5f682b2f946330834088aabd12ee78d55c1a9064"
 spec_source_sha: "5f682b2f946330834088aabd12ee78d55c1a9064"
 depends_on: ""
 conflicts_with: ""
+spec: "standalone_desktop_app"
 note: "承接 t0358：前序 t0356/t0357/t0352/t0353 已合入 main，在当前 main 重建真机验收现场"
 ---
 
@@ -86,4 +87,4 @@ Round 3 零 finding（`review_code.md` 与 `review_test.md` 均 `verdict: PASS`�
 
 ### 长期文档闭环
 
-在 active spec 的 front matter `tasks` 清单中登记当前 tid（`task.py specs --json`）；无长期 spec 变更时写 `- specs_index: not_applicable: 具体原因`。正式 spike 须有 report、现存 finding、采纳结论、后续 tid 或无需后续理由；finish 会检查这些引用。
+涉及长期需求规格时，在 front matter `spec` 字段填写对应 active spec 的 `<slug>`（多个以逗号分隔，见 `task.py specs --json`）并按需更新对应 spec 正文；不触及长期规格的修复或重构留空 `spec: ""` 即可。正式 spike 须有 report、现存 finding、采纳结论、后续 tid 或无需后续理由；finish 会检查这些引用。

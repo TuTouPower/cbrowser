@@ -17,6 +17,7 @@ diff_anchor: "274b3bc108f619edba1c3cd21e6074b61542346d"
 spec_source_sha: "54c01c8846bc1d45421914bffe27d9276835fa85"
 depends_on: ""
 conflicts_with: "t0175"
+spec: "chrome_data_import"
 note: "拆解后切片 1：控制面导入包校验、staging 原子切换与回滚、运行态围栏、来源绑定与一次性导入令牌"
 ---
 

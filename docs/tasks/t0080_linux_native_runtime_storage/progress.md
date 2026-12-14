@@ -17,6 +17,7 @@ diff_anchor: "dffadb298c123ae77a8e8b1f224731ba59030076"
 spec_source_sha: "dffadb298c123ae77a8e8b1f224731ba59030076"
 depends_on: ""
 conflicts_with: "t0075,t0076,t0078"
+spec: "browser_isolation,fingerprint_platform,release_deployment,storage_and_artifacts"
 note: "2026-11-18 用户授权详细立项；仅创建 backlog，不实施、不发布。; budget: review_limit: 5->7; md_format formatting-only drift after round-5 PASS changed the reviewed fingerprint; two confirmation rounds (code+test) needed at the formatted scope"
 ---
 

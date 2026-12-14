@@ -17,6 +17,7 @@ diff_anchor: "e9eb6d51a2794fc6ccc6a1b130472e4e74097d72"
 spec_source_sha: "4853770d27622a7753f1f51b744b6af11482e76f"
 depends_on: "t0127"
 conflicts_with: ""
+spec: "profile_management,proxy_management"
 note: "来源 p203：在环境表单代理选择框展示代理可用延迟、具体失败原因与未测速状态，且不污染名称搜索"
 ---
 

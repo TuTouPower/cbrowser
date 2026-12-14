@@ -17,6 +17,7 @@ diff_anchor: ""
 spec_source_sha: ""
 depends_on: ""
 conflicts_with: ""
+spec: ""
 note: "transferred to t0045: 已核实仍有效并转交 t045 聚合门禁稳定性与 E2E 遗留缺陷收口：p046 exit5 两阶段对称、p048 前缀清理与中断 trap、p049 前端 E2E 共享栈、p050 就绪条件驱动与本地 wheel 缓存"
 ---
 

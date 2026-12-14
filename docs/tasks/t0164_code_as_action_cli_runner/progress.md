@@ -17,6 +17,7 @@ diff_anchor: ""
 spec_source_sha: ""
 depends_on: ""
 conflicts_with: ""
+spec: ""
 note: "transferred to t0030: 已核实范围并与 p032/p033 聚合转交 t030：CLI、页面保护、Dialog、snapshot/ref 和两层 Skill 为一个可用交付"
 ---
 

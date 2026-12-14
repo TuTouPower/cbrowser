@@ -17,6 +17,7 @@ diff_anchor: ""
 spec_source_sha: ""
 depends_on: ""
 conflicts_with: ""
+spec: ""
 note: "用户裁决：核实现状后立论不成立——每个环境本来就有独立开关（ProfileConfig.clipboard_sync 按环境各自传入容器），不是一套开关所有环境共用"
 ---
 

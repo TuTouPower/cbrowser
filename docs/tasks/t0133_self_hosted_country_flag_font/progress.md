@@ -17,6 +17,7 @@ diff_anchor: "7d1449c98104b5feb3358138a18c248bb9d020f2"
 spec_source_sha: "7d1449c98104b5feb3358138a18c248bb9d020f2"
 depends_on: ""
 conflicts_with: ""
+spec: "proxy_management,ui_design_system"
 note: "来源 p211：自托管 unicode-range 国旗彩色字体并前置注入 --font-ui/--font-mono，消除 macOS zh_CN 屏蔽台湾国旗与 Windows 国旗缺字退化"
 ---
 

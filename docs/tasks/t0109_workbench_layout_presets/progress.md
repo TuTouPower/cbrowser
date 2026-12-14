@@ -17,6 +17,7 @@ diff_anchor: ""
 spec_source_sha: ""
 depends_on: ""
 conflicts_with: ""
+spec: "ui_design_system"
 note: "用几何缩略图选择分屏，覆盖 1–6 窗按行、按列的全部有序组合。; merged into t108"
 ---
 

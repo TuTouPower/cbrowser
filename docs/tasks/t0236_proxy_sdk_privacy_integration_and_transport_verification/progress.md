@@ -17,6 +17,7 @@ diff_anchor: ""
 spec_source_sha: ""
 depends_on: ""
 conflicts_with: ""
+spec: ""
 note: "已完成 Spike s022（linux-arm64 / cloakbrowser 0.6.4 + chromium-146.0.7680.177.3（原 fix_ref: main）"
 ---
 

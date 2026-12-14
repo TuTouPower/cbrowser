@@ -16,6 +16,7 @@ diff_anchor: "7add9552b55f5b8762e2cf9f7be0bc2ff2338ae4"
 spec_source_sha: "7add9552b55f5b8762e2cf9f7be0bc2ff2338ae4"
 depends_on: ""
 conflicts_with: ""
+spec: "standalone_desktop_app"
 note: "budget: review_limit: 5->6; Round 5 后修正遗留 fix_ref 与草稿正文，需额外交付复核; budget: review_limit: 6->7; t0361 移至主仓状态提交导致 review 指纹变化，需最后一轮确认; budget: review_limit: 7->8; 补齐收尾报告结构导致 review 指纹变化，最后一轮确认"
 ---
 

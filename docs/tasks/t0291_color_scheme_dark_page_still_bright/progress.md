@@ -17,6 +17,7 @@ diff_anchor: ""
 spec_source_sha: ""
 depends_on: ""
 conflicts_with: ""
+spec: ""
 note: "transferred to t0099: 已核实原生外壳未消费环境配色，转交 task 统一原生主题与网页偏好并明确站点适配边界"
 ---
 

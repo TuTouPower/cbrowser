@@ -16,6 +16,7 @@ diff_anchor: "58fd4ec18785f6ec8cb1c6ab1e71f1db2742f6ff"
 spec_source_sha: "58fd4ec18785f6ec8cb1c6ab1e71f1db2742f6ff"
 depends_on: ""
 conflicts_with: ""
+spec: "standalone_desktop_app"
 note: "t0355 code f0002 / test f0003 遗留：sealed+artifacts 校验重复、CC 过高、CLI 畸形索引用例"
 ---
 
@@ -64,6 +65,6 @@ front matter 只经 `task.py` 修改；reviewer 只写对应 `review_*.md`。
 
 ### 长期文档闭环
 
-在 active spec 的 front matter `tasks` 清单中登记当前 tid（`task.py specs --json`）；无长期 spec 变更时写 `- specs_index: not_applicable: 具体原因`。正式 spike 须有 report、现存 finding、采纳结论、后续 tid 或无需后续理由；finish 会检查这些引用。
+涉及长期需求规格时，在 front matter `spec` 字段填写对应 active spec 的 `<slug>`（多个以逗号分隔，见 `task.py specs --json`）并按需更新对应 spec 正文；不触及长期规格的修复或重构留空 `spec: ""` 即可。正式 spike 须有 report、现存 finding、采纳结论、后续 tid 或无需后续理由；finish 会检查这些引用。
 
 - `docs/specs/standalone_desktop_app.md` 已登记 `t0361`；CLI 畸形索引校验纳入桌面迁移回归。

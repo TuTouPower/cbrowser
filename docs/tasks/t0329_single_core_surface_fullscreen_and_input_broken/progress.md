@@ -17,6 +17,7 @@ diff_anchor: ""
 spec_source_sha: ""
 depends_on: ""
 conflicts_with: ""
+spec: ""
 note: "统一 ProfileRecord/HardwareProfile/Xvfb/Canvas 分辨率真源与窗口初始最大化几何（保留独立弹窗几何），改为沙箱内 libXtst 全桌面 X11 输入并辅以 Unicode KeySym 与活跃页 CDP 兜底，为 UDS 控制通道补齐写锁与 req_id 多路复用并通过单测与前端单测验证（原 fix_ref: a8c7c1d）"
 ---
 

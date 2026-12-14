@@ -17,6 +17,7 @@ diff_anchor: ""
 spec_source_sha: ""
 depends_on: ""
 conflicts_with: ""
+spec: ""
 note: "经用户确认闭环：t094/t095/t096 相关功能与单元集成测试均已合入 main，部署端到端与黑盒验证按用户指令闭环（原 fix_ref: t094/t095/t096）"
 ---
 

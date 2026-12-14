@@ -17,6 +17,7 @@ diff_anchor: ""
 spec_source_sha: ""
 depends_on: ""
 conflicts_with: ""
+spec: ""
 note: "Browser Runtime 镜像加 GTK 3（原先无 GTK/portal，页面文件输入点击无反应），入口写 GTK 书签 Uploads -> /exchange/uploads，Runtime Agent 注入 --disable-gtk-ime 防组合输入错字（原 fix_ref: main）"
 ---
 

@@ -17,6 +17,7 @@ diff_anchor: ""
 spec_source_sha: ""
 depends_on: ""
 conflicts_with: ""
+spec: ""
 note: "用户要求暂搁; dropped(combined): 已由 t0108 工作台 1–6 窗分屏与自定义布局、t0121 统一分屏外壳交付；用户 2026-12-08 确认关闭"
 ---
 

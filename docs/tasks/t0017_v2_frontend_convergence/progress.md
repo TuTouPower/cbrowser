@@ -17,6 +17,7 @@ diff_anchor: ""
 spec_source_sha: ""
 depends_on: "t0015,t0016"
 conflicts_with: ""
+spec: ""
 note: "来源 docs/reviews/review_20261102_201727/adoption_decision.md"
 ---
 

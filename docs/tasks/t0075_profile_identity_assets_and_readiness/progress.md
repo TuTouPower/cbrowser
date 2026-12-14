@@ -17,6 +17,7 @@ diff_anchor: "c8737f0df60d146e2f6cf021b4054c8a38a8d5a3"
 spec_source_sha: "c8737f0df60d146e2f6cf021b4054c8a38a8d5a3"
 depends_on: "t0081"
 conflicts_with: "t0076,t0078,t0079"
+spec: "browser_isolation,fingerprint_platform,profile_management,release_deployment,runtime_lifecycle,ui_design_system"
 note: "用户已授权13项todo聚合立项、commit与push；只创建backlog，不实施。; 2026-11-18本批协调：消费t080/t081受管存储与字体目录，原AC保留；本次资源立项不包含实施或发布。"
 ---
 

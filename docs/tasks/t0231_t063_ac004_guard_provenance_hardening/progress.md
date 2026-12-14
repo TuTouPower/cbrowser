@@ -17,6 +17,7 @@ diff_anchor: ""
 spec_source_sha: ""
 depends_on: ""
 conflicts_with: ""
+spec: ""
 note: "不立项直接改主分支：AC-004 AST 守护升级为导入溯源判定，四种漏网拼写全部逮住、现有包零误报"
 ---
 

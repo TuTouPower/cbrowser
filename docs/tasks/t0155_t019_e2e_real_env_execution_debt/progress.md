@@ -17,6 +17,7 @@ diff_anchor: ""
 spec_source_sha: ""
 depends_on: ""
 conflicts_with: ""
+spec: ""
 note: "transferred to t0032: 已核实为仍有效的真实环境执行债，并聚合转交本地最终验收 t032"
 ---
 

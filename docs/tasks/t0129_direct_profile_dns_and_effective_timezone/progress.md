@@ -17,6 +17,7 @@ diff_anchor: "a8a7f95da5524ff7d9334fceee732f39cbd75bf0"
 spec_source_sha: "4853770d27622a7753f1f51b744b6af11482e76f"
 depends_on: "t0128"
 conflicts_with: ""
+spec: "browser_isolation,profile_management"
 note: "来源 p202：将 nftables flush ruleset 收敛为仅替换自有表保留 Docker 嵌入式 DNS，并在运行时统一解析注入与展示生效时区及来源"
 ---
 

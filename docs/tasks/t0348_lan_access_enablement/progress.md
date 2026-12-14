@@ -16,6 +16,7 @@ diff_anchor: ""
 spec_source_sha: ""
 depends_on: ""
 conflicts_with: ""
+spec: "access_control,release_deployment"
 note: "来源：t0187 parked 复活；用户 2026-12-08 要求打开局域网访问并关闭 t0187"
 ---
 

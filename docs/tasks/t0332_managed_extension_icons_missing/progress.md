@@ -17,6 +17,7 @@ diff_anchor: ""
 spec_source_sha: ""
 depends_on: ""
 conflicts_with: ""
+spec: ""
 note: "transferred to t0123: 已转移为正式任务 t123（修复托管扩展图标、i18n 元数据提取、旧目录回填与安全图标端点）"
 ---
 

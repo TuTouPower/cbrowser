@@ -17,6 +17,7 @@ diff_anchor: ""
 spec_source_sha: ""
 depends_on: ""
 conflicts_with: ""
+spec: ""
 note: "transferred to t0076: 已核实根因、同类范围与验收契约，按用户授权聚合转交 t076（环境代理集合读模型、引用一致性与规模适配）"
 ---
 

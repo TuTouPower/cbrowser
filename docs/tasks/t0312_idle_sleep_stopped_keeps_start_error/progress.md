@@ -17,6 +17,7 @@ diff_anchor: ""
 spec_source_sha: ""
 depends_on: ""
 conflicts_with: ""
+spec: ""
 note: "transferred to t0115: 已核实 stopped+failure_count>0 导致全局 Banner 永久残留的根因与范围，转交 t115"
 ---
 

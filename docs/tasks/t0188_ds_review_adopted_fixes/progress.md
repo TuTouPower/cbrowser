@@ -17,6 +17,7 @@ diff_anchor: ""
 spec_source_sha: ""
 depends_on: ""
 conflicts_with: ""
+spec: ""
 note: "P0/P1/P2 采纳项与复审追加批次均已合入 main（b034b44 起）"
 ---
 

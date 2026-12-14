@@ -17,6 +17,7 @@ diff_anchor: ""
 spec_source_sha: ""
 depends_on: "t0062"
 conflicts_with: "t0061,t0062,t0064,t0065,t0066"
+spec: "webrtc_remote_display"
 note: "从 t062 分出 p071；先完成 t062 模块边界，再收紧协议、归属与输入；保留文档化幂等键三源"
 ---
 

@@ -17,6 +17,7 @@ diff_anchor: ""
 spec_source_sha: ""
 depends_on: ""
 conflicts_with: ""
+spec: ""
 note: "用户裁决删除外置认证转发器（容器/镜像/编排/文档全删），Browser 直连上游代理且凭据由 Browser 直接使用"
 ---
 

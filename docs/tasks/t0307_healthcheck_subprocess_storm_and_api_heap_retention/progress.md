@@ -17,6 +17,7 @@ diff_anchor: ""
 spec_source_sha: ""
 depends_on: ""
 conflicts_with: ""
+spec: ""
 note: "transferred to t0113: 已核实探针风暴与 API 堆驻留仍在，按铁律并入统一资源生命周期模型，转交 t113"
 ---
 

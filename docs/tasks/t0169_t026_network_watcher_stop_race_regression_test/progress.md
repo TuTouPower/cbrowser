@@ -17,6 +17,7 @@ diff_anchor: ""
 spec_source_sha: ""
 depends_on: ""
 conflicts_with: ""
+spec: ""
 note: "已实现并回归：p035 抽 \\_watch_network_events 并补停机竞态测试"
 ---
 

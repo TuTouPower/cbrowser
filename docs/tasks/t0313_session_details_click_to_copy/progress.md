@@ -17,6 +17,7 @@ diff_anchor: ""
 spec_source_sha: ""
 depends_on: ""
 conflicts_with: ""
+spec: ""
 note: "会话详情侧边栏所有值改为点击即复制，移除独立复制按钮（含缺字体 Banner），用原位短暂已复制覆盖层反馈并保持布局高度（原 fix_ref: main）"
 ---
 

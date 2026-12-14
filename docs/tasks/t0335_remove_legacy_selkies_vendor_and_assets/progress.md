@@ -17,6 +17,7 @@ diff_anchor: ""
 spec_source_sha: ""
 depends_on: ""
 conflicts_with: ""
+spec: ""
 note: "transferred to t0125: 已转入正式任务 t125（remove_legacy_selkies_vendor_and_assets）统一清理遗留 Selkies 前端资源、1994 个 jsdb JSON、vendor/wheel 脚本、未使用依赖与过时测试文档"
 ---
 

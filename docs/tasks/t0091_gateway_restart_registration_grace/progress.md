@@ -17,6 +17,7 @@ diff_anchor: "675c51ca4217adfa6a2cd190e7c05b0c6d69a3be"
 spec_source_sha: "675c51ca4217adfa6a2cd190e7c05b0c6d69a3be"
 depends_on: ""
 conflicts_with: ""
+spec: "gate_verification,runtime_lifecycle"
 note: "来源 p146；保留 known=True/recovery_armed 会话在 gateway_missing/gateway_unreachable 期间的恢复宽限，仍清理已失活陈旧记录，消除 ac003 Gateway 重启竞态"
 ---
 

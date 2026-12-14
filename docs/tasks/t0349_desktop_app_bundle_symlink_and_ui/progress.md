@@ -16,6 +16,7 @@ diff_anchor: "1c480c909f96df546e0c523538824a1fe137451b"
 spec_source_sha: "54c01c8846bc1d45421914bffe27d9276835fa85"
 depends_on: "t0175"
 conflicts_with: "t0353"
+spec: "standalone_desktop_app"
 note: "从 t0175 拆出：桌面壳打包、应用目录符号链接安装、冷启动口令与端口共存、前端桌面模式适配"
 ---
 
@@ -88,7 +89,7 @@ Round 3 零 finding
 
 ### 长期文档闭环
 
-在 active spec 的 front matter `tasks` 清单中登记当前 tid（`task.py specs --json`）；无长期 spec 变更时写 `- specs_index: not_applicable: 具体原因`。正式 spike 须有 report、现存 finding、采纳结论、后续 tid 或无需后续理由；finish 会检查这些引用。
+涉及长期需求规格时，在 front matter `spec` 字段填写对应 active spec 的 `<slug>`（多个以逗号分隔，见 `task.py specs --json`）并按需更新对应 spec 正文；不触及长期规格的修复或重构留空 `spec: ""` 即可。正式 spike 须有 report、现存 finding、采纳结论、后续 tid 或无需后续理由；finish 会检查这些引用。
 
 - `docs/blueprint/frontend.md` 增补能力驱动桌面外壳契约。
 - `docs/blueprint/architecture.md` 模块表登记 `desktop_runtime` 冷启动边界。

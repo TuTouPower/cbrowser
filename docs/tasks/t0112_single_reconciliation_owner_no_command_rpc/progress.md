@@ -17,6 +17,7 @@ diff_anchor: "effb2c8a64293b36f880ad299c6db007fafe5633"
 spec_source_sha: "effb2c8a64293b36f880ad299c6db007fafe5633"
 depends_on: ""
 conflicts_with: ""
+spec: "runtime_lifecycle"
 note: "来源 p172；双收敛引擎 + 用 RPC HTTP 结果表达启动成败；铁律拒绝调超时常数，破坏性移除命令式路径; budget: review_limit: 5->10; 用户批准：流程失误致 Round 5 AC 未重勾即派审，需追加复审轮次"
 ---
 

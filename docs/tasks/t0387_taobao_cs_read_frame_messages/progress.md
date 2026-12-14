@@ -16,6 +16,7 @@ diff_anchor: "f489e780f62fca72e2f2ed544cbe45a9fd6f57a4"
 spec_source_sha: "f489e780f62fca72e2f2ed544cbe45a9fd6f57a4"
 depends_on: "t0382"
 conflicts_with: ""
+spec: "agent_executor"
 note: "来源 t0382 遗留 minors：code f0020（cs-read iframe 回退硬编码控件名表，未见过的 static/generic chrome 仍穿透为消息）；test f0028（jd cart 无-sku 分支、jd status user/passport conjunct、taobao status tracknick/正文 conjunct 单删变异仍绿）；test f0029（wangwang path-segment 锚分支无测）；test f0030（taobao search spm 三层祖先 JS 无 Python harness 执行证据，建议固化 node stub DOM 单测）。"
 ---
 

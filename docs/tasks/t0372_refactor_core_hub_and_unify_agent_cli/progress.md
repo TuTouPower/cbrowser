@@ -16,6 +16,7 @@ diff_anchor: "461fb741c3b59af448212f9e976076c5a638dbb8"
 spec_source_sha: "7ca6e2df59d6eb67e9dce8db581ea664b3367f12"
 depends_on: "t0370,t0376"
 conflicts_with: "t0371"
+spec: "agent_executor,chrome_data_import,runtime_lifecycle,webrtc_remote_display"
 note: "依据 review_20261212_211536 解除沙箱反向导入、拆分控制面巨石、合入 Chrome 导入编排并校准漂移文档"
 ---
 

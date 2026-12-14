@@ -17,6 +17,7 @@ diff_anchor: ""
 spec_source_sha: ""
 depends_on: ""
 conflicts_with: ""
+spec: ""
 note: "A28 将 multi_viewer 的固定 sleep 改为带超时的 viewer/媒体条件轮询"
 ---
 

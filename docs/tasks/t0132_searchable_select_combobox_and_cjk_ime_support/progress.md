@@ -17,6 +17,7 @@ diff_anchor: "8d381e8586e3beb4b0eadd97c46227cac04bd9d7"
 spec_source_sha: "8d381e8586e3beb4b0eadd97c46227cac04bd9d7"
 depends_on: ""
 conflicts_with: ""
+spec: "ui_design_system"
 note: "来源 p210：脱离下拉框内部抢焦模型，保持搜索框恒定焦点，并在全局搜索与组合框内建 CJK IME 合成态缓冲与按键隔离"
 ---
 

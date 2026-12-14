@@ -17,6 +17,7 @@ diff_anchor: ""
 spec_source_sha: ""
 depends_on: ""
 conflicts_with: ""
+spec: ""
 note: "transferred to t0025: 已核实范围并转交该 task：最终 URL 凭据边界、logout rejection、Profile mutation 归属、复合重试阶段及真实 Provider 接线。取消/SSE 代次等已完成子项不重复实现"
 ---
 

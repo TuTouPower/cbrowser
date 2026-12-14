@@ -17,6 +17,7 @@ diff_anchor: ""
 spec_source_sha: ""
 depends_on: ""
 conflicts_with: ""
+spec: ""
 note: "AC-003 两态 clone 真实引擎往返（仅配置 clone 无 Cookie / 带状态 clone Cookie 可用、源不受影响）与 AC-005 四类交错拓扑（残留绑定拒绝、viewer 不触发停止、并发写无孤儿、running 态 env-backup 拒绝）已由 f2/f3 worktree 并发实测通过"
 ---
 

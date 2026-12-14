@@ -17,6 +17,7 @@ diff_anchor: ""
 spec_source_sha: ""
 depends_on: ""
 conflicts_with: ""
+spec: ""
 note: "2026-11-21 本地 Mac 真机补验完成：当前源码下适配网页收到与 Profile 一致的浅/深偏好并采用对应样式、固定白底对照页不受影响、双 Profile 独立偏好均成立，结论回填本条与 d053。（原 fix_ref: s027）"
 ---
 

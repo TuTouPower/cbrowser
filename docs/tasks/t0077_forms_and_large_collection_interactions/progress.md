@@ -17,6 +17,7 @@ diff_anchor: "d66adb623b2899d862756c1e975d5e76b340748d"
 spec_source_sha: "d66adb623b2899d862756c1e975d5e76b340748d"
 depends_on: "t0075,t0076"
 conflicts_with: "t0078,t0079"
+spec: "profile_management,proxy_management,ui_design_system"
 note: "用户已授权13项todo聚合立项、commit与push；只创建backlog，不实施。"
 ---
 

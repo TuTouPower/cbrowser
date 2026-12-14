@@ -17,6 +17,7 @@ diff_anchor: ""
 spec_source_sha: ""
 depends_on: ""
 conflicts_with: ""
+spec: ""
 note: "t084 修复：apply_audit_verdict 全体读写改走 write_transaction（BEGIN IMMEDIATE）（原 fix_ref: t0084）"
 ---
 

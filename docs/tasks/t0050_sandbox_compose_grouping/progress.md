@@ -17,6 +17,7 @@ diff_anchor: ""
 spec_source_sha: ""
 depends_on: ""
 conflicts_with: ""
+spec: ""
 note: "用户需求：所有 Profile 沙箱在 Docker UI 统一聚合到 <prefix>-profiles 分组，同时保持部署 prefix 冲突判断与清理语义"
 ---
 

@@ -17,6 +17,7 @@ diff_anchor: ""
 spec_source_sha: ""
 depends_on: "t0025,t0026,t0027,t0028,t0029,t0030,t0031"
 conflicts_with: ""
+spec: ""
 note: "仅本地执行；合并 p021-p024/p026/p027 实跑债，并验收 t025-t031；云端 Muse 不执行"
 ---
 

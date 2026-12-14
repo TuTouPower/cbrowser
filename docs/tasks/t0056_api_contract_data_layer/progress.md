@@ -17,6 +17,7 @@ diff_anchor: ""
 spec_source_sha: ""
 depends_on: ""
 conflicts_with: "t0052,t0054,t0058"
+spec: ""
 note: "来源 review_20261110_200842 adoption_decision A1 A2 A15 A17 A21 A23 A26 A28 A29 A31 A60"
 ---
 

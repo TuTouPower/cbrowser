@@ -17,6 +17,7 @@ diff_anchor: ""
 spec_source_sha: ""
 depends_on: ""
 conflicts_with: ""
+spec: "webrtc_remote_display"
 note: "来源 p020：Selkies 默认外部 TURN allocation 超时阻塞每个新 PeerConnection 约 5s"
 ---
 

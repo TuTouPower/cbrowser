@@ -17,6 +17,7 @@ diff_anchor: ""
 spec_source_sha: ""
 depends_on: ""
 conflicts_with: ""
+spec: ""
 note: "A25 完成结构性拆分：recovery tick 按 observe/classify/schedule 拆分"
 ---
 

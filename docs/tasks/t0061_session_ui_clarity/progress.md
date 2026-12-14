@@ -17,6 +17,7 @@ diff_anchor: ""
 spec_source_sha: ""
 depends_on: ""
 conflicts_with: "t0062,t0063,t0064,t0065,t0066,t0069"
+spec: "webrtc_remote_display"
 note: "合并 t067；来源 p061/p064/p065 及 p079/p083 断线范围；无人连接保留环境，不新增生命周期功能"
 ---
 

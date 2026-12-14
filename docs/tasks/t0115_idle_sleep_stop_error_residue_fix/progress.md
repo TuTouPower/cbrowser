@@ -17,6 +17,7 @@ diff_anchor: "a2635a9c7fdc9d67740c77f5f7815158d9b508b1"
 spec_source_sha: "a2635a9c7fdc9d67740c77f5f7815158d9b508b1"
 depends_on: ""
 conflicts_with: ""
+spec: "runtime_lifecycle"
 note: "来源 p178；stopped + failure_count>0 导致全局 Banner 永久显示启动失败"
 ---
 

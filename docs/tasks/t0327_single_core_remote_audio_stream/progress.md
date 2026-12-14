@@ -17,6 +17,7 @@ diff_anchor: ""
 spec_source_sha: ""
 depends_on: ""
 conflicts_with: ""
+spec: ""
 note: "已补齐 PulseAudio cbrowser_sink + parec 低延迟采集、CBAU 二进制音频帧编解码、每查看器独立 audio_control 门控、活跃音频防自动休眠及前端 WebAudio 播放与静音同步（原 fix_ref: 46835e9）"
 ---
 

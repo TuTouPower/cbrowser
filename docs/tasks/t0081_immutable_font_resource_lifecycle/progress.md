@@ -17,6 +17,7 @@ diff_anchor: "c2d7c892b08ab2df34465b6b08620cc2d43de0d2"
 spec_source_sha: "dffadb298c123ae77a8e8b1f224731ba59030076"
 depends_on: "t0080"
 conflicts_with: "t0075,t0076,t0082"
+spec: "fingerprint_platform"
 note: "2026-11-18 用户授权详细立项；仅创建 backlog，不实施、不发布。"
 ---
 

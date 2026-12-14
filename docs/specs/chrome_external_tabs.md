@@ -1,7 +1,6 @@
 ---
 slug: chrome_external_tabs
 status: retired
-tasks: [baseline]
 ---
 # 需求规范：Chrome 外部标签页与会话租约 (chrome_external_tabs)
 

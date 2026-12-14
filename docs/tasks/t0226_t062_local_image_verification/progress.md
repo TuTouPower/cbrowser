@@ -17,6 +17,7 @@ diff_anchor: ""
 spec_source_sha: ""
 depends_on: ""
 conflicts_with: ""
+spec: ""
 note: "gate5 GATE_EXIT=0 且 deploy.sh 真实部署验证通过：AC-005 全镜像重建+image_packages=0，AC-008 非默认 HTTPS 端口 56662 链路一致（api/控制客户端/supervisor 控制面均 200，恢复 56661 亦 200）"
 ---
 

@@ -16,6 +16,7 @@ diff_anchor: "563591870544eee124c688c8170236caff858688"
 spec_source_sha: "563591870544eee124c688c8170236caff858688"
 depends_on: ""
 conflicts_with: ""
+spec: "agent_executor"
 note: ""
 ---
 

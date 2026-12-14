@@ -16,6 +16,7 @@ diff_anchor: "b967bf5408848481db3366de5d673a153aeba991"
 spec_source_sha: "b967bf5408848481db3366de5d673a153aeba991"
 depends_on: "t0370,t0371,t0372,t0376,t0377"
 conflicts_with: ""
+spec: "release_deployment"
 note: "方案 A 等价接替 t0373：基于已含 t0370-t0372 与 t0377 修复的最新 main 完成双镜像重建上线、CBROWSER_RUN_E2E=1 全绿验收与交接收尾"
 ---
 

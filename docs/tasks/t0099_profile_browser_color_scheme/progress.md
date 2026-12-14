@@ -17,6 +17,7 @@ diff_anchor: "4e007a694f1b5d3ada39ee29caa687df8198727f"
 spec_source_sha: "4e007a694f1b5d3ada39ee29caa687df8198727f"
 depends_on: ""
 conflicts_with: ""
+spec: "fingerprint_platform,profile_management,ui_design_system"
 note: ""
 ---
 

@@ -17,6 +17,7 @@ diff_anchor: "298774cf0c05b28c11ece8be2ed545b717a36c13"
 spec_source_sha: "298774cf0c05b28c11ece8be2ed545b717a36c13"
 depends_on: ""
 conflicts_with: ""
+spec: "storage_and_artifacts"
 note: "来源：用户直接需求（2026-11-30）：在工作台侧边栏展开的详情侧边栏新增「文件管理」，与环境管理里的文件交互一致，仅展示位置不同"
 ---
 

@@ -17,6 +17,7 @@ diff_anchor: ""
 spec_source_sha: ""
 depends_on: ""
 conflicts_with: ""
+spec: ""
 note: "transferred to t0044: 2026-11-06 于 main@8cdaeb7 核实问题仍存在，按用户决定并入 t044"
 ---
 

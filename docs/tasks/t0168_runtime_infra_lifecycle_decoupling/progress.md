@@ -17,6 +17,7 @@ diff_anchor: ""
 spec_source_sha: ""
 depends_on: ""
 conflicts_with: ""
+spec: ""
 note: "transferred: 已核实范围并转交 t026 持续网络/注册/协议/观测收敛与 t027 发布控制/readiness/回退"
 ---
 

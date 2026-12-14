@@ -17,6 +17,7 @@ diff_anchor: ""
 spec_source_sha: ""
 depends_on: "t0037"
 conflicts_with: ""
+spec: ""
 note: "来源 p046 p048 p049 p050 用户授权聚合"
 ---
 

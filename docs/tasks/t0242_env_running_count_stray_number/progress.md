@@ -17,6 +17,7 @@ diff_anchor: ""
 spec_source_sha: ""
 depends_on: ""
 conflicts_with: ""
+spec: ""
 note: "transferred to t0073: 已合并转交 t073（设计系统与工作台/环境管理重构）"
 ---
 

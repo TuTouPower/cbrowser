@@ -17,6 +17,7 @@ diff_anchor: ""
 spec_source_sha: ""
 depends_on: ""
 conflicts_with: ""
+spec: ""
 note: "t005 Round2 前改为无条件断言，真实 policy failure E2E 复跑 1 passed（.scratch/t005_final/round1/policy_failure_p002.log）（原 fix_ref: t0005）"
 ---
 

@@ -17,6 +17,7 @@ diff_anchor: ""
 spec_source_sha: ""
 depends_on: ""
 conflicts_with: ""
+spec: ""
 note: "2026-11-21 本地 OrbStack 实测完成：隔离矩阵（Gateway 信令、公网/局域网/宿主服务/其它 Profile/IPv6 拒绝）由 internal 拓扑成立；宿主回环 UDP 媒体入口在 internal 网桥上失效（d054），AC-004 整体不通过，回退改造登记 p164。（原 fix_ref: s028）"
 ---
 

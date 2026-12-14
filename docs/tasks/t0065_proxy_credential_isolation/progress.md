@@ -17,6 +17,7 @@ diff_anchor: ""
 spec_source_sha: ""
 depends_on: "t0062"
 conflicts_with: "t0061,t0062,t0063,t0066,t0068,t0069"
+spec: ""
 note: "来源 p082；Web 客户端托管已存在，只纳入代理凭据剩余缺口"
 ---
 

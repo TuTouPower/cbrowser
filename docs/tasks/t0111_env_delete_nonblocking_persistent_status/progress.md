@@ -17,6 +17,7 @@ diff_anchor: "effb2c8a64293b36f880ad299c6db007fafe5633"
 spec_source_sha: "effb2c8a64293b36f880ad299c6db007fafe5633"
 depends_on: ""
 conflicts_with: ""
+spec: "profile_management"
 note: "来源 p171；用户裁决保留二次确认但确认后立即关闭；根因为异步任务被建模成阻塞模态且状态未投影到列表行"
 ---
 

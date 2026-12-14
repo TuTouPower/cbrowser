@@ -17,6 +17,7 @@ diff_anchor: ""
 spec_source_sha: ""
 depends_on: ""
 conflicts_with: ""
+spec: ""
 note: "t037 从根因修复：Supervisor 恢复后 observed_state=running 由独立事件驱动，与 coordinator clear_last_error 存在竞态导致 last_coordinator_error 残留（原 fix_ref: t0037）"
 ---
 

@@ -17,6 +17,7 @@ diff_anchor: "1f949747dc2d93a935aa9ed9448f0bd25b928b1d"
 spec_source_sha: "1f949747dc2d93a935aa9ed9448f0bd25b928b1d"
 depends_on: ""
 conflicts_with: ""
+spec: "profile_management"
 note: "来源 p141 及用户确认 A2，暂不扩 ja-JP 语言"
 ---
 

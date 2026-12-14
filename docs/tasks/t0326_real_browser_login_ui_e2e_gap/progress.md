@@ -17,6 +17,7 @@ diff_anchor: ""
 spec_source_sha: ""
 depends_on: ""
 conflicts_with: ""
+spec: ""
 note: "已为生产 ApiClient/ProfileEventsClient 强制绑定 globalThis.fetch 宿主并补齐单测（100 files/814 passed），修复 DiagnosticsOverlay 重新打开时原生画布遥测滞后缺陷，并补齐加载生产 dist 产物的真实 Chromium 全链路 UI E2E（tests/e2e/test_p192_real_browser_ui_e2e.py 实跑通过）（原 fix_ref: 346b945）"
 ---
 

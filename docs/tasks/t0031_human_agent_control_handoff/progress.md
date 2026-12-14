@@ -17,6 +17,7 @@ diff_anchor: ""
 spec_source_sha: ""
 depends_on: "t0026,t0030"
 conflicts_with: "t0025"
+spec: ""
 note: "来源 p029；消费 t030 的 Dialog/页面保护接口；云端 Muse，真实环境执行交 t032"
 ---
 

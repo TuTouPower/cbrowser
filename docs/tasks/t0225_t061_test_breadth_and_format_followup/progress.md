@@ -17,6 +17,7 @@ diff_anchor: ""
 spec_source_sha: ""
 depends_on: ""
 conflicts_with: ""
+spec: ""
 note: "不立项直接改主分支：缩进对齐（git diff -w 空）、中文 transport 三态与详情面板兜底断言、AC-007 失败原因不含凭据显式断言"
 ---
 

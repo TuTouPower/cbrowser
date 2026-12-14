@@ -17,6 +17,7 @@ diff_anchor: ""
 spec_source_sha: ""
 depends_on: ""
 conflicts_with: ""
+spec: "ui_design_system"
 note: "在当前排列上编辑矩形分区，确认后应用到原会话。; merged into t108"
 ---
 

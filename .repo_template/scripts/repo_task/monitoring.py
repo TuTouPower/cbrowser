@@ -20,7 +20,7 @@ from .documents import (
     parse_front_matter_text,
     validate_draft_task_documents,
 )
-from .git_ops import _git, _git_bytes, has_unmerged_commits, worktree_paths
+from .git_ops import _git, _git_bytes, default_branch, has_unmerged_commits, is_ancestor, worktree_paths
 from .store import _task_branch_names, git_text_at_ref, load_task_at_ref, task_record
 
 
@@ -54,6 +54,90 @@ REVIEW_PROCESS_FILES = (
 
 
 TASK_CORE_ASSET_NAMES = {ctx.PROGRESS_FILE, "task.md", "handoff.json"}
+_E2E_CLAIM_REF_RE = re.compile(r"\.scratch/(e2e_t\d{4})/([^\s`\"'()（）,，;；。]+)")
+
+
+def _sha256_file(path: Path) -> str:
+    digest = hashlib.sha256()
+    with path.open("rb") as fh:
+        for chunk in iter(lambda: fh.read(65536), b""):
+            digest.update(chunk)
+    return digest.hexdigest()
+
+
+def collect_e2e_evidence(e2e_dir: Path, *, repo_root: Path) -> dict:
+    """扫描 `.scratch/e2e_{tid}/` 真实文件并计算稳定 SHA-256 清单与汇总摘要（拒绝任何软链）。"""
+    scratch_parent = e2e_dir.parent
+    if scratch_parent.is_symlink():
+        raise ctx.TaskDataError(f"{scratch_parent.name} 不能是软链目录")
+    if e2e_dir.is_symlink() or not e2e_dir.is_dir():
+        rel_display = e2e_dir.relative_to(repo_root).as_posix() if e2e_dir.is_relative_to(repo_root) else str(e2e_dir)
+        raise ctx.TaskDataError(f"E2E 证据目录不存在或为软链：{rel_display.rstrip('/')}/")
+    files: list[dict] = []
+    for entry in sorted(e2e_dir.rglob("*"), key=lambda p: p.relative_to(e2e_dir).as_posix()):
+        if entry.is_symlink():
+            rel_display = entry.relative_to(repo_root).as_posix() if entry.is_relative_to(repo_root) else str(entry)
+            raise ctx.TaskDataError(f"E2E 证据目录禁止符号链接：{rel_display}")
+        if entry.is_file():
+            files.append({
+                "path": entry.relative_to(e2e_dir).as_posix(),
+                "size": entry.stat().st_size,
+                "sha256": _sha256_file(entry),
+            })
+    canonical = json.dumps(files, sort_keys=True, separators=(",", ":")).encode("utf-8")
+    return {
+        "files": files,
+        "digest": hashlib.sha256(canonical).hexdigest()[:16],
+    }
+
+
+def extract_claimed_e2e_paths(blackbox_claim: str, tid: str) -> list[str]:
+    """提取 `- 黑盒：` 声明中显式引用的 `.scratch/e2e_{tid}/<file>` 相对路径；跨 task 引用直接拒绝。"""
+    expected_dir = f"e2e_{tid}"
+    refs: list[str] = []
+    for dir_token, sub_raw in _E2E_CLAIM_REF_RE.findall(blackbox_claim):
+        if dir_token != expected_dir:
+            raise ctx.TaskDataError(
+                f"`- 黑盒：` 引用了其他任务的证据目录 `.scratch/{dir_token}/`（当前任务为 {tid}）"
+            )
+        cleaned = sub_raw.rstrip("/.,;:。，；：")
+        if not cleaned or cleaned.endswith("/"):
+            continue
+        if cleaned not in refs:
+            refs.append(cleaned)
+    return refs
+
+
+def validate_e2e_evidence_dir(repo_root: Path, tid: str, blackbox_claim: str) -> dict:
+    """校验 `.scratch/e2e_{tid}/` 存在非空真实证据文件，且黑盒声明中引用的具体文件全部真实存在且非空。"""
+    e2e_dir = repo_root / ".scratch" / f"e2e_{tid}"
+    inventory = collect_e2e_evidence(e2e_dir, repo_root=repo_root)
+    files_by_path = {item["path"]: item for item in inventory["files"]}
+    if not any(item["size"] > 0 for item in inventory["files"]):
+        raise ctx.TaskDataError(
+            f".scratch/e2e_{tid}/ 不含任何非空证据文件；请落盘截图/日志/终端输出等真实实景验效证据"
+        )
+    claimed = extract_claimed_e2e_paths(blackbox_claim, tid)
+    for rel in claimed:
+        parts = Path(rel).parts
+        if ".." in parts or rel.startswith("/"):
+            raise ctx.TaskDataError(f"`- 黑盒：` 引用的证据路径非法：{rel!r}")
+        matched = files_by_path.get(rel)
+        if matched is None:
+            # 容错：若引用的是子目录前缀（例如 .scratch/e2e_t0001/screenshots），确认该子目录下有非空文件
+            sub_matches = [
+                item for p, item in files_by_path.items()
+                if p.startswith(rel + "/") and item["size"] > 0
+            ]
+            if not sub_matches:
+                raise ctx.TaskDataError(
+                    f"`- 黑盒：` 声明引用了 `.scratch/e2e_{tid}/{rel}`，但该证据文件不存在于 `.scratch/e2e_{tid}/`"
+                )
+        elif matched["size"] <= 0:
+            raise ctx.TaskDataError(
+                f"`- 黑盒：` 声明引用的证据文件 `.scratch/e2e_{tid}/{rel}` 为空文件（0 字节）"
+            )
+    return inventory
 
 
 def is_task_core_asset_name(filename: str) -> bool:
@@ -308,8 +392,16 @@ def validate_legacy_disposition_refs(
     return sorted(validated, key=lambda item: int(item[1:]))
 
 
-def implementation_commit(ref: str, base_sha: str, *, repo) -> str:
-    """校验执行分支形状：base_sha..ref 恰好一个非 merge 实现 commit，first parent 等于 base_sha。"""
+def resolve_implementation_commit(ref: str, base_sha: str, *, repo) -> tuple[str, str]:
+    """解析唯一实现 commit 及其有效基点 (impl_sha, effective_base)。
+
+    正常形状 effective_base == 记录 base_sha。执行期主干新增提交并已合入主干时
+    （finish 后把实现提交 rebase/cherry-pick 到新主干），first parent 可为
+    记录 base_sha 的后继基点：此时要求记录 base_sha 为 effective_base 的祖先，
+    且 effective_base 已在默认主干历史中——base..effective 的提交全部已合主干，
+    实现提交仍是分支上唯一的未合入提交；分支私有额外提交不在主干历史中，拒绝。
+    """
+    shape = "执行分支必须恰好一个实现 commit"
     resolved = []
     for name, value in (("ref", ref), ("base", base_sha)):
         result = _git(["rev-parse", "--verify", "--quiet", f"{value}^{{commit}}"], repo=repo)
@@ -317,20 +409,43 @@ def implementation_commit(ref: str, base_sha: str, *, repo) -> str:
             raise ctx.TaskDataError(f"{name} {value!r} 无法解析为 commit")
         resolved.append(result.stdout.strip())
     tip, base = resolved
-    listing = _git(["rev-list", "--parents", f"{base}..{tip}"], repo=repo)
-    if listing.returncode != 0:
-        raise ctx.TaskDataError(f"无法列出 {base[:12]}..{tip[:12]} 的提交：{listing.stderr.strip()}")
-    commits = [line.split() for line in listing.stdout.splitlines() if line.strip()]
-    if len(commits) != 1:
+    parents_result = _git(["rev-parse", f"{tip}^@"], repo=repo)
+    if parents_result.returncode != 0:
+        raise ctx.TaskDataError(f"{shape}：无法读取 {tip[:12]} 的 parent：{parents_result.stderr.strip()}")
+    parents = [line.strip() for line in parents_result.stdout.splitlines() if line.strip()]
+    if len(parents) != 1:
         raise ctx.TaskDataError(
-            f"执行分支必须恰好一个实现 commit：{base[:12]}..{tip[:12]} 有 {len(commits)} 个 commit"
+            f"{shape}：{tip[:12]} 必须是单 parent 实现 commit（有 {len(parents)} 个 parent）"
         )
-    sha, parents = commits[0][0], commits[0][1:]
-    if len(parents) != 1 or parents[0] != base:
+    effective_base = parents[0]
+    if effective_base == base:
+        return tip, effective_base
+    count_result = _git(["rev-list", "--count", f"{base}..{tip}"], repo=repo)
+    count = count_result.stdout.strip() if count_result.returncode == 0 else "?"
+    if not is_ancestor(base, effective_base, repo=repo):
         raise ctx.TaskDataError(
-            f"执行分支必须恰好一个实现 commit：{sha[:12]} 必须是单 parent 且 first parent 等于 {base[:12]}"
+            f"{shape}：{base[:12]}..{tip[:12]} 有 {count} 个 commit"
+            f"且 first parent {effective_base[:12]} 不在记录 base_sha 之后"
         )
-    return sha
+    try:
+        main_branch = default_branch(repo=repo)
+    except ctx.TaskDataError as error:
+        raise ctx.TaskDataError(
+            f"{shape}：{base[:12]}..{tip[:12]} 有 {count} 个 commit；"
+            f"first parent 已前移但无法确定主干以核验多出提交已合入：{error}"
+        ) from error
+    main_result = _git(["rev-parse", "--verify", "--quiet", f"refs/heads/{main_branch}^{{commit}}"], repo=repo)
+    if main_result.returncode != 0 or not main_result.stdout.strip():
+        raise ctx.TaskDataError(
+            f"{shape}：{base[:12]}..{tip[:12]} 有 {count} 个 commit；主干 {main_branch!r} tip 无法解析"
+        )
+    main_sha = main_result.stdout.strip()
+    if not is_ancestor(effective_base, main_sha, repo=repo):
+        raise ctx.TaskDataError(
+            f"{shape}：{base[:12]}..{tip[:12]} 有 {count} 个 commit；"
+            f"多出提交未合入主干 {main_branch!r}（first parent {effective_base[:12]} 不在主干历史中）"
+        )
+    return tip, effective_base
 
 
 # 仓库级 review 门禁指纹排除（非 task 目录路径）。
@@ -427,6 +542,25 @@ def _review_worktree(root: Path, task_name: str) -> dict[str, tuple[str, str]]:
     return tree
 
 
+def _extract_verification_claims(note_body: str) -> tuple[str, str]:
+    """从 progress.md「收尾报告 / 验收与验证」提取 (- 测试：, - 黑盒：) 文本供 review scope 绑定。
+
+    缺节或缺行时返回空串，确保模板未填/精简 progress.md 不影响基础指纹计算；
+    一旦写入有效验证声明并在 review PASS 后篡改，指纹必然变化。
+    """
+    report = _extract_markdown_section(note_body, 2, "收尾报告")
+    section = _extract_markdown_section(report, 3, "验收与验证") if report is not None else None
+    if section is None:
+        return "", ""
+    lines = _visible_markdown_lines(section)
+    found: dict[str, str] = {}
+    for key, label in (("tests", "测试"), ("blackbox", "黑盒")):
+        pattern = re.compile(rf"^ {{0,3}}-[ \t]+{label}[ \t]*[:：][ \t]*(.*?)[ \t]*$")
+        values = [match.group(1) for match in map(pattern.match, lines) if match]
+        found[key] = values[0] if values else ""
+    return found["tests"], found["blackbox"]
+
+
 def review_scope_fingerprint(
     diff_anchor: str, rel_task_dir: str, *, repo_root: Path | None = None,
     ref: str | None = None, repo: ctx.RepoContext | None = None,
@@ -456,9 +590,13 @@ def review_scope_fingerprint(
             before, after, {task_name}, blob_reader=_scope_blob_reader
         )
         excluded_prefixes = tuple(f"docs/tasks/{name}/" for name in allowed_drafts)
-        digest = hashlib.sha256(b"repo-task-review-scope-v2\0")
+        digest = hashlib.sha256(b"repo-task-review-scope-v3\0")
         task_path = f"docs/tasks/{task_name}/{ctx.PROGRESS_FILE}"
         review_level = "full"
+        canonical_spec = ""
+        recorded_anchor = ""
+        tests_claim = ""
+        blackbox_claim = ""
         text = None
         if ref:
             result = _git(["show", f"{ref}:{task_path}"], root=root)
@@ -467,11 +605,21 @@ def review_scope_fingerprint(
         elif (root / task_path).exists():
             text = (root / task_path).read_text(encoding="utf-8")
         if text is not None:
-            fm, _ = parse_front_matter_text(text, source=task_path)
+            from .specs import parse_spec_slug_list
+
+            fm, note_body = parse_front_matter_text(text, source=task_path)
             review_level = fm.get("review_level", "full")
             if review_level not in ctx.REVIEW_LEVELS:
                 raise ctx.TaskDataError(f"review_level 非法：{review_level!r}")
+            spec_slugs = parse_spec_slug_list(fm.get("spec", ""), source=task_path)
+            canonical_spec = ",".join(sorted(spec_slugs))
+            recorded_anchor = str(fm.get("diff_anchor", "") or "").strip()
+            tests_claim, blackbox_claim = _extract_verification_claims(note_body)
+        _hash_part(digest, b"recorded_diff_anchor", recorded_anchor.encode())
         _hash_part(digest, b"review_level", review_level.encode())
+        _hash_part(digest, b"spec", canonical_spec.encode())
+        _hash_part(digest, b"verification_tests", tests_claim.encode())
+        _hash_part(digest, b"verification_blackbox", blackbox_claim.encode())
         for path in sorted(before.keys() | after.keys()):
             if excluded_prefixes and path.startswith(excluded_prefixes):
                 continue
@@ -595,15 +743,117 @@ def worktree_dirty_summary(root: Path) -> str:
 
 # progress.md「收尾报告 / 验收与验证」中的模板占位；handoff 的 tests/blackbox/review 不得是这些值
 HANDOFF_PLACEHOLDERS = ("待执行时填写",)
+_EMPTY_BLACKBOX_CLAIMS = frozenset({
+    "通过", "已通过", "已验证", "验证完成", "验证通过", "功能正常", "已测", "正常",
+    "pass", "ok", "done",
+    "同上", "同测试", "见单测", "单测通过", "单元测试通过",
+    "无", "无黑盒", "不适用", "n/a", "none",
+})
 _SUMMARY_LINES = (("tests", "测试"), ("blackbox", "黑盒"), ("review", "review"))
 _FOLLOW_UP_PATH_RE = re.compile(
     rf"^docs/tasks/(t{ctx.CANONICAL_4DIGIT_RE})_[a-z][a-z0-9_]*/{re.escape(ctx.PROGRESS_FILE)}$"
 )
 _FINDING_PATH_RE = re.compile(rf"^docs/findings/(d{ctx.CANONICAL_4DIGIT_RE})_[^/]+\.md$")
+_GOVERNANCE_TASK_RE = re.compile(rf"^docs/tasks/(t{ctx.CANONICAL_4DIGIT_RE}_[a-z][a-z0-9_]*)/(.+)$")
+_GOVERNANCE_REVIEW_RE = re.compile(
+    r"^docs/reviews/review_\d{8}[^/]*/(?:review_[^/]+\.md|adoption_decision\.md)$"
+)
+_GOVERNANCE_SPIKE_RE = re.compile(
+    rf"^docs/spikes/(s{ctx.CANONICAL_4DIGIT_RE}_[a-z][a-z0-9_]*)/(?:report\.md|code/.+)$"
+)
+_GOVERNANCE_FINDING_RE = re.compile(rf"^docs/findings/d{ctx.CANONICAL_4DIGIT_RE}_[a-z][a-z0-9_]*\.md$")
+_GOVERNANCE_SPEC_RE = re.compile(r"^docs/specs/[a-z][a-z0-9_]*\.md$")
+_GOVERNANCE_ADR_RE = re.compile(r"^docs/blueprint/decisions/\d{8}_[a-z][a-z0-9_]*\.md$")
+
+
+def _is_safe_governance_status(code: str) -> bool:
+    """治理白名单只放行新增/修改（?? / A / M），拒绝删除、冲突、类型变更与重命名/复制。"""
+    if code == "??":
+        return True
+    if len(code) != 2:
+        return False
+    return code[0] in (" ", "A", "M") and code[1] in (" ", "M")
+
+
+def classify_governance_dirty_paths(repo: ctx.RepoContext) -> dict[str, list[str]]:
+    """划分主仓未提交路径为「前置治理资产白名单（governance）」与「阻断业务脏改动（blocked）」。"""
+    from .documents import parse_front_matter
+    from .store import task_effective_state
+
+    result = _git(["status", "--porcelain", "-z", "--untracked-files=all"], root=repo.root, repo=repo)
+    if result.returncode != 0:
+        raise ctx.TaskDataError(f"无法检查工作区状态：{result.stderr.strip()}")
+    raw_entries = result.stdout.split("\0")
+    path_codes: dict[str, list[str]] = {}
+    idx = 0
+    while idx < len(raw_entries):
+        entry = raw_entries[idx]
+        idx += 1
+        if not entry:
+            continue
+        code = entry[:2]
+        path = entry[3:]
+        path_codes.setdefault(path, []).append(code)
+        if code[0] in ("R", "C") or code[1] in ("R", "C"):
+            if idx < len(raw_entries) and raw_entries[idx]:
+                path_codes.setdefault(raw_entries[idx], []).append(code)
+            idx += 1
+
+    governance: list[str] = []
+    blocked: list[str] = []
+    task_dir_ok_cache: dict[str, bool] = {}
+
+    def _is_pre_exec_task_dir(dir_name: str) -> bool:
+        if dir_name in task_dir_ok_cache:
+            return task_dir_ok_cache[dir_name]
+        tdir = repo.root / "docs/tasks" / dir_name
+        prog = tdir / ctx.PROGRESS_FILE
+        ok = False
+        if tdir.is_dir() and not tdir.is_symlink() and prog.is_file() and not prog.is_symlink():
+            if not (tdir / "handoff.json").exists() and not list(tdir.glob("review_*.md")):
+                try:
+                    fm, _ = parse_front_matter(prog, repo=repo)
+                    tid = dir_name.split("_", 1)[0]
+                    if (
+                        fm.get("status") in ("draft", "parked", "todo")
+                        and fm.get("tid") == tid
+                        and not task_effective_state(tid, fm, repo=repo)
+                    ):
+                        ok = True
+                except ctx.TaskDataError:
+                    ok = False
+        task_dir_ok_cache[dir_name] = ok
+        return ok
+
+    for rel in sorted(path_codes):
+        codes = path_codes[rel]
+        if not all(_is_safe_governance_status(code) for code in codes):
+            blocked.append(rel)
+            continue
+        m_task = _GOVERNANCE_TASK_RE.match(rel)
+        if m_task:
+            dir_name, inner = m_task.group(1), m_task.group(2)
+            if inner in ("task.md", ctx.PROGRESS_FILE) and _is_pre_exec_task_dir(dir_name):
+                governance.append(rel)
+            else:
+                blocked.append(rel)
+            continue
+        if (
+            _GOVERNANCE_REVIEW_RE.match(rel)
+            or _GOVERNANCE_SPIKE_RE.match(rel)
+            or _GOVERNANCE_FINDING_RE.match(rel)
+            or _GOVERNANCE_SPEC_RE.match(rel)
+            or _GOVERNANCE_ADR_RE.match(rel)
+            or rel == "docs/handoff.md"
+        ):
+            governance.append(rel)
+        else:
+            blocked.append(rel)
+    return {"governance": governance, "blocked": blocked}
 
 
 def read_verification_summary(note_body: str) -> dict[str, str]:
-    """读取 progress.md「收尾报告 / 验收与验证」的测试、黑盒、review 三行；空值或模板占位拒绝。"""
+    """读取 progress.md「收尾报告 / 验收与验证」的测试、黑盒、review 三行；空值、占位或空泛黑盒声明拒绝。"""
     report = _extract_markdown_section(note_body, 2, "收尾报告")
     section = _extract_markdown_section(report, 3, "验收与验证") if report is not None else None
     if section is None:
@@ -624,6 +874,11 @@ def read_verification_summary(note_body: str) -> dict[str, str]:
             raise ctx.TaskDataError(
                 f"{ctx.PROGRESS_FILE}「收尾报告 / 验收与验证」的 `- {label}：` 为空或仍是模板占位；"
                 "写入实际验证结果后再 finish"
+            )
+        if key == "blackbox" and value.strip().lower().rstrip("。.") in _EMPTY_BLACKBOX_CLAIMS:
+            raise ctx.TaskDataError(
+                f"{ctx.PROGRESS_FILE}「收尾报告 / 验收与验证」的 `- 黑盒：` 过于空泛（{value!r}）；"
+                "须写明真实运行载体、端到端操作与观测结果及 `.scratch/e2e_tNNNN/` 证据路径（纯文档任务写「无运行时变更（纯文档）」）"
             )
         summary[key] = value
     return summary
@@ -837,13 +1092,13 @@ def verify_integrate_ready(
         )
     shape = "执行分支必须恰好一个实现 commit"
     try:
-        impl_sha = implementation_commit(tip, base, repo=repo)
+        impl_sha, effective_base = resolve_implementation_commit(tip, base, repo=repo)
     except ctx.TaskDataError as error:
         return "contract", "provenance", (
             f"{handoff_path} base_sha={handoff['base_sha']!r} 与分支 {branch!r} tip 不符：{error}；{shape}"
         )
     try:
-        before_entries = git_tree_entries(base, repo=repo)
+        before_entries = git_tree_entries(effective_base, repo=repo)
         after_entries = git_tree_entries(impl_sha, repo=repo)
         validate_task_core_asset_changes(
             before_entries,
@@ -856,10 +1111,10 @@ def verify_integrate_ready(
     if handoff["base_sha"] != base or diff_anchor != base:
         return "contract", "provenance", (
             f"{handoff_path} base_sha={handoff['base_sha']!r}、task diff_anchor="
-            f"{diff_anchor!r} 与实现 commit 的 first parent {base!r} 不一致；{shape}"
+            f"{diff_anchor!r} 与记录 base_sha {base!r} 不一致；{shape}"
         )
     try:
-        scope = review_scope_fingerprint(base, task["dir"], ref=tip, repo=repo)
+        scope = review_scope_fingerprint(effective_base, task["dir"], ref=tip, repo=repo)
     except ctx.TaskDataError as error:
         return "contract", "provenance", (
             f"无法计算分支 {branch!r} tip 的 review scope：{error}；{shape}"
@@ -894,7 +1149,7 @@ def verify_integrate_ready(
                         blob_reader=lambda path, _oid: git_text_at_ref(impl_sha, path, repo=repo),
                     )
                     allowed_draft_tids = {name.split("_", 1)[0] for name in allowed_drafts}
-                    base_tasks = {t["tid"]: t for t in scan_tasks_at_ref(base, repo=repo)}
+                    base_tasks = {t["tid"]: t for t in scan_tasks_at_ref(effective_base, repo=repo)}
                     primary_tasks = {
                         t["tid"]: t
                         for t in scan_tasks(repo=ctx.RepoContext.for_root(repo.primary_root))

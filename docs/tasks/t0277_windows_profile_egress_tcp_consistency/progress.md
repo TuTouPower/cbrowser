@@ -17,6 +17,7 @@ diff_anchor: ""
 spec_source_sha: ""
 depends_on: ""
 conflicts_with: ""
+spec: ""
 note: "当前部署为 HTTP 代理出站且本机无可控 Windows 出站节点，按用户确认暂搁，不阻塞其余修复与上线"
 ---
 

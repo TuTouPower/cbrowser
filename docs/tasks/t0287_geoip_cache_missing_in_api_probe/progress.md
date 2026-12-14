@@ -17,6 +17,7 @@ diff_anchor: ""
 spec_source_sha: ""
 depends_on: ""
 conflicts_with: ""
+spec: ""
 note: "已由 t096 完成：API 容器显式注入 GeoIP 依赖与路径配置，前端细化错误语义，根治 geoip_db_missing 全失败，已合入 main（原 fix_ref: t0096）"
 ---
 

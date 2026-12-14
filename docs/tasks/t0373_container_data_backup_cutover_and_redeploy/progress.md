@@ -16,6 +16,7 @@ diff_anchor: ""
 spec_source_sha: ""
 depends_on: "t0370,t0371,t0372,t0376"
 conflicts_with: ""
+spec: "release_deployment"
 note: "一次性全量优化完成后执行命名卷冷备、无损数据接管迁移、新双镜像重建验收及本机桌面残留卸载; rewound: effective=active -> todo（main 记录为 todo）; 合入 t0376-t0372 链及 t0377 修复后重定基至最新 main 重跑容器与 E2E 门禁; dropped(obsolete): run-close blocked 后再 rewind 触发模板 ledger 锁定无法重开 worktree；依用户方案 A 丢弃并等价立项 t0378 基于最新 main 收尾"
 ---
 
@@ -61,4 +62,4 @@ front matter 只经 `task.py` 修改；reviewer 只写对应 `review_*.md`。
 
 ### 长期文档闭环
 
-在 active spec 的 front matter `tasks` 清单中登记当前 tid（`task.py specs --json`）；无长期 spec 变更时写 `- specs_index: not_applicable: 具体原因`。正式 spike 须有 report、现存 finding、采纳结论、后续 tid 或无需后续理由；finish 会检查这些引用。
+涉及长期需求规格时，在 front matter `spec` 字段填写对应 active spec 的 `<slug>`（多个以逗号分隔，见 `task.py specs --json`）并按需更新对应 spec 正文；不触及长期规格的修复或重构留空 `spec: ""` 即可。正式 spike 须有 report、现存 finding、采纳结论、后续 tid 或无需后续理由；finish 会检查这些引用。

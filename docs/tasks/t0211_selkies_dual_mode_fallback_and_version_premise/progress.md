@@ -17,6 +17,7 @@ diff_anchor: ""
 spec_source_sha: ""
 depends_on: ""
 conflicts_with: ""
+spec: ""
 note: "用户裁决：只在 AGENTS.md 与 docs/specs/webrtc_remote_display.md 订正 Selkies 口径（上游默认 WebSocket、WebRTC 为显式开启、无 TURN 是当前同机拓扑结论）。双模回退、TURN/coTURN 按单人同机裁决不做"
 ---
 

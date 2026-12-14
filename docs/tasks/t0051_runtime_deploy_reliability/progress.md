@@ -17,6 +17,7 @@ diff_anchor: ""
 spec_source_sha: ""
 depends_on: ""
 conflicts_with: ""
+spec: "browser_isolation"
 note: "来源 p059、p063、p066、p068；用户 2026-11-10 选仅 DB 移入 named volume; ；扩充 review_20261110_200842 A3 A22 A43 A44 A55 A57 A58 A59"
 ---
 

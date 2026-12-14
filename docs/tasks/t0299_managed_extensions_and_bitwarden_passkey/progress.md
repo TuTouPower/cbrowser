@@ -17,6 +17,7 @@ diff_anchor: ""
 spec_source_sha: ""
 depends_on: ""
 conflicts_with: ""
+spec: ""
 note: "transferred to t0104: 已核实范围并转交 t104（承接受管扩展资产、显式权限、扩展 ID 连续性迁移、四态/自由模式与 Bitwarden Passkey 支持）"
 ---
 

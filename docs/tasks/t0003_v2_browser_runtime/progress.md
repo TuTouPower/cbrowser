@@ -17,6 +17,7 @@ diff_anchor: ""
 spec_source_sha: ""
 depends_on: "t0002"
 conflicts_with: ""
+spec: "browser_isolation"
 note: ""
 ---
 

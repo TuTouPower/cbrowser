@@ -17,6 +17,7 @@ diff_anchor: ""
 spec_source_sha: ""
 depends_on: ""
 conflicts_with: ""
+spec: ""
 note: "A29 补齐 SettingsPage、ProfileNewPage、ProfileDetailPage、useBrowserSession 的 t() 文案与中英字典，并新增语言切换断言测试"
 ---
 

@@ -17,6 +17,7 @@ diff_anchor: ""
 spec_source_sha: ""
 depends_on: ""
 conflicts_with: ""
+spec: ""
 note: "p010: npm run build 的 prebuild 自动 vendor、postbuild 自动 verify（原 fix_ref: main）"
 ---
 

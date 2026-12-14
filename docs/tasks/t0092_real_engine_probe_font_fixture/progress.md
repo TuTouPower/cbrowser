@@ -17,6 +17,7 @@ diff_anchor: "f11e4f4f1857d8de7c8d832cdb81de41be5e6473"
 spec_source_sha: "f11e4f4f1857d8de7c8d832cdb81de41be5e6473"
 depends_on: ""
 conflicts_with: ""
+spec: "automation_compatibility"
 note: "来源 p147；绑定已验证平台字体集，并在独立探针预检时报告缺失字体资产"
 ---
 

@@ -17,6 +17,7 @@ diff_anchor: ""
 spec_source_sha: ""
 depends_on: ""
 conflicts_with: ""
+spec: ""
 note: "p080 完整备份恢复；用户明确取消配额，不做身份迁移；拟合并 t066，待确认; merged into t066"
 ---
 

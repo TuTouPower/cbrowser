@@ -17,6 +17,7 @@ diff_anchor: ""
 spec_source_sha: ""
 depends_on: ""
 conflicts_with: ""
+spec: ""
 note: "用户确认关闭：本机冷启动唤醒基线已放宽为 20s，不作为阻塞缺陷继续跟踪"
 ---
 

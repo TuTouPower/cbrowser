@@ -17,6 +17,7 @@ diff_anchor: "123f31fe28dfd44bfbf7031368e3d3a6877aebd0"
 spec_source_sha: "123f31fe28dfd44bfbf7031368e3d3a6877aebd0"
 depends_on: ""
 conflicts_with: ""
+spec: "runtime_lifecycle"
 note: "来源 p176；两处停止入口共用现有语义，纳入持久化回归验收"
 ---
 

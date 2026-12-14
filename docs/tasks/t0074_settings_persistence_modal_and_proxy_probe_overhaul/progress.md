@@ -17,6 +17,7 @@ diff_anchor: ""
 spec_source_sha: ""
 depends_on: "t0073"
 conflicts_with: ""
+spec: ""
 note: "聚合 p104、p105（设置弹窗/代理表单）、p106、p110、p111；涵盖 settings API、0010 迁移、轻量测速、GeoIP 国家城市服务与代理列表/筛选持久化重构"
 ---
 

@@ -17,6 +17,7 @@ diff_anchor: ""
 spec_source_sha: ""
 depends_on: ""
 conflicts_with: ""
+spec: ""
 note: "transferred to t0124: 已合并转移为正式任务 t124（环境编辑表单排版、中文字体与语言联动、代理时区跟随及运行中保存并重启双动作）"
 ---
 

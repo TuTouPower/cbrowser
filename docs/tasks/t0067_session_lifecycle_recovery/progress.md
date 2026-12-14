@@ -17,6 +17,7 @@ diff_anchor: ""
 spec_source_sha: ""
 depends_on: ""
 conflicts_with: ""
+spec: ""
 note: "只修断线重连；无人连接不停止不销毁；移除启动治理等新增功能；拟合并 t061，待确认; merged into t061"
 ---
 

@@ -131,6 +131,23 @@ def dump_front_matter(fm: dict) -> str:
     lines.append("---")
     return "\n".join(lines) + "\n"
 
+def _reject_symlink_write_target(path: Path, *, caller: str) -> None:
+    """拒绝经软链写入：目标自身是软链，或任一现存父目录是软链（会逸出预期落点）。
+
+    绝对路径跳过根下一级系统链接（如 macOS 的 /var、/tmp），其余层级全查；
+    相对路径全查。父链不存在的层级不可能是软链，由后续 mkdir 创建。
+    """
+    if path.is_symlink():
+        raise DocumentWriteError(f"{caller} does not support writing to symlink: {path}")
+    for parent in path.parents:
+        if parent.is_symlink() and not (
+            path.is_absolute() and len(parent.parts) <= 2
+        ):
+            raise DocumentWriteError(
+                f"{caller} does not support writing through parent symlink: {parent} (target {path})"
+            )
+
+
 def _create_temporary_file(path: Path, *, encoding: str = "utf-8"):
     prefix = f".{path.name}."
     suffix = ".tmp"
@@ -156,8 +173,7 @@ def atomic_write_text(path: Path | str, content: str, *, encoding: str = "utf-8"
     写完后 os.replace 原子替换。不支持向软链路径写入。
     """
     path = Path(path)
-    if path.is_symlink():
-        raise DocumentWriteError(f"atomic_write_text does not support writing to symlink: {path}")
+    _reject_symlink_write_target(path, caller="atomic_write_text")
 
     path.parent.mkdir(parents=True, exist_ok=True)
     existing_mode = (path.stat().st_mode & 0o7777) if path.exists() else None
@@ -191,42 +207,75 @@ def write_front_matter(path: Path, fm: dict, body: str) -> None:
     atomic_write_text(path, text)
 
 def write_front_matter_many(files: list[tuple[Path, dict, str]]) -> None:
-    """批量写 front matter：先全部写唯一 .tmp，再逐个 os.replace（调用方保证 owner 最后）。
+    """批量写 front matter：先全部写唯一 .tmp，再逐个 os.replace；任一步失败回滚已替换文件。
 
     单个 write_front_matter 已原子，但多个文件顺序写中途崩溃仍可能只更新一部分；
-    两阶段把 conflict 关系清理等批量写的「部分更新」窗口缩到 replace 循环（RT-008）。
+    本函数在替换前快照原文件内容与权限，若中途发生异常则尽力回滚已替换文件并清理所有 .tmp（RT-008）。
     """
-    staged: list[tuple[Path, Path, int | None]] = []
+    staged: list[tuple[Path, Path, int | None, bytes | None]] = []
+    replaced: list[tuple[Path, bytes | None, int | None]] = []
 
     for path, _fm, _body in files:
-        if Path(path).is_symlink():
-            raise DocumentWriteError(f"write_front_matter_many does not support writing to symlink: {path}")
+        _reject_symlink_write_target(Path(path), caller="write_front_matter_many")
 
     try:
         for path, fm, body in files:
             path = Path(path)
             path.parent.mkdir(parents=True, exist_ok=True)
             existing_mode = (path.stat().st_mode & 0o7777) if path.exists() else None
+            original_bytes = path.read_bytes() if path.exists() else None
             temporary_file, temporary = _create_temporary_file(path, encoding="utf-8")
             # 在写入前登记清理对象，防止写入/fsync 异常导致临时文件残留（P3）
-            staged.append((path, temporary, existing_mode))
+            staged.append((path, temporary, existing_mode, original_bytes))
             with temporary_file:
                 temporary_file.write(dump_front_matter(fm) + "\n" + body)
                 temporary_file.flush()
                 os.fsync(temporary_file.fileno())
-        for path, temporary, existing_mode in staged:
+        for path, temporary, existing_mode, original_bytes in staged:
             if existing_mode is not None:
                 try:
                     os.chmod(temporary, existing_mode)
                 except OSError:
                     pass
             os.replace(temporary, path)
-    except BaseException:
-        for _, temporary, _ in staged:
+            replaced.append((path, original_bytes, existing_mode))
+    except BaseException as write_error:
+        for _, temporary, _, _ in staged:
             try:
                 temporary.unlink(missing_ok=True)
             except OSError:
                 pass
+        rollback_failures: list[tuple[Path, str]] = []
+        for path, original_bytes, existing_mode in reversed(replaced):
+            try:
+                if original_bytes is None:
+                    path.unlink(missing_ok=True)
+                else:
+                    temp_file, temp_path = _create_temporary_file(path, encoding="utf-8")
+                    try:
+                        temp_file.close()
+                        temp_path.write_bytes(original_bytes)
+                        if existing_mode is not None:
+                            try:
+                                os.chmod(temp_path, existing_mode)
+                            except OSError:
+                                pass
+                        os.replace(temp_path, path)
+                    except BaseException:
+                        try:
+                            temp_path.unlink(missing_ok=True)
+                        except OSError:
+                            pass
+                        raise
+            except OSError as rb_error:
+                rollback_failures.append((path, str(rb_error)))
+        if rollback_failures:
+            details = "；".join(f"{p}: {err}" for p, err in rollback_failures)
+            error = DocumentWriteError(
+                f"批量写入失败（{write_error}），且部分文件回滚失败（以下路径可能已被部分修改，请人工核对）：{details}"
+            )
+            error.rollback_failures = rollback_failures
+            raise error from write_error
         raise
 
 def tid_sort_key(tid: str) -> int:
@@ -815,31 +864,6 @@ def validate_task_documents(
                 "task.md 残留模板占位编号 0000："
                 + "、".join(sorted(set(id_placeholders))[:3])
             )
-
-    if creation:
-        from .specs import SpecError, load_spec
-
-        linked = None
-        for line in _visible_markdown_lines(spec_text):
-            stripped = line.strip()
-            if stripped.startswith("- "):
-                stripped = stripped[2:]
-            if stripped.startswith("关联 spec："):
-                linked = stripped.split("：", 1)[1].strip()
-                break
-        if linked is None:
-            problems.append("task.md 缺“关联 spec：”行；无关联写“无”")
-        elif linked != "无":
-            candidate = Path(linked)
-            if candidate.is_absolute() or ".." in candidate.parts or candidate.parts[:2] != ("docs", "specs"):
-                problems.append(f"关联 spec 路径必须在 docs/specs/ 下：{linked!r}")
-            elif not (repo.root / candidate).is_file():
-                problems.append(f"关联 spec 不存在：{linked}")
-            else:
-                try:
-                    load_spec(repo.root / candidate, root=repo.root)
-                except SpecError as error:
-                    problems.append(f"关联 spec 非法：{error}")
 
     contract_problems, contract_warnings = unverified_contract_gate(
         spec_text,

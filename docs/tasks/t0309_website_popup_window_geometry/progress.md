@@ -17,6 +17,7 @@ diff_anchor: ""
 spec_source_sha: ""
 depends_on: ""
 conflicts_with: ""
+spec: ""
 note: "按用户要求暂搁，保留窗口管理重构方案和复现证据"
 ---
 

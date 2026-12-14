@@ -1,7 +1,6 @@
 ---
 slug: human_agent_control
 status: retired
-tasks: [baseline]
 ---
 # 真人优先的 Agent 控制权与安全交接（t031）
 

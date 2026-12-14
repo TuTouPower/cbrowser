@@ -17,6 +17,7 @@ diff_anchor: "2844923d9545be616c20609419d704e168d9fbe1"
 spec_source_sha: "2844923d9545be616c20609419d704e168d9fbe1"
 depends_on: ""
 conflicts_with: ""
+spec: "proxy_management"
 note: "来源 p196：容器内 _probe_proxy 缺失 127.0.0.1/localhost/::1 -> host.docker.internal 改写，合并 sandbox_zygote 复制块与 docker_backend CLI 路径 host-gateway 缺口"
 ---
 

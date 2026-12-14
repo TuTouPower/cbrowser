@@ -17,6 +17,7 @@ diff_anchor: ""
 spec_source_sha: ""
 depends_on: ""
 conflicts_with: ""
+spec: ""
 note: "transferred to t0101: 2026-11-21 核实：t098 review_code f003/f004 两条 minor 前端残余仍成立，立 t101 立项根治（统一水位见证 + 抑制下跨界行不写回），转办后由 t101 表达修复状态。"
 ---
 

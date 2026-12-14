@@ -17,6 +17,7 @@ diff_anchor: ""
 spec_source_sha: ""
 depends_on: ""
 conflicts_with: ""
+spec: ""
 note: "用户裁决收缩：没有配代理的环境用本机真实 IP 是预期行为，不是风险，该立论删除。配了代理但代理挂掉不得暴露真实 IP：已完成——NetworkPolicySpec 加 proxy_enforced，Supervisor 在有代理时把浏览器容器出口改为只放代理端点（尾部 DROP），代理不可达即全部断掉、直接报错，不回退真实 IP"
 ---
 

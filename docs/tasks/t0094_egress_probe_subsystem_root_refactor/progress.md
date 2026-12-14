@@ -17,6 +17,7 @@ diff_anchor: "b1f979ba5e7ea2ee3a1bfb22d9d5d52703834434"
 spec_source_sha: "b1f979ba5e7ea2ee3a1bfb22d9d5d52703834434"
 depends_on: ""
 conflicts_with: ""
+spec: "profile_management,proxy_management"
 note: "用户 2026-11-20 授权：p149+p150 按开发铁律聚合立项；纳入 useBatchActions 环境批量与沙箱依赖测试改写；只创建 backlog，不实施。; ；2026-11-20 按 spec_review.md 15 条意见逐项修订 task.md，引用核对至 main@b52808a 实际路径/行号，仍未实施"
 ---
 

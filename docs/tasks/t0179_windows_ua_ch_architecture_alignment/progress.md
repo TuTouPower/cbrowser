@@ -17,6 +17,7 @@ diff_anchor: ""
 spec_source_sha: ""
 depends_on: ""
 conflicts_with: ""
+spec: ""
 note: "t041 spike s014 已研究（finding d032）：cloakbrowser 引擎层无 arch/bitness 开关，CDP 覆盖漏 ServiceWorker；用户 2026-11-06 决定暂搁"
 ---
 

@@ -114,8 +114,8 @@ def test_out_dir_scratch_and_stdout_default_allowed(fake_root):
     assert rrp.resolve_out_dir(".scratch/review_prompts", repo=_repo(fake_root)) == (
         fake_root / ".scratch" / "review_prompts"
     ).resolve()
-    assert rrp.resolve_out_dir("docs/archive/reviews", repo=_repo(fake_root)) == (
-        fake_root / "docs" / "archive" / "reviews"
+    assert rrp.resolve_out_dir("docs/reviews", repo=_repo(fake_root)) == (
+        fake_root / "docs" / "reviews"
     ).resolve()
 
 
@@ -130,14 +130,13 @@ def test_git_env_support_module_is_single_source():
 
 
 def test_production_controlled_git_env_single_source(monkeypatch):
-    """#66/#67/#68：_id_scan / md_format / repo_cleanup / repo_state 统一复用 git_ops.controlled_git_env。"""
+    """#66/#67/#68：_id_scan / md_format / repo_cleanup 统一复用 git_ops.controlled_git_env。"""
     import _id_scan
     import md_format
     import repo_cleanup
-    import repo_state
     from repo_task import git_ops
 
-    for mod in (_id_scan, md_format, repo_cleanup, repo_state):
+    for mod in (_id_scan, md_format, repo_cleanup):
         assert not hasattr(mod, "_GIT_REDIRECT_VARS"), f"{mod.__name__} 仍维护独立 _GIT_REDIRECT_VARS"
         assert getattr(mod, "controlled_git_env", None) is git_ops.controlled_git_env
 
@@ -253,3 +252,24 @@ def test_share_prompt_requires_standalone_top_level_reviewed_scope():
     text = (PROMPTS_DIR / "share_prompt.txt").read_text(encoding="utf-8")
     assert "\n\nreviewed_scope: {review_scope_fingerprint}\n\n" in text
     assert "独立成段" in text and "顶格" in text
+
+
+# --- Issue #109：finish 与其它控制面写命令同域互斥；rewind 删分支前校验归属 ---
+
+def test_finish_paths_use_control_lock_domain():
+    import ast
+
+    src = (SCRIPTS_DIR / "repo_task/lifecycle.py").read_text(encoding="utf-8")
+    tree = ast.parse(src)
+    decorators = {
+        node.name: [ast.unparse(d) for d in node.decorator_list]
+        for node in ast.walk(tree)
+        if isinstance(node, ast.FunctionDef)
+    }
+    assert "control_locked" in decorators["_finish_standard_locked"]
+    assert "control_locked" in decorators["_finish_direct_locked"]
+
+    rewind_src = src[src.index("def cmd_rewind"):src.index("def cmd_finish_unwind")]
+    guard_at = rewind_src.index("TASK_BRANCH_RE.fullmatch(branch)")
+    delete_at = rewind_src.index('"branch", "-D"')
+    assert guard_at < delete_at

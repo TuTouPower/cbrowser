@@ -17,6 +17,7 @@ diff_anchor: ""
 spec_source_sha: ""
 depends_on: ""
 conflicts_with: ""
+spec: ""
 note: "transferred to t0092: 已核实真实引擎夹具的缺失输入并转交任务"
 ---
 

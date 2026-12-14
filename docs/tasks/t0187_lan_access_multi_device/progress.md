@@ -17,6 +17,7 @@ diff_anchor: ""
 spec_source_sha: ""
 depends_on: ""
 conflicts_with: ""
+spec: ""
 note: "用户确认暂放弃原生LAN：单机个人用，每设备装根证书成本不值；需多设备时用ssh隧道；复活条件见条目; dropped(combined): 已由 t0348 默认绑定 0.0.0.0 并支持 CBROWSER_BIND_ADDR；用户 2026-12-08 确认关闭"
 ---
 

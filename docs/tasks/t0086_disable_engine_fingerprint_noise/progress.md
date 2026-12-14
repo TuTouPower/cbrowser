@@ -17,6 +17,7 @@ diff_anchor: "ca50c816a1c8b35831040f2f533343486831f2ee"
 spec_source_sha: "ca50c816a1c8b35831040f2f533343486831f2ee"
 depends_on: ""
 conflicts_with: ""
+spec: "engine_upgrade_fingerprint_gate"
 note: "来源 p144，真实引擎对照已证实关闭噪声保留种子和平台"
 ---
 

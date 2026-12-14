@@ -21,7 +21,7 @@ from .common import _git, _now_iso, consumer_locked, finished_legacy_transaction
 from .gates import _run_tests
 from .preflight import sync_preflight
 from .migrations import MIGRATIONS
-from .entity_storage_migration import validate_current_entities
+from .v4_cleanup_migration import validate_current_entities
 from .shared_files import (
     _apply_shared_unit,
     assert_commit_stability,
@@ -156,6 +156,15 @@ def _apply_sync_write(
         _apply_shared_unit(unit, decision, src, changed, sync=sync)
 
 
+def _write_sync_manifest(consumer: Path, manifest: dict) -> Path:
+    """同步清单走原子写：清单是同步豁免直写文件，软链目标一律拒绝（不覆写仓外）。"""
+    from repo_task.documents import atomic_write_text
+
+    target = consumer / ".repo_template/sync_manifest.json"
+    atomic_write_text(target, json.dumps(manifest, ensure_ascii=False, indent=2) + "\n")
+    return target
+
+
 def _print_changed(paths: set[Path], header: str, sync: ctx.SyncContext) -> None:
     print(header)
     for path in sorted(paths, key=str):
@@ -230,7 +239,7 @@ def _apply_body(args: argparse.Namespace) -> int:
         print(f"错误: {error}", file=sys.stderr)
         return 1
     transaction = state_transaction(sync.consumer, SYNC_TRANSACTION_DIR)
-    paths = [".repo_template", ".agents/skills", ".claude/skills",
+    paths = [".repo_template", ".agents/skills",
              ".opencode/commands", ".md_kx.toml", ".gitignore", ".prettierignore",
              "AGENTS.md",
              *ctx.MCP_CANDIDATES]
@@ -238,7 +247,10 @@ def _apply_body(args: argparse.Namespace) -> int:
     paths = _transaction_roots(
         paths + [root for migration in migrations for root in migration.ROOTS] + extra_rels
     )
-    state_paths = sorted({sync.state_path.name, *(root for migration in migrations for root in migration.STATE_ROOTS)})
+    state_paths = sorted({
+        sync.state_path.name,
+        *(root for migration in migrations for root in migration.state_roots(sync)),
+    })
     try:
         transaction.begin(paths, state_paths=state_paths)
     except (ValueError, OSError) as error:
@@ -295,9 +307,7 @@ def _apply_body(args: argparse.Namespace) -> int:
                 if parsed.password or parsed.query or parsed.fragment:
                     remote = None
             manifest = {"version": 1, "resolved_commit": head, "source_url": remote}
-            (sync.consumer / ".repo_template/sync_manifest.json").write_text(
-                json.dumps(manifest, ensure_ascii=False, indent=2) + "\n", encoding="utf-8")
-            changed.add(sync.consumer / ".repo_template/sync_manifest.json")
+            changed.add(_write_sync_manifest(sync.consumer, manifest))
         state["last_synced_at"] = _now_iso()
         state["resolved_checkout"] = str(src)
         write_state(state, sync=sync)

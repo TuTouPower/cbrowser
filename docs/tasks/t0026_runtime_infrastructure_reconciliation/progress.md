@@ -17,6 +17,7 @@ diff_anchor: ""
 spec_source_sha: ""
 depends_on: ""
 conflicts_with: "t0025"
+spec: "webrtc_remote_display"
 note: "来源 p034（运行时部分）；云端 Muse，真实环境执行交 t032"
 ---
 

@@ -17,6 +17,7 @@ diff_anchor: ""
 spec_source_sha: ""
 depends_on: ""
 conflicts_with: ""
+spec: ""
 note: "抽取 BrowserContainerLookup + \\_lookup_browser_container，定位/围栏/不可用三态显式化，新增四种 outcome 单测（原 fix_ref: main）"
 ---
 

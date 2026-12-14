@@ -17,6 +17,7 @@ diff_anchor: ""
 spec_source_sha: ""
 depends_on: ""
 conflicts_with: ""
+spec: ""
 note: "transferred to t0126: 已转入正式任务 t126（single_core_http_deployment_and_clipboard_capability）实施单核默认 HTTP 部署、动态认证 Cookie 安全属性与前端安全上下文剪贴板复制开关"
 ---
 

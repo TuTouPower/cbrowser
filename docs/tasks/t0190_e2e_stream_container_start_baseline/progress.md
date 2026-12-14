@@ -17,6 +17,7 @@ diff_anchor: ""
 spec_source_sha: ""
 depends_on: ""
 conflicts_with: ""
+spec: ""
 note: "非产品缺陷：E2E stream 启动失败根因为生产栈占用 30000/10.251 与 Docker 瞬时错误，清理环境后 t049/t050 多轮 E2E 稳定启动 stream"
 ---
 

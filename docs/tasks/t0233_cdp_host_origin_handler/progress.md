@@ -17,6 +17,7 @@ diff_anchor: ""
 spec_source_sha: ""
 depends_on: ""
 conflicts_with: ""
+spec: ""
 note: "新增 cdp_guard.py 与 36 例单测/集成，重建 browser 镜像后 t064 边界 E2E 1 passed、gate5 全绿，原断言未改"
 ---
 

@@ -17,6 +17,7 @@ diff_anchor: ""
 spec_source_sha: ""
 depends_on: ""
 conflicts_with: ""
+spec: ""
 note: "聚合 p103、p107、p108、p109 及 p105（容器尺寸与环境新建/编辑宽弹窗）；纯前端与 DESIGN.md，解锁下游 t074"
 ---
 

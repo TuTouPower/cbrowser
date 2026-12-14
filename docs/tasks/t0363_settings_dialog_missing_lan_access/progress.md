@@ -16,6 +16,7 @@ diff_anchor: ""
 spec_source_sha: ""
 depends_on: ""
 conflicts_with: ""
+spec: ""
 note: "LAN 开关仅加在 SettingsPage，实际入口 SettingsDialog 缺同步"
 ---
 

@@ -17,6 +17,7 @@ diff_anchor: ""
 spec_source_sha: ""
 depends_on: ""
 conflicts_with: ""
+spec: ""
 note: "用户要求暂搁，代理库落地后再评估; dropped(combined): 出口 IP/国家城市已由 t0052 交付，连接延迟与失败诊断已由 t0094/t0095 交付；用户 2026-12-08 确认关闭"
 ---
 

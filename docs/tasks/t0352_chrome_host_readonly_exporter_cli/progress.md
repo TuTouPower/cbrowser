@@ -16,6 +16,7 @@ diff_anchor: "6a68ae5c4a8de726a7de934af82c4130136d7f62"
 spec_source_sha: "6a68ae5c4a8de726a7de934af82c4130136d7f62"
 depends_on: "t0177"
 conflicts_with: ""
+spec: "chrome_data_import"
 note: "从 t0177 拆出：宿主侧 Chrome profile 发现、钥匙串授权、只读快照、解密与导入包构建"
 ---
 
@@ -86,6 +87,6 @@ Round 3 零 finding（`review_code.md` 与 `review_test.md` 均已 `verdict: PAS
 
 ### 长期文档闭环
 
-在 active spec 的 front matter `tasks` 清单中登记当前 tid（`task.py specs --json`）；无长期 spec 变更时写 `- specs_index: not_applicable: 具体原因`。正式 spike 须有 report、现存 finding、采纳结论、后续 tid 或无需后续理由；finish 会检查这些引用。
+涉及长期需求规格时，在 front matter `spec` 字段填写对应 active spec 的 `<slug>`（多个以逗号分隔，见 `task.py specs --json`）并按需更新对应 spec 正文；不触及长期规格的修复或重构留空 `spec: ""` 即可。正式 spike 须有 report、现存 finding、采纳结论、后续 tid 或无需后续理由；finish 会检查这些引用。
 
 - `docs/specs/chrome_data_import.md` 已登记 `t0352` 并在本次更新导出器 CLI 契约；`docs/guides/chrome_import.md` 已新增操作与兼容性说明。

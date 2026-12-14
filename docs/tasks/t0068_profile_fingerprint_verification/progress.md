@@ -17,6 +17,7 @@ diff_anchor: ""
 spec_source_sha: ""
 depends_on: ""
 conflicts_with: "t0062,t0063,t0065"
+spec: ""
 note: "p081 引擎升级工程门禁；p085 Persona、p086 预热自检已按用户要求取消，t071/t072 dropped"
 ---
 

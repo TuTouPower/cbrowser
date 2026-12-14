@@ -17,6 +17,7 @@ diff_anchor: ""
 spec_source_sha: ""
 depends_on: ""
 conflicts_with: "t0061,t0062,t0065,t0068"
+spec: "webrtc_remote_display"
 note: "来源 p072；保留纯 WebRTC，不纳入 p077 双模或 TURN 提议"
 ---
 

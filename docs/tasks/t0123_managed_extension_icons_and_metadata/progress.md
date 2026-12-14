@@ -17,6 +17,7 @@ diff_anchor: "9da0f0b96a1eb3ce56115011bfa4861ffd92aaa1"
 spec_source_sha: "9da0f0b96a1eb3ce56115011bfa4861ffd92aaa1"
 depends_on: ""
 conflicts_with: ""
+spec: "storage_and_artifacts"
 note: ""
 ---
 

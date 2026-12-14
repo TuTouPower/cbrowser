@@ -17,6 +17,7 @@ diff_anchor: "94ec7cdff9ca62309367ce984d20db4595189852"
 spec_source_sha: "94ec7cdff9ca62309367ce984d20db4595189852"
 depends_on: ""
 conflicts_with: ""
+spec: "profile_management,proxy_management"
 note: "用户 2026-11-20 生产反馈（p152）：进度只算成功数导致失败场景长期 0/N、行状态不实时刷新、88 代理串行耗时数分钟。按开发铁律从领域模型重做：进度与结果正交、受配额并发、状态变更即事件、观测表退回单次结果职责。"
 ---
 

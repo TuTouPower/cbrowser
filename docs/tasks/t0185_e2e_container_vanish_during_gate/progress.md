@@ -17,6 +17,7 @@ diff_anchor: ""
 spec_source_sha: ""
 depends_on: ""
 conflicts_with: ""
+spec: ""
 note: "transferred to t0046: 已核实范围并转交 t046：重构 test_runtime_coordinator_e2e 为统一 harness"
 ---
 

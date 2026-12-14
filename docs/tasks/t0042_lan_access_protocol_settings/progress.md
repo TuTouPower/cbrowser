@@ -17,6 +17,7 @@ diff_anchor: ""
 spec_source_sha: ""
 depends_on: "t0039,t0043"
 conflicts_with: "t0038,t0040"
+spec: "webrtc_remote_display"
 note: "来源 p037；2026-11-05 用户决定仅 HTTPS（D14）；须先完成正式 spike 并以 ADR 定案边缘容器重建归属"
 ---
 

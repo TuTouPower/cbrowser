@@ -17,6 +17,7 @@ diff_anchor: "54c01c8846bc1d45421914bffe27d9276835fa85"
 spec_source_sha: "54c01c8846bc1d45421914bffe27d9276835fa85"
 depends_on: ""
 conflicts_with: "t0177"
+spec: "standalone_desktop_app"
 note: "拆解后切片 1：macOS CloakBrowser 制品校验、本机沙箱后端（含代理认证桥与桌面休眠保活）"
 ---
 

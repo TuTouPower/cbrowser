@@ -1,7 +1,6 @@
 ---
 slug: runtime_persistence
 status: retired
-tasks: [baseline, t0076, t0098]
 ---
 # 需求规范：运行时状态与持久化契约 (runtime_persistence)
 

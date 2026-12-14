@@ -16,6 +16,7 @@ diff_anchor: "9da351b1f64b352d061455f18628bae58a03d9e7"
 spec_source_sha: "563591870544eee124c688c8170236caff858688"
 depends_on: "t0380"
 conflicts_with: "t0382,t0383,t0384,t0385"
+spec: "agent_executor"
 note: "budget: review_limit: 5->10, verify_limit: 5->10; 用户批准：review/verify 上限改 10 轮（R5 末轮残余 f0022/f0023 已修，需追加复审轮次收尾）"
 ---
 

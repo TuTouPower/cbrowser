@@ -16,6 +16,7 @@ diff_anchor: ""
 spec_source_sha: ""
 depends_on: ""
 conflicts_with: ""
+spec: "chrome_data_import,profile_management"
 note: "用户 2026-12-10 截图反馈：环境删除成功后底部仍常驻「正在删除 1 个环境 删除结果 … 刷新状态 关闭」横幅；分页栏被推至视口底部与表格脱节，代理管理同类问题。根因核实：useDeletionSessions 终态会话从不移除且经 sessionStorage 持久化恢复（与 t0111 AC-0010 已终结批次不恢复冲突），横幅终态仍渲染正在删除文案与刷新按钮；两页 bottom-dock 的 mt-auto 在 flex-1 列布局中把分页推至视口底。; 追加（用户同轮反馈并裁决仅 APP 显示）：容器部署工具栏「从 Chrome 导入」按钮无条件显示。核实：命令在宿主机执行 cbrowser-agent exporter 并经回环 56662 投递，容器同机部署技术上可达（t0353 已验证），但跨机器访问容器 UI 时 127.0.0.1 指向访问者本机必然失败；用户裁决仅桌面 APP 显示，容器 UI 隐藏，后端/CLI 能力保留。"
 ---
 

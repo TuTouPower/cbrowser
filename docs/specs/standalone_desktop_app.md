@@ -1,7 +1,6 @@
 ---
 slug: standalone_desktop_app
 status: retired
-tasks: [t0175, t0349, t0350, t0355, t0356, t0357, t0359, t0361, t0376]
 ---
 # 需求规范：独立桌面应用、应用目录安装与容器数据迁移 (standalone_desktop_app)
 

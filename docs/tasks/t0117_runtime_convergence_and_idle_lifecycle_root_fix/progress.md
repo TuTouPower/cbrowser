@@ -17,6 +17,7 @@ diff_anchor: "5432fc9287826d0973f662ada3bad3589d410097"
 spec_source_sha: "5432fc9287826d0973f662ada3bad3589d410097"
 depends_on: ""
 conflicts_with: ""
+spec: "profile_preview,runtime_lifecycle,webrtc_remote_display"
 note: "来源：2026-11-30 最近 10 天 commit 合并审阅（t094–t116）的 P1 生命周期问题；按开发铁律合并为单一根因修复面; budget: review_limit: 5->6; PASS 后仅同步 AC-002/长期文档预算口径与 review disposition，需最终重审确认 scope; budget: review_limit: 6->7; Round 6 测试发现 AC-006 测试缺 generation，已修并重跑 final16，需最终重审; budget: review_limit: 7->8; md_format 仅调整 Markdown 排版，需最终重审确认 scope"
 ---
 

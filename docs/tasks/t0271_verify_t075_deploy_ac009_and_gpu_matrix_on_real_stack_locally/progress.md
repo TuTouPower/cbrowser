@@ -17,6 +17,7 @@ diff_anchor: ""
 spec_source_sha: ""
 depends_on: ""
 conflicts_with: ""
+spec: ""
 note: "本地隔离真实栈（cb137，release 20261119011954-9af0098）通过全部 7 项补验：双平台（143/371 字体）隔离与官方 Chrome 无头 Viewer 地址栏/中英文可读且零 Skia FATAL/零 .dmp、空目录与错平台挂载失败封闭、en-US/zh-CN CJK 开关 fc-list 与真实汉字成像对照成立、s026 双平台双 seed WebGL/WebGPU 矩阵自洽并回填报告、light/dark 跨页/重启/UI 主题切换隔离、以及含 nvidia 阻塞清单一阶前置校验的迁移与还原演练（原 fix_ref: main）"
 ---
 

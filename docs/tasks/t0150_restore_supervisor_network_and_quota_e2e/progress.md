@@ -17,6 +17,7 @@ diff_anchor: ""
 spec_source_sha: ""
 depends_on: ""
 conflicts_with: ""
+spec: ""
 note: "transferred to t0028: 已核实范围并转交该 task：按直连新拓扑补隔离、清理回滚、真实配额与 Agent 替换精确断言，复用已有覆盖"
 ---
 

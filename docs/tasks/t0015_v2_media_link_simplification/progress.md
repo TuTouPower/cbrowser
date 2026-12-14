@@ -17,6 +17,7 @@ diff_anchor: ""
 spec_source_sha: ""
 depends_on: ""
 conflicts_with: ""
+spec: "webrtc_remote_display"
 note: "来源 docs/reviews/review_20261102_201727/adoption_decision.md"
 ---
 

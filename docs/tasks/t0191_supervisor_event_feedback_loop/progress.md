@@ -17,6 +17,7 @@ diff_anchor: ""
 spec_source_sha: ""
 depends_on: ""
 conflicts_with: ""
+spec: ""
 note: "runner 容器事件改为拓扑谓词触发（仅 browser/stream/gateway 的 create/start/restart/die/destroy/kill/stop/oom/pause/unpause/rename），剔除 healthcheck exec\\_\\* 与 supervisor 自身 policy/x11/cache-init helper 事件，补 11 条纯谓词单测（原 fix_ref: main）"
 ---
 

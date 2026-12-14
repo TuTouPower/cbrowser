@@ -17,6 +17,7 @@ diff_anchor: "2d93270b2ae45922fcba865a49e9a183d61e89db"
 spec_source_sha: "2d93270b2ae45922fcba865a49e9a183d61e89db"
 depends_on: ""
 conflicts_with: ""
+spec: "profile_management,release_deployment"
 note: "来源 p166（2026-11-22 Codex 评估清理决策）"
 ---
 

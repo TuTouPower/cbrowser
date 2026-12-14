@@ -17,6 +17,7 @@ diff_anchor: ""
 spec_source_sha: ""
 depends_on: ""
 conflicts_with: ""
+spec: ""
 note: "本地 OrbStack 真实 Docker 与 release 20261118212912-a0fed8e 隔离链路上完成 6/6 正负验证（missing subpath 报错不建目录、Browser/Stream subpath 与 EROFS 只读强制、UDS 重启保活、MountPlanner 逃逸零容器创建拦截），并修复 runtime 卷 gate subpath 校验及运行目录属主（原 fix_ref: main）"
 ---
 

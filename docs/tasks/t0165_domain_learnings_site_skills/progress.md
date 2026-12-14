@@ -17,6 +17,7 @@ diff_anchor: ""
 spec_source_sha: ""
 depends_on: ""
 conflicts_with: ""
+spec: ""
 note: "用户指定暂搁，优先保障核心自动化与协同机制落地"
 ---
 

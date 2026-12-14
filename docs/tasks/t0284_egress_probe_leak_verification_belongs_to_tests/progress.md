@@ -17,6 +17,7 @@ diff_anchor: ""
 spec_source_sha: ""
 depends_on: ""
 conflicts_with: ""
+spec: ""
 note: "transferred to t0094: 已核实 main(HEAD b297639) 上两条问题均仍有效、无等价 active/backlog task"
 ---
 

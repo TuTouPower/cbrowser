@@ -17,6 +17,7 @@ diff_anchor: ""
 spec_source_sha: ""
 depends_on: ""
 conflicts_with: ""
+spec: ""
 note: "t024 定位 AF_UNIX sun_path 根因（d027）并改短临时根修复"
 ---
 

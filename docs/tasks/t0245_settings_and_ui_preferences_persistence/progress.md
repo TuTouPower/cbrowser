@@ -17,6 +17,7 @@ diff_anchor: ""
 spec_source_sha: ""
 depends_on: ""
 conflicts_with: ""
+spec: ""
 note: "transferred to t0074: 已合并转交 t074（settings API、主题语言同步、标签页静音与代理筛选持久化"
 ---
 

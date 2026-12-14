@@ -17,6 +17,7 @@ diff_anchor: "4853770d27622a7753f1f51b744b6af11482e76f"
 spec_source_sha: "4853770d27622a7753f1f51b744b6af11482e76f"
 depends_on: ""
 conflicts_with: ""
+spec: "profile_management,webrtc_remote_display"
 note: "来源 p205 + p206：修复单核后端 /api/v1/profiles/collection 漏实现 status=running_exact 导致工作台入口误报无运行环境，并彻底移除遗留 Selkies 剪贴板权限常驻浮层"
 ---
 

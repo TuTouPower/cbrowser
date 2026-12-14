@@ -17,6 +17,7 @@ diff_anchor: ""
 spec_source_sha: ""
 depends_on: "t0037"
 conflicts_with: "t0038,t0039"
+spec: ""
 note: "来源 plan_20261105_ui_redesign WP13"
 ---
 

@@ -17,6 +17,7 @@ diff_anchor: ""
 spec_source_sha: ""
 depends_on: ""
 conflicts_with: ""
+spec: ""
 note: "已于同一隔离真实栈 cb134 完成五类故障注入与样本归属验证：API 重启后 4 实例 runtime_instance_id 与浏览器状态保持不变（原 fix_ref: main）"
 ---
 

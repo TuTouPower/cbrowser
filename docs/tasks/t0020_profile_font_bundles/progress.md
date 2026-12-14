@@ -17,6 +17,7 @@ diff_anchor: ""
 spec_source_sha: ""
 depends_on: ""
 conflicts_with: ""
+spec: ""
 note: "来源用户需求：按 profile 差异化中文字体（none/wqy-microhei/wqy-zenhei）；2026-11-03 已验证 FONTCONFIG_FILE 运行时开关对真实引擎生效"
 ---
 

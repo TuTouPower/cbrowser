@@ -17,6 +17,7 @@ diff_anchor: ""
 spec_source_sha: ""
 depends_on: ""
 conflicts_with: ""
+spec: ""
 note: "transferred: 用户裁决归档：AC-006 [deploy] 真实部署端到端仍 NOT_RUN/USER_WAIVED、本会话未验证、不冒充闭环"
 ---
 

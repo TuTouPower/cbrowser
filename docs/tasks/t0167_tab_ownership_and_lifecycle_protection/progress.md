@@ -17,6 +17,7 @@ diff_anchor: ""
 spec_source_sha: ""
 depends_on: ""
 conflicts_with: ""
+spec: ""
 note: "transferred: 已核实范围并转交：t030 页面来源/管理/清理权限分离及生命周期保护，t031 user 接管后的清理闸门，t032 目标最后 Tab/并发用户场景"
 ---
 

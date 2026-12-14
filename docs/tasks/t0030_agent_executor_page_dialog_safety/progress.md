@@ -17,6 +17,7 @@ diff_anchor: ""
 spec_source_sha: ""
 depends_on: "t0029"
 conflicts_with: ""
+spec: ""
 note: "来源 p030、p032、p033；云端 Muse，真实环境执行交 t032"
 ---
 

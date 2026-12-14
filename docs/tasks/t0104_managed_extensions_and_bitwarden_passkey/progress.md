@@ -17,6 +17,7 @@ diff_anchor: "41a4a3e848e673007090e4489beb0fbdb7ee5765"
 spec_source_sha: "41a4a3e848e673007090e4489beb0fbdb7ee5765"
 depends_on: "t0103"
 conflicts_with: ""
+spec: "browser_isolation,profile_management,release_deployment,storage_and_artifacts,ui_design_system"
 note: "来源 p165 与 p166（承接 t103 移出的 AC-003/AC-006、受管扩展库与 Bitwarden Passkey 支持）"
 ---
 

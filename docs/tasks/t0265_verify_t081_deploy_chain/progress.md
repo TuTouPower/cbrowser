@@ -17,6 +17,7 @@ diff_anchor: ""
 spec_source_sha: ""
 depends_on: ""
 conflicts_with: ""
+spec: ""
 note: "本地隔离真实容器链路（release 20261118212912-a0fed8e，cb131）实证 AC-009 通过：143 个 Windows 字体集导入接管 verified、双 Profile 共用绑定 10 分钟零审计正文读取、3 类完整性篡改阻断启动且重导入恢复，并修复新卷初始化属主与平台布局目录（原 fix_ref: main）"
 ---
 

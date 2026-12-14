@@ -17,6 +17,7 @@ diff_anchor: "0445346773ab1c1152be2cbcfd4357395dc31b20"
 spec_source_sha: "0445346773ab1c1152be2cbcfd4357395dc31b20"
 depends_on: ""
 conflicts_with: "t0075"
+spec: "gate_verification,profile_management,proxy_management,runtime_lifecycle,runtime_persistence"
 note: "用户已授权13项todo聚合立项、commit与push；只创建backlog，不实施。; budget: review_limit: 5->8; 契约修订后需新一轮审阅"
 ---
 

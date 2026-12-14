@@ -17,6 +17,7 @@ diff_anchor: ""
 spec_source_sha: ""
 depends_on: ""
 conflicts_with: ""
+spec: ""
 note: "transferred to t0063: 已核实当前代码与有效 task，按同一交付面聚合转交 t063"
 ---
 

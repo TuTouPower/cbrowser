@@ -17,6 +17,7 @@ diff_anchor: "82263decfac738ce32515ee38b76f6d8acd50393"
 spec_source_sha: "4853770d27622a7753f1f51b744b6af11482e76f"
 depends_on: "t0129"
 conflicts_with: ""
+spec: "profile_management,proxy_management,ui_design_system"
 note: "来源 p204：锁定根视口滚动与隐藏节点包含块，重构常驻无遮挡分页栏（支持每页条数与页码跳转及切页保数），补齐代理与环境列表状态筛选与多维排序"
 ---
 

@@ -17,6 +17,7 @@ diff_anchor: ""
 spec_source_sha: ""
 depends_on: ""
 conflicts_with: ""
+spec: ""
 note: "用户确认关闭：属本机 Docker/Chrome 冷启动计时基线问题，不作为代码缺陷继续跟踪"
 ---
 

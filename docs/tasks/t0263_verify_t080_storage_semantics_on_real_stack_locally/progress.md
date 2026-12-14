@@ -17,6 +17,7 @@ diff_anchor: ""
 spec_source_sha: ""
 depends_on: ""
 conflicts_with: ""
+spec: ""
 note: "本地隔离真实部署（release 20261118212912-a0fed8e）补验 AC-003/005/007/008 全通过（compose 重建持久化与离线终态重放、clone/reset/delete/restore-point、迁移一致性与幂等性、371 个字体挂载校验与缺失集 422 拒绝），并修复 normal_exit 后立即启动 409/UDS 轮询竞态（原 fix_ref: main）"
 ---
 

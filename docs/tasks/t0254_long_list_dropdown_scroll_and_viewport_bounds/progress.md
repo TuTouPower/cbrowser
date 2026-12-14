@@ -17,6 +17,7 @@ diff_anchor: ""
 spec_source_sha: ""
 depends_on: ""
 conflicts_with: ""
+spec: ""
 note: "transferred to t0077: 已核实根因、同类范围与验收契约，按用户授权聚合转交 t077（表单布局与长集合选择交互统一重构）"
 ---
 

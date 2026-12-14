@@ -17,6 +17,7 @@ diff_anchor: ""
 spec_source_sha: ""
 depends_on: "t0018"
 conflicts_with: ""
+spec: ""
 note: "dropped: 用户要求归档 t009-t012"
 ---
 

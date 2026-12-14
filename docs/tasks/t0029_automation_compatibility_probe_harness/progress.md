@@ -17,6 +17,7 @@ diff_anchor: ""
 spec_source_sha: ""
 depends_on: ""
 conflicts_with: ""
+spec: ""
 note: "来源 p028；云端 Muse 以目标引擎二进制执行指纹增量与 Dialog 基线，真实镜像复核交 t032"
 ---
 

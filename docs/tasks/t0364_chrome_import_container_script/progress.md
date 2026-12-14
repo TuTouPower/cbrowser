@@ -16,6 +16,7 @@ diff_anchor: ""
 spec_source_sha: ""
 depends_on: ""
 conflicts_with: ""
+spec: "agent_executor"
 note: "scripts/import_chrome_to_container.py 一键编排已有 exporter 链路，SKILL.md 增调用章节"
 ---
 

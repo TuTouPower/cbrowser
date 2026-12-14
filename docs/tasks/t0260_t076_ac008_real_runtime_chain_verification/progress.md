@@ -17,6 +17,7 @@ diff_anchor: ""
 spec_source_sha: ""
 depends_on: ""
 conflicts_with: ""
+spec: ""
 note: "2026-11-18 本地真实运行补验通过：p126/t076 AC-008 经真实 Chrome/Browser 容器、API/SSE/UI 全链路核对列表、代理使用计数、运行绑定明细一致，SSE 重连可恢复，既有 22/23/24/26 环境零变化"
 ---
 

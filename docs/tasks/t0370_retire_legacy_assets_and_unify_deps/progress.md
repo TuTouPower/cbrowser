@@ -16,6 +16,7 @@ diff_anchor: "4ec88799282fc9c5aa3caa828e2ced753cebe4c8"
 spec_source_sha: "7ca6e2df59d6eb67e9dce8db581ea664b3367f12"
 depends_on: "t0376"
 conflicts_with: ""
+spec: "engine_upgrade_fingerprint_gate,gate_verification,profile_preview,release_deployment"
 note: "依据 review_20261212_211536 清退全部废弃多服务代码/配置/脚本/死单测并统一锁定依赖，用户已授权重定门禁基线"
 ---
 

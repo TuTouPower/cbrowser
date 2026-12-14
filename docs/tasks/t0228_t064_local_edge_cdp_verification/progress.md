@@ -17,6 +17,7 @@ diff_anchor: ""
 spec_source_sha: ""
 depends_on: ""
 conflicts_with: ""
+spec: ""
 note: "gate5 全绿：CDP host-origin 守护已实现，t064 CDP 边界 E2E 与 gateway_ac001 边缘授权整文件在真实 Caddy+Docker+Chrome 拓扑实跑通过"
 ---
 

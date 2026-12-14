@@ -17,6 +17,7 @@ diff_anchor: "50df4f1a55393aae417a9ccae6116478c0e927ec"
 spec_source_sha: "50df4f1a55393aae417a9ccae6116478c0e927ec"
 depends_on: ""
 conflicts_with: ""
+spec: "profile_management,runtime_lifecycle,runtime_persistence"
 note: ""
 ---
 

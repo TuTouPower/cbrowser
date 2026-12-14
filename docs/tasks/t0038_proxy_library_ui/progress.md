@@ -17,6 +17,7 @@ diff_anchor: ""
 spec_source_sha: ""
 depends_on: "t0037,t0045"
 conflicts_with: ""
+spec: ""
 note: "来源 plan_20261105_ui_redesign WP10"
 ---
 

@@ -1,7 +1,6 @@
 ---
 slug: access_control
 status: active
-tasks: [t0126, t0120, baseline, t0348]
 ---
 # 需求规范：访问控制、动态传输安全与自动化凭证
 

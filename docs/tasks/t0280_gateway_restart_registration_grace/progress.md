@@ -17,6 +17,7 @@ diff_anchor: ""
 spec_source_sha: ""
 depends_on: ""
 conflicts_with: ""
+spec: ""
 note: "transferred to t0091: 已核实 Gateway 瞬断/重启边界误清 known=True 会话恢复宽限的根因（gateway_missing 与 gateway_unreachable 两处同类位点），立项 t091 处理"
 ---
 

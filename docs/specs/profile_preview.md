@@ -1,7 +1,6 @@
 ---
 slug: profile_preview
 status: active
-tasks: [baseline, t0113, t0117, t0370]
 ---
 # 需求规范：环境实时缩略图 (profile_preview)
 

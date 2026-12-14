@@ -17,6 +17,7 @@ diff_anchor: "633dc75983774e319f0338b4bf7a3d94859bd9ce"
 spec_source_sha: "633dc75983774e319f0338b4bf7a3d94859bd9ce"
 depends_on: ""
 conflicts_with: ""
+spec: ""
 note: "来源 p148；修正下载 E2E 对临时文件的误判及转发清理检查"
 ---
 

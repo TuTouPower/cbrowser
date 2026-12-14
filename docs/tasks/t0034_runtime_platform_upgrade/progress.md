@@ -17,6 +17,7 @@ diff_anchor: ""
 spec_source_sha: ""
 depends_on: "t0032"
 conflicts_with: ""
+spec: ""
 note: "来源 plan_20261105_ui_redesign WP02+WP04；Selkies 已拆到 t043"
 ---
 

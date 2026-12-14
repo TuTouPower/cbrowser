@@ -17,6 +17,7 @@ diff_anchor: ""
 spec_source_sha: ""
 depends_on: ""
 conflicts_with: ""
+spec: ""
 note: "用户裁决：本产品是单人单机使用的隐私浏览器，切换环境即切换一个完整的浏览器，浏览器内部页面由用户自己操控"
 ---
 

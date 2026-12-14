@@ -17,6 +17,7 @@ diff_anchor: "3555c8d12110748ecb42843a8d915eb23d6ca53f"
 spec_source_sha: "3555c8d12110748ecb42843a8d915eb23d6ca53f"
 depends_on: ""
 conflicts_with: ""
+spec: "fingerprint_platform,release_deployment"
 note: ""
 ---
 

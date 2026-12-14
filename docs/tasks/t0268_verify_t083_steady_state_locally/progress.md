@@ -17,6 +17,7 @@ diff_anchor: ""
 spec_source_sha: ""
 depends_on: ""
 conflicts_with: ""
+spec: ""
 note: "已于合入后代码（release 20261119011954-9af0098，并修复 scripts/steady_state_probe.py 容器发现与 --rchar 自测口径分离）在独立隔离栈 cb134 上完成真机验证：4 个隔离 Profile（2 macOS + 2 Windows）暖机后采样完整 600 s 稳态窗口（119 轮 API 轮询），policy_helper_churn_events=0、policy_agent_churn_events=0、stack_execs=0、measurement_execs=0（exec_stage_events=0）、non_probe_execs=[]、restart_count_deltas={}、lifecycle_by_container={}、font_audit_logs=[]（api rchar_delta=12,090,240 B（原 fix_ref: main）"
 ---
 

@@ -17,6 +17,7 @@ diff_anchor: ""
 spec_source_sha: ""
 depends_on: ""
 conflicts_with: ""
+spec: ""
 note: "transferred: 已核实范围并转交：t030 基础 Dialog 分流、pending 命令与跨调用恢复，t031 原生权限真人交接强制控制，t032 目标 Dialog/权限实跑"
 ---
 

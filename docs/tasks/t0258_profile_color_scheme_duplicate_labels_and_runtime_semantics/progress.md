@@ -17,6 +17,7 @@ diff_anchor: ""
 spec_source_sha: ""
 depends_on: ""
 conflicts_with: ""
+spec: ""
 note: "transferred to t0075: 已核实根因、同类范围与验收契约，按用户授权聚合转交 t075（环境运行身份、字体资产与真实就绪契约统一）"
 ---
 

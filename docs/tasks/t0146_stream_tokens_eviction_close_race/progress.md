@@ -17,6 +17,7 @@ diff_anchor: ""
 spec_source_sha: ""
 depends_on: ""
 conflicts_with: ""
+spec: ""
 note: "Agent 上行 close_code/reason 透传（4001 不再改写成 1000），Gateway 原样下发给 Viewer"
 ---
 

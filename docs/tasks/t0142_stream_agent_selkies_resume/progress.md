@@ -17,6 +17,7 @@ diff_anchor: ""
 spec_source_sha: ""
 depends_on: ""
 conflicts_with: ""
+spec: ""
 note: "p008: Stream Agent 在 viewer 隧道关闭/Gateway 断线后保留 upstream 至 10s resume 窗口，同 tab_id/resume_key 重连由 Selkies RESUMED 接管"
 ---
 

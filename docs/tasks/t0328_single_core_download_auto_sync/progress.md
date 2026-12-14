@@ -17,6 +17,7 @@ diff_anchor: ""
 spec_source_sha: ""
 depends_on: ""
 conflicts_with: ""
+spec: ""
 note: "补齐单核沙箱 /exchange/{uploads,downloads} 双向隔离挂载与 Chromium 默认下载目录配置，实现自动过滤 .crdownload/.tmp/CDP-GUID 临时文件并按哈希去重同步至 ProfileArtifactCatalog、联动 active_downloads 空闲休眠保护与 SSE artifacts_changed 前端即时刷新（原 fix_ref: 05f2f7c）"
 ---
 

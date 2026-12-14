@@ -17,6 +17,7 @@ diff_anchor: "d1548fcb8dec57d886b78d89506fe19e2b64a450"
 spec_source_sha: "d1548fcb8dec57d886b78d89506fe19e2b64a450"
 depends_on: ""
 conflicts_with: ""
+spec: "ui_design_system,webrtc_remote_display"
 note: "来源 2026-12-04 用户反馈：统一工作台单窗与分屏外壳，修复分屏丢失顶栏与详情侧栏、减至单窗回不去单窗及布局交互过重问题"
 ---
 

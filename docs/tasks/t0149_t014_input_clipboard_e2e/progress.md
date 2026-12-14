@@ -17,6 +17,7 @@ diff_anchor: ""
 spec_source_sha: ""
 depends_on: ""
 conflicts_with: ""
+spec: ""
 note: "transferred to t0009: 用户决定（2026-11-02）：单人使用不做四类输入/粘贴/权限隔离自动化 E2E"
 ---
 

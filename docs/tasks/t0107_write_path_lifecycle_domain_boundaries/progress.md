@@ -17,6 +17,7 @@ diff_anchor: "3180cb90d72829eadadd481e73517f83c2188990"
 spec_source_sha: "3180cb90d72829eadadd481e73517f83c2188990"
 depends_on: ""
 conflicts_with: ""
+spec: "profile_management,runtime_lifecycle,storage_and_artifacts"
 note: "来源 p167；实测 5 函数 CC>=15，manifest.extract_directory_metadata 已降至14故剔除；按领域建模重构而非机械拆分"
 ---
 

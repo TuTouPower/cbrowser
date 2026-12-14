@@ -17,6 +17,7 @@ diff_anchor: ""
 spec_source_sha: ""
 depends_on: ""
 conflicts_with: "t0020"
+spec: ""
 note: "review_20261103_185924：A2/A4/A5/A6/A7/A12/A31/A40/A41/A42/A46/A54；用户授权分组立项，不实施"
 ---
 

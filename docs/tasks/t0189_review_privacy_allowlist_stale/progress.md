@@ -17,6 +17,7 @@ diff_anchor: ""
 spec_source_sha: ""
 depends_on: ""
 conflicts_with: ""
+spec: ""
 note: "登记 t047 归档文件与更新后 handoff 的精确字节指纹（原 fix_ref: main）"
 ---
 

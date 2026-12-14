@@ -17,6 +17,7 @@ diff_anchor: ""
 spec_source_sha: ""
 depends_on: ""
 conflicts_with: ""
+spec: ""
 note: "transferred to t0113: 已核实沙箱内存与 shm 矛盾仍在，按用户裁决与 p173 合一，转交 t113"
 ---
 

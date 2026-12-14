@@ -1,7 +1,6 @@
 ---
 slug: engine_upgrade_fingerprint_gate
 status: active
-tasks: [baseline, t0086, t0346, t0370]
 ---
 # 需求规范：引擎制品固定与本地指纹升级门禁 (engine_upgrade_fingerprint_gate)
 

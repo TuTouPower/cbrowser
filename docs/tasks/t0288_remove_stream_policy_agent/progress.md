@@ -17,6 +17,7 @@ diff_anchor: ""
 spec_source_sha: ""
 depends_on: ""
 conflicts_with: ""
+spec: ""
 note: "transferred to t0097: 已核实 Stream 策略与容器分组根因，转交同一 task 验证媒体网络隔离、裁撤 Stream Policy Agent 并按 Profile 归组 Browser Policy Agent"
 ---
 

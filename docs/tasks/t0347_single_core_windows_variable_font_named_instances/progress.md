@@ -16,6 +16,7 @@ diff_anchor: ""
 spec_source_sha: ""
 depends_on: ""
 conflicts_with: ""
+spec: "fingerprint_platform"
 note: "来源：t0135-t0345 兑现度体检；t0276/t0087 的 Segoe UI Variable 扫描规则在单核重写后丢失; dropped(combined): 与 t0346 同根因、同文件，合入 t0346 单一修复 commit"
 ---
 

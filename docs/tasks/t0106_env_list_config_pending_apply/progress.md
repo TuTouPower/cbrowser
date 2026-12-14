@@ -17,6 +17,7 @@ diff_anchor: "9940cd79c2020bdeff43a5a453df9203356a7b85"
 spec_source_sha: "9940cd79c2020bdeff43a5a453df9203356a7b85"
 depends_on: ""
 conflicts_with: ""
+spec: "profile_management"
 note: "来源 p170；用户裁决行内提供应用并重启; 架构复核升级：config_pending 作为领域派生事实进入读模型，前端删除版本比较式"
 ---
 

@@ -17,6 +17,7 @@ diff_anchor: ""
 spec_source_sha: ""
 depends_on: ""
 conflicts_with: ""
+spec: ""
 note: "用户裁决：单人单机看到网址直接在浏览器地址栏粘贴访问即可，URL 驱动的反向入口（Caddy 路由 + postMessage 在既有会话打开 URL）无产品价值，且与标签页绑定共用同一张表一并删除"
 ---
 

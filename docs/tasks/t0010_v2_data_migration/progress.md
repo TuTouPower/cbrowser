@@ -17,6 +17,7 @@ diff_anchor: ""
 spec_source_sha: ""
 depends_on: "t0009"
 conflicts_with: ""
+spec: ""
 note: "2026-11-02 合并 t011 与原 t012 AC-004（adoption review_20261102_201727）; dropped: 用户要求归档 t009-t012"
 ---
 

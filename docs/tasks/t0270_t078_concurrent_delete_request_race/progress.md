@@ -17,6 +17,7 @@ diff_anchor: ""
 spec_source_sha: ""
 depends_on: ""
 conflicts_with: ""
+spec: ""
 note: "已在 main 完成根因修复（profile_service.request_deletions 在目标已删时并入最近已完成删除意图而非新建失败意图，辅以并发交错用例覆盖），相关测试与全量 unit 门禁均通过（原 fix_ref: main）"
 ---
 

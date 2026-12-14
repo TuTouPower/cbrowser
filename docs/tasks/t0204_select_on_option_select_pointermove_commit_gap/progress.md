@@ -17,6 +17,7 @@ diff_anchor: ""
 spec_source_sha: ""
 depends_on: ""
 conflicts_with: ""
+spec: ""
 note: "Select.tsx 的 onOptionSelect 守卫判据已与 Radix 2.4.1 提交判据统一（pointerdown/pointermove 共同置位 pointerTypeRef，pointerup 依判据触发一次），补 D 案 Select 级测试（原 fix_ref: main）"
 ---
 

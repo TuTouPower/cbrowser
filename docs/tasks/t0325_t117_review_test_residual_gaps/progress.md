@@ -17,6 +17,7 @@ diff_anchor: ""
 spec_source_sha: ""
 depends_on: ""
 conflicts_with: ""
+spec: ""
 note: "补齐 t117_test_f020(X-Cbrowser-Idle-Decision-At 头解析)/f023(existing stream 替换扣额)/f024(set_preview_interest ttl)/f025(Event 确定性同步)（原 fix_ref: main）"
 ---
 

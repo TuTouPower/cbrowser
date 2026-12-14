@@ -17,6 +17,7 @@ diff_anchor: ""
 spec_source_sha: ""
 depends_on: ""
 conflicts_with: ""
+spec: ""
 note: "transferred to t0073: 已核实根因与同类位点并聚合并转交 t073（设计系统底座与状态/搜索框重构）"
 ---
 

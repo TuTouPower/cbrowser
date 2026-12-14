@@ -17,6 +17,7 @@ diff_anchor: ""
 spec_source_sha: ""
 depends_on: "t0008"
 conflicts_with: "t0013"
+spec: "webrtc_remote_display"
 note: "rewound: active -> backlog; 用户决定（2026-11-02）：AC-001/005 已随 e7f58ce 合入 main；AC-002/003/004 不再做自动化 E2E，回退以便 drop; dropped: 用户决定（2026-11-02）：AC-001/005 已随 e7f58ce 合入 main；AC-002/003/004 单人使用不做自动化 E2E，改由 t009 手动清单验收；剪贴板改为 seamless 同步另行在 main 修改"
 ---
 

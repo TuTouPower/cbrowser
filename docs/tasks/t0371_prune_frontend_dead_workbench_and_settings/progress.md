@@ -16,6 +16,7 @@ diff_anchor: "24006e619a88a0ff69d29462131392f65a921d0e"
 spec_source_sha: "7ca6e2df59d6eb67e9dce8db581ea664b3367f12"
 depends_on: "t0376"
 conflicts_with: "t0370"
+spec: "chrome_data_import,gate_verification,ui_design_system,webrtc_remote_display"
 note: "依据 review_20261212_211536 移除未挂载平行原型与寄生设置页，保留原生表面画布与正式界面"
 ---
 

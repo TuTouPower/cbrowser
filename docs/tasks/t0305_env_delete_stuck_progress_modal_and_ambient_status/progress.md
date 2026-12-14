@@ -17,6 +17,7 @@ diff_anchor: ""
 spec_source_sha: ""
 depends_on: ""
 conflicts_with: ""
+spec: ""
 note: "transferred to t0111: 已核实阻塞模态与无常驻状态仍在，按用户裁决保留确认但确认即关，转交 t111"
 ---
 

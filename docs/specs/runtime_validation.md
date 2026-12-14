@@ -1,7 +1,6 @@
 ---
 slug: runtime_validation
 status: retired
-tasks: [baseline]
 ---
 # 需求规范：运行时技术验证契约 (runtime_validation)
 

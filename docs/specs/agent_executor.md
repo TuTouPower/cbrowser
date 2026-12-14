@@ -1,7 +1,6 @@
 ---
 slug: agent_executor
 status: active
-tasks: [baseline, t0364, t0372, t0380, t0381, t0382, t0383, t0384, t0385, t0386, t0387]
 ---
 # 需求规范：Agent 执行器与控制面统一 CLI（`cbrowser-agent`）
 

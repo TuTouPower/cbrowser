@@ -17,6 +17,7 @@ diff_anchor: ""
 spec_source_sha: ""
 depends_on: "t0066,t0068"
 conflicts_with: "t0066,t0068,t0069,t0070"
+spec: ""
 note: "从 t068 分出 p085；产品范围、参考数据与统计规则未确认，保留 BLOCKING; dropped: 用户明确不做 Persona、预热及自检；取消整项范围，不转 pending，不实施"
 ---
 

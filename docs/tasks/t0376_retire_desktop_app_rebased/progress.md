@@ -16,6 +16,7 @@ diff_anchor: "7ca6e2df59d6eb67e9dce8db581ea664b3367f12"
 spec_source_sha: "7ca6e2df59d6eb67e9dce8db581ea664b3367f12"
 depends_on: ""
 conflicts_with: ""
+spec: "chrome_data_import,gate_verification,profile_management,release_deployment,standalone_desktop_app"
 note: "续接 t0369（基于 t0374/t0375 修复后的 main 基线执行）"
 ---
 

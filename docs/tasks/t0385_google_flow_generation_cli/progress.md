@@ -16,6 +16,7 @@ diff_anchor: "e0f3ca80979e99dd3b547b90af91d8bb1652a793"
 spec_source_sha: "563591870544eee124c688c8170236caff858688"
 depends_on: "t0380"
 conflicts_with: "t0381,t0382,t0383,t0384"
+spec: "agent_executor"
 note: "budget: review_limit: 5->10, verify_limit: 5->10; 用户批准：review/verify 上限改 10 轮（队列统一偏好）"
 ---
 

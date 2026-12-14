@@ -17,6 +17,7 @@ diff_anchor: ""
 spec_source_sha: ""
 depends_on: ""
 conflicts_with: ""
+spec: ""
 note: "transferred to t0112: 已核实双收敛引擎与 RPC 假错误仍在，按铁律移除命令式路径，转交 t112"
 ---
 

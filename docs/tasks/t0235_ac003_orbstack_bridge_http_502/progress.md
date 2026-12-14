@@ -17,6 +17,7 @@ diff_anchor: ""
 spec_source_sha: ""
 depends_on: ""
 conflicts_with: ""
+spec: ""
 note: "坐实 OrbStack 注入代理致 502，peer 探针用 ProxyHandler({}) 强制同网直连"
 ---
 

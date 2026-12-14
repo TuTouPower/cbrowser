@@ -17,6 +17,7 @@ diff_anchor: ""
 spec_source_sha: ""
 depends_on: ""
 conflicts_with: ""
+spec: ""
 note: "transferred to t0102: 回环媒体和出口隔离修复与升级回退真机验证统一交由 t102 执行"
 ---
 

@@ -17,6 +17,7 @@ diff_anchor: ""
 spec_source_sha: ""
 depends_on: ""
 conflicts_with: "t0051"
+spec: ""
 note: "来源 p067、p069；用户 2026-11-10 确认英文 Profile 裁剪中文字体; ；扩充 review_20261110_200842 A16 A18 A19 A20 A30"
 ---
 

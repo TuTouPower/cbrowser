@@ -17,6 +17,7 @@ diff_anchor: ""
 spec_source_sha: ""
 depends_on: ""
 conflicts_with: ""
+spec: ""
 note: "agent_secret 迁至 secrets/<profile>/agent_secret.txt 0600 且仅 Stream 挂载"
 ---
 

@@ -17,6 +17,7 @@ diff_anchor: ""
 spec_source_sha: ""
 depends_on: ""
 conflicts_with: ""
+spec: ""
 note: "transferred to t0087: 已核实官方变量字体命名实例的实机匹配，并转交 t087"
 ---
 

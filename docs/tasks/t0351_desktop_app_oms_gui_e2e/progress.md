@@ -16,6 +16,7 @@ diff_anchor: ""
 spec_source_sha: ""
 depends_on: "t0350"
 conflicts_with: ""
+spec: "standalone_desktop_app"
 note: "从 t0175 拆出：OMS 操控技能端到端桌面 GUI 验收与并存/回退实测; rewound: effective=active -> todo（main 记录为 todo）; Round 1 review t0351_gen_f0001：基座 b39910c7 不含已合入 main 的 t0356/t0357，需按当前 main 重建 task 现场后重跑真机验收; dropped(combined): 基座 b39910c7 缺 t0356/t0357，无法满足 AC-0001/0002；由 t0358 在含前序修复的 main 上承接"
 ---
 
@@ -61,4 +62,4 @@ front matter 只经 `task.py` 修改；reviewer 只写对应 `review_*.md`。
 
 ### 长期文档闭环
 
-在 active spec 的 front matter `tasks` 清单中登记当前 tid（`task.py specs --json`）；无长期 spec 变更时写 `- specs_index: not_applicable: 具体原因`。正式 spike 须有 report、现存 finding、采纳结论、后续 tid 或无需后续理由；finish 会检查这些引用。
+涉及长期需求规格时，在 front matter `spec` 字段填写对应 active spec 的 `<slug>`（多个以逗号分隔，见 `task.py specs --json`）并按需更新对应 spec 正文；不触及长期规格的修复或重构留空 `spec: ""` 即可。正式 spike 须有 report、现存 finding、采纳结论、后续 tid 或无需后续理由；finish 会检查这些引用。

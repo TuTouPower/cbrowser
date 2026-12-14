@@ -17,6 +17,7 @@ diff_anchor: ""
 spec_source_sha: ""
 depends_on: ""
 conflicts_with: ""
+spec: ""
 note: "本地真实 Docker/nf_tables（release 20261118212912-a0fed8e）实证两项 spike：Policy Agent 仅 CAP_NET_ADMIN（CapEff=0000000000001000/NoNewPrivs=1）完成双栈策略、DNS 一致性与持久 fail_close（原 fix_ref: main / d052）"
 ---
 

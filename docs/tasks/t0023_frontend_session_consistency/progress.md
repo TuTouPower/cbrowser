@@ -17,6 +17,7 @@ diff_anchor: ""
 spec_source_sha: ""
 depends_on: "t0022"
 conflicts_with: "t0020"
+spec: "webrtc_remote_display"
 note: "review_20261103_185924：A17-A22/A49；复用运行时契约，不扩展现有字体和 ICE 任务"
 ---
 

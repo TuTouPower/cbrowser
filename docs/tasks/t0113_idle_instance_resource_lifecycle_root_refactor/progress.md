@@ -17,6 +17,7 @@ diff_anchor: "a325fcb29514c75467dc0c2f497617027463f16d"
 spec_source_sha: "5d111adbdd413c4764b0c84a57066a101d68dc2a"
 depends_on: "t0112"
 conflicts_with: ""
+spec: "browser_isolation,profile_preview,runtime_lifecycle"
 note: "来源 p173+p174 合一；共享根因资源生命周期不随消费者状态收敛；用统一消费者感知模型覆盖探针/preview/stream/渲染/休眠/进程/内存"
 ---
 

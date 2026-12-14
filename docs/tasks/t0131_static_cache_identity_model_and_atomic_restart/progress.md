@@ -17,6 +17,7 @@ diff_anchor: "023a836dc457f1d0192e795636c8e80064d51e50"
 spec_source_sha: "023a836dc457f1d0192e795636c8e80064d51e50"
 depends_on: ""
 conflicts_with: ""
+spec: "browser_isolation,fingerprint_platform,profile_management,proxy_management,release_deployment"
 note: "来源：2026-12-05 用户走查反馈与六大开发铁律根因重构：单核静态缓存契约、铲除 geoip/include_cjk_fonts 死字段与语言耦合、代理权威推导时区与去冗余表单交互、后端原子重启及编辑弹窗常驻保存重启/启动双按钮"
 ---
 

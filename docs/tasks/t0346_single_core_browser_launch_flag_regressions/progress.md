@@ -16,6 +16,7 @@ diff_anchor: ""
 spec_source_sha: ""
 depends_on: ""
 conflicts_with: ""
+spec: "engine_upgrade_fingerprint_gate,runtime_lifecycle"
 note: "来源：t0135-t0345 兑现度体检；t0278/t0086、t0310/t0114、t0308/t0113 AC-008 启动参数与 t0276/t0087 Windows 字体命名实例规则在单核重写后丢失（t0347 combined）"
 ---
 

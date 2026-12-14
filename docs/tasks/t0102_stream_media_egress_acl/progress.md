@@ -17,6 +17,7 @@ diff_anchor: "190d652503cf5c2e9a6d14a91adc2f85d0df9547"
 spec_source_sha: "190d652503cf5c2e9a6d14a91adc2f85d0df9547"
 depends_on: ""
 conflicts_with: ""
+spec: "browser_isolation,release_deployment,webrtc_remote_display"
 note: ""
 ---
 

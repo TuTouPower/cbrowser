@@ -16,6 +16,7 @@ diff_anchor: "361ddcd79a47e2083f58fe24b86d5c13db3be3b3"
 spec_source_sha: "361ddcd79a47e2083f58fe24b86d5c13db3be3b3"
 depends_on: ""
 conflicts_with: ""
+spec: "webrtc_remote_display"
 note: "budget: verify_limit: 5->10; 用户批准将黑盒验证上限提高至 10 轮"
 ---
 

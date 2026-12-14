@@ -17,6 +17,7 @@ diff_anchor: "4b548731651d78deba9ce998564a05908d300855"
 spec_source_sha: "5432fc9287826d0973f662ada3bad3589d410097"
 depends_on: ""
 conflicts_with: "t0117"
+spec: "proxy_management,release_deployment,runtime_lifecycle,ui_design_system"
 note: "来源：2026-11-30 最近 10 天 commit 合并审阅的 P2/P3 资源、测试与部署契约问题；避免按单点补丁拆碎"
 ---
 

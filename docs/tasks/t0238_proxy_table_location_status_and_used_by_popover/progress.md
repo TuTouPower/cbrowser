@@ -17,6 +17,7 @@ diff_anchor: ""
 spec_source_sha: ""
 depends_on: ""
 conflicts_with: ""
+spec: ""
 note: "transferred to t0074: 已合并转交 t074（设置持久化弹窗化与代理轻量测速/国家城市/列表交互全栈重构）"
 ---
 

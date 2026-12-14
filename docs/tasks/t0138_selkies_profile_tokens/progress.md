@@ -17,6 +17,7 @@ diff_anchor: ""
 spec_source_sha: ""
 depends_on: ""
 conflicts_with: ""
+spec: ""
 note: "t007 AC-010 每 Profile Selkies master/controller token，Agent 代注入（d024）（原 fix_ref: t0007）"
 ---
 

@@ -17,6 +17,7 @@ diff_anchor: ""
 spec_source_sha: ""
 depends_on: ""
 conflicts_with: ""
+spec: ""
 note: "整体删除假 Profile id 下失效断言并新增覆盖 t061 AC-002 真实语义的 E2E 用例，frontend_session 整文件 4 passed、gate5 全绿"
 ---
 

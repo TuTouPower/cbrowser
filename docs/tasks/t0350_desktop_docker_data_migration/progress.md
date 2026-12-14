@@ -16,6 +16,7 @@ diff_anchor: "72953117f891fc2daf0a5494f091e0350f440fa1"
 spec_source_sha: "54c01c8846bc1d45421914bffe27d9276835fa85"
 depends_on: "t0177,t0349"
 conflicts_with: ""
+spec: "standalone_desktop_app"
 note: "从 t0175 拆出：Docker 六卷/离线归档迁移、staging 原子切换、跨平台标记与回退"
 ---
 
@@ -118,7 +119,7 @@ front matter 只经 `task.py` 修改；reviewer 只写对应 `review_*.md`。
 
 ### 长期文档闭环
 
-在 active spec 的 front matter `tasks` 清单中登记当前 tid（`task.py specs --json`）；无长期 spec 变更时写 `- specs_index: not_applicable: 具体原因`。正式 spike 须有 report、现存 finding、采纳结论、后续 tid 或无需后续理由；finish 会检查这些引用。
+涉及长期需求规格时，在 front matter `spec` 字段填写对应 active spec 的 `<slug>`（多个以逗号分隔，见 `task.py specs --json`）并按需更新对应 spec 正文；不触及长期规格的修复或重构留空 `spec: ""` 即可。正式 spike 须有 report、现存 finding、采纳结论、后续 tid 或无需后续理由；finish 会检查这些引用。
 
 - `docs/blueprint/domain.md`：记录 `unrunnable_on_host` / `unrunnable_reason` 投影规则与 `migration_provenance.json`。
 - `docs/guides/desktop_app.md`：增补 Docker 迁移、并存隔离、回滚与切回 Docker 步骤。

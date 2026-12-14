@@ -17,6 +17,7 @@ diff_anchor: ""
 spec_source_sha: ""
 depends_on: ""
 conflicts_with: ""
+spec: ""
 note: "transferred: 已核实范围并转交 t029 云端候选兼容研究及目标探针，t032 真实引擎、指纹增量与 CDP/XTEST 采用结论"
 ---
 

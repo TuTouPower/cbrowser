@@ -17,6 +17,7 @@ diff_anchor: ""
 spec_source_sha: ""
 depends_on: ""
 conflicts_with: ""
+spec: ""
 note: "t085 修复并发删除收敛竞态：per-profile 锁原子化收敛判定、IntegrityError 重试回退、accepted 守卫 sibling 标 done（原 fix_ref: t0085）"
 ---
 

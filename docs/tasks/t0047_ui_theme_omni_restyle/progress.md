@@ -17,6 +17,7 @@ diff_anchor: ""
 spec_source_sha: ""
 depends_on: ""
 conflicts_with: ""
+spec: ""
 note: "来源 2026-11-09 用户需求：参考 omni_panel DESIGN.md 改造主题/背景/字体/字号，不动主界面；用户确认全部推荐决策（AA-safe 色板、字重行高、omni 圆角、阴影覆盖、默认 dark）"
 ---
 

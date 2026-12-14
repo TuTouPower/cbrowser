@@ -17,6 +17,7 @@ diff_anchor: ""
 spec_source_sha: ""
 depends_on: ""
 conflicts_with: ""
+spec: ""
 note: "在 ProfileService.set_desired_state 持有 profile 锁期间增加 post-commit 校验：若 idle_sleep 在 session.commit() await 窗口期间被消费者打断则立即补偿恢复 running/wake，并补确定性回归测试（原 fix_ref: main）"
 ---
 

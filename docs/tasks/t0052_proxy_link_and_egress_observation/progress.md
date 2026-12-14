@@ -17,6 +17,7 @@ diff_anchor: ""
 spec_source_sha: ""
 depends_on: ""
 conflicts_with: "t0051"
+spec: ""
 note: "来源 p060，吸收 parked p040 出口 IP 部分；用户 2026-11-10 选 Supervisor 映射 loopback、保存后自动探测"
 ---
 

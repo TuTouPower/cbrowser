@@ -17,6 +17,7 @@ diff_anchor: ""
 spec_source_sha: ""
 depends_on: ""
 conflicts_with: ""
+spec: ""
 note: "transferred to t0079: 已核实根因、同类范围与验收契约，按用户授权聚合转交 t079（全站状态错误文案与代理地区呈现统一）"
 ---
 

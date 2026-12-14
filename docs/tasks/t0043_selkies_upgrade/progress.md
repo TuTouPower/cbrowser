@@ -17,6 +17,7 @@ diff_anchor: ""
 spec_source_sha: ""
 depends_on: "t0034"
 conflicts_with: ""
+spec: "webrtc_remote_display"
 note: "来源 plan_20261105_ui_redesign WP05；2026-11-05 按审阅从 t034 拆出"
 ---
 

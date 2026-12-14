@@ -17,6 +17,7 @@ diff_anchor: "5641ac3c3e2d1797c5481aeadfa9d7903714e0d2"
 spec_source_sha: "5641ac3c3e2d1797c5481aeadfa9d7903714e0d2"
 depends_on: ""
 conflicts_with: ""
+spec: "profile_management,release_deployment,runtime_lifecycle,ui_design_system"
 note: ""
 ---
 

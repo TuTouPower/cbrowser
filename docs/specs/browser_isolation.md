@@ -1,7 +1,6 @@
 ---
 slug: browser_isolation
 status: active
-tasks: [t0131, t0129, baseline, t0003, t0041, t0051, t0075, t0080, t0097, t0102, t0104, t0113]
 ---
 # 需求规范：浏览器沙箱与数据隔离 (browser_isolation)
 

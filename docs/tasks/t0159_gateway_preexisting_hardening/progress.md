@@ -17,6 +17,7 @@ diff_anchor: ""
 spec_source_sha: ""
 depends_on: ""
 conflicts_with: ""
+spec: ""
 note: "当前 AuthorizationThrottle 已在 record_failure 后强制保留最多 1024 项，4096 唯一来源探针验证上限（原 fix_ref: t0022）"
 ---
 

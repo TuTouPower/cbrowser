@@ -17,6 +17,7 @@ diff_anchor: ""
 spec_source_sha: ""
 depends_on: ""
 conflicts_with: ""
+spec: ""
 note: "t007 AC-009 由 API Runtime Coordinator 经内部 RPC 驱动 Supervisor 启停（原 fix_ref: t0007）"
 ---
 

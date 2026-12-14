@@ -17,6 +17,7 @@ diff_anchor: ""
 spec_source_sha: ""
 depends_on: ""
 conflicts_with: ""
+spec: ""
 note: "已完成宿主机 OrbStack 与 Docker CLI 反向隔离配置及全链路双向验证，直连环境与外部容器完全解耦"
 ---
 

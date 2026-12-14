@@ -17,6 +17,7 @@ diff_anchor: "c2d7c892b08ab2df34465b6b08620cc2d43de0d2"
 spec_source_sha: "ab3bd3c6e9ae8d0a1de2ba72b1880d9d62f6438a"
 depends_on: "t0080"
 conflicts_with: "t0075,t0078,t0081"
+spec: "proxy_management,runtime_lifecycle"
 note: "2026-11-18 用户授权详细立项；仅创建 backlog，不实施、不发布。"
 ---
 

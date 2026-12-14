@@ -17,6 +17,7 @@ diff_anchor: "5715c0bddf5ae1097faf4ef0105f718cf23228f4"
 spec_source_sha: "5715c0bddf5ae1097faf4ef0105f718cf23228f4"
 depends_on: ""
 conflicts_with: ""
+spec: "proxy_management"
 note: "来源 p168；用户 2026-11-23 裁决取消 24h TTL：观测快照整条永久有效，仅端点/凭据变化时失效并重测；上一版'过期自动重测'方案作废"
 ---
 

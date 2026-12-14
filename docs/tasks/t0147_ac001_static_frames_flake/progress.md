@@ -17,6 +17,7 @@ diff_anchor: ""
 spec_source_sha: ""
 depends_on: ""
 conflicts_with: ""
+spec: ""
 note: "A28 在帧增长断言前导航远端动画夹具，并改为带超时条件轮询"
 ---
 

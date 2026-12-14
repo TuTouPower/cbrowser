@@ -17,6 +17,7 @@ diff_anchor: ""
 spec_source_sha: ""
 depends_on: "t0062"
 conflicts_with: "t0061,t0062,t0069"
+spec: "webrtc_remote_display"
 note: "来源 p075、p084；合并边缘鉴权、会话凭证与 CDP 隔离"
 ---
 

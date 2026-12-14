@@ -17,6 +17,7 @@ diff_anchor: ""
 spec_source_sha: ""
 depends_on: ""
 conflicts_with: ""
+spec: ""
 note: "来源 p051、p052：消除 test_runtime_coordinator_e2e 私有 Docker 编排与 Selkies 协议探针关闭握手时序竞态"
 ---
 

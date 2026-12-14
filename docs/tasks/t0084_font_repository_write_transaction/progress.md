@@ -17,6 +17,7 @@ diff_anchor: "1939aaac9dc74747d303cfd396eea4403791d8e7"
 spec_source_sha: "1939aaac9dc74747d303cfd396eea4403791d8e7"
 depends_on: ""
 conflicts_with: ""
+spec: ""
 note: "来源：pending p138（t081 既有缺陷）。范围：src/backend/cbrowser/adapters/database/font_repository.py 的 apply_audit_verdict 补 write_transaction(session)（BEGIN IMMEDIATE），补并发回归测试（多会话并发调用断言无锁错误），并全仓扫查同类缺 write_transaction 的写路径。完成后用 pending.py close p138（--resolution resolved --fix-ref <task/commit> --write）。"
 ---
 

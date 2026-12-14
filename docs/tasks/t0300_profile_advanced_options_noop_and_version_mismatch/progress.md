@@ -17,6 +17,7 @@ diff_anchor: ""
 spec_source_sha: ""
 depends_on: ""
 conflicts_with: ""
+spec: ""
 note: "transferred to t0103: 已按 Codex 评估清理决策核实范围并转交 t103"
 ---
 

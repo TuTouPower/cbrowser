@@ -17,6 +17,7 @@ diff_anchor: ""
 spec_source_sha: ""
 depends_on: ""
 conflicts_with: ""
+spec: ""
 note: "transferred to t0093: 已确认完成路径和下载夹具断言之间的竞态并转交任务"
 ---
 

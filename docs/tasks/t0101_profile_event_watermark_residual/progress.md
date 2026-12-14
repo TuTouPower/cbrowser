@@ -17,6 +17,7 @@ diff_anchor: "0e2f379e69ca8ff24e01cf589fff7113e9cbc628"
 spec_source_sha: "0e2f379e69ca8ff24e01cf589fff7113e9cbc628"
 depends_on: ""
 conflicts_with: ""
+spec: "profile_management"
 note: "来源 p158（t098 review_code f003/f004，均 minor）；给事件同步加 per-profile 已见最高 revision 水位统一见证，抑制失效时跨界成员行不再写回筛选页。"
 ---
 

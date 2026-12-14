@@ -17,6 +17,7 @@ diff_anchor: ""
 spec_source_sha: ""
 depends_on: ""
 conflicts_with: ""
+spec: ""
 note: "已核实四项全部完成：PATCH 严格校验及 absent/null 三态有真实 API 测试"
 ---
 

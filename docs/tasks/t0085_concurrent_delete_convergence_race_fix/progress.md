@@ -17,6 +17,7 @@ diff_anchor: "5461004dee9b1fac277232b0d5d2f9ddb40e9071"
 spec_source_sha: "5461004dee9b1fac277232b0d5d2f9ddb40e9071"
 depends_on: ""
 conflicts_with: ""
+spec: ""
 note: "来源：pending p139。范围：修 ProfileService.request_deletions 的去重/建 intent 竞态（两并发请求偶发生成 2 个 intent，:347；另 :350 intent 以 profile_not_found 失败），补并发压力回归测试。证据：t077 final3 门禁与 t084 合入门禁均复现该用例失败，隔离复跑均通过。完成后用 pending.py close p139（--resolution resolved --fix-ref <task/commit> --write）。"
 ---
 

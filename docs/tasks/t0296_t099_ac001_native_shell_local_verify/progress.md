@@ -17,6 +17,7 @@ diff_anchor: ""
 spec_source_sha: ""
 depends_on: ""
 conflicts_with: ""
+spec: ""
 note: "2026-11-21 本地 Mac 真机补验完成：当前源码 BrowserRunner.start() 在固定引擎真实 X11 部署上随 Profile 配色切换原生外壳，双向切换、双 Profile 独立、菜单绘制、白底对照均成立，结论回填本条与 d053。（原 fix_ref: s027）"
 ---
 

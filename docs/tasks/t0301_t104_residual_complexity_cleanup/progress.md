@@ -17,6 +17,7 @@ diff_anchor: ""
 spec_source_sha: ""
 depends_on: ""
 conflicts_with: ""
+spec: ""
 note: "transferred to t0107: 已核实当前 CC 与范围并转交该 task（剔除已降至14的 manifest.extract_directory_metadata，按领域边界重构）"
 ---
 

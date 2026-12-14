@@ -17,6 +17,7 @@ diff_anchor: ""
 spec_source_sha: ""
 depends_on: "t0023"
 conflicts_with: "t0019,t0020"
+spec: "webrtc_remote_display"
 note: "review_20261103_185924：A1/A23-A30/A32/A33/A35/A38/A43/A50-A53；仅产品工具和测试，不整改 repo_template"
 ---
 

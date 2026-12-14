@@ -17,6 +17,7 @@ diff_anchor: ""
 spec_source_sha: ""
 depends_on: ""
 conflicts_with: ""
+spec: ""
 note: "transferred to t0031: 已核实范围并转交该 task：保留多真人 Viewer，首版单协作 Agent、真人优先、显式恢复，撤销整个外部自动化通道而非 Mutating 黑名单"
 ---
 

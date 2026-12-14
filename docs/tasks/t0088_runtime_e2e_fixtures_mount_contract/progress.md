@@ -17,6 +17,7 @@ diff_anchor: "1f949747dc2d93a935aa9ed9448f0bd25b928b1d"
 spec_source_sha: "1f949747dc2d93a935aa9ed9448f0bd25b928b1d"
 depends_on: ""
 conflicts_with: ""
+spec: "gate_verification"
 note: "来源 p145，E2E 夹具与测试对齐 t075 字体绑定与 t080 named volume 挂载"
 ---
 

@@ -17,6 +17,7 @@ diff_anchor: "1f949747dc2d93a935aa9ed9448f0bd25b928b1d"
 spec_source_sha: "1f949747dc2d93a935aa9ed9448f0bd25b928b1d"
 depends_on: ""
 conflicts_with: ""
+spec: "storage_and_artifacts"
 note: "来源 p140，0013 迁移未解开 {config, proxy_credential_revision} 包装快照"
 ---
 

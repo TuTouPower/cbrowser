@@ -17,6 +17,7 @@ diff_anchor: ""
 spec_source_sha: ""
 depends_on: ""
 conflicts_with: ""
+spec: ""
 note: "三处 minor 清理：agent.py consumer_state 仅在 set_consumer_active 返回 ok 时上报 ok，disconnected/error 上报 error 并补三态单测（原 fix_ref: p177_t113_review_minors）"
 ---
 

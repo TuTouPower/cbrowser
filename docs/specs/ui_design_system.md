@@ -1,7 +1,6 @@
 ---
 slug: ui_design_system
 status: active
-tasks: [t0133, t0132, t0130, t0121, t0119, t0118, baseline, t0075, t0077, t0078, t0079, t0099, t0104, t0108, t0371, t0377]
 ---
 # 需求规范：设计系统、视口滚动隔离与应用外壳 (ui_design_system)
 

@@ -17,6 +17,7 @@ diff_anchor: ""
 spec_source_sha: ""
 depends_on: ""
 conflicts_with: ""
+spec: ""
 note: "A28 补齐 useProfileEventsSync 失效重取 Vitest 与 audio_status samples totalAudioEnergy 透传"
 ---
 

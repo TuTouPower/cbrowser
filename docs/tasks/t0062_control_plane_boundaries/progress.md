@@ -17,6 +17,7 @@ diff_anchor: ""
 spec_source_sha: ""
 depends_on: ""
 conflicts_with: "t0061,t0063,t0064,t0065,t0066,t0068,t0069"
+spec: ""
 note: "p073；原严格契约 AC-001..004 转 t069；本 task 只交付包边界、公共规则与相关职责拆分"
 ---
 

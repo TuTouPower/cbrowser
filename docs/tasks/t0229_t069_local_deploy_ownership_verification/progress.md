@@ -17,6 +17,7 @@ diff_anchor: ""
 spec_source_sha: ""
 depends_on: ""
 conflicts_with: ""
+spec: ""
 note: "gate5 归属 E2E 全绿，且 deploy.sh 无标签历史容器 prefix 冲突专项验证通过：同 compose project 不再豁免认领"
 ---
 

@@ -17,6 +17,7 @@ diff_anchor: ""
 spec_source_sha: ""
 depends_on: ""
 conflicts_with: ""
+spec: ""
 note: "2026-11-21 本地 OrbStack 实测完成：宿主回环 UDP 发布在 internal 网桥上失效（d054），Gateway 信令与出站拒绝矩阵由拓扑成立（原 fix_ref: s028）"
 ---
 

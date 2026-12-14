@@ -17,6 +17,7 @@ diff_anchor: ""
 spec_source_sha: ""
 depends_on: ""
 conflicts_with: ""
+spec: ""
 note: "本地生产 Compose 隔离部署（cb133，release 20261118212912-a0fed8e）通过全部 7 项 AC-010 验收：4 Profile/8 Policy Agent 与官方 macOS Chrome headless Viewer 连通，600 秒稳态零策略容器建毁与零业务 exec，四类故障窗口（Browser/Stream 漂移、强杀 Agent、Supervisor 重启）均按预期恢复并保活 IPC（原 fix_ref: main）"
 ---
 

@@ -17,6 +17,7 @@ diff_anchor: ""
 spec_source_sha: ""
 depends_on: ""
 conflicts_with: ""
+spec: ""
 note: "已在 main 完成根因修复（0012_deletion_batch_members 关联表分离批次成员关系与删除意图、\\_join_deletion 新增成员而不改写既有 batch_id），补双批次并发确认测试并通过全量 unit/migration/hygiene 门禁（原 fix_ref: main）"
 ---
 

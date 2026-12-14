@@ -17,6 +17,7 @@ diff_anchor: "1531b20999354236467897f8e02eacfee0d447b8"
 spec_source_sha: "1531b20999354236467897f8e02eacfee0d447b8"
 depends_on: ""
 conflicts_with: ""
+spec: "fingerprint_platform"
 note: "来源 p142，Windows 字体原件和映射隔离探针已核实"
 ---
 

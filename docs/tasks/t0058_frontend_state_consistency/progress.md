@@ -17,6 +17,7 @@ diff_anchor: ""
 spec_source_sha: ""
 depends_on: ""
 conflicts_with: "t0053,t0056,t0059"
+spec: "webrtc_remote_display"
 note: "来源 review_20261110_200842 adoption_decision A24 A25 A27 A39"
 ---
 

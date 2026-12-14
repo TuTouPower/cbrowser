@@ -17,6 +17,7 @@ diff_anchor: "54ce743452e04cad595660f83c4d71ea94e9d053"
 spec_source_sha: "54ce743452e04cad595660f83c4d71ea94e9d053"
 depends_on: ""
 conflicts_with: ""
+spec: "gate_verification,release_deployment"
 note: "来源 p207 + p208 + p209：修复 SessionPane 静音快照跨帧延迟与 test_p192 断言、对齐 test_clean_slate_container_e2e 默认 HTTP 与 /data/auth 挂载、清退已退役的 cbrowser_internal.json 与 export_openapi.py"
 ---
 

@@ -16,6 +16,7 @@ diff_anchor: ""
 spec_source_sha: ""
 depends_on: ""
 conflicts_with: ""
+spec: "standalone_desktop_app"
 note: "用户裁决不使用 CBrowser.app，彻底移除桌面端并收敛为单核 Docker 容器架构；允许按真实活跃测试重定门禁基线; rewound: effective=active -> todo（main 记录为 todo）; main 基线已通过 t0374/t0375 修复，撤回旧基底 worktree 并将交付续接到 t0376; dropped(obsolete): 主干 fd795724 门禁缺陷已在 t0374/t0375 直修，桌面退役交付已全量迁移至新基线正式单 t0376"
 ---
 
@@ -61,4 +62,4 @@ front matter 只经 `task.py` 修改；reviewer 只写对应 `review_*.md`。
 
 ### 长期文档闭环
 
-在 active spec 的 front matter `tasks` 清单中登记当前 tid（`task.py specs --json`）；无长期 spec 变更时写 `- specs_index: not_applicable: 具体原因`。正式 spike 须有 report、现存 finding、采纳结论、后续 tid 或无需后续理由；finish 会检查这些引用。
+涉及长期需求规格时，在 front matter `spec` 字段填写对应 active spec 的 `<slug>`（多个以逗号分隔，见 `task.py specs --json`）并按需更新对应 spec 正文；不触及长期规格的修复或重构留空 `spec: ""` 即可。正式 spike 须有 report、现存 finding、采纳结论、后续 tid 或无需后续理由；finish 会检查这些引用。

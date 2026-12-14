@@ -17,6 +17,7 @@ diff_anchor: ""
 spec_source_sha: ""
 depends_on: ""
 conflicts_with: ""
+spec: ""
 note: "transferred to t0098: 已复现新环境实时状态缺失，转交 task 统一集合运行状态投影与实时对账"
 ---
 
