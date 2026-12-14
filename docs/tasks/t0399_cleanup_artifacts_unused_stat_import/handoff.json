@@ -1,0 +1,11 @@
+{
+  "tid": "t0399",
+  "status": "done",
+  "delivery_mode": "direct",
+  "base_sha": "f6183556cc09e7b29de125d4017f4d37c10fd69a",
+  "tests": "`PYTHONPATH=src/backend .scratch/gate_venv/bin/python -m pytest -q tests/unit/test_t0395*.py tests/integration/test_t0395*.py tests/unit/test_p194_download_auto_sync.py tests/unit/test_next_core.py tests/unit/test_next_core_subsystems.py tests/unit/test_repo_hygiene.py tests/unit/test_t0370_legacy_cleanup_and_deps.py`（48 passed in 17.70s），以及 `py_compile` 与 `git diff --check` 通过。",
+  "blackbox": "拉起隔离 `cbrowser-core:2.0.0` 容器（`cbrowser-e2e-t0399-afccfd`，只读挂载改动后的 `src/backend/cbrowser` 与 `src/frontend/dist`）执行真实 HTTP API 全链路验证：健康检查 `200`、登录后创建环境 `prf_ac064a0df45c`、上传校验 `art_e0022a7a0011`、投放 `/exchange/downloads/reconciled.bin` 自动增量对账发现 `art_a4bee75a10c1`、SHA-256 下载比对一致、删除后复查零复活；客观证据存于 `.scratch/e2e_t0399/report.json`（`.scratch/e2e_t0399/live_e2e.py`）。",
+  "review": "无（`delivery_mode=direct`，跳过独立审阅）",
+  "follow_up_tasks": [],
+  "findings": []
+}

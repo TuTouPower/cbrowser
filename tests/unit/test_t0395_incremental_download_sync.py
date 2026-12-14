@@ -19,12 +19,10 @@ def test_unchanged_downloads_zero_reads_across_reconcile_ticks_queries_disconnec
 ) -> None:
     cat = ProfileArtifactCatalog(tmp_path / "artifacts")
     _, dl_dir = cat.ensure_exchange_dirs("prf_hist")
-    expected_files: dict[str, bytes] = {}
     for i in range(25):
         name = f"hist_{i:02d}.bin"
         payload = f"HIST_PAYLOAD_{i:02d}_".encode() * 64
         (dl_dir / name).write_bytes(payload)
-        expected_files[name] = payload
 
     added, active = cat.reconcile_profile_downloads("prf_hist")
     assert len(added) == 25
