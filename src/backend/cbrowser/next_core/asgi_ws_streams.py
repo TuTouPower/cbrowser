@@ -13,7 +13,7 @@ from urllib.parse import unquote
 
 from .asgi_http_io import extract_cookie, extract_header, send_json
 from .cdp_automation import AutomationController, CdpTunnelFilter, resolve_profile_selector
-from .cdp_rpc import decode_cdp_json_text
+from .cdp_rpc import decode_cdp_json_text, is_wait_safe_cdp_method
 from .control_server import SingleCoreControlHub
 from .sandbox_zygote import ZygoteSandboxCoordinator
 from .serializers import format_error_response
@@ -29,6 +29,113 @@ from .surface_stream import (
 )
 
 logger = logging.getLogger("cbrowser.next_core.asgi_ws_streams")
+
+
+def _cdp_rpc_result(req: dict[str, Any], result: dict[str, Any]) -> dict[str, Any]:
+    payload: dict[str, Any] = {"id": req.get("id"), "result": result}
+    if "sessionId" in req:
+        payload["sessionId"] = req["sessionId"]
+    return payload
+
+
+def _cdp_rpc_error(req: dict[str, Any], code: int, message: str) -> dict[str, Any]:
+    payload: dict[str, Any] = {"id": req.get("id"), "error": {"code": code, "message": message}}
+    if "sessionId" in req:
+        payload["sessionId"] = req["sessionId"]
+    return payload
+
+
+def _parse_render_wait_params(
+    parsed: dict[str, Any],
+) -> tuple[tuple[bool, int | None, str] | None, dict[str, Any] | None]:
+    params = parsed.get("params")
+    params_dict: dict[str, Any]
+    if params is None:
+        params_dict = {}
+    elif isinstance(params, dict):
+        params_dict = params
+    else:
+        return None, _cdp_rpc_error(parsed, -32602, "params must be object")
+    enabled = params_dict.get("enabled")
+    if not isinstance(enabled, bool):
+        return None, _cdp_rpc_error(parsed, -32602, "enabled must be boolean")
+    seq = params_dict.get("seq")
+    if seq is not None and (isinstance(seq, bool) or not isinstance(seq, int) or seq < 0):
+        return None, _cdp_rpc_error(parsed, -32602, "seq must be non-negative int")
+    return (enabled, seq, str(params_dict.get("phase") or "")), None
+
+
+async def _handle_set_render_wait(
+    send: Any,
+    *,
+    parsed: dict[str, Any],
+    coordinator: ZygoteSandboxCoordinator,
+    profile_id: str,
+    tunnel_id: str,
+) -> None:
+    parsed_args, err_obj = _parse_render_wait_params(parsed)
+    if err_obj is not None or parsed_args is None:
+        if "id" in parsed and err_obj is not None:
+            await send({"type": "websocket.send", "text": json.dumps(err_obj)})
+        return
+    enabled, seq, phase = parsed_args
+    res = await coordinator.set_cdp_tunnel_wait(
+        profile_id,
+        tunnel_id,
+        enabled=enabled,
+        seq=seq,
+        phase=phase,
+    )
+    if "id" not in parsed:
+        return
+    payload = (
+        _cdp_rpc_error(parsed, -32000, str(res.get("error") or "render_wait_failed"))
+        if not res.get("ok", True)
+        else _cdp_rpc_result(parsed, res)
+    )
+    await send({"type": "websocket.send", "text": json.dumps(payload)})
+
+
+def _extract_ws_text(ws_msg: dict[str, Any]) -> str:
+    raw_text = ws_msg.get("text")
+    if raw_text is None and ws_msg.get("bytes") is not None:
+        return bytes(ws_msg["bytes"]).decode("utf-8", errors="replace")
+    return str(raw_text or "")
+
+
+async def _dispatch_client_cdp_message(
+    raw_text: str,
+    *,
+    send: Any,
+    bridge: Any,
+    coordinator: ZygoteSandboxCoordinator,
+    profile_id: str,
+    tunnel_filter: CdpTunnelFilter,
+) -> None:
+    parsed = decode_cdp_json_text(raw_text)
+    if parsed is None:
+        return
+    if parsed.get("method") == "Cbrowser.setRenderWait":
+        await _handle_set_render_wait(
+            send,
+            parsed=parsed,
+            coordinator=coordinator,
+            profile_id=profile_id,
+            tunnel_id=bridge.tunnel_id,
+        )
+        return
+    decision, err_resp = tunnel_filter.filter_outgoing(parsed)
+    if decision == "reject":
+        if err_resp is not None:
+            await send({"type": "websocket.send", "text": json.dumps(err_resp)})
+        return
+    method = parsed.get("method")
+    if not is_wait_safe_cdp_method(method if isinstance(method, str) else None):
+        if not await coordinator.clear_cdp_tunnel_wait_if_active(profile_id, bridge.tunnel_id):
+            if "id" in parsed:
+                await send({"type": "websocket.send", "text": json.dumps(_cdp_rpc_error(parsed, -32000, "restore_failed"))})
+            return
+    await bridge.send_text(raw_text)
 
 
 async def handle_cdp_websocket(
@@ -73,6 +180,53 @@ async def handle_cdp_websocket(
         await send({"type": "websocket.close", "code": 4403})
 
 
+async def _pump_cdp_client_to_browser(
+    receive: Any,
+    send: Any,
+    *,
+    bridge: Any,
+    coordinator: ZygoteSandboxCoordinator,
+    profile_id: str,
+    tunnel_filter: CdpTunnelFilter,
+) -> None:
+    while True:
+        ws_msg = await receive()
+        if ws_msg["type"] == "websocket.disconnect":
+            break
+        if ws_msg["type"] != "websocket.receive":
+            continue
+        raw_text = _extract_ws_text(ws_msg)
+        if raw_text:
+            await _dispatch_client_cdp_message(
+                raw_text,
+                send=send,
+                bridge=bridge,
+                coordinator=coordinator,
+                profile_id=profile_id,
+                tunnel_filter=tunnel_filter,
+            )
+
+
+async def _pump_cdp_browser_to_client(
+    send: Any,
+    *,
+    bridge: Any,
+    tunnel_filter: CdpTunnelFilter,
+) -> None:
+    while True:
+        ev = await bridge.incoming.get()
+        if ev is None or ev.get("event") == "cdp_closed":
+            with suppress(Exception):
+                await send({"type": "websocket.close", "code": 1001})
+            break
+        if ev.get("event") == "cdp_message":
+            data_text = str(ev.get("data") or "")
+            parsed_in = decode_cdp_json_text(data_text)
+            if parsed_in is not None:
+                tunnel_filter.observe_incoming(parsed_in)
+            await send({"type": "websocket.send", "text": data_text})
+
+
 async def _relay_bridge_cdp(
     receive: Any,
     send: Any,
@@ -89,45 +243,19 @@ async def _relay_bridge_cdp(
         return
     try:
         await send({"type": "websocket.accept"})
-
-        async def _client_to_browser() -> None:
-            while True:
-                ws_msg = await receive()
-                if ws_msg["type"] == "websocket.disconnect":
-                    break
-                if ws_msg["type"] != "websocket.receive":
-                    continue
-                raw_text = ws_msg.get("text")
-                if raw_text is None and ws_msg.get("bytes") is not None:
-                    raw_text = bytes(ws_msg["bytes"]).decode("utf-8", errors="replace")
-                if not raw_text:
-                    continue
-                parsed = decode_cdp_json_text(raw_text)
-                if parsed is None:
-                    continue
-                decision, err_resp = tunnel_filter.filter_outgoing(parsed)
-                if decision == "reject":
-                    if err_resp is not None:
-                        await send({"type": "websocket.send", "text": json.dumps(err_resp)})
-                    continue
-                await bridge.send_text(raw_text)
-
-        async def _browser_to_client() -> None:
-            while True:
-                ev = await bridge.incoming.get()
-                if ev is None or ev.get("event") == "cdp_closed":
-                    with suppress(Exception):
-                        await send({"type": "websocket.close", "code": 1001})
-                    break
-                if ev.get("event") == "cdp_message":
-                    data_text = str(ev.get("data") or "")
-                    parsed_in = decode_cdp_json_text(data_text)
-                    if parsed_in is not None:
-                        tunnel_filter.observe_incoming(parsed_in)
-                    await send({"type": "websocket.send", "text": data_text})
-
-        c2b = asyncio.create_task(_client_to_browser())
-        b2c = asyncio.create_task(_browser_to_client())
+        c2b = asyncio.create_task(
+            _pump_cdp_client_to_browser(
+                receive,
+                send,
+                bridge=bridge,
+                coordinator=coordinator,
+                profile_id=profile_id,
+                tunnel_filter=tunnel_filter,
+            )
+        )
+        b2c = asyncio.create_task(
+            _pump_cdp_browser_to_client(send, bridge=bridge, tunnel_filter=tunnel_filter)
+        )
         try:
             done, pending = await asyncio.wait(
                 {c2b, b2c},
@@ -162,6 +290,27 @@ async def _serve_stub_cdp(
         if ws_msg["type"] == "websocket.receive" and ws_msg.get("text"):
             req = decode_cdp_json_text(ws_msg["text"])
             if req is None:
+                continue
+            if req.get("method") == "Cbrowser.setRenderWait":
+                params = req.get("params") if isinstance(req.get("params"), dict) else {}
+                await send(
+                    {
+                        "type": "websocket.send",
+                        "text": json.dumps(
+                            _cdp_rpc_result(
+                                req,
+                                {
+                                    "ok": True,
+                                    "enabled": bool(params.get("enabled", False)),
+                                    "applied": False,
+                                    "occluded": False,
+                                    "waitMode": False,
+                                    "stub": True,
+                                },
+                            )
+                        ),
+                    }
+                )
                 continue
             decision, err_resp = tunnel_filter.filter_outgoing(req)
             if decision == "reject":

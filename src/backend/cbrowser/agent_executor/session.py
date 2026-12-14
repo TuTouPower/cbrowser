@@ -26,10 +26,14 @@ from .refs import (
     RefEntry,
     RefStaleError,
     build_snapshot,
+    find_frame as _find_frame,
     map_iframe_frames,
     validate_ref,
+    walk_dom_tree as _walk_dom_tree,
+    walk_frame_tree as _walk_frame_tree,
+    walk_frame_urls as _walk_frame_urls,
 )
-from .transport import CdpClient, CdpError, CdpTimeoutError
+from .transport import CdpClient, CdpDisconnectedError, CdpError, CdpTimeoutError
 
 logger = logging.getLogger(__name__)
 
@@ -40,60 +44,6 @@ class SessionError(CdpError):
     def __init__(self, code: str, message: str) -> None:
         super().__init__(message)
         self.error_code = code
-
-
-def _walk_dom_tree(
-    node: dict,
-    out: dict[int, tuple[str, dict[str, str], int]],
-    slot: int,
-    iframe_docs: list[tuple[int, str | None]],
-) -> None:
-    """Walk a pierced DOM tree, tagging every node with its document slot.
-
-    Slot 0 is the main document; each iframe ``contentDocument`` gets a
-    fresh slot in walk order, recorded in ``iframe_docs`` as
-    ``(slot, documentURL)`` so the caller can map slots to frames.
-    """
-    backend_id = node.get("backendNodeId")
-    if isinstance(backend_id, int):
-        attrs_list = node.get("attributes", [])
-        attrs = {
-            attrs_list[i]: attrs_list[i + 1]
-            for i in range(0, len(attrs_list) - 1, 2)
-        }
-        out[backend_id] = (str(node.get("nodeName", "")), attrs, slot)
-    for child in node.get("children", []) or []:
-        _walk_dom_tree(child, out, slot, iframe_docs)
-    content = node.get("contentDocument")
-    if isinstance(content, dict):
-        doc_slot = len(iframe_docs) + 1
-        iframe_docs.append((doc_slot, content.get("documentURL")))
-        _walk_dom_tree(content, out, doc_slot, iframe_docs)
-
-
-def _walk_frame_tree(node: dict, out: list[tuple[str, str]]) -> None:
-    frame = node.get("frame", {})
-    out.append((str(frame.get("id", "")), str(frame.get("loaderId", ""))))
-    for child in node.get("childFrames", []) or []:
-        _walk_frame_tree(child, out)
-
-
-def _walk_frame_urls(node: dict, out: list[str]) -> None:
-    frame = node.get("frame", {})
-    out.append(str(frame.get("url", "")))
-    for child in node.get("childFrames", []) or []:
-        _walk_frame_urls(child, out)
-
-
-def _find_frame(node: dict, frame_id: str) -> dict | None:
-    frame = node.get("frame", {})
-    if str(frame.get("id", "")) == frame_id:
-        return {"id": frame_id, "loaderId": str(frame.get("loaderId", ""))}
-    for child in node.get("childFrames", []) or []:
-        found = _find_frame(child, frame_id)
-        if found is not None:
-            return found
-    return None
 
 
 _KEY_SPECS: dict[str, tuple[str, str, int, str | None]] = {
@@ -147,6 +97,9 @@ class ExecutorSession:
         self._initial_ledger = initial_ledger or {}
         self._initial_active_target = initial_active_target
         self.active_target_id: str | None = None
+        self._render_wait_active = False
+        self._render_wait_seq = 0
+        self._render_wait_lock = asyncio.Lock()
 
     def export_state(self) -> tuple[dict[str, dict[str, dict]], dict[str, dict]]:
         """Serialize snapshots + ledger for the state file (no secrets)."""
@@ -166,6 +119,40 @@ class ExecutorSession:
         return snapshots, ledger
 
     # -- lifecycle -----------------------------------------------------------
+
+    async def set_render_wait(self, enabled: bool, *, phase: str = "") -> bool:
+        """Toggle coordinator-arbitrated background render-wait mode over CDP."""
+        async with self._render_wait_lock:
+            target = bool(enabled)
+            if target == self._render_wait_active:
+                return False
+            self._render_wait_seq += 1
+            try:
+                res = await self._client.send(
+                    "Cbrowser.setRenderWait",
+                    {"enabled": target, "seq": self._render_wait_seq, "phase": phase},
+                    timeout=self.step_timeout,
+                )
+            except CdpDisconnectedError:
+                if not target:
+                    self._render_wait_active = False
+                    return False
+                raise
+            except CdpError as exc:
+                if exc.code == -32601:
+                    self._render_wait_active = False
+                    return False
+                raise
+            applied = bool(res.get("applied", True))
+            if applied:
+                self._render_wait_active = target
+            elif res.get("stale") and isinstance(res.get("enabled"), bool):
+                self._render_wait_active = bool(res["enabled"])
+            return applied
+
+    async def _exit_render_wait(self) -> None:
+        if self._render_wait_active:
+            await self.set_render_wait(False)
 
     async def start(self) -> None:
         try:
@@ -221,6 +208,10 @@ class ExecutorSession:
 
     async def close(self) -> None:
         """Safe disconnect: detach sessions, never close pages or browser."""
+        try:
+            await self._exit_render_wait()
+        except Exception:  # noqa: BLE001 - server cleanup also clears tunnel wait
+            self._render_wait_active = False
         for target_id, session_id in list(self._target_sessions.items()):
             try:
                 await self._client.send(
@@ -354,6 +345,7 @@ class ExecutorSession:
         ]
 
     async def new_page(self, url: str | None = None) -> dict:
+        await self._exit_render_wait()
         params: dict[str, Any] = {}
         if url:
             params["url"] = url
@@ -526,6 +518,7 @@ class ExecutorSession:
         return entry
 
     async def click(self, target_id: str, ref: str) -> dict:
+        await self._exit_render_wait()
         entry = await self._validated_entry(target_id, ref)
         session_id = await self.attach(target_id)
         resolved = await self._client.send(
@@ -638,6 +631,7 @@ class ExecutorSession:
             await asyncio.sleep(0.05)
 
     async def input_text(self, target_id: str, ref: str, text: str) -> dict:
+        await self._exit_render_wait()
         entry = await self._validated_entry(target_id, ref)
         session_id = await self.attach(target_id)
         await self._client.send(
@@ -657,6 +651,7 @@ class ExecutorSession:
     async def press_key(
         self, target_id: str, key: str, ref: str | None = None
     ) -> dict:
+        await self._exit_render_wait()
         if ref is not None:
             entry = await self._validated_entry(target_id, ref)
             session_id = await self.attach(target_id)
@@ -725,6 +720,7 @@ class ExecutorSession:
     async def screenshot(
         self, target_id: str, path: str, *, full_page: bool = False
     ) -> dict:
+        await self._exit_render_wait()
         session_id = await self.attach(target_id)
         params: dict[str, Any] = {
             "format": "png",
@@ -746,6 +742,7 @@ class ExecutorSession:
         return {"path": str(dest), "bytes": len(png_bytes)}
 
     async def navigate(self, target_id: str, url: str) -> dict:
+        await self._exit_render_wait()
         session_id = await self.attach(target_id)
         await self._client.send(
             "Page.navigate",
@@ -811,6 +808,7 @@ class ExecutorSession:
         raises is skipped: one broken frame never discards the others or
         the main-frame result.
         """
+        await self._exit_render_wait()
         session_id = await self.attach(target_id)
         frame_tree = await self._client.send(
             "Page.getFrameTree", session_id=session_id, timeout=self.step_timeout
@@ -866,6 +864,7 @@ class ExecutorSession:
         answer: str | None = None,
         prompt_text: str | None = None,
     ) -> dict:
+        await self._exit_render_wait()
         session_id = await self.attach(target_id)
         try:
             action, text = self.dialogs.decide(target_id, answer, prompt_text)
@@ -907,6 +906,7 @@ class ExecutorSession:
     async def set_input_files(
         self, target_id: str, ref: str, files: list[str]
     ) -> dict:
+        await self._exit_render_wait()
         entry = await self._validated_entry(target_id, ref)
         session_id = await self.attach(target_id)
         # pushNodesByBackendIdsToFrontend requires the document to have
@@ -948,6 +948,7 @@ class ExecutorSession:
         extra protocol surface.  Requires exactly one match so files
         can never silently land on the wrong upload entry.
         """
+        await self._exit_render_wait()
         session_id = await self.attach(target_id)
         document = await self._client.send(
             "DOM.getDocument",
@@ -985,6 +986,7 @@ class ExecutorSession:
         Zero page-JS or DOM mutation: Chromium intercepts the file chooser inside
         Blink and emits ``Page.fileChooserOpened`` with ``backendNodeId`` + ``mode``.
         """
+        await self._exit_render_wait()
         session_id = await self.attach(target_id)
         if enabled:
             queue = self._file_choosers.setdefault(target_id, asyncio.Queue())
@@ -1019,6 +1021,7 @@ class ExecutorSession:
         self, target_id: str, backend_node_id: int, files: list[str]
     ) -> dict:
         """Set files directly on a file input identified by CDP ``backendNodeId``."""
+        await self._exit_render_wait()
         session_id = await self.attach(target_id)
         await self._client.send(
             "DOM.setFileInputFiles",
@@ -1052,6 +1055,7 @@ class ExecutorSession:
             await asyncio.sleep(0.2)
 
     async def cleanup(self) -> dict:
+        await self._exit_render_wait()
         live = await self._live_page_ids()
         closable, refused = self.ledger.cleanup_plan(live)
         closed: list[str] = []

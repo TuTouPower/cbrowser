@@ -14,6 +14,7 @@ class CdpBackendBridge:
 
     send_text: Callable[[str], Awaitable[None]]
     incoming: asyncio.Queue[dict[str, Any] | None]
+    tunnel_id: str = ""
 
 
 @dataclass(frozen=True)

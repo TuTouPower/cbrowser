@@ -35,7 +35,7 @@ from contextlib import suppress
 from pathlib import Path
 from typing import Any
 
-from .cdp_rpc import open_cdp_websocket, ws_cdp_call
+from .cdp_rpc import cdp_requires_window_restore, open_cdp_websocket, ws_cdp_call
 from .linux_sandbox_driver import (
     dom_button_to_x11_button,
     dom_code_to_x11_keysym,
@@ -578,9 +578,6 @@ class X11FramebufferReader:
                         ev.data[0] = 1
                         ev.data[2] = found[-1]
                         self._x11.XSendEvent(self._dpy, self._root, False, (1 << 20) | (1 << 22), ctypes.byref(ev))
-                        # Direct focus so XTest input hits the client window even
-                        # before the WM finishes activation (f0006 tail).
-                        self._x11.XSetInputFocus(self._dpy, found[-1], 2, 0)
                         self._x11.XFlush(self._dpy)
 
                     _map_and_activate()
@@ -615,6 +612,10 @@ class X11FramebufferReader:
                     if attempt and attempt % 10 == 0:
                         _map_and_activate()
                     viewable = self._window_map_state(client_window) == 2
+                    if viewable:
+                        # Focus only after client is IsViewable (map_state == 2) to avoid X11 BadMatch.
+                        self._x11.XSetInputFocus(self._dpy, client_window, 2, 0)
+                        self._x11.XFlush(self._dpy)
                 if viewable:
                     return True
                 attempt += 1
@@ -1356,6 +1357,7 @@ class GuestSandboxDaemon:
         self._damage_baseline_valid = False
         self._baseline_generation = 0
         self._browser_occluded = False
+        self._background_wait_mode = False
         self._last_write_bytes: int = 0
         self._audio_seq: int = 0
         self._stop_event = asyncio.Event()
@@ -1680,7 +1682,7 @@ class GuestSandboxDaemon:
             return None
         return int(proc.pid)
 
-    def _set_browser_occluded(self, occluded: bool) -> bool:
+    def _set_browser_occluded(self, occluded: bool, *, wait_mode: bool = False) -> bool:
         pid = self._browser_pid()
         setter = getattr(self.reader, "set_browser_occluded", None) if self.reader is not None else None
         if pid is None or setter is None:
@@ -1688,6 +1690,7 @@ class GuestSandboxDaemon:
         applied = bool(setter(pid, bool(occluded)))
         if applied:
             self._browser_occluded = bool(occluded)
+            self._background_wait_mode = bool(wait_mode) if occluded else False
         return applied
 
     def _restore_browser_window(self) -> bool:
@@ -1879,6 +1882,29 @@ class GuestSandboxDaemon:
             if elapsed < 0.01:
                 await asyncio.sleep(0.02)
 
+    async def _handle_cdp_send_action(
+        self,
+        writer: asyncio.StreamWriter,
+        cmd: dict[str, Any],
+        cdp_conns: dict[str, tuple[Any, asyncio.Task[None]]],
+        reply_fn: Any,
+        close_cdp_fn: Any,
+    ) -> None:
+        if cdp_requires_window_restore(cmd.get("data"), wait_mode=self._background_wait_mode) and not self._restore_browser_window():
+            await self._send_client_frame(writer, KIND_JSON, reply_fn({"ok": False, "error": "restore_failed"}))
+            return
+        conn_id = str(cmd.get("conn_id") or "")
+        pair = cdp_conns.get(conn_id)
+        if pair is None:
+            await self._send_client_frame(writer, KIND_JSON, reply_fn({"ok": False, "error": "cdp_conn_not_open"}))
+            return
+        try:
+            await pair[0].send(str(cmd.get("data") or ""))
+            await self._send_client_frame(writer, KIND_JSON, reply_fn({"ok": True}))
+        except Exception as exc:  # noqa: BLE001
+            await close_cdp_fn(conn_id)
+            await self._send_client_frame(writer, KIND_JSON, reply_fn({"ok": False, "error": str(exc)}))
+
     async def _handle_client(self, reader: asyncio.StreamReader, writer: asyncio.StreamWriter) -> None:
         self._client_locks[writer] = asyncio.Lock()
         self._reset_baseline()
@@ -1966,20 +1992,7 @@ class GuestSandboxDaemon:
                     except Exception as exc:  # noqa: BLE001
                         await self._send_client_frame(writer, KIND_JSON, _reply({"ok": False, "error": str(exc)}))
                 elif action == "cdp_send":
-                    if not self._restore_browser_window():
-                        await self._send_client_frame(writer, KIND_JSON, _reply({"ok": False, "error": "restore_failed"}))
-                        continue
-                    conn_id = str(cmd.get("conn_id") or "")
-                    pair = cdp_conns.get(conn_id)
-                    if pair is None:
-                        await self._send_client_frame(writer, KIND_JSON, _reply({"ok": False, "error": "cdp_conn_not_open"}))
-                    else:
-                        try:
-                            await pair[0].send(str(cmd.get("data") or ""))
-                            await self._send_client_frame(writer, KIND_JSON, _reply({"ok": True}))
-                        except Exception as exc:  # noqa: BLE001
-                            await _close_cdp_conn(conn_id)
-                            await self._send_client_frame(writer, KIND_JSON, _reply({"ok": False, "error": str(exc)}))
+                    await self._handle_cdp_send_action(writer, cmd, cdp_conns, _reply, _close_cdp_conn)
                 elif action == "cdp_close":
                     conn_id = str(cmd.get("conn_id") or "")
                     await _close_cdp_conn(conn_id)
@@ -2001,13 +2014,14 @@ class GuestSandboxDaemon:
                             await self._send_client_frame(writer, KIND_JSON, _reply({"ok": True, "png_b64": shot_b64}))
                             continue
                     was_occluded = self._browser_occluded
+                    was_wait_mode = self._background_wait_mode
                     if was_occluded and not self._restore_browser_window():
                         await self._send_client_frame(writer, KIND_JSON, _reply({"ok": False, "error": "restore_failed", "png_b64": ""}))
                         continue
                     if self.reader is not None:
                         self._last_rgba = await asyncio.to_thread(self.reader.capture_rgba)
                     if was_occluded and not self._browser_occluded:
-                        self._set_browser_occluded(True)
+                        self._set_browser_occluded(True, wait_mode=was_wait_mode)
                     png_b64 = (
                         base64.b64encode(encode_rgba_to_png(self._last_rgba, self.width, self.height)).decode("ascii")
                         if self._last_rgba is not None
@@ -2129,7 +2143,10 @@ class GuestSandboxDaemon:
                     demand_ok = self.set_capture_demand(bool(cmd.get("enabled", False)))
                     await self._send_client_frame(writer, KIND_JSON, _reply({"ok": demand_ok}))
                 elif action == "background_rendering":
-                    applied = self._set_browser_occluded(bool(cmd.get("enabled", False)))
+                    applied = self._set_browser_occluded(
+                        bool(cmd.get("enabled", False)),
+                        wait_mode=bool(cmd.get("wait_mode", False)),
+                    )
                     await self._send_client_frame(
                         writer, KIND_JSON, _reply({"ok": True, "applied": applied, "occluded": self._browser_occluded})
                     )

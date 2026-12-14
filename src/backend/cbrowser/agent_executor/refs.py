@@ -278,3 +278,52 @@ def validate_ref(
         raise RefStaleError(
             "node was replaced (signature changed); snapshot again"
         )
+
+
+def walk_dom_tree(
+    node: dict,
+    out: dict[int, tuple[str, dict[str, str], int]],
+    slot: int,
+    iframe_docs: list[tuple[int, str | None]],
+) -> None:
+    """Walk a pierced DOM tree, tagging every node with its document slot."""
+    backend_id = node.get("backendNodeId")
+    if isinstance(backend_id, int):
+        attrs_list = node.get("attributes", [])
+        attrs = {
+            attrs_list[i]: attrs_list[i + 1]
+            for i in range(0, len(attrs_list) - 1, 2)
+        }
+        out[backend_id] = (str(node.get("nodeName", "")), attrs, slot)
+    for child in node.get("children", []) or []:
+        walk_dom_tree(child, out, slot, iframe_docs)
+    content = node.get("contentDocument")
+    if isinstance(content, dict):
+        doc_slot = len(iframe_docs) + 1
+        iframe_docs.append((doc_slot, content.get("documentURL")))
+        walk_dom_tree(content, out, doc_slot, iframe_docs)
+
+
+def walk_frame_tree(node: dict, out: list[tuple[str, str]]) -> None:
+    frame = node.get("frame", {})
+    out.append((str(frame.get("id", "")), str(frame.get("loaderId", ""))))
+    for child in node.get("childFrames", []) or []:
+        walk_frame_tree(child, out)
+
+
+def walk_frame_urls(node: dict, out: list[str]) -> None:
+    frame = node.get("frame", {})
+    out.append(str(frame.get("url", "")))
+    for child in node.get("childFrames", []) or []:
+        walk_frame_urls(child, out)
+
+
+def find_frame(node: dict, frame_id: str) -> dict | None:
+    frame = node.get("frame", {})
+    if str(frame.get("id", "")) == frame_id:
+        return {"id": frame_id, "loaderId": str(frame.get("loaderId", ""))}
+    for child in node.get("childFrames", []) or []:
+        found = find_frame(child, frame_id)
+        if found is not None:
+            return found
+    return None

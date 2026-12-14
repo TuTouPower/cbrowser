@@ -23,6 +23,8 @@ from typing import Any
 from urllib.parse import quote
 
 from .errors import SiteError
+from .flow_viewer_wait import run_download_via_viewer
+from .flow_wait import run_wait_new_tile
 from .registry import ActionDef, SiteAdapter
 from .runtime import SiteContext
 
@@ -1671,66 +1673,17 @@ async def _wait_new_tile(
     timeout: float = 300.0,
     kind: str | None = None,
 ) -> dict:
-    deadline = time.monotonic() + timeout
-    polls = 0
-    candidate_key: tuple[str, str, str] | None = None
-    candidate_seen = 0
-    while True:
-        tiles = await _media_tiles(ctx)
-        # Grid is newest-first (live-verified). On large virtual-scrolled
-        # projects DOM tile count stays capped even as new tiles prepend, so
-        # match head tiles whose normalized id was absent before submit.
-        fresh_pairs: list[tuple[int, dict[str, Any]]] = []
-        if baseline_ids is not None:
-            for offset, tile in enumerate(tiles[:12]):
-                tid = _norm_asset_id(tile.get("id"))
-                if tid and tid not in baseline_ids:
-                    fresh_pairs.append((offset, tile))
-        elif len(tiles) > baseline:
-            fresh_pairs = list(enumerate(tiles[: len(tiles) - baseline]))
-        for offset, tile in fresh_pairs:
-            if kind and tile.get("kind") != kind:
-                continue
-            if tile.get("is_upload"):
-                continue
-            if kind == "image" and tile.get("has_reuse") is False:
-                continue
-            if tile.get("src") or tile.get("poster"):
-                # Require the same (id, src, poster) on two
-                # consecutive polls: freshly submitted tiles can
-                # carry an optimistic temporary token that is
-                # swapped for the persisted asset token seconds
-                # later (live-verified receipt-id mismatch).
-                key = (
-                    str(tile.get("id", "")),
-                    str(tile.get("src", "")),
-                    str(tile.get("poster", "")),
-                )
-                if key == candidate_key:
-                    candidate_seen += 1
-                else:
-                    candidate_key, candidate_seen = key, 1
-                if candidate_seen >= 2:
-                    tile = dict(tile)
-                    tile["_index"] = offset
-                    return tile
-                break
-        body = str(await ctx.evaluate("(document.body ? document.body.innerText : '')") or "")
-        classified = classify_flow_error(body)
-        if classified == "risk_rejected":
-            raise _flow_error(ctx, "risk_rejected", "generation risk signal detected", charge_status="unknown")
-        if classified == "safety_rejected":
-            raise _flow_error(ctx, "safety_rejected", "generation safety rejection detected", charge_status="not_charged")
-        polls += 1
-        if polls >= 400 or time.monotonic() >= deadline:
-            raise _flow_error(
-                ctx,
-                "submitted_outcome_unknown",
-                "generation submitted but no new media appeared; refusing to auto-retry",
-                charge_status="unknown",
-                hint="use assets-find/download to recover the asset without re-submitting",
-            )
-        await asyncio.sleep(max(ctx.poll_interval, 2.0))
+    return await run_wait_new_tile(
+        ctx,
+        baseline,
+        baseline_ids=baseline_ids,
+        timeout=timeout,
+        kind=kind,
+        read_tiles=_media_tiles,
+        norm_asset_id=_norm_asset_id,
+        flow_error_fn=_flow_error,
+        classify_error_fn=classify_flow_error,
+    )
 
 
 async def _viewer_media_url(ctx: SiteContext, tile_index: int) -> str | None:
@@ -1773,173 +1726,19 @@ async def _download_via_viewer(
     kind: str = "image",
     charge_status: str = "unknown",
 ) -> dict:
-    ctl = ctx.control_client
-    assert ctl is not None
-    listing = await ctl.list_artifacts(ctx.profile_selector)
-    before_keys = {
-        (
-            str(i.get("artifact_id") or i.get("id") or ""),
-            str(i.get("name") or i.get("filename") or ""),
-        )
-        for i in listing.get("items") or []
-        if str(i.get("direction") or "download") == "download"
-    }
-    hosts = [
-        n
-        for n in await ctx.snapshot_nodes()
-        if str(n.get("tag", "")).upper() in ("FLOW-IMAGE-TILE", "FLOW-VIDEO-TILE")
-    ]
-    if tile_index >= len(hosts):
-        raise _flow_error(
-            ctx,
-            "transient_error",
-            f"tile index {tile_index} out of range ({len(hosts)} tiles)",
-            charge_status=charge_status,
-        )
-    # Reuse an already-open viewer (e.g. _viewer_media_url ran first):
-    # clicking the tile under the overlay could dismiss it.
-    viewer_just_opened = False
-    download_ref = await ctx.locate_ref(text="Download media", role="button")
-    if not download_ref:
-        await _retry_stale(lambda: ctx.click_ref(str(hosts[tile_index].get("ref", ""))))
-        download_ref = await _wait_locate(ctx, text="Download media", role="button")
-        viewer_just_opened = True
-    if not download_ref:
-        raise _flow_error(
-            ctx,
-            "unsupported_capability",
-            "Download media button not found in tile viewer",
-            charge_status=charge_status,
-        )
-    if viewer_just_opened:
-        open_settle = min(0.8, max(0.0, ctx.poll_interval * 4.0))
-        if open_settle > 0:
-            await asyncio.sleep(open_settle)
-    await _retry_stale(lambda: ctx.click_ref(download_ref))
-    # Give Angular's download format menu a brief settle beat after opening so
-    # the first click does not land mid slide-in animation on a neighboring
-    # item (live-verified: clicking "1080p Upscaled" mid-animation hit "720p").
-    settle = min(1.0, max(0.0, ctx.poll_interval * 5.0))
-    if settle > 0:
-        await asyncio.sleep(settle)
-    # "Download media" opens a format menu (live-verified items:
-    # "270p Animated GIF", "720p Original size", "1080p Upscaled",
-    # "4K Upscaled · 50 credits").  Pick the requested format once
-    # it renders; direct-download assets land without a menu.
-    if kind == "image" and not require_format:
-        wait_budget = 40.0
-    elif "1080p" in format_hint or "4K" in format_hint:
-        wait_budget = 95.0
-    else:
-        wait_budget = 120.0
-    deadline = time.monotonic() + wait_budget
-    polls = 0
-    format_clicked = False
-    picked_name = ""
-    seen_menu_names: list[str] = []
-    toast_download_clicked = False
-    while True:
-        listing = await ctl.list_artifacts(ctx.profile_selector)
-        fresh = [
-            str(i.get("name") or i.get("filename") or "")
-            for i in listing.get("items") or []
-            if str(i.get("direction") or "download") == "download"
-            and (
-                str(i.get("artifact_id") or i.get("id") or ""),
-                str(i.get("name") or i.get("filename") or ""),
-            )
-            not in before_keys
-        ]
-        if fresh:
-            pulled = await ctl.pull_artifact(ctx.profile_selector, fresh[-1], dest)
-            if not _looks_like_media(dest.read_bytes(), kind):
-                dest.unlink(missing_ok=True)
-                raise _flow_error(
-                    ctx,
-                    "transient_error",
-                    f"viewer download bytes are not valid {kind} media",
-                    charge_status=charge_status,
-                )
-            return {"path": str(dest), "bytes": int(pulled.get("bytes") or 0), "src": ""}
-        # Click until the menu actually closes: a dispatched click
-        # can miss mid-animation (menuitem present in AX but not yet
-        # hit-testable), and success must mean activation, not
-        # dispatch (live-verified failure mode).  Once the menu is
-        # gone the download is in flight; just wait for it to land.
-        nodes = await ctx.snapshot_nodes()
-        menuitems = [n for n in nodes if n.get("role") == "menuitem" and n.get("ref")]
-        if menuitems and not seen_menu_names:
-            seen_menu_names = [str(n.get("name", "")) for n in menuitems[:8]]
-        picked = next(
-            (n for n in menuitems if format_hint in str(n.get("name", ""))),
-            None,
-        )
-        if picked is None and kind == "image" and not require_format and menuitems:
-            picked = next(
-                (
-                    n
-                    for n in menuitems
-                    if "credit" not in str(n.get("name", "")).lower()
-                    and any(k in str(n.get("name", "")).lower() for k in ("original", "1k", "2k", "download", "jpg", "png"))
-                ),
-                None,
-            )
-        if picked is not None:
-            try:
-                picked_name = str(picked.get("name", ""))
-                await ctx.click_ref(str(picked["ref"]))
-                format_clicked = True
-            except Exception:  # noqa: BLE001 - stale ref; next poll re-locates
-                pass
-        elif format_clicked and not toast_download_clicked:
-            # Some Flow builds display a toast with a "Download" action button once 1080p finishes.
-            toast_btn = next(
-                (
-                    n
-                    for n in nodes
-                    if n.get("role") == "button"
-                    and str(n.get("name", "")).strip() == "Download"
-                    and n.get("ref")
-                ),
-                None,
-            )
-            if toast_btn is not None:
-                try:
-                    await ctx.click_ref(str(toast_btn["ref"]))
-                    toast_download_clicked = True
-                except Exception:  # noqa: BLE001
-                    pass
-        elif not format_clicked and polls in (8, 18):
-            # Re-click "Download media" once or twice if the opening click landed mid-animation.
-            retry_dl = await ctx.locate_ref(text="Download media", role="button")
-            if retry_dl:
-                try:
-                    await ctx.click_ref(retry_dl)
-                except Exception:  # noqa: BLE001
-                    pass
-        polls += 1
-        if polls >= 240 or time.monotonic() >= deadline:
-            if require_format and not format_clicked:
-                raise _flow_error(
-                    ctx,
-                    "unsupported_capability",
-                    f"viewer format {format_hint!r} not offered for this asset",
-                    charge_status="not_charged",
-                    seen_menu=seen_menu_names,
-                )
-            body_tail = str(await ctx.evaluate("(document.body ? document.body.innerText : '')") or "")[-400:]
-            raise _flow_error(
-                ctx,
-                "transient_error",
-                "viewer download did not land in /exchange/downloads",
-                charge_status=charge_status,
-                format_clicked=format_clicked,
-                picked_name=picked_name,
-                seen_menu=seen_menu_names,
-                toast_download_clicked=toast_download_clicked,
-                body_tail=body_tail,
-            )
-        await asyncio.sleep(max(ctx.poll_interval, 1.0))
+    return await run_download_via_viewer(
+        ctx,
+        tile_index,
+        dest,
+        format_hint=format_hint,
+        require_format=require_format,
+        kind=kind,
+        charge_status=charge_status,
+        retry_stale=_retry_stale,
+        wait_locate=_wait_locate,
+        looks_like_media=_looks_like_media,
+        flow_error_fn=_flow_error,
+    )
 
 
 async def _download_tile(

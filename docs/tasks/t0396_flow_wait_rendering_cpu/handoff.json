@@ -1,0 +1,20 @@
+{
+  "tid": "t0396",
+  "attempt": 1,
+  "execution_id": "a2548fddbf544380aa12bcf9ac8898f6",
+  "status": "done",
+  "delivery_mode": "standard",
+  "branch": "t0396_flow_wait_rendering_cpu",
+  "base_sha": "094b221f451e67c5a55b10b88767ba81232fa4ce",
+  "spec_source_sha": "094b221f451e67c5a55b10b88767ba81232fa4ce",
+  "tests": "`PYTHONPATH=src/backend ../cbrowser/.scratch/gate_venv/bin/python -m pytest -o cache_dir=.scratch/pytest_cache_t0396 tests/unit tests/integration`（分 `not serial` 与 `serial` 两阶段执行，全部通过）；另跑通 `.repo_template/tests -m contract`（389 passed, 1 skipped）与 `test_t0396*`/`test_t0391*`/`test_t0372*`/`test_t0386*`/`test_t0370*`。",
+  "blackbox": "同机隔离 `cbrowser-zygote:2.0.0` 容器 + 本地工作树 `next_core` 与独立回环 ASGI Hub（`.scratch/e2e_t0396/live_benchmark_ac0005.py`，run_id `be65c6ee`）驱动真实 CloakBrowser 对 1920x1080 连续动画页在**完全对称的结果注入时序与轮询频率**下完成两阶段 3x20s 对照压测：generation wait 沙箱 Chrome CPU 中位数 331.14% → 2.24%（-99.32%）、软件渲染线程 299.50% → 0.00%（-100.0%，Core CPU 0.33% → 0.30%），同注入时序发现延迟 2.348s vs 3.802s（+1.454s \\<= 2.0s 单次轮询间隔）；download_ready wait 沙箱 Chrome CPU 中位数 156.63% → 1.89%（-98.79%）、软件渲染线程 126.63% → 0.00%（-100.0%，Core CPU 0.78% → 0.76%），完整 `_download_via_viewer` 对照下 `Download` Toast 发现延迟 0.307s vs 0.604s（+0.297s \\<= 1.0s 单次轮询间隔，E2E 耗时 5.551s vs 5.337s）并在 `/exchange/downloads` 对账取回完整 90144/90143 字节 MP4；退出等待后首点 `CLICKS:1`、截图 23495 字节（`restored_screen.png` 可见当前态）、超时保持 `submitted_outcome_unknown`/`unknown` 无重试且断线后新会话正常可见点击 `CLICKS:2`。证据目录：`.scratch/e2e_t0396/ac0005_report.json`、`.scratch/e2e_t0396/restored_screen.png`。",
+  "review": "Round 1 全部 11 条 code/test finding 修复后，Round 2 独立双轴评审均通过（`code=PASS`、`test=PASS`、`overall=PASS`，0 critical / 0 important，2 minor 已转记 [t0400](../t0400_flow_wait_review_followups/task.md)）。",
+  "review_scope": "24a6445671bbc021",
+  "follow_up_tasks": [
+    "t0400"
+  ],
+  "findings": [
+    "d0065"
+  ]
+}

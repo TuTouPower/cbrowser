@@ -49,6 +49,40 @@ from .storage_cow import CowSnapshotStore, SealedAssetVault
 from .surface_stream import ClipboardMode, SurfaceSessionController
 
 
+async def _acquire_upload_guard(
+    method: str,
+    parts: list[str],
+    coordinator: ZygoteSandboxCoordinator,
+) -> tuple[str | None, ActiveActivitySignals | None]:
+    if not (
+        method == "POST"
+        and len(parts) == 5
+        and parts[:3] == ["api", "v1", "profiles"]
+        and parts[4] == "artifacts"
+    ):
+        return None, None
+    upload_pid = parts[3]
+    if upload_pid not in coordinator.active_sandboxes:
+        return None, None
+    upload_sig = coordinator.activities.get(upload_pid)
+    if upload_sig is None:
+        return None, None
+    upload_sig.active_uploads += 1
+    await coordinator.sync_background_rendering(upload_pid)
+    return upload_pid, upload_sig
+
+
+async def _release_upload_guard(
+    upload_pid: str | None,
+    upload_sig: ActiveActivitySignals | None,
+    coordinator: ZygoteSandboxCoordinator,
+) -> None:
+    if upload_sig is not None:
+        upload_sig.active_uploads = max(0, upload_sig.active_uploads - 1)
+        if upload_pid is not None:
+            await coordinator.sync_background_rendering(upload_pid)
+
+
 def create_asgi_app(
     *,
     data_root: Path | None = None,
@@ -149,11 +183,14 @@ def create_asgi_app(
             surf.clipboard_mode = ClipboardMode(prof.clipboard_mode)
         return surfaces[profile_id]
 
-    def _sync_profile_downloads(pid: str) -> None:
+    def _sync_profile_downloads(pid: str, *, schedule_sync: bool = True) -> None:
         newly_added, active_dl = artifacts.reconcile_profile_downloads(pid)
         if pid in coordinator.activities or pid in coordinator.active_sandboxes:
             sig = coordinator.activities.setdefault(pid, ActiveActivitySignals())
+            prev_dl = sig.active_downloads
             sig.active_downloads = active_dl
+            if schedule_sync and prev_dl != active_dl:
+                coordinator._schedule_background_sync(pid)
         if newly_added:
             hub._emit_sse(
                 format_sse_frame(
@@ -163,8 +200,11 @@ def create_asgi_app(
                 )
             )
 
+    coordinator._refresh_activity_cb = lambda pid: _sync_profile_downloads(pid, schedule_sync=False)
+
     async def _rearm_downloads_after_automation(pid: str) -> None:
         _sync_profile_downloads(pid)
+        await coordinator.sync_background_rendering(pid)
 
     automation._rearm_downloads_cb = _rearm_downloads_after_automation
 
@@ -318,27 +358,7 @@ def create_asgi_app(
         # In-flight artifact uploads count as profile activity from body
         # receipt until the response is sent, so the idle/occlusion gates
         # can observe them across await points (t0391 review f0007).
-        upload_pid = (
-            parts[3]
-            if method == "POST" and len(parts) == 5 and parts[:3] == ["api", "v1", "profiles"] and parts[4] == "artifacts"
-            else None
-        )
-        upload_sig = (
-            coordinator.activities.get(upload_pid)
-            if upload_pid is not None and upload_pid in coordinator.active_sandboxes
-            else None
-        )
-        _upload_counted = False
-        if upload_sig is not None:
-            upload_sig.active_uploads += 1
-            _upload_counted = True
-
-        def _release_upload() -> None:
-            nonlocal _upload_counted
-            if _upload_counted and upload_sig is not None:
-                upload_sig.active_uploads = max(0, upload_sig.active_uploads - 1)
-                _upload_counted = False
-
+        upload_pid, upload_sig = await _acquire_upload_guard(method, parts, coordinator)
         try:
             raw_body = await read_http_body(receive)
             req_content_type = (extract_header(headers, "content-type") or "").lower()
@@ -401,7 +421,7 @@ def create_asgi_app(
             )
             await send_json(send, status, final_payload, extra_headers=extra_headers)
         finally:
-            _release_upload()
+            await _release_upload_guard(upload_pid, upload_sig, coordinator)
 
     app.hub = hub  # type: ignore[attr-defined]
     app.artifacts = artifacts  # type: ignore[attr-defined]
