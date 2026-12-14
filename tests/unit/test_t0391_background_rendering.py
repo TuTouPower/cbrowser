@@ -1,8 +1,8 @@
 """t0391 background rendering occlusion gating.
 
 Guest: explicit background_rendering demand iconifies the browser
-window; capture demand, CDP open, input, and preview all restore it
-first (preview re-occludes after its fresh read). Core: the occlusion
+window; capture demand, CDP open, and input all restore it first.
+Core: the occlusion
 may only engage with zero viewers, zero automation sessions, no
 audible audio, and no active transfers; any activity restores.
 """
@@ -114,51 +114,6 @@ def test_guest_background_demand_occludes_and_capture_demand_restores(tmp_path: 
     asyncio.run(_run())
 
 
-def test_guest_preview_while_occluded_restores_reads_reoccludes(tmp_path: Path) -> None:
-    async def _run() -> None:
-        daemon, reader, backend, handle, srv_task = await _guest_harness(tmp_path)
-        try:
-            await backend.set_background_rendering("prf_t0391", handle, True)  # type: ignore[attr-defined]
-            assert reader.occluded is True
-            reader.ops.clear()
-
-            png = await backend.capture_preview("prf_t0391", handle)
-            assert png is not None and png.startswith(b"\x89PNG")
-            assert reader.ops == [("restore", 4242), ("read",), ("occlude", 4242)]
-            assert reader.occluded is True
-        finally:
-            await _teardown(daemon, handle, srv_task)
-
-    asyncio.run(_run())
-
-
-def test_guest_preview_while_occluded_prefers_cdp_screenshot(tmp_path: Path) -> None:
-    async def _run() -> None:
-        daemon, reader, backend, handle, srv_task = await _guest_harness(tmp_path)
-        shot_png = b"\x89PNG\r\n\x1a\nfake-screenshot"
-
-        async def _fake_cdp(method: str, params: dict):
-            assert method == "Page.captureScreenshot"
-            import base64 as _b64
-
-            return {"result": {"data": _b64.b64encode(shot_png).decode()}}
-
-        daemon._cdp_call = _fake_cdp  # type: ignore[method-assign]
-        try:
-            await backend.set_background_rendering("prf_t0391", handle, True)  # type: ignore[attr-defined]
-            assert reader.occluded is True
-            reader.ops.clear()
-
-            png = await backend.capture_preview("prf_t0391", handle)
-            assert png == shot_png
-            assert reader.ops == []  # no restore/read/re-occlude needed
-            assert reader.occluded is True
-        finally:
-            await _teardown(daemon, handle, srv_task)
-
-    asyncio.run(_run())
-
-
 def test_guest_input_while_occluded_restores_before_dispatch(tmp_path: Path) -> None:
     async def _run() -> None:
         daemon, reader, backend, handle, srv_task = await _guest_harness(tmp_path)
@@ -196,10 +151,6 @@ class _RecordingBackend:
 
     async def stop(self, profile_id: str, handle: Any, *, max_wait_sec: float = 15.0) -> None:
         del profile_id, handle, max_wait_sec
-
-    async def capture_preview(self, profile_id: str, handle: Any) -> bytes | None:
-        del profile_id, handle
-        return b"\x89PNG\r\n\x1a\n"
 
     async def read_pending_write_bytes(self, profile_id: str, handle: Any) -> int:
         del profile_id, handle
@@ -559,7 +510,7 @@ def test_artifact_upload_route_drives_active_uploads_signal(tmp_path: Path) -> N
     asyncio.run(_run())
 
 
-def test_guest_cdp_open_send_preview_restore_failure_refused(tmp_path: Path, monkeypatch) -> None:
+def test_guest_cdp_open_send_restore_failure_refused(tmp_path: Path, monkeypatch) -> None:
     from cbrowser.next_core import guest_daemon as gd
 
     class _FakeSock:
@@ -593,17 +544,6 @@ def test_guest_cdp_open_send_preview_restore_failure_refused(tmp_path: Path, mon
                 # cdp_send refuses while restore keeps failing.
                 with pytest.raises(Exception):
                     await bridge.send_text('{"id": 1, "method": "Runtime.evaluate", "params": {"expression": "1"}}')
-                assert reader.ops == [("restore", 4242)]
-
-                reader.fail_occlusion = False
-                await backend.set_background_rendering("prf_t0391", handle, True)  # type: ignore[attr-defined]
-                assert reader.occluded is True
-                reader.fail_occlusion = True
-                reader.ops.clear()
-
-                # preview refuses (no read) while restore keeps failing.
-                resp = await backend._send_cmd(handle, {"action": "capture_preview"})  # noqa: SLF001
-                assert resp is not None and resp.get("ok") is False
                 assert reader.ops == [("restore", 4242)]
 
             # cdp_open itself refuses: tunnel entry must blow up.

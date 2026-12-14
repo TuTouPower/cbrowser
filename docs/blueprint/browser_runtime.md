@@ -28,7 +28,6 @@
 2. **脏矩形画面与 PCM 音频采集**：
     - 通过 `libX11` 采集虚拟屏幕像素并计算块级脏区差量：无画面变化时零帧传输（`STATIC_ZERO_FRAME`），局部文本/UI 更新发送 zlib 压缩脏块（`LOSSLESS_DIRTY_TILES`），大面积连续变化切换区域运动模式（`REGIONAL_MOTION`）；新查看器接入时支持按需请求完整关键帧（`request_keyframe`）。
     - 音频流从 PulseAudio 监视源读取 16-bit PCM 切片并上报可听峰值标记，供单核枢纽封装为二进制 `CBAU` 帧及判断音频活跃度（`mute_audio=True` 时注入 `--mute-audio` 并抑制下发）。
-3. **实时缩略图抓取**：当环境开启 `capture_preview=True` 时，协调器经 `guest_daemon` 按需采集当前虚拟屏幕并编码为 PNG 图像字节（纯进程内生成与校验，不依赖外部截图命令或 `jpeginfo` 二进制），由 `GET /api/v1/profiles/{id}/preview` 以 `Cache-Control: no-store` 返回。
 
 ## 3. 指纹平台、字体白名单、时区与扩展启动契约
 

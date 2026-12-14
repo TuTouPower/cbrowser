@@ -16,7 +16,6 @@ import type {
   ProfileCollectionPage,
   ProfileControlStateData,
   ProfileResponse,
-  ProfilePreviewCaptureResponse,
   ProfileCreateRequest,
   ProfileUpdateRequest,
   ProfileRuntimeProjection,
@@ -535,21 +534,6 @@ export function useStopProfileMutation(
   });
 }
 
-/** t0357: capture a fresh preview and persist its timestamp. */
-export function useCapturePreviewMutation(
-  client: ApiClient = defaultApiClient,
-): UseMutationResult<ProfilePreviewCaptureResponse, Error, string> {
-  const queryClient = useQueryClient();
-  return useMutation({
-    mutationFn: (profileId) => client.profiles.capturePreview(profileId),
-    onSuccess: (data, profileId) => {
-      queryClient.setQueryData(profileKeys.runtime(profileId), data);
-      applyRuntimeResponseToCollections(queryClient, data);
-      queryClient.invalidateQueries({ queryKey: profileKeys.detail(profileId) });
-    },
-  });
-}
-
 export function useApplyDisplaySettingsMutation(
   client: ApiClient = defaultApiClient,
 ): UseMutationResult<ProfileRuntimeResponse, Error, string> {
@@ -592,7 +576,6 @@ interface RuntimeSharedFields {
   restart_blocked: boolean;
   last_started_at?: string | null;
   last_stopped_at?: string | null;
-  preview_captured_at?: string | null;
   last_coordinator_error?: string | null;
   updated_at: string;
 }
@@ -670,7 +653,6 @@ function projectionFromEvent(
     restart_blocked: event.restart_blocked ?? false,
     last_started_at: event.last_started_at ?? null,
     last_stopped_at: event.last_stopped_at ?? null,
-    preview_captured_at: event.preview_captured_at ?? null,
     last_coordinator_error: event.last_coordinator_error ?? null,
     updated_at: event.updated_at,
   };
@@ -701,10 +683,6 @@ function mergeProjection(
       event.last_stopped_at !== undefined
         ? event.last_stopped_at
         : base.last_stopped_at,
-    preview_captured_at:
-      event.preview_captured_at !== undefined
-        ? event.preview_captured_at
-        : base.preview_captured_at,
     last_coordinator_error:
       event.last_coordinator_error !== undefined
         ? event.last_coordinator_error
@@ -728,7 +706,6 @@ function projectionsEqual(
     a.restart_blocked === b.restart_blocked &&
     a.last_started_at === b.last_started_at &&
     a.last_stopped_at === b.last_stopped_at &&
-    a.preview_captured_at === b.preview_captured_at &&
     a.last_coordinator_error === b.last_coordinator_error &&
     a.updated_at === b.updated_at
   );
@@ -846,7 +823,6 @@ function revisionWitness(
       restart_blocked: runtime.restart_blocked,
       last_started_at: runtime.last_started_at,
       last_stopped_at: runtime.last_stopped_at,
-      preview_captured_at: runtime.preview_captured_at,
       last_coordinator_error: runtime.last_coordinator_error,
       updated_at: runtime.updated_at,
     });
@@ -969,7 +945,6 @@ export function applyRuntimeResponseToCollections(
       restart_blocked: runtime.restart_blocked,
       last_started_at: runtime.last_started_at ?? null,
       last_stopped_at: runtime.last_stopped_at ?? null,
-      preview_captured_at: runtime.preview_captured_at ?? null,
       last_coordinator_error: runtime.last_coordinator_error ?? null,
       updated_at: runtime.updated_at,
     };
@@ -1039,10 +1014,6 @@ export function useProfileEventsSync(sseClient: ProfileEventsClient): void {
           event.last_stopped_at !== undefined
             ? event.last_stopped_at
             : base.last_stopped_at,
-        preview_captured_at:
-          event.preview_captured_at !== undefined
-            ? event.preview_captured_at
-            : base.preview_captured_at,
         last_coordinator_error:
           event.last_coordinator_error !== undefined
             ? event.last_coordinator_error
@@ -1063,7 +1034,6 @@ export function useProfileEventsSync(sseClient: ProfileEventsClient): void {
         next.restart_blocked !== base.restart_blocked ||
         next.last_started_at !== base.last_started_at ||
         next.last_stopped_at !== base.last_stopped_at ||
-        next.preview_captured_at !== base.preview_captured_at ||
         next.last_coordinator_error !== base.last_coordinator_error ||
         next.updated_at !== base.updated_at;
       // Per-profile runtime entry: update in place when cached, never
@@ -1142,69 +1112,6 @@ export function useProfileEventsSync(sseClient: ProfileEventsClient): void {
       );
     });
 
-    const unsubscribePreview: (() => void) | undefined =
-      sseClient.onPreviewEvent?.((event) => {
-        const detail = queryClient.getQueryData<ProfileResponse>(
-          profileKeys.detail(event.profile_id),
-        );
-        const listed = queryClient
-          .getQueryData<ProfileResponse[]>(profileKeys.lists())
-          ?.find((item) => item.id === event.profile_id);
-        // List pages read the collection pages now, so the legacy full
-        // list is usually empty there — consult the cached collection
-        // pages for the preview policy as well.
-        const inCollection = queryClient
-          .getQueriesData<ProfileCollectionPage>({
-            queryKey: profileKeys.collectionPrefix(),
-          })
-          .flatMap(([, page]) => page?.items ?? [])
-          .find((item) => item.id === event.profile_id);
-        if (
-          detail?.capture_preview === false ||
-          listed?.capture_preview === false ||
-          inCollection?.capture_preview === false
-        )
-          return;
-        const profile = detail ?? listed ?? inCollection;
-        if (profile?.capture_preview !== true) return;
-        const captured = Date.parse(event.captured_at);
-        if (!Number.isFinite(captured)) return;
-        // A preview capture also moves the collection row's
-        // projection the list renders, under the same "captured time
-        // never goes backwards" fence as the runtime entry.
-        queryClient.setQueryData(
-          profileKeys.runtime(event.profile_id),
-          (old: ProfileRuntimeResponse | undefined) => {
-            if (!old) return undefined;
-            const previous = old.preview_captured_at
-              ? Date.parse(old.preview_captured_at)
-              : NaN;
-            if (Number.isFinite(previous) && captured <= previous) return old;
-            return { ...old, preview_captured_at: event.captured_at };
-          },
-        );
-        for (const hit of collectionCaches(queryClient)) {
-          const index = hit.items.findIndex(
-            (item) => item.id === event.profile_id,
-          );
-          if (index === -1) continue;
-          const item = hit.items[index];
-          if (!item || !item.runtime) continue;
-          const previous = item.runtime.preview_captured_at
-            ? Date.parse(item.runtime.preview_captured_at)
-            : NaN;
-          if (Number.isFinite(previous) && captured <= previous) continue;
-          const nextItems = hit.items.slice();
-          nextItems[index] = {
-            ...item,
-            runtime: {
-              ...item.runtime,
-              preview_captured_at: event.captured_at,
-            },
-          };
-          writeCollectionCache(queryClient, hit, nextItems);
-        }
-      });
 
     // t056 A31: another client's group/proxy write arrives as a
     // reference event — invalidate the reference lists and the Profile
@@ -1255,7 +1162,6 @@ export function useProfileEventsSync(sseClient: ProfileEventsClient): void {
 
     return () => {
       unsubscribe();
-      unsubscribePreview?.();
       unsubscribeReference?.();
       unsubscribeProbeJob?.();
       unsubscribeArtifacts?.();

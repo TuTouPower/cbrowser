@@ -9,7 +9,7 @@ status: active
 ## 1. 环境列表、多维筛选排序与常驻分页
 
 1. **服务端有界集合与运行投影（`GET /api/v1/profiles/collection`）**：
-    - 列表页、卡片视图、工作台入口页与环境切换器统一读取服务端集合分页（`page_size` 服务端支持 `1..200`，`total` 统计全量匹配项），每行直接内嵌分组名/颜色、代理名、派生生效时区 `effective_timezone`（含 `timezone_source`）及运行投影 `runtime`（含 `observed_state`、`config_pending`、`state_revision`、启停与预览时间戳），不按环境逐条发起 N+1 请求。
+    - 列表页、卡片视图、工作台入口页与环境切换器统一读取服务端集合分页（`page_size` 服务端支持 `1..200`，`total` 统计全量匹配项），每行直接内嵌分组名/颜色、代理名、派生生效时区 `effective_timezone`（含 `timezone_source`）及运行投影 `runtime`（含 `observed_state`、`config_pending`、`state_revision`、启停时间戳），不按环境逐条发起 N+1 请求。
     - 全局运行异常横幅读取紧凑接口 `GET /api/v1/profiles/runtime-alerts`；分组与代理下拉候选读取有界接口 `GET /api/v1/{groups,proxies}/candidates`。
     - SSE `runtime_state` 事件按单调递增 `state_revision` 水位原地更新缓存并过滤迟到重复帧；`groups_changed` / `proxies_changed` 触发对应集合失效重取。
 2. **工具栏筛选、快捷排序与 URL 同步**：
@@ -31,7 +31,7 @@ status: active
 2. **代理下拉探测状态展示**：
     - 表单代理可搜索下拉框（`ProfileNetworkSection`）在选项右侧与触发器内实时展示测速后缀：「直连」无后缀，`ok` 以成功色展示 `{latency_ms}ms`（无延迟值显示「可用」），`failed` 以危险色展示本地化错误说明（`title` 保留机器码），`pending` / `unknown` 以弱化色展示「探测中」/「未测速」；搜索框仅匹配代理名称，不受状态后缀文本干扰。
 3. **纯净领域字段、跟随代理时区直显与语言彻底独立**：
-    - 新建默认值：`locale="en-US"`、`timezone=null`（自动模式）、`fingerprint_platform="windows"`、`color_scheme="light"`、`mute_audio=false`、`disable_idle_sleep=false`、`allow_extensions=false`，`clipboard_sync` / `set_google_default` / `restore_session` / `capture_preview` 默认开启；公开契约与领域模型不含历史废弃字段 `geoip`、`include_cjk_fonts`、`identity_guard` 及 `align-identity` 接口（状态存储加载旧检查点与 WAL 时自动无损剥离废弃键）。
+    - 新建默认值：`locale="en-US"`、`timezone=null`（自动模式）、`fingerprint_platform="windows"`、`color_scheme="light"`、`mute_audio=false`、`disable_idle_sleep=false`、`allow_extensions=false`，`clipboard_sync` / `set_google_default` / `restore_session` 默认开启；公开契约与领域模型不含历史废弃字段 `geoip`、`include_cjk_fonts`、`identity_guard` 及 `align-identity` 接口（状态存储加载旧检查点与 WAL 时自动无损剥离废弃键）。
     - `locale`（`zh-CN` / `en-US`）与代理及 `timezone` **彻底解耦**：选择/切换代理、勾选/取消「跟随代理时区」或手动选择任意时区，在任何情况下均不自动改写 `locale`；切换 `locale` 亦永不改写 `timezone`。
     - 当选择了代理且勾选「跟随代理时区」（`timezone === null`）时，`TimezoneCombobox` 直接在输入框内回显后端为该代理计算的权威 `inferred_timezone`（如 `Asia/Tokyo`；代理尚未测出地区时保持空值与占位提示），同时保持表单提交值为 `timezone: null`；手动选择其他 IANA 时区或取消勾选即具象化为显式时区字符串，重新勾选立即恢复回显代理时区并置回 `timezone: null`。界面不渲染任何对齐摘要横幅或预计生效副文本。
 4. **受管扩展库与四态绑定**：
@@ -47,5 +47,5 @@ status: active
 
 - [x] AC-001：环境集合分页支持关键字、状态（含工作台入口 `running_exact`）、分组、平台、代理筛选及 6 种排序，吸底 `CollectionPagination` 支持 `20/50/100/200` 页容量记忆且与批量栏零遮挡共存。
 - [x] AC-002：表单代理下拉实时展示延迟与本地化错误原因，勾选「跟随代理时区」直接在时区框回显后端 `inferred_timezone` 且提交 `timezone: null`，`locale` 与代理/时区完全独立互不覆写，无冗余对齐或副文本提示。
-- [x] AC-003：编辑弹窗常驻「保存修改」与「保存并重启 / 保存并启动」双按钮并经服务端原子 `POST /api/v1/profiles/{id}/restart` 闭环；元数据与 `capture_preview` / `disable_idle_sleep` / `clipboard_sync` 即时生效不产生 `config_pending`。
+- [x] AC-003：编辑弹窗常驻「保存修改」与「保存并重启 / 保存并启动」双按钮并经服务端原子 `POST /api/v1/profiles/{id}/restart` 闭环；元数据与 `disable_idle_sleep` / `clipboard_sync` 即时生效不产生 `config_pending`。
 - [x] AC-004：双模式复制、安全重置、受管扩展引用保护及停止后删除状态机完整闭环。

@@ -12,9 +12,6 @@ export type ProfileDeletionRequest = Schemas["ProfileDeletionRequest"];
 export type ProfileCreateRequest = Schemas["ProfileCreateRequest"];
 export type ProfileUpdateRequest = Schemas["ProfileUpdateRequest"];
 export type ProfileRuntimeResponse = Schemas["ProfileRuntimeResponse"];
-export type ProfilePreviewCaptureResponse =
-  Schemas["ProfilePreviewCaptureResponse"];
-
 export type ProfileRuntimeStatusEvent = Schemas["ProfileRuntimeStatusEvent"];
 export type ProfileControlStateData = Schemas["ProfileControlStateData"];
 export type SearchDefaultsStatusData = Schemas["SearchDefaultsStatusData"];
@@ -69,7 +66,6 @@ export const DEFAULT_PROFILE_CREATE_VALUES: Omit<ProfileCreateRequest, "name"> =
   screen_height: 1080,
   clipboard_sync: true,
   set_google_default: true,
-  capture_preview: true,
   disable_idle_sleep: false,
   restore_session: true,
   mute_audio: false,

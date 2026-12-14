@@ -1,4 +1,4 @@
-"""Binary media/preview/icon downloads, streamed import bundles, extensions, artifacts, and automation HTTP routes."""
+"""Binary media/icon downloads, streamed import bundles, extensions, artifacts, and automation HTTP routes."""
 
 from __future__ import annotations
 
@@ -48,33 +48,6 @@ async def handle_binary_media_get(
     if method != "GET":
         return False
 
-    if len(parts) == 5 and parts[:3] == ["api", "v1", "profiles"] and parts[4] == "preview":
-        if hub.verify_session(sess) is None:
-            await send_json(send, 401, format_error_response("unauthorized", "请先登录"))
-            return True
-        pid = parts[3]
-        if pid not in store.profiles:
-            await send_json(send, 404, format_error_response("not_found", f"未找到环境 {pid}"))
-            return True
-        prof = store.profiles[pid]
-        preview = await coordinator.capture_preview(pid)
-        if not preview and prof.capture_preview and prof.runtime.preview_captured_at:
-            preview = snapshots.load_preview_png(pid)
-        if not preview:
-            await send_json(send, 404, format_error_response("preview_not_available", "暂无实时缩略图"))
-            return True
-        await send(
-            {
-                "type": "http.response.start",
-                "status": 200,
-                "headers": [
-                    (b"content-type", b"image/png"),
-                    (b"cache-control", b"no-store"),
-                ],
-            }
-        )
-        await send({"type": "http.response.body", "body": preview, "more_body": False})
-        return True
 
     if (
         ((len(parts) == 7 and parts[6] == "download") or len(parts) == 6)

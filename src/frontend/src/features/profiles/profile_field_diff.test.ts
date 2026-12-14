@@ -11,7 +11,7 @@ import {
 
 // t058 A24: edit submits only the fields that differ from the initial
 // values, and the field classification comes from the backend-generated
-// module — `capture_preview` is instant, not runtime.
+// module — instant fields apply without a config-version bump.
 function baseValues(
   overrides: Partial<ProfileCreateRequest> = {},
 ): ProfileCreateRequest {
@@ -23,8 +23,8 @@ function baseValues(
 }
 
 describe("profile_field_diff (t058 A24)", () => {
-  it("classifies capture_preview and disable_idle_sleep as instant, matching the backend", () => {
-    expect(classifyProfileField("capture_preview")).toBe("instant");
+  it("classifies disable_idle_sleep and clipboard_sync as instant, matching the backend", () => {
+    expect(classifyProfileField("clipboard_sync")).toBe("instant");
     expect(classifyProfileField("disable_idle_sleep")).toBe("instant");
     expect(classifyProfileField("name")).toBe("metadata");
     expect(classifyProfileField("timezone")).toBe("runtime");
@@ -111,8 +111,8 @@ describe("profile_field_diff (t058 A24)", () => {
   it("does not count an instant-only change as a runtime change", () => {
     expect(
       hasRuntimeConfigChange(
-        baseValues({ capture_preview: false }),
-        baseValues({ capture_preview: true }),
+        baseValues({ disable_idle_sleep: false }),
+        baseValues({ disable_idle_sleep: true }),
       ),
     ).toBe(false);
   });

@@ -13,7 +13,7 @@ MINIMUM_CASES = {
     "unit": 672,
     "integration": 23,
     "e2e": 8,
-    "frontend_test": 837,
+    "frontend_test": 829,
 }
 logger = logging.getLogger(__name__)
 

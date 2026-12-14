@@ -7,7 +7,7 @@ from cbrowser.next_core.state_store import DEFAULT_HTTPS_PORT
 SKILL_GUIDE_TEXT = """# cbrowser-agent CLI & Privacy Browser Automation Guide
 
 `cbrowser-agent` is the unified host CLI for operating BOTH:
-1. **`cbrowser` Control Plane** — isolated privacy profiles, proxy exit-IPs, sandbox lifecycle, `cbat_` tokens, X11 desktop previews, and `/exchange` file transfers.
+1. **`cbrowser` Control Plane** — isolated privacy profiles, proxy exit-IPs, sandbox lifecycle, `cbat_` tokens and `/exchange` file transfers.
 2. **CloakBrowser Privacy Sandbox** — anti-fingerprint browser tabs over the fenced `WS /api/v1/automation/profiles/{profileId}/cdp` tunnel without raw CDP port exposure or Playwright fingerprint leaks.
 
 ## 1. Endpoints & Credential Custody
@@ -40,7 +40,6 @@ cbrowser-agent profiles update "US-Account-01" --proxy prx_yyy --timezone auto
 cbrowser-agent profiles start "US-Account-01"
 cbrowser-agent profiles restart "US-Account-01"
 cbrowser-agent profiles stop "US-Account-01"
-cbrowser-agent profiles preview "US-Account-01" --out /tmp/desktop.png
 
 # Manage proxies and probe exit IP / GeoIP / latency
 cbrowser-agent proxies list

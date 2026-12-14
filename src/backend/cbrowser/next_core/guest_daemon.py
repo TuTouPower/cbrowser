@@ -3,7 +3,7 @@
 Provides the real Linux execution primitives for the clean-slate single-sandbox architecture:
 - Pre-warmed Xvfb + Openbox display initialization (eliminating per-profile X11 cold boot)
 - Pure ctypes X11 framebuffer capture with 128x128 CRC32 dirty-tile diffing (0 frames when static)
-- Zero-dependency RGBA->PNG thumbnail encoder for 15s live previews
+- Zero-dependency RGBA->PNG encoder for capture-once PNG output
 - Real `/proc/<pid>/io` write_bytes monitoring for write-quiescence graceful stop (#14)
 - Atomic `nft -f -` kernel egress seal & live hot-refresh (#06)
 - GTK3 `/exchange/uploads` bookmark injection & Chromium `Default/Preferences` theme sync
@@ -15,7 +15,6 @@ from __future__ import annotations
 
 import argparse
 import asyncio
-import base64
 import ctypes
 import ctypes.util
 import json
@@ -63,7 +62,7 @@ KIND_CBAU = 3
 
 
 def encode_rgba_to_png(rgba: bytes, width: int, height: int) -> bytes:
-    """Zero-dependency pure-Python RGBA -> PNG encoder for live profile thumbnails."""
+    """Zero-dependency pure-Python RGBA -> PNG encoder for capture-once output."""
     if len(rgba) != width * height * 4:
         raise ValueError(f"RGBA length mismatch: expected {width * height * 4}, got {len(rgba)}")
 
@@ -361,7 +360,7 @@ class X11FramebufferReader:
             self._x11.XSetErrorHandler(self._x_error_cb)
         self._root = self._x11.XDefaultRootWindow(self._dpy)
         # One Display* is not safe for concurrent libX11 calls without
-        # XInitThreads: the capture loop (thread) and one-shot preview
+        # XInitThreads: the capture loop (thread) and one-shot capture
         # reads (to_thread) must serialize here (t0389 review f0002).
         self._read_lock = threading.Lock()
         self._x11.XPending.argtypes = [ctypes.c_void_p]
@@ -1351,6 +1350,10 @@ class GuestSandboxDaemon:
         # an in-flight full tick in the worker thread.
         self._damage_baseline_valid = False
         self._baseline_generation = 0
+        # Serializes baseline generation/validity updates between the
+        # capture worker thread and the event-loop reset callers, so the
+        # check-and-set in _capture_full_tick is atomic (t0392).
+        self._baseline_lock = threading.Lock()
         self._browser_occluded = False
         self._background_wait_mode = False
         self._last_write_bytes: int = 0
@@ -1664,9 +1667,10 @@ class GuestSandboxDaemon:
         return encode_surface_packet(pkt) if pkt is not None else None
 
     def _reset_baseline(self) -> None:
-        self.tracker.reset()
-        self._baseline_generation += 1
-        self._damage_baseline_valid = False
+        with self._baseline_lock:
+            self.tracker.reset()
+            self._baseline_generation += 1
+            self._damage_baseline_valid = False
 
     def _browser_pid(self) -> int | None:
         proc = self.browser_proc
@@ -1712,14 +1716,36 @@ class GuestSandboxDaemon:
         return True
 
     def _capture_full_tick(self) -> bytes | None:
-        generation = self._baseline_generation
+        with self._baseline_lock:
+            generation = self._baseline_generation
         pkt_bytes = self.capture_once_cbsf()
         # Only mark the damage baseline valid when DAMAGE is actually
         # usable and no reset landed while this tick was in flight;
-        # otherwise every tick stays on the paced full-read fallback.
-        if generation == self._baseline_generation and getattr(self.reader, "damage_available", False):
-            self._damage_baseline_valid = True
+        # check-and-set is atomic under the baseline lock (t0392).
+        # Otherwise every tick stays on the paced full-read fallback.
+        with self._baseline_lock:
+            if generation == self._baseline_generation and getattr(self.reader, "damage_available", False):
+                self._damage_baseline_valid = True
         return pkt_bytes
+
+    def _collect_damage_rects(self, reader: Any, poll: Any) -> list[tuple[int, int, int, int]] | None:
+        """Poll -> Subtract -> drain-again collection phase (t0392).
+
+        Returns None when DAMAGE reports unusable (caller falls back to
+        a full tick); otherwise the rects gathered this tick, possibly
+        empty. Subtract-before-read ordering per s0034: damage arriving
+        during the subsequent region reads surfaces next tick.
+        """
+        rects = poll(0.04)
+        if rects is None:
+            return None
+        if rects:
+            subtract = getattr(reader, "subtract_damage", None)
+            if subtract is not None:
+                subtract()
+            more = poll(0.0) or []
+            rects = list(rects) + list(more)
+        return list(rects)
 
     def _capture_tick(self) -> bytes | None:
         """One capture step: damage-driven region reads when possible.
@@ -1736,16 +1762,11 @@ class GuestSandboxDaemon:
         poll = getattr(reader, "poll_damage_rects", None)
         if poll is None or not self._damage_baseline_valid:
             return self._capture_full_tick()
-        rects = poll(0.04)
+        rects = self._collect_damage_rects(reader, poll)
         if rects is None:
-            self._damage_baseline_valid = False
+            with self._baseline_lock:
+                self._damage_baseline_valid = False
             return self._capture_full_tick()
-        if rects:
-            subtract = getattr(reader, "subtract_damage", None)
-            if subtract is not None:
-                subtract()
-            more = poll(0.0) or []
-            rects = list(rects) + list(more)
         if not rects:
             return None
         ts = self.tracker.tile_size
@@ -1992,37 +2013,6 @@ class GuestSandboxDaemon:
                     conn_id = str(cmd.get("conn_id") or "")
                     await _close_cdp_conn(conn_id)
                     await self._send_client_frame(writer, KIND_JSON, _reply({"ok": True}))
-                elif action == "capture_preview":
-                    # Fresh one-shot read (t0389): reflects the current screen
-                    # even while continuous capture is off, without enabling it.
-                    # While occluded (t0391) root pixels show the desktop and a
-                    # just-restored window may not have presented its first
-                    # frame yet, so prefer a CDP screenshot (forces the
-                    # compositor to produce the current frame, s0035); fall
-                    # back to restore -> read -> re-occlude.
-                    if self._browser_occluded:
-                        shot = await self._cdp_call("Page.captureScreenshot", {"format": "png"})
-                        shot_b64 = ""
-                        if shot and "error" not in shot:
-                            shot_b64 = str(shot.get("result", {}).get("data") or "")
-                        if shot_b64:
-                            await self._send_client_frame(writer, KIND_JSON, _reply({"ok": True, "png_b64": shot_b64}))
-                            continue
-                    was_occluded = self._browser_occluded
-                    was_wait_mode = self._background_wait_mode
-                    if was_occluded and not self._restore_browser_window():
-                        await self._send_client_frame(writer, KIND_JSON, _reply({"ok": False, "error": "restore_failed", "png_b64": ""}))
-                        continue
-                    if self.reader is not None:
-                        self._last_rgba = await asyncio.to_thread(self.reader.capture_rgba)
-                    if was_occluded and not self._browser_occluded:
-                        self._set_browser_occluded(True, wait_mode=was_wait_mode)
-                    png_b64 = (
-                        base64.b64encode(encode_rgba_to_png(self._last_rgba, self.width, self.height)).decode("ascii")
-                        if self._last_rgba is not None
-                        else ""
-                    )
-                    await self._send_client_frame(writer, KIND_JSON, _reply({"ok": True, "png_b64": png_b64}))
                 elif action == "write_bytes":
                     pid = self.browser_proc.pid if self.browser_proc and self.browser_proc.poll() is None else os.getpid()
                     current = read_proc_write_bytes(pid)

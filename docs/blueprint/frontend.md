@@ -15,7 +15,7 @@
     - 出站三通道（HTTP 请求、SSE 连接、Artifact 下载链接）均按最终解析 URL 强制执行同源判定，跨源目标在附带 Cookie 或 `X-CSRF-Token` 前直接拒绝；客户端不提供跨源 `baseUrl` 配置，测试通过 `ApiClientContext` 注入独立同源桩。
     - 写请求自动携带幂等键 `Idempotency-Key`（同一次逻辑动作自动重试复用同一键；新建环境弹窗打开期间固定复用同一键防连击重复创建）。错误统一解析为携带 `errorCode`、`retryable` 与 `details` 的 `ApiError`。
 3. **TanStack Query 5 与 SSE 围栏同步（`shared/api/sse.ts`）**：
-    - 订阅 `GET /api/v1/events`（携带 `Last-Event-ID: <epoch>:<seq>` 支持断线续传），按 `event:` 类型分发 `runtime_state`、`profile_preview`、`groups_changed`、`proxies_changed`、`probe_job_progress`、`artifacts_changed` 与 `import_bindings_changed`。
+    - 订阅 `GET /api/v1/events`（携带 `Last-Event-ID: <epoch>:<seq>` 支持断线续传），按 `event:` 类型分发 `runtime_state`、`groups_changed`、`proxies_changed`、`probe_job_progress`、`artifacts_changed` 与 `import_bindings_changed`。
     - 运行状态按每环境单调递增的 `state_revision` 水位去重防倒退：迟到修订与同修订重复帧无副作用跳过，有效变更原地更新运行缓存与集合行投影；SSE 返回 401 时立即停止重连并清理本地登录态。
 
 ## 2. 视口滚动隔离、物理动效原语与设计系统约束

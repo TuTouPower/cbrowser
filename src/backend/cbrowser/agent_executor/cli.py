@@ -2,8 +2,8 @@
 
 Supports two complementary surfaces:
 1. **Control Plane Subcommands** (``status``, ``profiles``, ``proxies``, ``tokens``, ``artifacts``):
-   manage isolated privacy profiles, proxy exit-IPs, ``cbat_`` tokens, X11 previews, and
-   host <-> sandbox ``/exchange`` file transfers over the single-core HTTP API.
+   manage isolated privacy profiles, proxy exit-IPs, and ``cbat_`` tokens,
+   plus host <-> sandbox ``/exchange`` file transfers over the single-core HTTP API.
 2. **Privacy Browser Action Executor** (``run`` subcommand, or top-level ``--profile`` flags):
    reads a ``version: 1`` JSON action program from ``stdin`` (or ``--program-file``), runs it
    over the fenced ``WS /api/v1/automation/profiles/{id}/cdp`` tunnel, persists snapshot ``ref``s
@@ -365,7 +365,7 @@ def build_legacy_run_parser() -> argparse.ArgumentParser:
             "Subcommands:\n"
             "  skill      Print the self-contained CLI & JSON step guide\n"
             "  status     Check cbrowser hub health, running profile count & resources\n"
-            "  profiles   List, get, create, update, start, stop, restart, delete, or preview profiles\n"
+            "  profiles   List, get, create, update, start, stop, restart, or delete profiles\n"
             "  proxies    List, add, probe, or delete proxies\n"
             "  tokens     List, issue (with 0600 file custody), or revoke cbat_ tokens\n"
             "  artifacts  List, push (/exchange/uploads), pull (/exchange/downloads), or delete files\n"
@@ -445,11 +445,6 @@ def build_subcommand_parser() -> argparse.ArgumentParser:
         p_act = prof_sub.add_parser(act_name, help=act_help)
         _add_control_common(p_act)
         p_act.add_argument("profile", help="Profile id, #<display_number>, or unique name")
-
-    p_prev = prof_sub.add_parser("preview", help="Capture live X11 PNG screenshot of sandbox")
-    _add_control_common(p_prev)
-    p_prev.add_argument("profile", help="Profile id, #<display_number>, or unique name")
-    p_prev.add_argument("--out", required=True, type=Path, help="Destination PNG file path")
 
     # -- proxies --
     p_prx = sub.add_parser("proxies", help="Manage proxy pool and exit-IP probing")
@@ -737,8 +732,6 @@ async def _dispatch_profiles(ctl: ControlPlaneClient, args: argparse.Namespace) 
     }
     if cmd in lifecycle_map:
         return await lifecycle_map[cmd](args.profile)
-    if cmd == "preview":
-        return await ctl.save_preview(args.profile, args.out)
     raise AssertionError(f"unhandled profiles subcommand: {cmd}")
 
 

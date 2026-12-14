@@ -28,7 +28,7 @@ from .storage_cow import CowSnapshotStore, atomic_write_bytes, utc_now_iso
 
 DEFAULT_HTTPS_PORT = 56661
 METADATA_FIELDS = frozenset({"name", "notes", "sort_order", "group_id"})
-INSTANT_FIELDS = frozenset({"capture_preview", "disable_idle_sleep", "clipboard_mode"})
+INSTANT_FIELDS = frozenset({"disable_idle_sleep", "clipboard_mode"})
 RUNTIME_CONFIG_FIELDS = frozenset(
     {
         "proxy_id",
@@ -102,7 +102,6 @@ class RuntimeProjection:
     state_revision: int = 1
     last_error: str | None = None
     sleep_defer_reason: str | None = None
-    preview_captured_at: str | None = None
     last_started_at: str | None = None
     last_stopped_at: str | None = None
     browser_product: str | None = None
@@ -127,7 +126,6 @@ class ProfileRecord:
     timezone: str | None = None
     mute_audio: bool = False
     clipboard_mode: str = "seamless"
-    capture_preview: bool = True
     disable_idle_sleep: bool = False
     allow_extensions: bool = False
     extension_ids: tuple[str, ...] = ()
@@ -694,7 +692,6 @@ class AuthoritativeStateStore:
         color_scheme: str = "light",
         mute_audio: bool = False,
         clipboard_mode: str = "seamless",
-        capture_preview: bool = True,
         disable_idle_sleep: bool = False,
         allow_extensions: bool = False,
         extension_ids: tuple[str, ...] | list[str] = (),
@@ -735,7 +732,6 @@ class AuthoritativeStateStore:
             timezone=timezone,
             mute_audio=mute_audio,
             clipboard_mode=clipboard_mode,
-            capture_preview=capture_preview,
             disable_idle_sleep=disable_idle_sleep,
             allow_extensions=allow_extensions,
             extension_ids=tuple(extension_ids),
@@ -771,11 +767,6 @@ class AuthoritativeStateStore:
             fingerprint_seed=new_seed,
             lineage_root_id=profile_id,
             current_config_version=prof.current_config_version + 1,
-            runtime=(
-                replace(prof.runtime, preview_captured_at=None, updated_at=utc_now_iso())
-                if prof.runtime.preview_captured_at is not None
-                else prof.runtime
-            ),
         )
         data = {**asdict(updated), "extension_ids": list(updated.extension_ids)}
         self._commit_frame("upsert_profile", data, ViewDeltaEvent(0, "profile", profile_id, "upserted", data))

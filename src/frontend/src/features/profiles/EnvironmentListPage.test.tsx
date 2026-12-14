@@ -81,7 +81,6 @@ function profile(overrides: Partial<ProfileResponse> = {}): ProfileResponse {
     allow_extensions: false,
     extension_ids: [],
     set_google_default: true,
-    capture_preview: true,
     disable_idle_sleep: false,
     restore_session: true,
     mute_audio: false,
@@ -138,9 +137,6 @@ function projectionOf(rt: ProfileRuntimeResponse) {
     restart_blocked: rt.restart_blocked,
     last_started_at: rt.last_started_at ?? null,
     last_stopped_at: rt.last_stopped_at ?? null,
-    preview_captured_at:
-      (rt as { preview_captured_at?: string | null }).preview_captured_at ??
-      null,
     last_coordinator_error: rt.last_coordinator_error ?? null,
     updated_at: rt.updated_at,
   };
@@ -217,7 +213,6 @@ interface StubOptions {
   setDesiredStateImpl?: (id: string) => Promise<ProfileRuntimeResponse>;
   stopImpl?: (id: string) => Promise<ProfileRuntimeResponse>;
   restartImpl?: (id: string) => Promise<ProfileRuntimeResponse>;
-  capturePreviewImpl?: (id: string) => Promise<ProfileRuntimeResponse & { captured_bytes: number }>;
 }
 
 function makeStub(options: StubOptions = {}) {
@@ -474,16 +469,6 @@ function makeStub(options: StubOptions = {}) {
         options.restartImpl ??
           (async (id: string) =>
             runtime(id, "running", { config_pending: false })),
-      ),
-      capturePreview: mockFn(
-        options.capturePreviewImpl ??
-          (async (id: string) => ({
-            ...runtime(id, "running", {
-              preview_captured_at: "2026-12-09T03:20:00Z",
-              state_revision: 2,
-            }),
-            captured_bytes: 128,
-          })),
       ),
       retrySearchDefaults: mockFn(async () => runtime("p1", "running")),
       restoreControl: mockFn(() => undefined),
@@ -936,7 +921,7 @@ describe("EnvironmentListPage AC-002 组合筛选与 URL", () => {
 });
 
 describe("EnvironmentListPage AC-003 布局与卡片", () => {
-  it("persists the card layout across a refresh and shows a preview placeholder", async () => {
+  it("persists the card layout across a refresh", async () => {
     const first = renderPage();
     await screen.findByTestId("env-table");
     fireEvent.click(screen.getByTestId("env-layout-card"));
@@ -952,8 +937,8 @@ describe("EnvironmentListPage AC-003 布局与卡片", () => {
     expect(card.textContent).toContain("Work");
     expect(card.textContent).toContain("US Proxy");
     expect(card.textContent).toContain("Windows");
-    const placeholder = screen.getByTestId("env-card-preview-p1");
-    expect(placeholder.textContent).toBe("");
+    expect(screen.queryByTestId("env-action-preview-p1")).toBeNull();
+    expect(screen.queryByTestId("env-card-preview-p1")).toBeNull();
     expect(grid).toBeInTheDocument();
   });
 
@@ -1745,52 +1730,7 @@ describe("EnvironmentListPage t106 待应用读模型", () => {
     );
   });
 
-  it("卡片点击采集预览后更新预览图，重启后停止态仍保留持久化预览地址", async () => {
-    const capturedAt = "2026-12-09T03:20:00Z";
-    localStorage.setItem("cbrowser.environments.layout", "card");
-    stub = makeStub({
-      profiles: [profile({ id: "p1", name: "Alpha", capture_preview: true })],
-      runtimes: {
-        p1: runtime("p1", "running", { preview_captured_at: null }),
-      },
-      capturePreviewImpl: async (id) => ({
-        ...runtime(id, "running", {
-          preview_captured_at: capturedAt,
-          state_revision: 2,
-        }),
-        captured_bytes: 256,
-      }),
-    });
-    const firstRender = renderPage();
-    await screen.findByTestId("env-card-grid");
-    expect(screen.queryByTestId("env-card-preview-img-p1")).toBeNull();
 
-    fireEvent.click(screen.getByTestId("env-action-preview-p1"));
-
-    await waitFor(() =>
-      expect(stub.spies.profiles.capturePreview).toHaveBeenCalledWith("p1"),
-    );
-    const img = await screen.findByTestId("env-card-preview-img-p1");
-    expect(img.getAttribute("src")).toBe(
-      `/api/v1/profiles/p1/preview?v=${encodeURIComponent(capturedAt)}`,
-    );
-
-    firstRender.unmount();
-
-    // Simulate reopening the app after restart: stopped profile keeps persisted timestamp.
-    stub = makeStub({
-      profiles: [profile({ id: "p1", name: "Alpha", capture_preview: true })],
-      runtimes: {
-        p1: runtime("p1", "stopped", { preview_captured_at: capturedAt }),
-      },
-    });
-    renderPage();
-    const persistedImg = await screen.findByTestId("env-card-preview-img-p1");
-    expect(persistedImg.getAttribute("src")).toBe(
-      `/api/v1/profiles/p1/preview?v=${encodeURIComponent(capturedAt)}`,
-    );
-    expect(screen.queryByTestId("env-action-preview-p1")).toBeNull();
-  });
 });
 
 describe("EnvironmentListPage hides retired desktop Chrome import trigger (t0376)", () => {

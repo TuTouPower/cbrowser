@@ -1,8 +1,10 @@
 ---
 slug: profile_preview
-status: active
+status: retired
 ---
 # 需求规范：环境实时缩略图 (profile_preview)
+
+> 已退役（t0393）：采集预览功能整套移除，本规约仅作历史记录。
 
 本规约定义环境卡片视图的实时画面缩略图即时策略、容器内完整显示抓取、无缓存鉴权读取、撤销清除及隐私隔离契约。采集实现见 [浏览器沙箱运行时](../blueprint/browser_runtime.md)，安全隐私边界见 [安全与凭证边界](../blueprint/security.md)。
 

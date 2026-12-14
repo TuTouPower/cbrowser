@@ -11,12 +11,6 @@ import { resolveSameOriginUrl } from "./same_origin";
  */
 export type ProfileRuntimeEvent = ProfileRuntimeStatusEvent;
 
-export interface ProfilePreviewEvent {
-  event: "profile_preview";
-  profile_id: string;
-  captured_at: string;
-}
-
 /** t056 A31: a group/proxy write on any client.  The payload carries only
  * the changed entity id (null for a reorder); receivers invalidate their
  * group/proxy/profile lists and refetch — the event itself is not data. */
@@ -27,7 +21,7 @@ export interface ReferenceChangedEvent {
 
 /** t094: a server-owned probe job progress snapshot. The wire `data` is the
  * bare ProxyProbeJob; the `event` discriminator is added by this client after
- * parsing (same pattern as runtime_state / profile_preview). */
+ * parsing (same pattern as runtime_state). */
 export interface ArtifactsChangedEvent {
   event: "artifacts_changed";
   profile_id: string;
@@ -46,14 +40,12 @@ export type ProbeJobProgressEvent = ProxyProbeJob & {
 
 export type ProfileSseEvent =
   | ProfileRuntimeEvent
-  | ProfilePreviewEvent
   | ReferenceChangedEvent
   | ProbeJobProgressEvent
   | ArtifactsChangedEvent
   | ImportBindingsChangedEvent;
 
 export type ProfileEventListener = (event: ProfileRuntimeEvent) => void;
-export type ProfilePreviewEventListener = (event: ProfilePreviewEvent) => void;
 export type ReferenceChangedEventListener = (
   event: ReferenceChangedEvent,
 ) => void;
@@ -80,12 +72,6 @@ export function isProbeJobProgressEvent(
   event: ProfileSseEvent,
 ): event is ProbeJobProgressEvent {
   return "event" in event && event.event === "probe_job_progress";
-}
-
-export function isProfilePreviewEvent(
-  event: ProfileSseEvent,
-): event is ProfilePreviewEvent {
-  return "event" in event && event.event === "profile_preview";
 }
 
 export function isReferenceChangedEvent(
@@ -227,24 +213,12 @@ export function parseProfileRuntimeEvent(
   if (!isNullableString(e.last_coordinator_error)) return null;
   if (!isNullableIsoTimestamp(e.last_started_at)) return null;
   if (!isNullableIsoTimestamp(e.last_stopped_at)) return null;
-  if (!isNullableIsoTimestamp(e.preview_captured_at)) return null;
   if (!isNullableString(e.browser_product)) return null;
   if (!isNullableString(e.browser_user_agent)) return null;
   if (!isValidSearchDefaults(e.search_defaults)) return null;
   if (!isValidTransport(e.transport)) return null;
   if (!isValidControl(e.control)) return null;
   return raw as ProfileRuntimeEvent;
-}
-
-export function parseProfilePreviewEvent(
-  raw: unknown,
-): ProfilePreviewEvent | null {
-  if (!raw || typeof raw !== "object" || Array.isArray(raw)) return null;
-  const e = raw as Record<string, unknown>;
-  if (e.event !== "profile_preview") return null;
-  if (typeof e.profile_id !== "string" || e.profile_id.length === 0) return null;
-  if (typeof e.captured_at !== "string" || e.captured_at.length === 0) return null;
-  return raw as ProfilePreviewEvent;
 }
 
 export function parseReferenceChangedEvent(
@@ -348,7 +322,6 @@ export class ProfileEventsClient {
   private abortController: AbortController | null = null;
   private reconnectTimeout: ReturnType<typeof setTimeout> | null = null;
   private listeners: Set<ProfileEventListener> = new Set();
-  private previewListeners: Set<ProfilePreviewEventListener> = new Set();
   private referenceListeners: Set<ReferenceChangedEventListener> = new Set();
   private probeJobProgressListeners: Set<ProbeJobProgressListener> = new Set();
   private artifactsListeners: Set<ArtifactsChangedListener> = new Set();
@@ -367,11 +340,6 @@ export class ProfileEventsClient {
   onEvent(listener: ProfileEventListener): () => void {
     this.listeners.add(listener);
     return () => this.listeners.delete(listener);
-  }
-
-  onPreviewEvent(listener: ProfilePreviewEventListener): () => void {
-    this.previewListeners.add(listener);
-    return () => this.previewListeners.delete(listener);
   }
 
   onReferenceEvent(listener: ReferenceChangedEventListener): () => void {
@@ -514,15 +482,7 @@ export class ProfileEventsClient {
         }
         const eventName = currentEventName || "runtime_state";
         let event: ProfileSseEvent | null = null;
-        if (eventName === "profile_preview") {
-          event = parseProfilePreviewEvent(parsed);
-          if (!event) {
-            this.dispatchError(
-              new Error("Malformed profile_preview event payload"),
-            );
-            return;
-          }
-        } else if (
+        if (
           eventName === "groups_changed" ||
           eventName === "proxies_changed"
         ) {
@@ -659,14 +619,6 @@ export class ProfileEventsClient {
           listener(event);
         } catch (err) {
           console.error("Error in SSE reference event listener:", err);
-        }
-      }
-    } else if (isProfilePreviewEvent(event)) {
-      for (const listener of this.previewListeners) {
-        try {
-          listener(event);
-        } catch (err) {
-          console.error("Error in SSE preview event listener:", err);
         }
       }
     } else {

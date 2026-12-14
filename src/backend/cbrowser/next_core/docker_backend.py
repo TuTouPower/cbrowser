@@ -11,7 +11,6 @@ Supports two execution transports seamlessly:
 from __future__ import annotations
 
 import asyncio
-import base64
 import json
 import logging
 import os
@@ -738,12 +737,6 @@ class DockerSandboxBackend:
                 event.kind.value,
                 resp.get("error"),
             )
-
-    async def capture_preview(self, profile_id: str, handle: DockerSandboxHandle) -> bytes | None:
-        resp = await self._send_cmd(handle, {"action": "capture_preview"})
-        if resp and resp.get("png_b64"):
-            return base64.b64decode(str(resp["png_b64"]))
-        return None
 
     async def read_pending_write_bytes(self, profile_id: str, handle: DockerSandboxHandle) -> int | None:
         resp = await self._send_cmd(handle, {"action": "write_bytes"})

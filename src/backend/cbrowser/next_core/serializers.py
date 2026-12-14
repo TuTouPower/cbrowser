@@ -132,7 +132,6 @@ def _serialize_runtime_projection(prof: ProfileRecord) -> dict[str, Any]:
         "restart_blocked": False,
         "last_started_at": rt.last_started_at,
         "last_stopped_at": rt.last_stopped_at,
-        "preview_captured_at": rt.preview_captured_at,
         "last_coordinator_error": rt.last_error,
         "sleep_defer_reason": rt.sleep_defer_reason,
         "updated_at": rt.updated_at or prof.updated_at,
@@ -206,7 +205,6 @@ def _serialize_profile_runtime(prof: ProfileRecord) -> dict[str, Any]:
         },
         "backoff_started_at": None,
         "next_retry_at": None,
-        "preview_captured_at": rt.preview_captured_at,
         "updated_at": updated_at,
     }
 
@@ -245,7 +243,6 @@ def _serialize_profile_detail(
         "clipboard_sync": prof.clipboard_mode != "isolated",
         "mute_audio": prof.mute_audio,
         "clipboard_mode": prof.clipboard_mode,
-        "capture_preview": prof.capture_preview,
         "disable_idle_sleep": prof.disable_idle_sleep,
         "allow_extensions": prof.allow_extensions,
         "extension_ids": list(prof.extension_ids),

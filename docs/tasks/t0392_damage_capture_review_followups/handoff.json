@@ -1,0 +1,18 @@
+{
+  "tid": "t0392",
+  "attempt": 1,
+  "execution_id": "78eee0464395460b8621167325fd4f12",
+  "status": "done",
+  "delivery_mode": "standard",
+  "branch": "t0392_damage_capture_review_followups",
+  "base_sha": "e98234bd3ce5bb9f3dd8bf2c24c1bd20d8198026",
+  "spec_source_sha": "e98234bd3ce5bb9f3dd8bf2c24c1bd20d8198026",
+  "tests": "`pytest tests/unit/test_t0390_damage_capture.py tests/unit/test_t0389_viewer_driven_capture.py tests/unit/test_t0391_background_rendering.py tests/unit/test_p195_surface_fullscreen_and_input.py tests/unit/test_preview_capture.py` 58 passed（含新增 handler 关键帧与竞态原子性用例）。",
+  "blackbox": "真实 zygote 容器（绑定挂载新代码）1920×1080：static Xvfb 读回 0 字节/秒；small 0.157 次全屏读回/秒、4.97 帧/秒；motion 15.17 帧/秒，与 t0390 最终值一致。证据：`.scratch/e2e_t0392/`（smoke.log/t0392smoke.json）。",
+  "review": "Round 1 双轴 PASS（代码零 finding；测试 2 minor 断言完整性转旁支 t0397）；全部 AC TICK-VALID。",
+  "review_scope": "f8a1f2fc025e679c",
+  "follow_up_tasks": [
+    "t0397"
+  ],
+  "findings": []
+}

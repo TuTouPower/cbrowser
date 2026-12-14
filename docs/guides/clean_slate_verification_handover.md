@@ -6,7 +6,7 @@
 
 |层级|目录或文件|核心职责与覆盖范围|
 |---|---|---|
-|**单核后端内核**|`src/backend/cbrowser/next_core/`|内存权威状态图与 CRC32 追加写日志（`state_store.py`）、独立 `0600` 持久化管理员会话（`session_store.py`）、写时复制瞬时恢复点与不可变封存资产库（`storage_cow.py`）、异步并发意图引擎（`intent_engine.py`）、沙箱协调器与 `DockerSandboxBackend`、容器内 `guest_daemon`（Xvfb/libX11 脏区采集、纯 Python PNG 预览、GTK3 上传书签）、表级 `nftables` 出站规则（`linux_sandbox_driver.py`）、生效时区解析与防关联护栏（`identity_guard.py`）、四格式代理探测与回环改写（`proxy_url_parser.py`）、CRX2/CRX3/ZIP 扩展与交换文件目录、受控 CDP WebSocket 围栏，以及默认明文 HTTP（可选内置 TLS）的单进程 ASGI 服务与 CLI|
+|**单核后端内核**|`src/backend/cbrowser/next_core/`|内存权威状态图与 CRC32 追加写日志（`state_store.py`）、独立 `0600` 持久化管理员会话（`session_store.py`）、写时复制瞬时恢复点与不可变封存资产库（`storage_cow.py`）、异步并发意图引擎（`intent_engine.py`）、沙箱协调器与 `DockerSandboxBackend`、容器内 `guest_daemon`（Xvfb/libX11 脏区采集、GTK3 上传书签）、表级 `nftables` 出站规则（`linux_sandbox_driver.py`）、生效时区解析与防关联护栏（`identity_guard.py`）、四格式代理探测与回环改写（`proxy_url_parser.py`）、CRX2/CRX3/ZIP 扩展与交换文件目录、受控 CDP WebSocket 围栏，以及默认明文 HTTP（可选内置 TLS）的单进程 ASGI 服务与 CLI|
 |**前端与原生表面流画布**|`src/frontend/src/`|同源类型安全 API 客户端与增量 SSE 水位同步、原生 `CBSF/CBAU` 二进制 WebSocket 画布（`next_workbench/NativeSurfaceCanvas.tsx`）、1–6 窗统一工作台（`UnifiedWorkbench`）、视口滚动隔离与常驻 `CollectionPagination`（`20 / 50 / 100 / 200` 条/页）、环境与代理多维筛选排序、代理下拉实时延迟/错误展示，以及纯离线单页构建链（`npm --prefix src/frontend run build`）|
 |**双镜像容器栈**|`config/docker/single_core/` 与 `compose.core.yaml`|`Dockerfile.core`（默认容器 `8080` 明文 HTTP 服务 + 内嵌前端静态包，`stop_grace_period: 60s`）与 `Dockerfile.zygote`（预热 Xvfb/Openbox/PulseAudio/`nftables`/`guest_daemon` 沙箱母体）加单一受管网桥 `cbrowser-core-net`，均配白名单 `.dockerignore`|
 |**多级自动化测试**|`tests/unit/`、`tests/integration/`、`tests/e2e/` 与 `src/frontend/src/**/*.test.*`|覆盖状态机边界、断电尾帧 WAL 恢复、单核全路由 HTTP/SSE/`CBSF`/`CBAU`/CDP 生命周期、前端设计门禁与交互，以及双镜像真实容器 E2E|

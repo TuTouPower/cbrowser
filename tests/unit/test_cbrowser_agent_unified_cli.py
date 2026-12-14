@@ -218,8 +218,6 @@ class _UdsGuestSandboxBackend:
     async def forward_input(self, profile_id: str, handle: DockerSandboxHandle, event: InputEventFrame) -> None:
         return None
 
-    async def capture_preview(self, profile_id: str, handle: DockerSandboxHandle) -> bytes | None:
-        return await self._helper.capture_preview(profile_id, handle)
 
     async def read_pending_write_bytes(self, profile_id: str, handle: DockerSandboxHandle) -> int | None:
         return 0
@@ -454,15 +452,6 @@ async def test_unified_cli_control_plane_and_single_core_cdp_bridge(
                 assert active_entries[0]["active"] is True
                 assert active_entries[0]["url"] == "https://example.com"
 
-                # 6. Preview X11 screenshot while sandbox is running
-                desk_shot = tmp_path / "desk.png"
-                rc, out = await _exec_cli(
-                    ["profiles", "preview", "US-Shop-01", "--out", str(desk_shot)],
-                    capsys,
-                )
-                assert rc == 0
-                assert desk_shot.stat().st_size > 20
-
                 # 7. Direct WS check: CdpTunnelFilter blocks Browser.close & Emulation.set*,
                 #    cleans up addScriptToEvaluateOnNewDocument on disconnect, and reconciles downloads!
                 dl_dir = tmp_path / "data" / "artifacts" / prof_id / "exchange" / "downloads"
@@ -540,3 +529,10 @@ async def test_unified_cli_control_plane_and_single_core_cdp_bridge(
             app.hub.store.close()
             browser_srv.close()
             await browser_srv.wait_closed()
+
+
+@pytest.mark.asyncio
+async def test_profiles_preview_subcommand_is_retired(capsys: pytest.CaptureFixture[str]) -> None:
+    with pytest.raises(SystemExit) as excinfo:
+        await _exec_cli(["profiles", "preview", "US-Shop-01", "--out", "/tmp/x.png"], capsys)
+    assert excinfo.value.code != 0

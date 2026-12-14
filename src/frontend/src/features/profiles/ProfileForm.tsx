@@ -104,7 +104,6 @@ function toFormValues(
     allow_extensions: initial.allow_extensions ?? false,
     extension_ids: initial.extension_ids ?? [],
     set_google_default: initial.set_google_default,
-    capture_preview: initial.capture_preview,
     disable_idle_sleep: initial.disable_idle_sleep,
     restore_session: initial.restore_session,
     mute_audio: initial.mute_audio,
@@ -220,11 +219,6 @@ const ADVANCED_BOOL_FIELDS: Array<{
     key: "mute_audio",
     labelKey: "formMuteAudio",
     helpKey: "formMuteAudioHelp",
-  },
-  {
-    key: "capture_preview",
-    labelKey: "formCapturePreview",
-    helpKey: "formCapturePreviewHelp",
   },
   {
     key: "disable_idle_sleep",

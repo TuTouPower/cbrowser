@@ -28,7 +28,7 @@ status: active
 ## 3. 全链路单点鉴权、CSRF/Origin 防护与前端同源边界
 
 1. **单点会话校验**：
-    - 除 `GET /api/v1/health`、`POST /api/v1/auth/login` 与静态前端资源外，全部 `/api/v1/*` 路由、`/api/v1/events` SSE、预览/Artifact/扩展图标二进制端点及 `/stream/{profileId}/surface` WebSocket 均统一调用 `SingleCoreControlHub.verify_session` 校验会话并自动清理过期记录；未登录统一返回 `401 unauthorized`（WebSocket 以 `4401` 关闭）。
+    - 除 `GET /api/v1/health`、`POST /api/v1/auth/login` 与静态前端资源外，全部 `/api/v1/*` 路由、`/api/v1/events` SSE、Artifact/扩展图标二进制端点及 `/stream/{profileId}/surface` WebSocket 均统一调用 `SingleCoreControlHub.verify_session` 校验会话并自动清理过期记录；未登录统一返回 `401 unauthorized`（WebSocket 以 `4401` 关闭）。
 2. **写操作 CSRF 与允许源门禁**：
     - 所有非 `GET` 写请求必须同时满足 `Origin` 头属于 `allowed_origins` 白名单且 `X-CSRF-Token` 与该会话配对的 `csrf_token` 一致，任一不符返回 `403`（`origin_forbidden` 或 `csrf_invalid`）。
     - 打开 `/stream/{profileId}/surface` 表面流 WebSocket 前同时校验有效 `cbrowser_session`、`Origin` 白名单与目标环境存在性（不存在以 `4404` 关闭）。

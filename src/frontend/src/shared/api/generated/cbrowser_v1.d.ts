@@ -812,42 +812,6 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
-    "/api/v1/profiles/{profile_id}/preview": {
-        parameters: {
-            query?: never;
-            header?: never;
-            path?: never;
-            cookie?: never;
-        };
-        /** Get Preview */
-        get: operations["get_preview_api_v1_profiles__profile_id__preview_get"];
-        put?: never;
-        /** Capture Preview */
-        post: operations["capture_preview_api_v1_profiles__profile_id__preview_post"];
-        delete?: never;
-        options?: never;
-        head?: never;
-        patch?: never;
-        trace?: never;
-    };
-    "/api/v1/profiles/{profile_id}/preview/interest": {
-        parameters: {
-            query?: never;
-            header?: never;
-            path?: never;
-            cookie?: never;
-        };
-        get?: never;
-        put?: never;
-        /** Update Preview Interest */
-        post: operations["update_preview_interest_api_v1_profiles__profile_id__preview_interest_post"];
-        /** Release Preview Interest */
-        delete: operations["release_preview_interest_api_v1_profiles__profile_id__preview_interest_delete"];
-        options?: never;
-        head?: never;
-        patch?: never;
-        trace?: never;
-    };
     "/api/v1/profiles/{profile_id}/automation": {
         parameters: {
             query?: never;
@@ -1721,25 +1685,6 @@ export interface components {
              */
             csrf_token: string;
         };
-        /** PreviewInterestRequest */
-        PreviewInterestRequest: {
-            /**
-             * Active
-             * @default true
-             */
-            active: boolean;
-            /** Ttl Seconds */
-            ttl_seconds?: number | null;
-        };
-        /** PreviewInterestResponse */
-        PreviewInterestResponse: {
-            /** Profile Id */
-            profile_id: string;
-            /** Active */
-            active: boolean;
-            /** Capture Preview Enabled */
-            capture_preview_enabled: boolean;
-        };
         /**
          * ProfileBatchJobRequest
          * @description Frozen target set + action for a server-driven environment batch (t094 AC-007).
@@ -1822,11 +1767,6 @@ export interface components {
              * @default true
              */
             set_google_default: boolean;
-            /**
-             * Capture Preview
-             * @default true
-             */
-            capture_preview: boolean;
             /**
              * Disable Idle Sleep
              * @default false
@@ -1976,11 +1916,6 @@ export interface components {
              * @default true
              */
             set_google_default: boolean;
-            /**
-             * Capture Preview
-             * @default true
-             */
-            capture_preview: boolean;
             /**
              * Disable Idle Sleep
              * @default false
@@ -2132,11 +2067,6 @@ export interface components {
              */
             set_google_default: boolean;
             /**
-             * Capture Preview
-             * @default true
-             */
-            capture_preview: boolean;
-            /**
              * Disable Idle Sleep
              * @default false
              */
@@ -2229,8 +2159,6 @@ export interface components {
             last_started_at?: string | null;
             /** Last Stopped At */
             last_stopped_at?: string | null;
-            /** Preview Captured At */
-            preview_captured_at?: string | null;
             /** Last Coordinator Error */
             last_coordinator_error?: string | null;
             /**
@@ -2293,8 +2221,6 @@ export interface components {
             backoff_started_at?: string | null;
             /** Next Retry At */
             next_retry_at?: string | null;
-            /** Preview Captured At */
-            preview_captured_at?: string | null;
             /** Updated At */
             updated_at: string;
         };
@@ -2340,8 +2266,6 @@ export interface components {
             last_started_at?: string | null;
             /** Last Stopped At */
             last_stopped_at?: string | null;
-            /** Preview Captured At */
-            preview_captured_at?: string | null;
             /** Browser Product */
             browser_product?: string | null;
             /** Browser User Agent */
@@ -2388,8 +2312,6 @@ export interface components {
             extension_ids?: string[] | null;
             /** Set Google Default */
             set_google_default?: boolean | null;
-            /** Capture Preview */
-            capture_preview?: boolean | null;
             /** Disable Idle Sleep */
             disable_idle_sleep?: boolean | null;
             /** Restore Session */
@@ -2816,11 +2738,6 @@ export interface components {
              * @default false
              */
             retryable: boolean;
-        };
-        /** ProfilePreviewCaptureResponse */
-        ProfilePreviewCaptureResponse: components["schemas"]["ProfileRuntimeResponse"] & {
-            /** Captured Bytes */
-            captured_bytes: number;
         };
         /** ImportTokenCreateRequest */
         ImportTokenCreateRequest: {
@@ -6866,287 +6783,6 @@ export interface operations {
             };
             /** @description Artifact quota exceeded */
             507: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": components["schemas"]["ErrorResponse"];
-                };
-            };
-        };
-    };
-    get_preview_api_v1_profiles__profile_id__preview_get: {
-        parameters: {
-            query?: never;
-            header?: never;
-            path: {
-                profile_id: string;
-            };
-            cookie?: never;
-        };
-        requestBody?: never;
-        responses: {
-            /** @description Latest environment preview JPEG */
-            200: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "image/jpeg": string;
-                };
-            };
-            /** @description Authentication required */
-            401: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": components["schemas"]["ErrorResponse"];
-                };
-            };
-            /** @description Authorization or CSRF check failed */
-            403: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": components["schemas"]["ErrorResponse"];
-                };
-            };
-            /** @description Resource not found */
-            404: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": components["schemas"]["ErrorResponse"];
-                };
-            };
-            /** @description Validation Error */
-            422: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": components["schemas"]["ValidationErrorResponse"];
-                };
-            };
-            /** @description Service unavailable or database busy */
-            503: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": components["schemas"]["ErrorResponse"];
-                };
-            };
-        };
-    };
-    capture_preview_api_v1_profiles__profile_id__preview_post: {
-        parameters: {
-            query?: never;
-            header?: never;
-            path: {
-                profile_id: string;
-            };
-            cookie?: never;
-        };
-        requestBody?: never;
-        responses: {
-            /** @description Captured preview metadata and updated runtime timestamp */
-            200: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": components["schemas"]["ProfilePreviewCaptureResponse"];
-                };
-            };
-            /** @description Authentication required */
-            401: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": components["schemas"]["ErrorResponse"];
-                };
-            };
-            /** @description Authorization or CSRF check failed */
-            403: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": components["schemas"]["ErrorResponse"];
-                };
-            };
-            /** @description Resource or live preview not found */
-            404: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": components["schemas"]["ErrorResponse"];
-                };
-            };
-            /** @description Profile is not running or preview capture disabled */
-            409: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": components["schemas"]["ErrorResponse"];
-                };
-            };
-            /** @description Validation Error */
-            422: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": components["schemas"]["ValidationErrorResponse"];
-                };
-            };
-            /** @description Service unavailable or database busy */
-            503: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": components["schemas"]["ErrorResponse"];
-                };
-            };
-        };
-    };
-    update_preview_interest_api_v1_profiles__profile_id__preview_interest_post: {
-        parameters: {
-            query?: never;
-            header?: never;
-            path: {
-                profile_id: string;
-            };
-            cookie?: never;
-        };
-        requestBody: {
-            content: {
-                "application/json": components["schemas"]["PreviewInterestRequest"];
-            };
-        };
-        responses: {
-            /** @description Successful Response */
-            200: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": components["schemas"]["PreviewInterestResponse"];
-                };
-            };
-            /** @description Authentication required */
-            401: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": components["schemas"]["ErrorResponse"];
-                };
-            };
-            /** @description Authorization or CSRF check failed */
-            403: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": components["schemas"]["ErrorResponse"];
-                };
-            };
-            /** @description Resource not found */
-            404: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": components["schemas"]["ErrorResponse"];
-                };
-            };
-            /** @description Validation Error */
-            422: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": components["schemas"]["ValidationErrorResponse"];
-                };
-            };
-            /** @description Service unavailable or database busy */
-            503: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": components["schemas"]["ErrorResponse"];
-                };
-            };
-        };
-    };
-    release_preview_interest_api_v1_profiles__profile_id__preview_interest_delete: {
-        parameters: {
-            query?: never;
-            header?: never;
-            path: {
-                profile_id: string;
-            };
-            cookie?: never;
-        };
-        requestBody?: never;
-        responses: {
-            /** @description Successful Response */
-            200: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": components["schemas"]["PreviewInterestResponse"];
-                };
-            };
-            /** @description Authentication required */
-            401: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": components["schemas"]["ErrorResponse"];
-                };
-            };
-            /** @description Authorization or CSRF check failed */
-            403: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": components["schemas"]["ErrorResponse"];
-                };
-            };
-            /** @description Resource not found */
-            404: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": components["schemas"]["ErrorResponse"];
-                };
-            };
-            /** @description Validation Error */
-            422: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": components["schemas"]["ValidationErrorResponse"];
-                };
-            };
-            /** @description Service unavailable or database busy */
-            503: {
                 headers: {
                     [name: string]: unknown;
                 };

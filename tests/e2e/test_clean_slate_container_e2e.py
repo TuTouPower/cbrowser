@@ -460,20 +460,25 @@ class CleanSlateContainerE2ETest(unittest.TestCase):
                 try:
                     await coord.start_profile(prof.profile_id)
                     self.assertEqual(coord.active_bridge_count(), 1)
+                    # t0389+: capture stays off until watching demand;
+                    # explicitly request the keyframe before first frame.
+                    await backend.request_keyframe(prof.profile_id, coord.active_handles[prof.profile_id])
                     # Receive live binary CBSF frame from real Zygote container over UDS
                     pkt_bytes = await asyncio.wait_for(frame_q.get(), timeout=10.0)
                     pkt = decode_surface_packet(pkt_bytes)
                     self.assertGreater(len(pkt.tiles), 0)
 
-                    # Forward structured CJK input & capture live PNG preview over UDS
+                    # Forward structured CJK input, then keyframe over UDS
                     await coord.forward_input(
                         prof.profile_id,
                         InputEventFrame(viewer_id="e2e", kind=InputKind.TEXT_COMMIT, text="容器实测🚀"),
                     )
-                    png = await coord.capture_preview(prof.profile_id)
-                    self.assertIsNotNone(png)
-                    assert png is not None
-                    self.assertTrue(png.startswith(b"\x89PNG\r\n\x1a\n"))
+                    self.assertTrue(
+                        await coord.backend.request_keyframe(prof.profile_id, coord.active_handles[prof.profile_id])
+                    )
+                    pkt2_bytes = await asyncio.wait_for(frame_q.get(), timeout=10.0)
+                    pkt2 = decode_surface_packet(pkt2_bytes)
+                    self.assertGreater(len(pkt2.tiles), 0)
                 finally:
                     coord.unsubscribe_surface_frames(prof.profile_id, frame_q)
                     await coord.stop_profile(prof.profile_id)

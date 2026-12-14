@@ -71,7 +71,6 @@ describe("useProfilesQuery & SSE Sync", () => {
         allow_extensions: false,
         extension_ids: [],
         set_google_default: true,
-        capture_preview: true,
         disable_idle_sleep: false,
         restore_session: true,
         mute_audio: false,
@@ -119,7 +118,6 @@ describe("useProfilesQuery & SSE Sync", () => {
       allow_extensions: false,
       extension_ids: [],
       set_google_default: true,
-      capture_preview: true,
       disable_idle_sleep: false,
       restore_session: true,
       mute_audio: false,
@@ -174,7 +172,6 @@ describe("useProfilesQuery & SSE Sync", () => {
     restart_blocked: false,
     last_started_at: null,
     last_stopped_at: null,
-    preview_captured_at: null,
     last_coordinator_error: null,
     updated_at: "2026-01-01T00:00:00Z",
     ...overrides,
@@ -192,7 +189,6 @@ describe("useProfilesQuery & SSE Sync", () => {
       current_config_version: 1,
       created_at: "2026-01-01T00:00:00Z",
       updated_at: "2026-01-01T00:00:00Z",
-      capture_preview: true,
       runtime: makeProjection(),
       ...overrides,
     }) as ProfileCollectionItem;
@@ -464,7 +460,6 @@ describe("useProfilesQuery & SSE Sync", () => {
         restart_blocked: false,
         last_started_at: "2026-01-02T10:00:00Z",
         last_stopped_at: null,
-        preview_captured_at: "2026-01-02T10:05:00Z",
         updated_at: "2026-01-02T10:00:00Z",
       });
     });
@@ -473,57 +468,9 @@ describe("useProfilesQuery & SSE Sync", () => {
         profileKeys.runtime("p1"),
       )?.last_started_at,
     ).toBe("2026-01-02T10:00:00Z");
-    expect(
-      queryClient.getQueryData<ProfileRuntimeResponse>(
-        profileKeys.runtime("p1"),
-      )?.preview_captured_at,
-    ).toBe("2026-01-02T10:05:00Z");
     expect(collectionRow()?.runtime?.last_started_at).toBe(
       "2026-01-02T10:00:00Z",
     );
-    expect(collectionRow()?.runtime?.preview_captured_at).toBe(
-      "2026-01-02T10:05:00Z",
-    );
-  });
-
-  // t098 (ex-t076 review f002): a preview capture moves the
-  // collection row's projection the list renders, under the same
-  // no-regression fence.
-  it("updates the collection row preview time from a preview event without a per-profile runtime cache", async () => {
-    let previewCallback:
-      | ((event: {
-          profile_id: string;
-          captured_at: string;
-        }) => void)
-      | null = null;
-    mockSseClient.onPreviewEvent = (cb) => {
-      previewCallback = cb as typeof previewCallback;
-      return () => {
-        previewCallback = null;
-      };
-    };
-    seedCollection([makeCollectionItem()]);
-    renderHook(() => useProfileEventsSync(mockSseClient), {
-      wrapper: createWrapper(),
-    });
-    const previewAt = () => collectionRow()?.runtime?.preview_captured_at;
-
-    act(() => {
-      previewCallback?.({
-        profile_id: "p1",
-        captured_at: "2026-01-02T10:00:00Z",
-      });
-    });
-    expect(previewAt()).toBe("2026-01-02T10:00:00Z");
-
-    // An older capture must not move the time backwards.
-    act(() => {
-      previewCallback?.({
-        profile_id: "p1",
-        captured_at: "2026-01-01T09:00:00Z",
-      });
-    });
-    expect(previewAt()).toBe("2026-01-02T10:00:00Z");
   });
 
   // t098 (ex-t076 review test f003): hook-level disconnect/reconnect
@@ -1623,7 +1570,6 @@ describe("useProfilesQuery & SSE Sync", () => {
       failure_count: 0,
       restart_blocked: false,
       last_exit_event_id: null,
-      preview_captured_at: null,
       last_started_at: null,
       last_stopped_at: null,
       last_coordinator_error: "boom",
@@ -1679,7 +1625,6 @@ describe("useProfilesQuery & SSE Sync", () => {
       allow_extensions: true,
       extension_ids: [],
       set_google_default: true,
-      capture_preview: true,
       disable_idle_sleep: false,
       restore_session: true,
       mute_audio: false,

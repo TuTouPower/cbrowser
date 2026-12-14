@@ -52,8 +52,6 @@ class SandboxBackend(Protocol):
 
     async def forward_input(self, profile_id: str, handle: Any, event: InputEventFrame) -> None: ...
 
-    async def capture_preview(self, profile_id: str, handle: Any) -> bytes | None: ...
-
     async def read_pending_write_bytes(self, profile_id: str, handle: Any) -> int | None: ...
 
     def subscribe_frames(self, profile_id: str) -> asyncio.Queue[bytes]: ...
@@ -253,11 +251,6 @@ class ZygoteSandboxCoordinator:
     async def forward_input(self, profile_id: str, event: InputEventFrame) -> None:
         if self.backend is not None and profile_id in self.active_handles:
             await self.backend.forward_input(profile_id, self.active_handles[profile_id], event)
-
-    async def capture_preview(self, profile_id: str) -> bytes | None:
-        if self.backend is not None and profile_id in self.active_handles:
-            return await self.backend.capture_preview(profile_id, self.active_handles[profile_id])
-        return None
 
     def _cancel_capture_reclaim(self, profile_id: str) -> None:
         task = self._capture_reclaim_tasks.pop(profile_id, None)
@@ -879,8 +872,6 @@ class ZygoteSandboxCoordinator:
                         import shutil
 
                         shutil.rmtree(pdir)
-                    if hasattr(self.snapshots, "delete_preview_png"):
-                        self.snapshots.delete_preview_png(target_id)
                     self.store.remove_profile_record(target_id)
             elif action == IntentAction.PROXY_PROBE:
                 if probe_fn is not None:

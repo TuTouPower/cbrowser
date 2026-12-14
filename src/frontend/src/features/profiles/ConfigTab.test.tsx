@@ -81,7 +81,6 @@ function profile(name = 'Profile Alpha'): ProfileResponse {
     allow_extensions: false,
     extension_ids: [],
     set_google_default: true,
-    capture_preview: true,
     disable_idle_sleep: false,
     restore_session: true,
     mute_audio: false,

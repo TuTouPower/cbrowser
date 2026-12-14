@@ -72,9 +72,6 @@ cbrowser-agent profiles start "US-Shop-01"
 cbrowser-agent profiles restart "US-Shop-01"
 cbrowser-agent profiles stop "US-Shop-01"
 
-# 抓取沙箱整窗 X11 实时画面（含浏览器地址栏、原生弹窗等桌面级视觉状态）
-cbrowser-agent profiles preview "US-Shop-01" --out /tmp/sandbox_desktop.png
-
 # 删除环境及其隔离存储（破坏性操作，仅在用户明确授权时执行）
 cbrowser-agent profiles delete "US-Shop-01"
 ```

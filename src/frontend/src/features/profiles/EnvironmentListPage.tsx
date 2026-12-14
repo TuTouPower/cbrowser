@@ -54,7 +54,6 @@ import {
   useProxyQuery,
   useSetDesiredStateMutation,
   useStopProfileMutation,
-  useCapturePreviewMutation,
 } from "./useProfilesQuery";
 
 function projectionToRuntime(
@@ -76,7 +75,6 @@ function projectionToRuntime(
     last_exit_event_id: null,
     last_started_at: projection.last_started_at,
     last_stopped_at: projection.last_stopped_at,
-    preview_captured_at: projection.preview_captured_at ?? null,
     last_coordinator_error: projection.last_coordinator_error,
     updated_at: projection.updated_at,
   };
@@ -163,14 +161,6 @@ export function EnvironmentListPage() {
     runtimeById.set(item.id, projectionToRuntime(item));
   });
 
-  const previewCapturedAtById = new Map<string, string | null>();
-  profiles.forEach((item) => {
-    previewCapturedAtById.set(
-      item.id,
-      runtimeById.get(item.id)?.preview_captured_at ?? null,
-    );
-  });
-
   const visibleRows: EnvironmentRow[] = profiles.map((item) => ({
     profile: item,
     runtime: runtimeById.get(item.id),
@@ -248,7 +238,6 @@ export function EnvironmentListPage() {
   const startMutation = useSetDesiredStateMutation(client);
   const stopMutation = useStopProfileMutation(client);
   const duplicateMutation = useDuplicateProfileMutation(client);
-  const capturePreviewMutation = useCapturePreviewMutation(client);
   const apply = useApplyConfigRestart(client);
   const applyPendingId =
     visibleRows.find((row) => apply.scope(row.profile.id).isPending)?.profile
@@ -310,12 +299,6 @@ export function EnvironmentListPage() {
         case "stop":
           stopMutation.mutate(id, { onError });
           break;
-        case "capture_preview":
-          capturePreviewMutation.mutate(id, {
-            onError,
-            onSuccess: () => toast.show(t("envPreviewCaptured")),
-          });
-          break;
         case "details":
           navigate(`/profiles/${id}/config`);
           break;
@@ -339,7 +322,6 @@ export function EnvironmentListPage() {
       startMutation,
       stopMutation,
       duplicateMutation,
-      capturePreviewMutation,
       openDeleteDialog,
       t,
     ],
@@ -432,7 +414,6 @@ export function EnvironmentListPage() {
           selected={selected}
           onToggle={toggle}
           onAction={handleAction}
-          previewCapturedAtById={previewCapturedAtById}
           onApplyConfig={(id) => apply.apply(id)}
           applyPendingId={applyPendingId}
           deletionStatusById={deletionStatusById}

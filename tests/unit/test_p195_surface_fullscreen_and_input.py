@@ -4,7 +4,7 @@
    and ASGI surface_info handshake.
 2. Desktop-level X11 XTest button/keysym/Unicode mapping & accurate CDP button/key mapping.
 3. Concurrent UDS req_id multiplexing & per-writer lock under simultaneous pointer_move,
-   capture_preview, write_bytes, and live CBSF frame streaming.
+   request_keyframe, write_bytes, and live CBSF frame streaming.
 """
 
 from __future__ import annotations
@@ -267,7 +267,7 @@ class P195SurfaceFullscreenAndInputTest(unittest.TestCase):
                         )
                     )
                 preview_tasks = [
-                    asyncio.create_task(backend.capture_preview("prf_0094", handle))
+                    asyncio.create_task(backend.request_keyframe("prf_0094", handle))
                     for _ in range(5)
                 ]
                 wb_tasks = [
@@ -289,10 +289,8 @@ class P195SurfaceFullscreenAndInputTest(unittest.TestCase):
                 previews = await asyncio.gather(*preview_tasks)
                 wbs = await asyncio.gather(*wb_tasks)
 
-                for png in previews:
-                    self.assertIsNotNone(png)
-                    assert png is not None
-                    self.assertTrue(png.startswith(b"\x89PNG\r\n\x1a\n"))
+                for kf_ok in previews:
+                    self.assertTrue(kf_ok)
                 for wb in wbs:
                     self.assertIsInstance(wb, int)
                 self.assertGreaterEqual(len(injector.events), 42)

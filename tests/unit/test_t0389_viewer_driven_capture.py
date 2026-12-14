@@ -2,9 +2,8 @@
 
 Guest daemon must not continuously read/diff/encode the screen while nobody
 is watching (core control connection alone is not watching demand), must
-resume on explicit capture demand with a full first frame, must stop after
-the core reclaim signal, and must serve preview as a fresh one-shot read
-without starting continuous capture. The coordinator owns the 30s grace
+resume on explicit capture demand with a full first frame, and must stop
+after the core reclaim signal. The coordinator owns the 30s grace
 (缩短注入测试） between last-viewer detach and the reclaim signal.
 """
 
@@ -20,11 +19,7 @@ from typing import Any
 
 from cbrowser.next_core.asgi_app import create_asgi_app
 from cbrowser.next_core.docker_backend import DockerSandboxBackend, DockerSandboxHandle
-from cbrowser.next_core.guest_daemon import (
-    GuestSandboxDaemon,
-    encode_rgba_to_png,
-    read_uds_frame,
-)
+from cbrowser.next_core.guest_daemon import GuestSandboxDaemon, read_uds_frame
 from cbrowser.next_core.sandbox_zygote import ZygoteSandboxCoordinator
 from cbrowser.next_core.state_store import AuthoritativeStateStore
 from cbrowser.next_core.storage_cow import CowSnapshotStore, SealedAssetVault
@@ -127,32 +122,6 @@ def test_guest_no_capture_without_demand_then_demand_starts_and_stops(tmp_path: 
     asyncio.run(_run())
 
 
-def test_guest_preview_is_fresh_one_shot_and_does_not_start_loop(tmp_path: Path) -> None:
-    async def _run() -> None:
-        daemon, reader, backend, handle, srv_task, cap_task = await _guest_harness(tmp_path)
-        try:
-            await asyncio.sleep(0.15)
-            assert reader.reads == 0
-
-            png_red = await backend.capture_preview("prf_t0389", handle)
-            assert png_red == encode_rgba_to_png(reader.color * (64 * 64), 64, 64)
-            assert reader.reads == 1
-
-            # Page changes while capture is off; preview must reflect current screen.
-            reader.set_color(b"\xaa\xbb\xcc\xff")
-            png_blue = await backend.capture_preview("prf_t0389", handle)
-            assert png_blue == encode_rgba_to_png(reader.color * (64 * 64), 64, 64)
-            assert png_blue != png_red
-            assert reader.reads == 2
-
-            await asyncio.sleep(0.3)
-            assert reader.reads == 2  # preview did not start continuous capture
-        finally:
-            await _guest_teardown(daemon, handle, srv_task, cap_task)
-
-    asyncio.run(_run())
-
-
 def test_guest_keyframe_after_off_period_emits_full_frame(tmp_path: Path) -> None:
     async def _run() -> None:
         daemon, reader, backend, handle, srv_task, cap_task = await _guest_harness(tmp_path)
@@ -206,10 +175,6 @@ class _RecordingBackend:
 
     async def stop(self, profile_id: str, handle: Any, *, max_wait_sec: float = 15.0) -> None:
         del profile_id, handle, max_wait_sec
-
-    async def capture_preview(self, profile_id: str, handle: Any) -> bytes | None:
-        del profile_id, handle
-        return b"\x89PNG\r\n\x1a\n"
 
     async def read_pending_write_bytes(self, profile_id: str, handle: Any) -> int:
         del profile_id, handle
@@ -426,33 +391,6 @@ def test_surface_ws_attach_enables_and_detach_reclaims_capture(tmp_path: Path) -
             assert backend.demand_calls.count((handle_id, False)) == 1
         finally:
             app.hub.store.close()
-
-    asyncio.run(_run())
-
-
-def test_guest_preview_while_capturing_returns_fresh_png_and_frames_continue(tmp_path: Path) -> None:
-    async def _run() -> None:
-        daemon, reader, backend, handle, srv_task, cap_task = await _guest_harness(tmp_path)
-        frame_q = backend.subscribe_frames("prf_t0389")
-        try:
-            await backend.set_capture_demand("prf_t0389", handle, True)
-            await asyncio.wait_for(frame_q.get(), timeout=2.0)
-            reader.set_color(b"\x0a\x0b\x0c\xff")
-            # NOTE: the stub reader bypasses X11FramebufferReader's read
-            # lock; that lock's regression evidence is the real-container
-            # concurrent-preview run (supp2), this case covers the guest
-            # preview protocol path while capturing.
-            png = await backend.capture_preview("prf_t0389", handle)
-            assert png == encode_rgba_to_png(reader.color * (64 * 64), 64, 64)
-            # Capture loop still delivers after the concurrent preview:
-            # empty queued frames first so the next frame proves liveness.
-            while not frame_q.empty():
-                frame_q.get_nowait()
-            frame = await asyncio.wait_for(frame_q.get(), timeout=2.0)
-            assert frame.startswith(b"CBSF")
-        finally:
-            backend.unsubscribe_frames("prf_t0389", frame_q)
-            await _guest_teardown(daemon, handle, srv_task, cap_task)
 
     asyncio.run(_run())
 

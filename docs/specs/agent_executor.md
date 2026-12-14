@@ -9,7 +9,7 @@ status: active
 ## 1. CLI 双面入口与凭据边界
 
 1. **控制面管理子命令（`control_client.py`）**：
-    - 提供 `skill`（输出内置自包含手册，别名 `schema`）、`status`、`profiles`（`list` / `get` / `create` / `update` / `start` / `stop` / `restart` / `delete` / `preview`，其中 `profiles create --os` 限定 `windows` / `macos`）、`proxies`（`list` / `add` / `probe` / `delete`）、`tokens`（`list` / `issue` / `revoke`）、`artifacts`（`list` / `push` / `pull` / `delete`）与 `chrome-import`（`discover` / `export`）子命令，统一在 `stdout` 输出结构化 JSON。
+    - 提供 `skill`（输出内置自包含手册，别名 `schema`）、`status`、`profiles`（`list` / `get` / `create` / `update` / `start` / `stop` / `restart` / `delete`，其中 `profiles create --os` 限定 `windows` / `macos`）、`proxies`（`list` / `add` / `probe` / `delete`）、`tokens`（`list` / `issue` / `revoke`）、`artifacts`（`list` / `push` / `pull` / `delete`）与 `chrome-import`（`discover` / `export`）子命令，统一在 `stdout` 输出结构化 JSON。
     - `<profile>` 选择器统一支持精确 `profile_id`（`prf_...`）、展示序号（`#1` 或纯数字）及唯一环境名称（重名时返回 `409 ambiguous_profile_name` 拒绝猜测）。
     - 登录会话缓存在 `~/.cache/cbrowser/admin_session.json`（`0600` 原子写），写请求自动附带 `Cookie: cbrowser_session`、`X-CSRF-Token` 与同源 `Origin`，直连本机回环时强制关闭环境代理继承（`trust_env=False`）。
     - `tokens issue --save-to <path>` 将新签发的 `cbat_` 明文令牌以 `0600` 原子写入目标文件，并从 `stdout` JSON 回执中剥离明文字段。
