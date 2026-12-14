@@ -27,11 +27,11 @@
 
 <!-- /规范 -->
 
-- [ ] AC-0001：环境列表与卡片视图不再出现采集预览按钮、预览开关、预览图区域与「预览已采集」提示；创建/编辑环境请求不再携带 `capture_preview` 字段。
-- [ ] AC-0002：预览端点退役：`POST`/`GET /api/v1/profiles/{id}/preview` 不再可用（404）；环境序列化不再含 `capture_preview` 与 `preview_captured_at`；agent CLI 无 `profiles preview` 子命令。
-- [ ] AC-0003：正常路径不变：环境启停、远程画面推流首帧、截图/预览图以外的会话画面行为与 t0389~t0391 契约一致，既有采集/推流测试套件除预览专属用例删除外全绿。
-- [ ] AC-0004：全仓以符号引用扫描无预览专属死代码残留（`capture_preview`、`preview_captured_at`、预览快照存储/端点/CLI 符号零引用；允许历史任务文档与本 task 自身记录保留字符串）；`profile_preview` spec 状态为 retired。
-- [ ] AC-0005：存量兼容：含 `capture_preview`/`preview_captured_at` 字段的历史 checkpoint/WAL 状态可正常载入（未知字段丢弃），既有环境列表与启停不受影响（以旧格式存量夹具复现验证）。
+- [x] AC-0001：环境列表与卡片视图不再出现采集预览按钮、预览开关、预览图区域与「预览已采集」提示；创建/编辑环境请求不再携带 `capture_preview` 字段。
+- [x] AC-0002：预览端点退役：`POST`/`GET /api/v1/profiles/{id}/preview` 不再可用（404）；环境序列化不再含 `capture_preview` 与 `preview_captured_at`；agent CLI 无 `profiles preview` 子命令。
+- [x] AC-0003：正常路径不变：环境启停、远程画面推流首帧、截图/预览图以外的会话画面行为与 t0389~t0391 契约一致，既有采集/推流测试套件除预览专属用例删除外全绿。
+- [x] AC-0004：全仓以符号引用扫描无预览专属死代码残留（`capture_preview`、`preview_captured_at`、预览快照存储/端点/CLI 符号零引用；允许历史任务文档与本 task 自身记录保留字符串）；`profile_preview` spec 状态为 retired。
+- [x] AC-0005：存量兼容：含 `capture_preview`/`preview_captured_at` 字段的历史 checkpoint/WAL 状态可正常载入（未知字段丢弃），既有环境列表与启停不受影响（以旧格式存量夹具复现验证）。
 
 ### 可测试性声明
 

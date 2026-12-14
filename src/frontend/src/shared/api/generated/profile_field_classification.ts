@@ -8,6 +8,6 @@
 
 export const PROFILE_METADATA_FIELDS = ["group_id", "name", "notes", "sort_order"] as const;
 
-export const PROFILE_INSTANT_FIELDS = ["capture_preview", "clipboard_sync", "disable_idle_sleep"] as const;
+export const PROFILE_INSTANT_FIELDS = ["clipboard_sync", "disable_idle_sleep"] as const;
 
 export const PROFILE_RUNTIME_FIELDS = ["allow_extensions", "color_scheme", "extension_ids", "fingerprint_platform", "fingerprint_seed", "font_set_id", "locale", "mute_audio", "proxy_id", "restore_session", "screen_height", "screen_width", "set_google_default", "timezone"] as const;

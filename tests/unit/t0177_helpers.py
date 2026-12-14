@@ -127,8 +127,6 @@ class _StubBackend:
     async def forward_input(self, profile_id, handle, event) -> None:
         return None
 
-    async def capture_preview(self, profile_id, handle):
-        return None
 
     async def read_pending_write_bytes(self, profile_id, handle) -> int:
         return 0

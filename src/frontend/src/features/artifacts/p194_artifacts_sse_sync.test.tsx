@@ -34,7 +34,6 @@ describe("p194 browser download SSE artifacts_changed sync", () => {
 
     const stubSse = {
       onEvent: () => () => undefined,
-      onPreviewEvent: () => () => undefined,
       onReferenceEvent: () => () => undefined,
       onProbeJobProgress: () => () => undefined,
       onArtifactsEvent: (cb: ArtifactsChangedListener) => {

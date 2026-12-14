@@ -12,7 +12,7 @@ project_configured
 
 1. **模板与工作流工具链契约（`contract`）**：运行 `.repo_template/tests`（带 `-m contract` 标记），校验 task 状态机、spec front matter、文档结构与仓库清理规则。
 2. **契约防漂移与依赖锁检查（`protocol_drift_check` / `requirements_check`）**：运行 `npm --prefix src/frontend run check:api` 与 `bash scripts/generate_requirements.sh --check`，确保前端 OpenAPI 生成类型（`cbrowser_v1.d.ts`）以及 `core` / `zygote` / `gate` 三份依赖导出清单与 `uv.lock` 无漂移（`tests/unit/test_t034_dependency_lock.py` 强制校验两份单核 Dockerfile 消费锁定导出文件）。
-3. **后端单元与集成测试基线（`unit` / `integration`）**：运行 `tests/unit` 与 `tests/integration`（分 `-m "not serial"` 多进程并行与 `-m "serial"` 单进程两阶段执行并合并 JUnit），覆盖 `AuthoritativeStateStore` WAL 恢复、写时复制快照、持久化管理员会话、HTTP 默认部署与动态安全 Cookie、回环代理改写、表级 `nftables` 规则与生效时区解析、受管扩展与 Artifact 对账、集合筛选/排序/分页、预览采集持久化（`tests/unit/test_preview_capture.py`）、Chrome 导出与失败注入校验（`t0352` / `t0354`）、核心/沙箱隔离依赖执行与导入完整性（`tests/unit/test_t0370_legacy_cleanup_and_deps.py`）及仓库路径/代际卫生守卫。
+3. **后端单元与集成测试基线（`unit` / `integration`）**：运行 `tests/unit` 与 `tests/integration`（分 `-m "not serial"` 多进程并行与 `-m "serial"` 单进程两阶段执行并合并 JUnit），覆盖 `AuthoritativeStateStore` WAL 恢复、写时复制快照、持久化管理员会话、HTTP 默认部署与动态安全 Cookie、回环代理改写、表级 `nftables` 规则与生效时区解析、受管扩展与 Artifact 对账、集合筛选/排序/分页、Chrome 导出与失败注入校验（`t0352` / `t0354`）、核心/沙箱隔离依赖执行与导入完整性（`tests/unit/test_t0370_legacy_cleanup_and_deps.py`）及仓库路径/代际卫生守卫。
 4. **前端设计系统、严格类型、组件单测与离线生产构建（`design_lint` / `design_check` / `frontend_test` / `frontend_build`）**：
     - 宿主构建固定 Node 26 LTS（`.mise.toml` 固定 `26.13.0`，`engines.node=">=26.0.0 <27"`），`pretest` 与 `build` 首步执行 `node scripts/check_node.mjs` 校验版本。
     - `npm --prefix src/frontend run design:lint` 执行 `DESIGN.md` 官方 lint 及源码颜色字面量、默认调色板类与非 token 尺寸类零豁免扫描；`design:check` 校验 `design_tokens.css` 与品牌图标产物新鲜度。
@@ -24,7 +24,7 @@ project_configured
 
 ## full_gate_cmd
 
-合并入默认分支前的全量回归与构建命令。本仓不使用 GitHub Actions CI，日常全量门禁的唯一入口为 `scripts/run_gates.sh`；该入口内部按固定顺序执行 protocol_drift_check、requirements_check、contract、unit、integration、design_lint、design_check、frontend_test、frontend_build 等 suite，其中 contract suite 即模板契约测试（`pytest .repo_template/tests -q -m contract`），不单独作为业务门禁命令。环境前置检查（doctor 阶段）：在临时 `TMPDIR` 下确认模板契约测试可正常收集（`pytest .repo_template/tests -q --collect-only -m contract`），且 `md_kx` 在 `PATH` 中可用（`command -v md_kx`；预览图像校验与表面流编解码均为纯进程内实现，不依赖外部二进制工具；doctor 阶段不联网、不执行系统安装）。
+合并入默认分支前的全量回归与构建命令。本仓不使用 GitHub Actions CI，日常全量门禁的唯一入口为 `scripts/run_gates.sh`；该入口内部按固定顺序执行 protocol_drift_check、requirements_check、contract、unit、integration、design_lint、design_check、frontend_test、frontend_build 等 suite，其中 contract suite 即模板契约测试（`pytest .repo_template/tests -q -m contract`），不单独作为业务门禁命令。环境前置检查（doctor 阶段）：在临时 `TMPDIR` 下确认模板契约测试可正常收集（`pytest .repo_template/tests -q --collect-only -m contract`），且 `md_kx` 在 `PATH` 中可用（`command -v md_kx`；表面流编解码为纯进程内实现，不依赖外部二进制工具；doctor 阶段不联网、不执行系统安装）。
 
 ```bash
 scripts/run_gates.sh
@@ -52,7 +52,7 @@ CBROWSER_RUN_E2E=1 scripts/run_gates.sh
 |---|---|---|
 |`unit`|672|并行与 `serial` 两阶段合并 JUnit|
 |`integration`|23|并行与 `serial` 两阶段合并 JUnit|
-|`frontend_test`|837|Vitest JSON `numTotalTests`|
+|`frontend_test`|829|Vitest JSON `numTotalTests`|
 |`e2e`|8|并行与 `serial` 两阶段合并 JUnit（`CBROWSER_RUN_E2E=1` 时必跑）|
 
 2. **共享门禁环境与容器租约回收**：

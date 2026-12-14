@@ -435,7 +435,7 @@ class AsgiPersistentAdminSessionsIntegrationTest(unittest.TestCase):
                 self.assertIn("Max-Age=0", lo_cks[csrf_ck_name])
 
                 rev_pair = f"{sess_ck_name}={s_revoked}"
-                for ep in ("/api/v1/auth/me", "/api/v1/profiles", "/api/v1/events", f"/api/v1/profiles/{pid}/preview"):
+                for ep in ("/api/v1/auth/me", "/api/v1/profiles", "/api/v1/events", f"/api/v1/profiles/{pid}/artifacts"):
                     code, _, _ = await _dispatch_http(
                         app,
                         "GET",

@@ -101,8 +101,6 @@ class ContainerProxyLoopbackRewriteTest(unittest.TestCase):
             async def forward_input(self, profile_id: str, handle: Any, event: Any) -> None:
                 return None
 
-            async def capture_preview(self, profile_id: str, handle: Any) -> bytes | None:
-                return None
 
             async def read_pending_write_bytes(self, profile_id: str, handle: Any) -> int | None:
                 return 0

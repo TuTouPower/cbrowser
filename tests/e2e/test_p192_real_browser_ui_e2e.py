@@ -89,8 +89,6 @@ class SimulatedDesktopBackend:
     async def forward_input(self, profile_id: str, handle: Any, event: InputEventFrame) -> None:
         self.received_inputs.append(event)
 
-    async def capture_preview(self, profile_id: str, handle: Any) -> bytes | None:
-        return None
 
     async def read_pending_write_bytes(self, profile_id: str, handle: Any) -> int | None:
         return 0

@@ -1,4 +1,4 @@
-import { useState, type Ref } from "react";
+import { type Ref } from "react";
 import { AlertCircle } from "lucide-react";
 import { useI18n } from "../../i18n";
 import {
@@ -28,7 +28,6 @@ export function EnvironmentCard({
   selected,
   onToggle,
   onAction,
-  previewCapturedAt,
   onApplyConfig,
   applyPending,
   deletionStatus,
@@ -38,7 +37,6 @@ export function EnvironmentCard({
   selected: boolean;
   onToggle: (id: string, checked: boolean) => void;
   onAction: (action: EnvironmentAction, row: EnvironmentRow) => void;
-  previewCapturedAt?: string | null;
   onApplyConfig: (id: string) => void;
   applyPending?: boolean;
   deletionStatus?: DeletionRowStatus;
@@ -49,14 +47,6 @@ export function EnvironmentCard({
   const observed = row.runtime?.observed_state ?? "stopped";
   const status = statusDescriptor(row.runtime?.observed_state);
   const running = observed === "running";
-  const [failedCapturedAt, setFailedCapturedAt] = useState<string | null>(null);
-  const capturedAt = previewCapturedAt ?? null;
-  const previewUrl =
-    row.profile.capture_preview === true &&
-    capturedAt &&
-    failedCapturedAt !== capturedAt
-      ? `/api/v1/profiles/${id}/preview?v=${encodeURIComponent(capturedAt)}`
-      : null;
   const platformLabel = formatPlatformLabel(
     row.profile.fingerprint_platform,
     t,
@@ -72,21 +62,6 @@ export function EnvironmentCard({
         selected && "bg-accent-soft ring-2 ring-accent",
       )}
     >
-      <div
-        data-testid={`env-card-preview-${id}`}
-        className="aspect-video w-full overflow-hidden rounded-md bg-surface-subtle"
-      >
-        {previewUrl ? (
-          <img
-            src={previewUrl}
-            alt={row.profile.name}
-            loading="lazy"
-            className="h-full w-full object-contain"
-            onError={() => setFailedCapturedAt(capturedAt)}
-            data-testid={`env-card-preview-img-${id}`}
-          />
-        ) : null}
-      </div>
       <div className="flex flex-wrap items-center justify-between gap-sm">
         <div className="flex min-w-none items-center gap-xs">
           <span className="truncate font-ui text-body-md text-on-surface">

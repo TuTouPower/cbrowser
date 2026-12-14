@@ -3,7 +3,7 @@
 Provides the real Linux execution primitives for the clean-slate single-sandbox architecture:
 - Pre-warmed Xvfb + Openbox display initialization (eliminating per-profile X11 cold boot)
 - Pure ctypes X11 framebuffer capture with 128x128 CRC32 dirty-tile diffing (0 frames when static)
-- Zero-dependency RGBA->PNG thumbnail encoder for 15s live previews
+- Zero-dependency RGBA->PNG encoder for capture-once PNG output
 - Real `/proc/<pid>/io` write_bytes monitoring for write-quiescence graceful stop (#14)
 - Atomic `nft -f -` kernel egress seal & live hot-refresh (#06)
 - GTK3 `/exchange/uploads` bookmark injection & Chromium `Default/Preferences` theme sync
@@ -15,7 +15,6 @@ from __future__ import annotations
 
 import argparse
 import asyncio
-import base64
 import ctypes
 import ctypes.util
 import json
@@ -63,7 +62,7 @@ KIND_CBAU = 3
 
 
 def encode_rgba_to_png(rgba: bytes, width: int, height: int) -> bytes:
-    """Zero-dependency pure-Python RGBA -> PNG encoder for live profile thumbnails."""
+    """Zero-dependency pure-Python RGBA -> PNG encoder for capture-once output."""
     if len(rgba) != width * height * 4:
         raise ValueError(f"RGBA length mismatch: expected {width * height * 4}, got {len(rgba)}")
 
@@ -361,7 +360,7 @@ class X11FramebufferReader:
             self._x11.XSetErrorHandler(self._x_error_cb)
         self._root = self._x11.XDefaultRootWindow(self._dpy)
         # One Display* is not safe for concurrent libX11 calls without
-        # XInitThreads: the capture loop (thread) and one-shot preview
+        # XInitThreads: the capture loop (thread) and one-shot capture
         # reads (to_thread) must serialize here (t0389 review f0002).
         self._read_lock = threading.Lock()
         self._x11.XPending.argtypes = [ctypes.c_void_p]
@@ -2006,36 +2005,6 @@ class GuestSandboxDaemon:
                     conn_id = str(cmd.get("conn_id") or "")
                     await _close_cdp_conn(conn_id)
                     await self._send_client_frame(writer, KIND_JSON, _reply({"ok": True}))
-                elif action == "capture_preview":
-                    # Fresh one-shot read (t0389): reflects the current screen
-                    # even while continuous capture is off, without enabling it.
-                    # While occluded (t0391) root pixels show the desktop and a
-                    # just-restored window may not have presented its first
-                    # frame yet, so prefer a CDP screenshot (forces the
-                    # compositor to produce the current frame, s0035); fall
-                    # back to restore -> read -> re-occlude.
-                    if self._browser_occluded:
-                        shot = await self._cdp_call("Page.captureScreenshot", {"format": "png"})
-                        shot_b64 = ""
-                        if shot and "error" not in shot:
-                            shot_b64 = str(shot.get("result", {}).get("data") or "")
-                        if shot_b64:
-                            await self._send_client_frame(writer, KIND_JSON, _reply({"ok": True, "png_b64": shot_b64}))
-                            continue
-                    was_occluded = self._browser_occluded
-                    if was_occluded and not self._restore_browser_window():
-                        await self._send_client_frame(writer, KIND_JSON, _reply({"ok": False, "error": "restore_failed", "png_b64": ""}))
-                        continue
-                    if self.reader is not None:
-                        self._last_rgba = await asyncio.to_thread(self.reader.capture_rgba)
-                    if was_occluded and not self._browser_occluded:
-                        self._set_browser_occluded(True)
-                    png_b64 = (
-                        base64.b64encode(encode_rgba_to_png(self._last_rgba, self.width, self.height)).decode("ascii")
-                        if self._last_rgba is not None
-                        else ""
-                    )
-                    await self._send_client_frame(writer, KIND_JSON, _reply({"ok": True, "png_b64": png_b64}))
                 elif action == "write_bytes":
                     pid = self.browser_proc.pid if self.browser_proc and self.browser_proc.poll() is None else os.getpid()
                     current = read_proc_write_bytes(pid)

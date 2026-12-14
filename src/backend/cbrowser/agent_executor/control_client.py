@@ -1,7 +1,7 @@
 """Control-plane HTTP client and session/token custody for ``cbrowser-agent``.
 
 Provides zero-boilerplate local control over the ``cbrowser`` single-core hub:
-- Profile lifecycle & identity configuration (list, get, create, update, start, stop, restart, delete, preview)
+- Profile lifecycle & identity configuration (list, get, create, update, start, stop, restart, delete)
 - Proxy inventory & exit-IP probing (list, add, probe, delete)
 - Automation ``cbat_`` token lifecycle (list, issue with 0600 file custody, revoke)
 - Host <-> isolated sandbox ``/exchange`` file bridge (list, push -> ``/exchange/uploads``, pull <- ``/exchange/downloads``, delete)
@@ -529,14 +529,6 @@ class ControlPlaneClient:
             "/api/v1/profile-deletions",
             json_body={"profile_ids": [pid]},
         )
-
-    async def save_preview(self, selector: str, out_path: Path) -> dict[str, Any]:
-        pid = await self.resolve_profile_id(selector)
-        png_bytes = await self.request_bytes(f"/api/v1/profiles/{pid}/preview")
-        out_path = Path(out_path)
-        out_path.parent.mkdir(parents=True, exist_ok=True)
-        out_path.write_bytes(png_bytes)
-        return {"profile_id": pid, "saved_to": str(out_path), "bytes": len(png_bytes)}
 
     # -- Proxies -------------------------------------------------------------
 

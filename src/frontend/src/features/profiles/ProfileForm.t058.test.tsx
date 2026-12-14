@@ -86,7 +86,6 @@ function profile(overrides: Partial<ProfileResponse> = {}): ProfileResponse {
     allow_extensions: false,
     extension_ids: [],
     set_google_default: true,
-    capture_preview: true,
     disable_idle_sleep: false,
     restore_session: true,
     mute_audio: false,
@@ -181,23 +180,7 @@ describe("ProfileForm incremental edit submit (t058 A24, AC-001/AC-002)", () => 
   // because `locale` is strictly decoupled from timezone/proxy and `include_cjk_fonts` was purified
   // out of the Profile API (covered by `t131_identity_and_timezone_form.test.tsx`).
 
-  it("AC-002: toggling only capture_preview submits only capture_preview", async () => {
-    const onSubmit = vi.fn(async () => undefined);
-    renderForm({
-      mode: "edit",
-      initial: profile({ capture_preview: true }),
-      onSubmit,
-    });
-    await screen.findByTestId("profile-form-name");
 
-    fireEvent.click(
-      screen.getByRole("checkbox", { name: en.formCapturePreview }),
-    );
-    fireEvent.click(screen.getByTestId("profile-form-submit"));
-
-    await waitFor(() => expect(onSubmit).toHaveBeenCalledTimes(1));
-    expect(onSubmit).toHaveBeenCalledWith({ capture_preview: false });
-  });
 
   it("AC-002 / t119 AC-004: toggling only disable_idle_sleep submits only disable_idle_sleep", async () => {
     const onSubmit = vi.fn(async () => undefined);

@@ -72,7 +72,6 @@ function profile(overrides: Partial<ProfileResponse> = {}): ProfileResponse {
     allow_extensions: false,
     extension_ids: [],
     set_google_default: true,
-    capture_preview: true,
     disable_idle_sleep: false,
     restore_session: true,
     mute_audio: false,
@@ -126,7 +125,6 @@ function projectionOf(rt: ProfileRuntimeResponse) {
     restart_blocked: rt.restart_blocked,
     last_started_at: rt.last_started_at ?? null,
     last_stopped_at: rt.last_stopped_at ?? null,
-    preview_captured_at: null,
     last_coordinator_error: rt.last_coordinator_error ?? null,
     updated_at: rt.updated_at,
   };

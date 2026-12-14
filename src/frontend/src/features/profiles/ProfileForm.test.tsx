@@ -107,7 +107,6 @@ function profile(overrides: Partial<ProfileResponse> = {}): ProfileResponse {
     allow_extensions: false,
     extension_ids: [],
     set_google_default: true,
-    capture_preview: true,
     restore_session: true,
     mute_audio: false,
     disable_idle_sleep: false,
@@ -226,7 +225,6 @@ describe("ProfileForm", () => {
       set_google_default: true,
       restore_session: true,
       mute_audio: false,
-      capture_preview: true,
       locale: "en-US",
     });
     for (const removed of [
@@ -451,7 +449,6 @@ describe("ProfileForm (t077)", () => {
       en.formSetGoogleDefault,
       en.formRestoreSession,
       en.formMuteAudio,
-      en.formCapturePreview,
       en.formDisableIdleSleep,
       en.formAllowExtensions,
     ];
@@ -470,6 +467,7 @@ describe("ProfileForm (t077)", () => {
       "Portable cookies",
       "Human preset",
       "Launch args",
+      "Capture preview",
     ]) {
       expect(screen.queryByText(removedLabel)).not.toBeInTheDocument();
     }

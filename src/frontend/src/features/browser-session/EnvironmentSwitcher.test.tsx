@@ -85,7 +85,6 @@ function profile(
     allow_extensions: false,
     extension_ids: [],
     set_google_default: true,
-    capture_preview: true,
     disable_idle_sleep: false,
     restore_session: true,
     mute_audio: false,
@@ -328,7 +327,6 @@ describe("EnvironmentSwitcher", () => {
       restart_blocked: false,
       last_started_at: null,
       last_stopped_at: null,
-      preview_captured_at: null,
       last_coordinator_error: null,
       updated_at: "2026-01-01T00:00:00Z",
     });

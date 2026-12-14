@@ -159,7 +159,6 @@ function makeProbeSse() {
   let listener: ProbeListener | null = null;
   const client = {
     onEvent: () => () => {},
-    onPreviewEvent: () => () => {},
     onReferenceEvent: () => () => {},
     onProbeJobProgress: (cb: ProbeListener) => {
       listener = cb;

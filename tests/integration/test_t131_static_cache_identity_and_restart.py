@@ -297,7 +297,7 @@ class T131StaticCacheIdentityAndRestartTest(unittest.TestCase):
                         "state_revision": 1,
                         "last_error": None,
                         "sleep_defer_reason": None,
-                        "preview_captured_at": None,
+                        "preview_captured_at": "2026-01-01T00:00:00Z",
                         "last_started_at": None,
                         "last_stopped_at": None,
                         "browser_product": None,
@@ -346,6 +346,8 @@ class T131StaticCacheIdentityAndRestartTest(unittest.TestCase):
             self.assertEqual(store.automation_tokens["tok_1"].name, "ci")
             self.assertFalse(hasattr(p1, "geoip"))
             self.assertFalse(hasattr(p1, "include_cjk_fonts"))
+            self.assertFalse(hasattr(p1, "capture_preview"))
+            self.assertFalse(hasattr(p1.runtime, "preview_captured_at"))
 
             store.write_checkpoint()
             persisted = json.loads((state_dir / "state_checkpoint.json").read_text(encoding="utf-8"))
@@ -354,6 +356,8 @@ class T131StaticCacheIdentityAndRestartTest(unittest.TestCase):
                 for row in doc["profiles"]:
                     self.assertNotIn("geoip", row)
                     self.assertNotIn("include_cjk_fonts", row)
+                    self.assertNotIn("capture_preview", row)
+                    self.assertNotIn("preview_captured_at", row["runtime"])
         finally:
             store.close()
 

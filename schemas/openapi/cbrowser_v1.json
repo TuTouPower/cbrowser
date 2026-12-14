@@ -5986,374 +5986,6 @@
         ]
       }
     },
-    "/api/v1/profiles/{profile_id}/preview": {
-      "get": {
-        "tags": [
-          "profiles"
-        ],
-        "summary": "Get Preview",
-        "operationId": "get_preview_api_v1_profiles__profile_id__preview_get",
-        "parameters": [
-          {
-            "name": "profile_id",
-            "in": "path",
-            "required": true,
-            "schema": {
-              "type": "string",
-              "title": "Profile Id"
-            }
-          }
-        ],
-        "responses": {
-          "200": {
-            "description": "Latest environment preview JPEG",
-            "content": {
-              "image/jpeg": {
-                "schema": {
-                  "type": "string",
-                  "format": "binary"
-                }
-              }
-            }
-          },
-          "422": {
-            "description": "Validation Error",
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/ValidationErrorResponse"
-                }
-              }
-            }
-          },
-          "401": {
-            "description": "Authentication required",
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/ErrorResponse"
-                }
-              }
-            }
-          },
-          "403": {
-            "description": "Authorization or CSRF check failed",
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/ErrorResponse"
-                }
-              }
-            }
-          },
-          "503": {
-            "description": "Service unavailable or database busy",
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/ErrorResponse"
-                }
-              }
-            }
-          },
-          "404": {
-            "description": "Resource not found",
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/ErrorResponse"
-                }
-              }
-            }
-          }
-        },
-        "security": [
-          {
-            "sessionCookie": []
-          }
-        ]
-      },
-      "post": {
-        "tags": [
-          "profiles"
-        ],
-        "summary": "Capture Preview",
-        "operationId": "capture_preview_api_v1_profiles__profile_id__preview_post",
-        "parameters": [
-          {
-            "name": "profile_id",
-            "in": "path",
-            "required": true,
-            "schema": {
-              "type": "string",
-              "title": "Profile Id"
-            }
-          }
-        ],
-        "responses": {
-          "200": {
-            "description": "Captured preview metadata and updated runtime timestamp",
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/ProfilePreviewCaptureResponse"
-                }
-              }
-            }
-          },
-          "401": {
-            "description": "Authentication required",
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/ErrorResponse"
-                }
-              }
-            }
-          },
-          "403": {
-            "description": "Authorization or CSRF check failed",
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/ErrorResponse"
-                }
-              }
-            }
-          },
-          "404": {
-            "description": "Resource or live preview not found",
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/ErrorResponse"
-                }
-              }
-            }
-          },
-          "409": {
-            "description": "Profile is not running or preview capture disabled",
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/ErrorResponse"
-                }
-              }
-            }
-          },
-          "422": {
-            "description": "Validation Error",
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/ValidationErrorResponse"
-                }
-              }
-            }
-          },
-          "503": {
-            "description": "Service unavailable or database busy",
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/ErrorResponse"
-                }
-              }
-            }
-          }
-        },
-        "security": [
-          {
-            "sessionCookie": [],
-            "csrfHeader": []
-          }
-        ]
-      }
-    },
-    "/api/v1/profiles/{profile_id}/preview/interest": {
-      "post": {
-        "tags": [
-          "profiles"
-        ],
-        "summary": "Update Preview Interest",
-        "operationId": "update_preview_interest_api_v1_profiles__profile_id__preview_interest_post",
-        "parameters": [
-          {
-            "name": "profile_id",
-            "in": "path",
-            "required": true,
-            "schema": {
-              "type": "string",
-              "title": "Profile Id"
-            }
-          }
-        ],
-        "requestBody": {
-          "required": true,
-          "content": {
-            "application/json": {
-              "schema": {
-                "$ref": "#/components/schemas/PreviewInterestRequest"
-              }
-            }
-          }
-        },
-        "responses": {
-          "200": {
-            "description": "Successful Response",
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/PreviewInterestResponse"
-                }
-              }
-            }
-          },
-          "422": {
-            "description": "Validation Error",
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/ValidationErrorResponse"
-                }
-              }
-            }
-          },
-          "401": {
-            "description": "Authentication required",
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/ErrorResponse"
-                }
-              }
-            }
-          },
-          "403": {
-            "description": "Authorization or CSRF check failed",
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/ErrorResponse"
-                }
-              }
-            }
-          },
-          "503": {
-            "description": "Service unavailable or database busy",
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/ErrorResponse"
-                }
-              }
-            }
-          },
-          "404": {
-            "description": "Resource not found",
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/ErrorResponse"
-                }
-              }
-            }
-          }
-        },
-        "security": [
-          {
-            "sessionCookie": [],
-            "csrfHeader": []
-          }
-        ]
-      },
-      "delete": {
-        "tags": [
-          "profiles"
-        ],
-        "summary": "Release Preview Interest",
-        "operationId": "release_preview_interest_api_v1_profiles__profile_id__preview_interest_delete",
-        "parameters": [
-          {
-            "name": "profile_id",
-            "in": "path",
-            "required": true,
-            "schema": {
-              "type": "string",
-              "title": "Profile Id"
-            }
-          }
-        ],
-        "responses": {
-          "200": {
-            "description": "Successful Response",
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/PreviewInterestResponse"
-                }
-              }
-            }
-          },
-          "422": {
-            "description": "Validation Error",
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/ValidationErrorResponse"
-                }
-              }
-            }
-          },
-          "401": {
-            "description": "Authentication required",
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/ErrorResponse"
-                }
-              }
-            }
-          },
-          "403": {
-            "description": "Authorization or CSRF check failed",
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/ErrorResponse"
-                }
-              }
-            }
-          },
-          "503": {
-            "description": "Service unavailable or database busy",
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/ErrorResponse"
-                }
-              }
-            }
-          },
-          "404": {
-            "description": "Resource not found",
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/ErrorResponse"
-                }
-              }
-            }
-          }
-        },
-        "security": [
-          {
-            "sessionCookie": [],
-            "csrfHeader": []
-          }
-        ]
-      }
-    },
     "/api/v1/profiles/{profile_id}/automation": {
       "get": {
         "tags": [
@@ -9328,55 +8960,6 @@
         ],
         "title": "LoginResponse"
       },
-      "PreviewInterestRequest": {
-        "properties": {
-          "active": {
-            "type": "boolean",
-            "title": "Active",
-            "default": true
-          },
-          "ttl_seconds": {
-            "anyOf": [
-              {
-                "type": "number",
-                "maximum": 300.0,
-                "exclusiveMinimum": 0.0
-              },
-              {
-                "type": "null"
-              }
-            ],
-            "title": "Ttl Seconds"
-          }
-        },
-        "additionalProperties": false,
-        "type": "object",
-        "title": "PreviewInterestRequest"
-      },
-      "PreviewInterestResponse": {
-        "properties": {
-          "profile_id": {
-            "type": "string",
-            "title": "Profile Id"
-          },
-          "active": {
-            "type": "boolean",
-            "title": "Active"
-          },
-          "capture_preview_enabled": {
-            "type": "boolean",
-            "title": "Capture Preview Enabled"
-          }
-        },
-        "additionalProperties": false,
-        "type": "object",
-        "required": [
-          "profile_id",
-          "active",
-          "capture_preview_enabled"
-        ],
-        "title": "PreviewInterestResponse"
-      },
       "ProfileBatchJobRequest": {
         "properties": {
           "action": {
@@ -9576,11 +9159,6 @@
           "set_google_default": {
             "type": "boolean",
             "title": "Set Google Default",
-            "default": true
-          },
-          "capture_preview": {
-            "type": "boolean",
-            "title": "Capture Preview",
             "default": true
           },
           "disable_idle_sleep": {
@@ -9880,11 +9458,6 @@
           "set_google_default": {
             "type": "boolean",
             "title": "Set Google Default",
-            "default": true
-          },
-          "capture_preview": {
-            "type": "boolean",
-            "title": "Capture Preview",
             "default": true
           },
           "disable_idle_sleep": {
@@ -10241,11 +9814,6 @@
             "title": "Set Google Default",
             "default": true
           },
-          "capture_preview": {
-            "type": "boolean",
-            "title": "Capture Preview",
-            "default": true
-          },
           "disable_idle_sleep": {
             "type": "boolean",
             "title": "Disable Idle Sleep",
@@ -10399,17 +9967,6 @@
               }
             ],
             "title": "Last Stopped At"
-          },
-          "preview_captured_at": {
-            "anyOf": [
-              {
-                "type": "string"
-              },
-              {
-                "type": "null"
-              }
-            ],
-            "title": "Preview Captured At"
           },
           "last_coordinator_error": {
             "anyOf": [
@@ -10635,17 +10192,6 @@
             ],
             "title": "Next Retry At"
           },
-          "preview_captured_at": {
-            "anyOf": [
-              {
-                "type": "string"
-              },
-              {
-                "type": "null"
-              }
-            ],
-            "title": "Preview Captured At"
-          },
           "updated_at": {
             "type": "string",
             "title": "Updated At"
@@ -10748,17 +10294,6 @@
               }
             ],
             "title": "Last Stopped At"
-          },
-          "preview_captured_at": {
-            "anyOf": [
-              {
-                "type": "string"
-              },
-              {
-                "type": "null"
-              }
-            ],
-            "title": "Preview Captured At"
           },
           "browser_product": {
             "anyOf": [
@@ -11034,17 +10569,6 @@
               }
             ],
             "title": "Set Google Default"
-          },
-          "capture_preview": {
-            "anyOf": [
-              {
-                "type": "boolean"
-              },
-              {
-                "type": "null"
-              }
-            ],
-            "title": "Capture Preview"
           },
           "disable_idle_sleep": {
             "anyOf": [
@@ -12294,26 +11818,6 @@
         "additionalProperties": false,
         "type": "object",
         "title": "ValidationErrorResponse"
-      },
-      "ProfilePreviewCaptureResponse": {
-        "allOf": [
-          {
-            "$ref": "#/components/schemas/ProfileRuntimeResponse"
-          },
-          {
-            "type": "object",
-            "properties": {
-              "captured_bytes": {
-                "type": "integer",
-                "title": "Captured Bytes"
-              }
-            },
-            "required": [
-              "captured_bytes"
-            ]
-          }
-        ],
-        "title": "ProfilePreviewCaptureResponse"
       },
       "ImportTokenCreateRequest": {
         "type": "object",

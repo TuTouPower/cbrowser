@@ -12,7 +12,6 @@ export function EnvironmentCardGrid({
   selected,
   onToggle,
   onAction,
-  previewCapturedAtById,
   onApplyConfig,
   applyPendingId,
   deletionStatusById,
@@ -21,7 +20,6 @@ export function EnvironmentCardGrid({
   selected: Set<string>;
   onToggle: (id: string, checked: boolean) => void;
   onAction: (action: EnvironmentAction, row: EnvironmentRow) => void;
-  previewCapturedAtById?: Map<string, string | null>;
   onApplyConfig: (id: string) => void;
   applyPendingId?: string | null;
   deletionStatusById?: Map<string, DeletionRowStatus>;
@@ -51,9 +49,6 @@ export function EnvironmentCardGrid({
               selected={selected.has(row.profile.id)}
               onToggle={onToggle}
               onAction={onAction}
-              previewCapturedAt={
-                previewCapturedAtById?.get(row.profile.id) ?? null
-              }
               onApplyConfig={onApplyConfig}
               applyPending={applyPendingId === row.profile.id}
               deletionStatus={deletionStatusById?.get(row.profile.id)}

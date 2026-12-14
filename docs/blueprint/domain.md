@@ -43,7 +43,7 @@
 
 1. **字段变更三分**：
     - **元数据字段**（`name`、`notes`、`sort_order`、`group_id`）：保存立即生效，不递增 `current_config_version`，不产生 `config_pending`。
-    - **即时策略字段**（`capture_preview`、`disable_idle_sleep`、`clipboard_mode` / 公开 API `clipboard_sync`）：保存立即作用于运行中协调器与表面流会话并推进 `state_revision`，不递增 `current_config_version`，不产生 `config_pending`。
+    - **即时策略字段**（`disable_idle_sleep`、`clipboard_mode` / 公开 API `clipboard_sync`）：保存立即作用于运行中协调器与表面流会话并推进 `state_revision`，不递增 `current_config_version`，不产生 `config_pending`。
     - **运行配置字段**（`proxy_id`、`fingerprint_platform`、`fingerprint_seed`、`font_set_id`、`color_scheme`、`locale`、`timezone`、`screen_width`、`screen_height`、`mute_audio`、`allow_extensions`、`extension_ids`、`restore_session`、`set_google_default`）：实际值发生变化时递增 `current_config_version`，若环境正在运行则标记 `config_pending=True`，经原子 `POST /api/v1/profiles/{id}/restart` 重启沙箱后生效。
 2. **语言、时区、字体、配色与扩展约束**：
     - `locale` 为封闭枚举 `zh-CN` / `en-US`（新建默认 `en-US`），与代理及 `timezone` 严格正交独立（互不隐式覆写）；沙箱启动时由后端按 `locale == "zh-CN"` 内部唯一派生中文字体可见性，不暴露独立的 `include_cjk_fonts` 或 `geoip` 字段。

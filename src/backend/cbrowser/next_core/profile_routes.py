@@ -1,4 +1,4 @@
-"""Profile lifecycle, deletion, batch job, and preview HTTP routes."""
+"""Profile lifecycle, deletion, and batch job HTTP routes."""
 
 from __future__ import annotations
 
@@ -129,7 +129,6 @@ async def handle_profile_routes(
             color_scheme=str(body.get("color_scheme") or "light"),
             mute_audio=bool(body.get("mute_audio", False)),
             clipboard_mode=str(clip_mode or "seamless"),
-            capture_preview=bool(body.get("capture_preview", True)),
             disable_idle_sleep=bool(body.get("disable_idle_sleep", False)),
             allow_extensions=bool(body.get("allow_extensions", False)),
             extension_ids=list(body.get("extension_ids") or ()),
@@ -284,48 +283,6 @@ async def handle_profile_routes(
                 **_serialize_profile_detail(updated, hub.store),
                 "safety_snapshot_id": safety_id,
             }
-        if action_seg == "preview" and method == "GET":
-            prof = hub.store.profiles[pid]
-            preview = await hub.coordinator.capture_preview(pid)
-            if not preview and prof.capture_preview and prof.runtime.preview_captured_at:
-                preview = hub.snapshots.load_preview_png(pid)
-            return 200, {
-                "profile_id": pid,
-                "available": preview is not None,
-                "content_type": "image/png" if preview else None,
-                "bytes_length": len(preview) if preview else 0,
-            }
-        if action_seg == "preview" and method == "POST":
-            def _preview_guard(target: Any) -> tuple[int, dict[str, Any]] | None:
-                if target is None:
-                    return 404, format_error_response("not_found", f"未找到环境 {pid}")
-                if _normalize_observed_state(target.runtime.observed_state) != "running":
-                    return 409, format_error_response(
-                        "profile_not_running", "环境未运行，无法采集预览", retryable=False
-                    )
-                if not target.capture_preview:
-                    return 409, format_error_response(
-                        "preview_disabled", "该环境已关闭预览采集", retryable=False
-                    )
-                return None
-
-            guard_err = _preview_guard(hub.store.profiles.get(pid))
-            if guard_err is not None:
-                return guard_err
-            preview = await hub.coordinator.capture_preview(pid)
-            # Re-check after awaiting capture in case concurrent delete/stop/disable occurred.
-            guard_err = _preview_guard(hub.store.profiles.get(pid))
-            if guard_err is not None:
-                return guard_err
-            if not preview:
-                return 404, format_error_response(
-                    "preview_not_available", "暂无实时缩略图", retryable=False
-                )
-            hub.snapshots.save_preview_png(pid, preview)
-            updated = hub.store.transition_runtime(pid, preview_captured_at=utc_now_iso())
-            payload = _serialize_profile_runtime(updated)
-            payload["captured_bytes"] = len(preview)
-            return 200, payload
 
     if len(parts) == 6 and parts[:3] == ["api", "v1", "profiles"]:
         pid, seg4, seg5 = parts[3], parts[4], parts[5]
