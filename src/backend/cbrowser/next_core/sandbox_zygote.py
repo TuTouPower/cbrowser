@@ -13,6 +13,7 @@ Addresses:
 from __future__ import annotations
 
 import asyncio
+import logging
 import os
 import uuid
 from collections.abc import AsyncIterator, Awaitable, Callable
@@ -27,6 +28,8 @@ from .sandbox_types import CdpBackendBridge, EgressRuleSet
 from .state_store import AuthoritativeStateStore, ProfileRecord
 from .storage_cow import CowSnapshotStore, SealedAssetVault
 from .surface_stream import InputEventFrame
+
+logger = logging.getLogger("cbrowser.next_core.sandbox_zygote")
 
 GLOBAL_MANAGED_BRIDGE = "cbrowser-core-net"
 
@@ -97,6 +100,8 @@ class ZygoteSandboxCoordinator:
         max_graceful_stop_sec: float = 15.0,
         backend: SandboxBackend | None = None,
         container_mode: bool | None = None,
+        capture_reclaim_grace_sec: float = 30.0,
+        capture_reclaim_retry_sec: float = 5.0,
     ) -> None:
         self.store = store
         self.snapshots = snapshots
@@ -126,6 +131,15 @@ class ZygoteSandboxCoordinator:
         self._frame_subscribers: dict[str, set[asyncio.Queue[bytes]]] = {}
         self._audio_subscribers: dict[str, set[asyncio.Queue[bytes]]] = {}
         self._clipboard_subscribers: dict[str, set[asyncio.Queue[str]]] = {}
+        # Viewer-driven capture (t0389): last viewer leaving schedules a
+        # reclaim after the grace; the epoch invalidates expired callbacks
+        # so they cannot stop capture for a newer instance/other profile.
+        self._capture_reclaim_grace_sec = max(0.0, float(capture_reclaim_grace_sec))
+        self._capture_reclaim_retry_sec = max(0.0, float(capture_reclaim_retry_sec))
+        self._capture_reclaim_max_attempts = 3
+        self._capture_reclaim_tasks: dict[str, asyncio.Task[None]] = {}
+        self._capture_viewer_epochs: dict[str, int] = {}
+        self._capture_demand_handles: dict[str, Any] = {}
 
         self._last_monotonic: float | None = None
         self._last_wall: float | None = None
@@ -235,6 +249,112 @@ class ZygoteSandboxCoordinator:
         if self.backend is not None and profile_id in self.active_handles:
             return await self.backend.capture_preview(profile_id, self.active_handles[profile_id])
         return None
+
+    def _cancel_capture_reclaim(self, profile_id: str) -> None:
+        task = self._capture_reclaim_tasks.pop(profile_id, None)
+        if task is not None and not task.done():
+            task.cancel()
+
+    async def _send_capture_demand(self, profile_id: str, active: bool) -> bool:
+        """Deliver one demand signal; True only when the backend confirmed.
+
+        Demand bookkeeping (`_capture_demand_handles`) moves only on
+        confirmed delivery, so a lost stop stays visibly "on" and the
+        reclaim path can retry instead of silently losing the signal.
+        """
+        if self.backend is None or profile_id not in self.active_handles:
+            return False
+        handle = self.active_handles[profile_id]
+        setter = getattr(self.backend, "set_capture_demand", None)
+        try:
+            if setter is not None:
+                await setter(profile_id, handle, bool(active))
+            elif active and hasattr(self.backend, "request_keyframe"):
+                # Backends without explicit demand still treat a keyframe
+                # request as watching demand (guest enables capture there).
+                await self.backend.request_keyframe(profile_id, handle)  # type: ignore[attr-defined]
+            else:
+                logger.warning(
+                    "backend lacks set_capture_demand; capture demand active=%s for profile=%s not delivered",
+                    bool(active),
+                    profile_id,
+                )
+                return False
+        except Exception:
+            logger.warning(
+                "capture demand active=%s send failed profile=%s",
+                bool(active),
+                profile_id,
+                exc_info=True,
+            )
+            return False
+        if active:
+            self._capture_demand_handles[profile_id] = handle
+        elif self._capture_demand_handles.get(profile_id) is handle:
+            self._capture_demand_handles.pop(profile_id, None)
+        return True
+
+    async def _reclaim_capture_after_grace(self, profile_id: str, epoch: int, handle: Any) -> None:
+        try:
+            await asyncio.sleep(self._capture_reclaim_grace_sec)
+            delivered = False
+            for attempt in range(self._capture_reclaim_max_attempts):
+                if self._capture_viewer_epochs.get(profile_id, 0) != epoch:
+                    return
+                sig = self.activities.get(profile_id)
+                if sig is not None and sig.viewer_count > 0:
+                    return
+                if self.active_handles.get(profile_id) is not handle:
+                    return  # expired callback: instance was replaced
+                if await self._send_capture_demand(profile_id, False):
+                    delivered = True
+                    break
+                if attempt + 1 < self._capture_reclaim_max_attempts:
+                    await asyncio.sleep(self._capture_reclaim_retry_sec)
+            if not delivered:
+                logger.warning(
+                    "capture reclaim exhausted %d attempts profile=%s; demand state remains on",
+                    self._capture_reclaim_max_attempts,
+                    profile_id,
+                )
+            if self._capture_viewer_epochs.get(profile_id, 0) != epoch:
+                # A viewer reattached while the stop was in flight.
+                await self._send_capture_demand(profile_id, True)
+        except asyncio.CancelledError:
+            pass
+        finally:
+            current = asyncio.current_task()
+            if self._capture_reclaim_tasks.get(profile_id) is current:
+                self._capture_reclaim_tasks.pop(profile_id, None)
+
+    async def set_viewer_count(self, profile_id: str, count: int) -> None:
+        """Viewer-count authority for capture demand (t0389).
+
+        >0 cancels any pending reclaim and enables capture; dropping to 0
+        schedules the reclaim one grace period out. The sandbox lifecycle
+        (sleep/browser) is untouched: only the guest capture loop stops.
+        """
+        sig = self.activities.setdefault(profile_id, ActiveActivitySignals())
+        sig.viewer_count = max(0, int(count))
+        if sig.viewer_count > 0:
+            self._capture_viewer_epochs[profile_id] = self._capture_viewer_epochs.get(profile_id, 0) + 1
+            self._cancel_capture_reclaim(profile_id)
+            handle = self.active_handles.get(profile_id)
+            if handle is not None and self._capture_demand_handles.get(profile_id) is not handle:
+                await self._send_capture_demand(profile_id, True)
+            return
+        epoch = self._capture_viewer_epochs.get(profile_id, 0)
+        handle = self.active_handles.get(profile_id)
+        if handle is None:
+            return
+        self._cancel_capture_reclaim(profile_id)
+        try:
+            loop = asyncio.get_running_loop()
+        except RuntimeError:
+            return
+        self._capture_reclaim_tasks[profile_id] = loop.create_task(
+            self._reclaim_capture_after_grace(profile_id, epoch, handle)
+        )
 
     def has_cdp_tunnel(self, profile_id: str) -> bool:
         return (
@@ -405,6 +525,9 @@ class ZygoteSandboxCoordinator:
         )
         self.active_sandboxes[profile_id] = spec
         self.activities.setdefault(profile_id, ActiveActivitySignals())
+        # A fresh instance starts with capture off (t0389); any demand state
+        # belonged to the replaced handle.
+        self._capture_demand_handles.pop(profile_id, None)
         if self.backend is not None:
             proxy_url = self._resolve_runtime_proxy_url(prof)
             try:
@@ -444,6 +567,8 @@ class ZygoteSandboxCoordinator:
 
     async def _stop_profile_unlocked(self, profile_id: str, *, for_idle_sleep: bool = False) -> None:
         """Write-quiescence adaptive graceful stop (#14)."""
+        self._cancel_capture_reclaim(profile_id)
+        self._capture_demand_handles.pop(profile_id, None)
         if profile_id not in self.active_sandboxes:
             self.store.transition_runtime(
                 profile_id,

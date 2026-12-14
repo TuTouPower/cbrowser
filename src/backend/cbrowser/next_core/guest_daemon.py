@@ -240,8 +240,16 @@ class X11FramebufferReader:
         if not self._dpy:
             raise RuntimeError(f"cannot open X11 display {display_name!r}")
         self._root = self._x11.XDefaultRootWindow(self._dpy)
+        # One Display* is not safe for concurrent libX11 calls without
+        # XInitThreads: the capture loop (thread) and one-shot preview
+        # reads (to_thread) must serialize here (t0389 review f0002).
+        self._read_lock = threading.Lock()
 
     def capture_rgba(self) -> bytes:
+        with self._read_lock:
+            return self._capture_rgba_locked()
+
+    def _capture_rgba_locked(self) -> bytes:
         zpixmap = 2
         all_planes = 0xFFFFFFFF
         img_ptr = self._x11.XGetImage(
@@ -961,6 +969,10 @@ class GuestSandboxDaemon:
         self._clients: set[asyncio.StreamWriter] = set()
         self._client_locks: dict[asyncio.StreamWriter, asyncio.Lock] = {}
         self._last_rgba: bytes | None = None
+        # Watching demand is explicit (t0389): the core control connection
+        # alone never enables continuous capture. Off->on resets the diff
+        # tracker so a (re)connecting viewer gets a complete first frame.
+        self._capture_enabled = False
         self._last_write_bytes: int = 0
         self._audio_seq: int = 0
         self._stop_event = asyncio.Event()
@@ -1271,9 +1283,15 @@ class GuestSandboxDaemon:
         pkt = self.surface.compose_next_frame(dirty)
         return encode_surface_packet(pkt) if pkt is not None else None
 
+    def set_capture_demand(self, active: bool) -> None:
+        """Enable/disable continuous capture; enabling resets to a full frame."""
+        if active and not self._capture_enabled:
+            self.tracker.reset()
+        self._capture_enabled = bool(active)
+
     async def _capture_loop(self) -> None:
         while not self._stop_event.is_set():
-            if self._clients and self.reader is not None:
+            if self._capture_enabled and self._clients and self.reader is not None:
                 pkt_bytes = await asyncio.to_thread(self.capture_once_cbsf)
                 if pkt_bytes is not None:
                     dead: list[asyncio.StreamWriter] = []
@@ -1470,7 +1488,9 @@ class GuestSandboxDaemon:
                     await _close_cdp_conn(conn_id)
                     await self._send_client_frame(writer, KIND_JSON, _reply({"ok": True}))
                 elif action == "capture_preview":
-                    if self._last_rgba is None and self.reader is not None:
+                    # Fresh one-shot read (t0389): reflects the current screen
+                    # even while continuous capture is off, without enabling it.
+                    if self.reader is not None:
                         self._last_rgba = await asyncio.to_thread(self.reader.capture_rgba)
                     png_b64 = (
                         base64.b64encode(encode_rgba_to_png(self._last_rgba, self.width, self.height)).decode("ascii")
@@ -1585,7 +1605,13 @@ class GuestSandboxDaemon:
                     nft_script = render_nftables_atomic_ruleset(rules)
                     apply_nftables_ruleset(nft_script)
                     await self._send_client_frame(writer, KIND_JSON, _reply({"ok": True}))
+                elif action == "capture_demand":
+                    self.set_capture_demand(bool(cmd.get("enabled", False)))
+                    await self._send_client_frame(writer, KIND_JSON, _reply({"ok": True}))
                 elif action == "request_keyframe":
+                    # A keyframe request is watching demand (t0389): enable
+                    # continuous capture and emit a complete frame next tick.
+                    self.set_capture_demand(True)
                     self.tracker.reset()
                     await self._send_client_frame(writer, KIND_JSON, _reply({"ok": True}))
                 elif action == "stop":

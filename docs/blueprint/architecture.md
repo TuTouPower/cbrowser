@@ -44,7 +44,7 @@ cbrowser-zygote 沙箱容器（按活跃 Profile 创建，接入单一受管网�
   ├── UID/GID 1000，只读 rootfs，--cap-drop=ALL，禁止挂载 Docker Socket 或其他 Profile 目录
   ├── Linux 表级出站防火墙（linux_sandbox_driver.py）：原子替换 table inet cbrowser_egress，保留 Docker 127.0.0.11 DNS NAT
   ├── guest_daemon.py：托管 Xvfb (:99) + Openbox + PulseAudio + CloakBrowser 子进程
-  ├── libX11 脏区差量抓取（静止零帧 / 无损脏块 / 区域运动）+ PCM 音频切片 -> 回传核心编码 CBSF/CBAU
+  ├── libX11 脏区差量抓取（静止零帧 / 无损脏块 / 区域运动）+ PCM 音频切片 -> 回传核心编码 CBSF/CBAU；持续抓取仅在核心显式观看需求（capture_demand）下运行，默认停采
   └── 按绑定只读挂载字体白名单（/mnt/fonts）与受管扩展（/data/vault），读写本环境专属 /data/profile 与 /exchange
 ```
 
@@ -71,6 +71,7 @@ cbrowser-zygote 沙箱容器（按活跃 Profile 创建，接入单一受管网�
 1. **无租约多页面并发观看与二进制表面流**：
     - `Profile`、`ZygoteSandbox` 与前端查看器连接完全解耦；同一环境支持多个标签页或 `1–6` 窗分屏同时接入，所有连接均为可交互控制端，关闭或刷新页面绝不停止底层沙箱。
     - `SurfaceSessionController` 按画面变化在静止零帧（`STATIC_ZERO_FRAME`）、无损脏矩形（`LOSSLESS_DIRTY_TILES`）与区域运动（`REGIONAL_MOTION`）三态间切换，音频经 `CBAU` 帧独立传输并附带可听能量位。
+    - **查看器驱动采集**：`ZygoteSandboxCoordinator.set_viewer_count` 是观看需求的唯一权威——首位查看器接入经 `capture_demand` 开启沙箱内持续抓取（关键帧请求重置差量基线，保证静止画面新查看器也收到完整首帧），最后一位查看器离开满 30 秒宽限才回传停采，宽限期内重连取消回收、过期回调以实例句柄与代次校验失效；内部常驻控制连接与自动化会话不构成观看需求。停采不触碰沙箱生命周期（免休眠环境实例标识与页面会话不变），显式预览在停采期强制一次性新鲜读屏且不开启持续抓取。
 2. **默认明文 HTTP 与动态安全传输适配**：
     - `cbrowser-core` 默认在容器 `8080` 端口提供 HTTP 服务并绑定宿主回环 `56661` 端口，同时支持 `--tls-dir` 内置 TLS 或外层反向代理 HTTPS（`X-Forwarded-Proto`）。导入面另起专用监听端口 `56662`，仅以 `127.0.0.1:${CBROWSER_IMPORT_PORT}:${CBROWSER_IMPORT_PORT}` 发布到宿主回环，局域网在 Docker 网络层不可达。
     - 会话与防跨站 Cookie 按当前请求真实协议动态附带 `Secure` 标记，前端一键复制按 `window.isSecureContext` 自动开闭。

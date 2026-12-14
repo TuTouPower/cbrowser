@@ -738,6 +738,9 @@ class DockerSandboxBackend:
     async def request_keyframe(self, profile_id: str, handle: DockerSandboxHandle) -> None:
         await self._send_cmd(handle, {"action": "request_keyframe"})
 
+    async def set_capture_demand(self, profile_id: str, handle: DockerSandboxHandle, active: bool) -> None:
+        await self._send_cmd(handle, {"action": "capture_demand", "enabled": bool(active)})
+
     async def stop(self, profile_id: str, handle: DockerSandboxHandle, *, max_wait_sec: float = 15.0) -> None:
         with suppress(Exception):
             await self._send_cmd(handle, {"action": "stop"})

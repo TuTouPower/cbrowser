@@ -247,6 +247,9 @@ class P195SurfaceFullscreenAndInputTest(unittest.TestCase):
             )
             handle.pump_task = asyncio.create_task(backend._pump_uds(handle))
             try:
+                # t0389: continuous capture needs explicit watching demand;
+                # a keyframe request is that demand (assertions below unchanged).
+                await backend.request_keyframe("prf_0094", handle)
                 tasks: list[asyncio.Task[Any]] = []
                 for i in range(40):
                     tasks.append(
