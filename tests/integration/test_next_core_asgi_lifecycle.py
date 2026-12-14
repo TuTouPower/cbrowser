@@ -455,60 +455,11 @@ class NextCoreAsgiLifecycleIntegrationTest(unittest.TestCase):
 
         asyncio.run(_run())
 
-    def test_download_auto_sync_and_profile_resolution_contract(self) -> None:
-        async def _run() -> None:
-            st, hdrs, raw = await self._http("POST", "/api/v1/auth/login", body={"password": self.cred})
-            self.assertEqual(st, 200)
-            csrf = json.loads(raw.decode("utf-8"))["csrf_token"]
-            cookie_hdr = "; ".join(
-                v.decode("latin1").split(";", 1)[0] for k, v in hdrs if k == b"set-cookie"
-            ).encode("latin1")
-            auth_get = [(b"cookie", cookie_hdr)]
-            mut_headers = [
-                (b"cookie", cookie_hdr),
-                (b"x-csrf-token", csrf.encode("latin1")),
-                (b"origin", self.origin.encode("latin1")),
-            ]
-
-            st, _, pr_raw = await self._http(
-                "POST",
-                "/api/v1/profiles",
-                body={
-                    "name": "SyncAndRes",
-                    "screen_width": 1600,
-                    "screen_height": 900,
-                    "font_set_id": self.font_rec.asset_id,
-                },
-                headers=mut_headers,
-            )
-            self.assertEqual(st, 201)
-            prof = json.loads(pr_raw.decode("utf-8"))
-            pid = prof["id"]
-            self.assertEqual(prof["screen_width"], 1600)
-            self.assertEqual(prof["screen_height"], 900)
-
-            dl_dir = self.app.artifacts.exchange_downloads_dir(pid)
-            dl_dir.mkdir(parents=True, exist_ok=True)
-            (dl_dir / "report.pdf").write_bytes(b"%PDF-1.7-integration")
-            (dl_dir / "partial.bin.crdownload").write_bytes(b"partial")
-
-            st, _, art_raw = await self._http("GET", f"/api/v1/profiles/{pid}/artifacts", headers=auth_get)
-            self.assertEqual(st, 200)
-            items = json.loads(art_raw.decode("utf-8"))
-            names = [item["filename"] for item in items]
-            self.assertIn("report.pdf", names)
-            self.assertNotIn("partial.bin.crdownload", names)
-
-            art_id = next(item["id"] for item in items if item["filename"] == "report.pdf")
-            st, _, body = await self._http("GET", f"/api/v1/profiles/{pid}/artifacts/{art_id}", headers=auth_get)
-            self.assertEqual(st, 200)
-            self.assertEqual(body, b"%PDF-1.7-integration")
-
-            st, _, _ = await self._http("DELETE", f"/api/v1/profiles/{pid}/artifacts/{art_id}", headers=mut_headers)
-            self.assertEqual(st, 200)
-            self.assertFalse((dl_dir / "report.pdf").exists())
-
-        asyncio.run(_run())
+    # Retired in t0395: removed `test_download_auto_sync_and_profile_resolution_contract`
+    # because it relied on `GET /api/v1/profiles/{pid}/artifacts` synchronously scanning `/exchange/downloads`
+    # without ASGI lifespan running. Replaced by
+    # `tests/integration/test_t0395_download_lifecycle_integration.py::TestT0395DownloadLifecycleIntegration::test_t0395_background_download_auto_sync_and_profile_resolution_contract`,
+    # which exercises background event-driven discovery under lifespan and verifies index-only list queries.
 
     def test_t0388_bidirectional_clipboard_ws_sync_and_live_isolated_gate(self) -> None:
         import time

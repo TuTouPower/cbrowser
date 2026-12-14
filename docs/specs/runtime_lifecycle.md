@@ -24,7 +24,7 @@ status: active
     - 空闲自动休眠全局策略唯一持久化于控制面系统设置（`GET / PATCH /api/v1/settings`）：`idle_sleep_enabled`（布尔，默认 `true`）与 `idle_sleep_minutes`（整数，默认 `15`，合法范围 `1..1440`，越界或布尔冒充整数返回 `422`）。
     - 每个环境拥有独立的即时策略开关 `disable_idle_sleep`（默认 `false`）：修改该字段立即生效并递增 `state_revision`，不生成新 `current_config_version`，不触发 `config_pending`。
 2. **多源活跃消费者信号保护**：
-    - 后台巡检循环持续汇总每个运行中环境的四类活跃信号（`ActiveActivitySignals`）：活跃表面流查看器连接（`viewer_count > 0`）、远端可听音频输出（`audio_active`）、受控 CDP 自动化会话（`automation_sessions > 0`）以及进行中的浏览器文件下载（`active_downloads`）。
+    - 后台巡检与事件监听持续汇总每个运行中环境的四类活跃信号（`ActiveActivitySignals`）：活跃表面流查看器连接（`viewer_count > 0`）、远端可听音频输出（`audio_active`）、受控 CDP 自动化会话（`automation_sessions > 0`）以及进行中/静默期浏览器文件下载（`active_downloads`；完成、取消或沙箱停止后清零，环境停止后触发一次增量下载对账以保留停止前刚完成的文件）。
     - **后台渲染遮蔽**：观众与自动化皆离场、音频静默且无传输时，巡检可将浏览器窗口遮蔽（浏览器背景节流：rAF 停绘、interval 降至 1 秒级继续推进），进一步削减常驻环境的无效绘制；任一活动信号出现（查看器接入、自动化会话、可听音频、传输）立即恢复映射；状态不明不遮蔽。恢复先于首次交互发生。
     - 仅当全局 `idle_sleep_enabled=true`、该环境 `disable_idle_sleep=false` 且上述四类活跃信号持续为空满 `idle_sleep_minutes` 阈值（排除宿主机系统睡眠时钟跳变误差）时，`ZygoteSandboxCoordinator.evaluate_idle_sleep` 才自动停止该沙箱以释放内存与 CPU；存在任一消费者活动时记录对应 `sleep_defer_reason` 并重置空闲计时；后续打开工作台会话或发起启动即透明唤醒。
 

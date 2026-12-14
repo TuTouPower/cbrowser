@@ -41,9 +41,10 @@ from .asgi_ws_streams import (
 from .cdp_automation import DEFAULT_IMPORT_PORT, AutomationController
 from .chrome_import_bundle import DEFAULT_MAX_BUNDLE_BYTES, IMPORT_TOKEN_PREFIX
 from .control_server import SingleCoreControlHub
+from .download_scheduler import create_download_sync_controller
 from .proxy_url_parser import GeoResolver, TransportFetcher
-from .sandbox_zygote import ActiveActivitySignals, SandboxBackend, ZygoteSandboxCoordinator
-from .serializers import format_error_response, format_sse_frame
+from .sandbox_zygote import SandboxBackend, ZygoteSandboxCoordinator
+from .serializers import format_error_response
 from .state_store import DEFAULT_HTTPS_PORT, AuthoritativeStateStore
 from .storage_cow import CowSnapshotStore, SealedAssetVault
 from .surface_stream import ClipboardMode, SurfaceSessionController
@@ -149,97 +150,95 @@ def create_asgi_app(
             surf.clipboard_mode = ClipboardMode(prof.clipboard_mode)
         return surfaces[profile_id]
 
-    def _sync_profile_downloads(pid: str) -> None:
-        newly_added, active_dl = artifacts.reconcile_profile_downloads(pid)
-        if pid in coordinator.activities or pid in coordinator.active_sandboxes:
-            sig = coordinator.activities.setdefault(pid, ActiveActivitySignals())
-            sig.active_downloads = active_dl
-        if newly_added:
-            hub._emit_sse(
-                format_sse_frame(
-                    "artifacts_changed",
-                    f"{hub.epoch}:art:{pid}:{int(time.time() * 1000)}",
-                    {"event": "artifacts_changed", "profile_id": pid, "count": len(newly_added)},
-                )
-            )
+    dl_sync = create_download_sync_controller(
+        store=store, coordinator=coordinator, artifacts=artifacts, hub=hub, supervisor_tick_sec=supervisor_tick_sec,
+    )
 
-    async def _rearm_downloads_after_automation(pid: str) -> None:
-        _sync_profile_downloads(pid)
+    async def _on_download_rearm(pid: str) -> None:
+        await dl_sync.sync_profile(pid, 0.0)
 
-    automation._rearm_downloads_cb = _rearm_downloads_after_automation
+    automation._rearm_downloads_cb = _on_download_rearm
+    coordinator.on_profile_stopped = _on_download_rearm
 
     async def _supervisor_loop(stop_event: asyncio.Event) -> None:
         while not stop_event.is_set():
             try:
                 for pid in list(coordinator.active_sandboxes):
-                    _sync_profile_downloads(pid)
                     coordinator.sync_backend_audio_activity(pid)
                 mono = time.monotonic()
                 coordinator.observe_host_clocks(monotonic_now=mono, wall_now=time.time())
                 await coordinator.evaluate_idle_sleep(mono)
             except Exception:  # noqa: BLE001
                 pass
-            try:
+            with suppress(TimeoutError):
                 await asyncio.wait_for(stop_event.wait(), timeout=min(1.0, supervisor_tick_sec))
-            except TimeoutError:
-                continue
+
+    async def _handle_lifespan(receive: Any, send: Any) -> None:
+        stop_event = asyncio.Event()
+        bg_tasks: list[asyncio.Task[None]] = []
+        while True:
+            msg = await receive()
+            if msg["type"] == "lifespan.startup":
+                await dl_sync.sync_all_startup()
+                bg_tasks = [
+                    asyncio.create_task(_supervisor_loop(stop_event)),
+                    *dl_sync.start_background_tasks(stop_event),
+                ]
+                await send({"type": "lifespan.startup.complete"})
+            elif msg["type"] == "lifespan.shutdown":
+                stop_event.set()
+                dl_sync.restore_quota_hook()
+                for task in bg_tasks:
+                    task.cancel()
+                for task in bg_tasks:
+                    with suppress(asyncio.CancelledError):
+                        await task
+                for pid in list(coordinator.active_sandboxes):
+                    with suppress(Exception):
+                        await coordinator.stop_profile(pid, for_idle_sleep=False)
+                store.write_checkpoint()
+                store.close()
+                await send({"type": "lifespan.shutdown.complete"})
+                return
+
+    async def _handle_websocket(scope: dict[str, Any], receive: Any, send: Any) -> None:
+        path = str(scope["path"])
+        headers = list(scope.get("headers") or [])
+        ws_origin = extract_header(headers, "origin")
+        if path.startswith("/api/v1/automation/profiles/") and path.endswith("/cdp"):
+            await handle_cdp_websocket(
+                receive,
+                send,
+                store=store,
+                coordinator=coordinator,
+                automation=automation,
+                headers=headers,
+                ws_origin=ws_origin,
+                path=path,
+            )
+            return
+        await handle_surface_websocket(
+            scope,
+            receive,
+            send,
+            hub=hub,
+            store=store,
+            coordinator=coordinator,
+            allowed_origins=allowed_origins,
+            get_surface=_get_surface,
+            headers=headers,
+            ws_origin=ws_origin,
+            path=path,
+        )
 
     async def app(scope: dict[str, Any], receive: Any, send: Any) -> None:
         stype = scope["type"]
-
         if stype == "lifespan":
-            stop_event = asyncio.Event()
-            bg_task: asyncio.Task[None] | None = None
-            while True:
-                msg = await receive()
-                if msg["type"] == "lifespan.startup":
-                    bg_task = asyncio.create_task(_supervisor_loop(stop_event))
-                    await send({"type": "lifespan.startup.complete"})
-                elif msg["type"] == "lifespan.shutdown":
-                    stop_event.set()
-                    if bg_task is not None:
-                        bg_task.cancel()
-                        with suppress(asyncio.CancelledError):
-                            await bg_task
-                    for pid in list(coordinator.active_sandboxes):
-                        with suppress(Exception):
-                            await coordinator.stop_profile(pid, for_idle_sleep=False)
-                    store.write_checkpoint()
-                    store.close()
-                    await send({"type": "lifespan.shutdown.complete"})
-                    return
-
-        if stype == "websocket":
-            path = str(scope["path"])
-            headers = list(scope.get("headers") or [])
-            ws_origin = extract_header(headers, "origin")
-            if path.startswith("/api/v1/automation/profiles/") and path.endswith("/cdp"):
-                await handle_cdp_websocket(
-                    receive,
-                    send,
-                    store=store,
-                    coordinator=coordinator,
-                    automation=automation,
-                    headers=headers,
-                    ws_origin=ws_origin,
-                    path=path,
-                )
-            else:
-                await handle_surface_websocket(
-                    scope,
-                    receive,
-                    send,
-                    hub=hub,
-                    store=store,
-                    coordinator=coordinator,
-                    allowed_origins=allowed_origins,
-                    get_surface=_get_surface,
-                    headers=headers,
-                    ws_origin=ws_origin,
-                    path=path,
-                )
+            await _handle_lifespan(receive, send)
             return
-
+        if stype == "websocket":
+            await _handle_websocket(scope, receive, send)
+            return
         if stype != "http":
             return
 
@@ -371,7 +370,6 @@ def create_asgi_app(
                 artifacts=artifacts,
                 extensions=extensions,
                 automation=automation,
-                sync_profile_downloads=_sync_profile_downloads,
             )
             if media_res is not None:
                 status, payload = media_res

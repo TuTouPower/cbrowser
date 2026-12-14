@@ -124,6 +124,7 @@ class ZygoteSandboxCoordinator:
         self.zygote_ready = True
         self.zygote_generation = f"zyg_{uuid.uuid4().hex[:8]}"
         self.import_fence_checker: Callable[[str], bool] | None = None
+        self.on_profile_stopped: Callable[[str], Awaitable[None] | None] | None = None
         self.active_sandboxes: dict[str, SandboxRuntimeSpec] = {}
         self.active_handles: dict[str, Any] = {}
         self.activities: dict[str, ActiveActivitySignals] = {}
@@ -671,6 +672,33 @@ class ZygoteSandboxCoordinator:
         """Trusted import path: caller is the active import fence holder."""
         await self.stop_profile(profile_id, for_idle_sleep=False, _bypass_import_fence=True)
 
+    async def _await_write_quiescence(
+        self,
+        profile_id: str,
+        sig: ActiveActivitySignals | None,
+        handle: Any,
+    ) -> None:
+        waited = 0.0
+        while sig is not None and waited < self._max_graceful_stop_sec:
+            if self.backend is not None and handle is not None:
+                live_pending = await self.backend.read_pending_write_bytes(profile_id, handle)
+                if live_pending is not None:
+                    sig.pending_disk_write_bytes = live_pending
+            if sig.pending_disk_write_bytes <= 0:
+                break
+            await asyncio.sleep(self._quiescence_poll_sec)
+            waited += self._quiescence_poll_sec
+
+    async def _invoke_post_stop_hook(self, profile_id: str) -> None:
+        if self.on_profile_stopped is None:
+            return
+        try:
+            hook_res = self.on_profile_stopped(profile_id)
+            if hook_res is not None:
+                await hook_res
+        except Exception:
+            logger.warning("post-stop hook failed profile=%s", profile_id, exc_info=True)
+
     async def _stop_profile_unlocked(self, profile_id: str, *, for_idle_sleep: bool = False) -> None:
         """Write-quiescence adaptive graceful stop (#14)."""
         self._cancel_capture_reclaim(profile_id)
@@ -692,16 +720,7 @@ class ZygoteSandboxCoordinator:
         self.store.transition_runtime(profile_id, observed_state="stopping")
         sig = self.activities.get(profile_id)
         handle = self.active_handles.get(profile_id)
-        waited = 0.0
-        while sig is not None and waited < self._max_graceful_stop_sec:
-            if self.backend is not None and handle is not None:
-                live_pending = await self.backend.read_pending_write_bytes(profile_id, handle)
-                if live_pending is not None:
-                    sig.pending_disk_write_bytes = live_pending
-            if sig.pending_disk_write_bytes <= 0:
-                break
-            await asyncio.sleep(self._quiescence_poll_sec)
-            waited += self._quiescence_poll_sec
+        await self._await_write_quiescence(profile_id, sig, handle)
 
         if self.backend is not None and handle is not None:
             await self.backend.stop(profile_id, handle, max_wait_sec=self._max_graceful_stop_sec)
@@ -719,6 +738,7 @@ class ZygoteSandboxCoordinator:
             bound_proxy_credential_revision=None,
             sleep_defer_reason=None,
         )
+        await self._invoke_post_stop_hook(profile_id)
 
     async def apply_config_and_restart(self, profile_id: str) -> SandboxRuntimeSpec:
         """Server-owned atomic stop -> re-fork with latest config version (#08)."""

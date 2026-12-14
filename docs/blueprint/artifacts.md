@@ -20,18 +20,19 @@ Artifact 文件与浏览器 `user_data_dir` 物理分离，存放在 `<data_root
 
 ## 2. HTTP 接口契约
 
-- `GET /api/v1/profiles/{profileId}/artifacts`：需有效管理员会话；读取前自动触发一次该环境下载目录对账，返回按时间排序的 `Artifact` 列表（含 `id`、`name`、`size`、`kind`、`content_type`、`sha256`、`container_path`、`created_at`）。
+- `GET /api/v1/profiles/{profileId}/artifacts`：需有效管理员会话；仅从内存/持久化索引读取并返回按时间排序的 `Artifact` 列表（含 `id`、`name`、`size`、`kind`、`content_type`、`sha256`、`container_path`、`created_at`），不扫描交换目录也不等待文件校验。
 - `POST /api/v1/profiles/{profileId}/artifacts?filename={name}`：需有效会话与 `X-CSRF-Token` / `Origin` 校验；支持原始二进制流上传或 Base64 JSON 载荷，原子写入文件并校验单文件大小、单环境文件总数与总字节配额，超限返回 `409` / `422` `ErrorResponse` 且不残留半截文件。
 - `GET /api/v1/profiles/{profileId}/artifacts/{artifactId}`（兼容 `/download` 后缀）：需有效会话；固定以 `Content-Type: application/octet-stream` 与 `Content-Disposition: attachment` 附件方式返回原始字节。
 - `DELETE /api/v1/profiles/{profileId}/artifacts/{artifactId}`：需有效会话与 CSRF/Origin 校验；移除受管文件与索引记录，不存在时返回 `404`。
 
 ## 3. 浏览器下载自动对账与空闲休眠联动
 
-- `cbrowser-core` 后台巡检循环（`_supervisor_loop`）与列表读取路径定期调用 `artifacts.reconcile_profile_downloads(profile_id)` 扫描 `/data/artifacts/{profileId}/downloads`：
-    - 对 `.crdownload`、`.part`、`.partial`、`.tmp` 等未完成临时后缀文件不予入库，但将其标记为 `active_downloads=True` 注入 `ZygoteSandboxCoordinator.activities`，防止环境在大文件下载途中触发空闲自动休眠。
-    - 对已完成且满足写入静默的新下载文件计算字节大小与 SHA-256 摘要，自动登记为 `direction="download"` 条目并经 SSE 推送 `artifacts_changed` 事件通知前端刷新文件列表。
+- `cbrowser-core` 通过文件变更监听（`watchfiles`）+ 低频元数据补偿巡检（`1.0s`）、受控 CDP 自动化断开、环境停止后钩子与配额释放唤醒，在后台工作线程增量执行 `artifacts.reconcile_profile_downloads(profile_id)`：
+    - 基于持久化源文件元数据缓存（`download_sync_state.json`，记录 `(size, mtime_ns, ctime_ns, dev, ino)` 与 SHA-256）跳过未变文件，巡检、重启、重复列表查询及自动化断开时对历史已登记文件零内容读取、零重复摘要计算；同名同大小但内容不同的覆盖或原子替换因元数据变化触发重算并独立入库。
+    - 对 `.crdownload`、`.part`、`.partial`、`.download`、`.tmp`、CDP GUID 临时文件、符号链接及未过写入静默窗口（`0.2s`）的活跃写入文件不予入库，并将进行中/静默期下载计入 `active_downloads` 注入 `ZygoteSandboxCoordinator.activities`，防止环境在大文件下载途中触发空闲自动休眠；下载完成或取消后自动清零。
+    - 对已完成且校验期未被并发改写/删除的新下载文件计算字节大小与 SHA-256 摘要，原子暂存并登记为 `direction="download"` 条目，经 SSE 推送 `artifacts_changed` 事件通知前端刷新列表；超配额文件暂缓登记并在删除释放空间后自动补登。
 
 ## 4. 前端与测试覆盖
 
 - 前端 `/profiles/:profileId/files` 标签页支持列表与卡片视图切换、多文件顺序上传（首个失败即停止并明确汇报已成功数、失败文件名与未处理数）、附件下载与确认删除。
-- 自动化覆盖见 `tests/unit/test_next_core_subsystems.py`、`tests/unit/test_p194_download_auto_sync.py` 与 `tests/integration/test_next_core_asgi_lifecycle.py`。
+- 自动化覆盖见 `tests/unit/test_next_core_subsystems.py`、`tests/unit/test_p194_download_auto_sync.py`、`tests/unit/test_t0395_incremental_download_sync.py`、`tests/unit/test_t0395_download_watch_and_sleep_guard.py`、`tests/unit/test_t0395_download_concurrency_and_disconnect.py`、`tests/integration/test_t0395_download_lifecycle_integration.py` 与 `tests/integration/test_next_core_asgi_lifecycle.py`。
