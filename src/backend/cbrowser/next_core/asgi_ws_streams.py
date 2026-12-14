@@ -5,6 +5,7 @@ from __future__ import annotations
 import asyncio
 import base64
 import json
+import logging
 from collections.abc import Callable
 from contextlib import suppress
 from typing import Any
@@ -26,6 +27,8 @@ from .surface_stream import (
     encode_audio_packet,
     encode_surface_packet,
 )
+
+logger = logging.getLogger("cbrowser.next_core.asgi_ws_streams")
 
 
 async def handle_cdp_websocket(
@@ -320,63 +323,79 @@ async def handle_surface_websocket(
     viewer_id = f"vw_{id(scope):x}"
     surf = get_surface(profile_id)
     surf.attach_viewer(viewer_id)
-    coordinator.activities[profile_id].viewer_count = len(surf.active_viewers)
-    frame_q = coordinator.subscribe_surface_frames(profile_id)
-    audio_q = coordinator.subscribe_audio_frames(profile_id)
-    clipboard_q = coordinator.subscribe_clipboard(profile_id)
+    # Everything after attach lives inside the try/finally below: a client
+    # that vanishes mid-handshake (accept/surface_info/keyframe) must still
+    # detach, otherwise the viewer count leaks and capture never reclaims.
+    frame_q: asyncio.Queue[bytes] | None = None
+    audio_q: asyncio.Queue[bytes] | None = None
+    clipboard_q: asyncio.Queue[str] | None = None
+    pump_task: asyncio.Task[None] | None = None
+    audio_task: asyncio.Task[None] | None = None
+    clipboard_task: asyncio.Task[None] | None = None
     audio_enabled = True
     audio_seq_local = 0
-    await send({"type": "websocket.accept"})
-    await send(
-        {
-            "type": "websocket.send",
-            "text": json.dumps(
-                {
-                    "type": "surface_info",
-                    "width": surf.remote_width,
-                    "height": surf.remote_height,
-                }
-            ),
-        }
-    )
-    if (
-        coordinator.backend is not None
-        and hasattr(coordinator.backend, "request_keyframe")
-        and profile_id in coordinator.active_handles
-    ):
-        with suppress(Exception):
-            await coordinator.backend.request_keyframe(profile_id, coordinator.active_handles[profile_id])
-
-    async def _pump_frames() -> None:
-        while True:
-            packet_bytes = await frame_q.get()
-            await send({"type": "websocket.send", "bytes": packet_bytes})
-
-    async def _pump_audio() -> None:
-        while True:
-            audio_bytes = await audio_q.get()
-            prof_rec = store.profiles.get(profile_id)
-            if audio_enabled and (prof_rec is None or not prof_rec.mute_audio):
-                await send({"type": "websocket.send", "bytes": audio_bytes})
-
-    async def _pump_clipboard() -> None:
-        while True:
-            clip_text = await clipboard_q.get()
-            prof_rec = store.profiles.get(profile_id)
-            if prof_rec is None or prof_rec.clipboard_mode != "seamless":
-                continue
-            if surf.receive_sandbox_clipboard(viewer_id, clip_text):
-                await send(
-                    {
-                        "type": "websocket.send",
-                        "text": json.dumps({"type": "clipboard_update", "text": clip_text}),
-                    }
-                )
-
-    pump_task = asyncio.create_task(_pump_frames())
-    audio_task = asyncio.create_task(_pump_audio())
-    clipboard_task = asyncio.create_task(_pump_clipboard())
     try:
+        await coordinator.set_viewer_count(profile_id, len(surf.active_viewers))
+        frame_q = coordinator.subscribe_surface_frames(profile_id)
+        audio_q = coordinator.subscribe_audio_frames(profile_id)
+        clipboard_q = coordinator.subscribe_clipboard(profile_id)
+        frame_q_local, audio_q_local, clipboard_q_local = frame_q, audio_q, clipboard_q
+        await send({"type": "websocket.accept"})
+        await send(
+            {
+                "type": "websocket.send",
+                "text": json.dumps(
+                    {
+                        "type": "surface_info",
+                        "width": surf.remote_width,
+                        "height": surf.remote_height,
+                    }
+                ),
+            }
+        )
+        if (
+            coordinator.backend is not None
+            and hasattr(coordinator.backend, "request_keyframe")
+            and profile_id in coordinator.active_handles
+        ):
+            try:
+                keyframe_ok = await coordinator.backend.request_keyframe(
+                    profile_id, coordinator.active_handles[profile_id]
+                )
+                if keyframe_ok is False:
+                    logger.warning("keyframe request refused by guest profile=%s (restore failed?)", profile_id)
+            except Exception:
+                logger.warning("keyframe request failed profile=%s", profile_id, exc_info=True)
+
+        async def _pump_frames() -> None:
+            while True:
+                packet_bytes = await frame_q_local.get()
+                await send({"type": "websocket.send", "bytes": packet_bytes})
+
+        async def _pump_audio() -> None:
+            while True:
+                audio_bytes = await audio_q_local.get()
+                prof_rec = store.profiles.get(profile_id)
+                if audio_enabled and (prof_rec is None or not prof_rec.mute_audio):
+                    await send({"type": "websocket.send", "bytes": audio_bytes})
+
+        async def _pump_clipboard() -> None:
+            while True:
+                clip_text = await clipboard_q_local.get()
+                prof_rec = store.profiles.get(profile_id)
+                if prof_rec is None or prof_rec.clipboard_mode != "seamless":
+                    continue
+                if surf.receive_sandbox_clipboard(viewer_id, clip_text):
+                    await send(
+                        {
+                            "type": "websocket.send",
+                            "text": json.dumps({"type": "clipboard_update", "text": clip_text}),
+                        }
+                    )
+
+        pump_task = asyncio.create_task(_pump_frames())
+        audio_task = asyncio.create_task(_pump_audio())
+        clipboard_task = asyncio.create_task(_pump_clipboard())
         while True:
             ws_msg = await receive()
             if ws_msg["type"] == "websocket.disconnect":
@@ -395,23 +414,31 @@ async def handle_surface_websocket(
                     audio_seq_local=audio_seq_local,
                 )
     finally:
-        pump_task.cancel()
-        audio_task.cancel()
-        clipboard_task.cancel()
-        with suppress(asyncio.CancelledError):
-            await pump_task
-        with suppress(asyncio.CancelledError):
-            await audio_task
-        with suppress(asyncio.CancelledError):
-            await clipboard_task
-        coordinator.unsubscribe_surface_frames(profile_id, frame_q)
-        coordinator.unsubscribe_audio_frames(profile_id, audio_q)
-        coordinator.unsubscribe_clipboard(profile_id, clipboard_q)
-        for ev in surf.detach_viewer(viewer_id):
-            with suppress(Exception):
-                await coordinator.forward_input(profile_id, ev)
-        if profile_id in coordinator.activities:
-            coordinator.activities[profile_id].viewer_count = len(surf.active_viewers)
+        # Detach is guaranteed by the inner finally: a pump that already
+        # died with a send error must not interrupt viewer cleanup and
+        # leak the viewer count (capture would then never reclaim).
+        try:
+            for task in (pump_task, audio_task, clipboard_task):
+                if task is not None:
+                    task.cancel()
+            for task in (pump_task, audio_task, clipboard_task):
+                if task is not None:
+                    # CancelledError derives from BaseException on current
+                    # Python, so it needs naming alongside Exception.
+                    with suppress(asyncio.CancelledError, Exception):
+                        await task
+            if frame_q is not None:
+                coordinator.unsubscribe_surface_frames(profile_id, frame_q)
+            if audio_q is not None:
+                coordinator.unsubscribe_audio_frames(profile_id, audio_q)
+            if clipboard_q is not None:
+                coordinator.unsubscribe_clipboard(profile_id, clipboard_q)
+        finally:
+            for ev in surf.detach_viewer(viewer_id):
+                with suppress(Exception):
+                    await coordinator.forward_input(profile_id, ev)
+            if profile_id in coordinator.activities:
+                await coordinator.set_viewer_count(profile_id, len(surf.active_viewers))
 
 
 async def handle_events_sse(

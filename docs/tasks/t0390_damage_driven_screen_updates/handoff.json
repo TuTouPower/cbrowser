@@ -1,0 +1,20 @@
+{
+  "tid": "t0390",
+  "attempt": 1,
+  "execution_id": "7f5f1aa2fc174edfb11a8d2b36bf077d",
+  "status": "done",
+  "delivery_mode": "standard",
+  "branch": "t0390_damage_driven_screen_updates",
+  "base_sha": "788fc1455580552dc55073a9cb20d296323c49b0",
+  "spec_source_sha": "d1119eb260018c526b057298d85131c7ab243428",
+  "tests": "`pytest tests/unit/test_t0390_damage_capture.py` 8 passed（静止零读屏/小区域仅相交分块且像素等于参考/跨块精确 run/边缘与多矩形 run/读中再脏次拍收敛/已启用关键帧全帧/DAMAGE 不可用回退整屏且保持节拍/Subtract 次数）；回归 test_t0389（15）、test_p195、test_preview_capture 通过；全量 `tests/unit tests/integration` 720 passed（gate_venv python，round 1 基线）。",
+  "blackbox": "真实 zygote 容器（绑定挂载新代码）1920×1080 Xvfb + X11 动画窗三场景，经真实 backend 控制通道驱动：static guest CPU 中位数 1.94%（基线 30.84%，降 93.7%；口径为 guest 进程 CPU，基线每场景 1 窗）、Xvfb 读回 0 字节/秒；small 读回 1.30MB/s（基线 128.6MB/s，降 99.0%）、约 5 帧/秒；motion 14.6–14.9 帧/秒（基线 15.37 的 95%+），停止冻结后重构屏与独立预览整帧不一致像素 0；keyframe+差量帧客户端重构与独立预览 5 采样点像素全等。证据：`.scratch/e2e_t0390/`（baseline.json/final.json/supplementary_pixel.json/supplementary_freeze.json/evidence.md、spike_probe2.log）。",
+  "review": "Round 1 代码 FAIL（1 important 回退节拍）/测试 PASS（6 minor）→ 修复后 Round 2 双轴 PASS（代码 2 minor、测试 2 minor 收窄残余）；全部 AC TICK-VALID。",
+  "review_scope": "4c01808078f557a0",
+  "follow_up_tasks": [
+    "t0392"
+  ],
+  "findings": [
+    "d0061"
+  ]
+}

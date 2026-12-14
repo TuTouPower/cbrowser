@@ -1,0 +1,16 @@
+{
+  "tid": "t0389",
+  "attempt": 1,
+  "execution_id": "b3240d2861204716a870d190d6c1f670",
+  "status": "done",
+  "delivery_mode": "standard",
+  "branch": "t0389_viewer_driven_screen_capture",
+  "base_sha": "51fb30885dbec049d66c7b23ed7d6ad86cc7229f",
+  "spec_source_sha": "51fb30885dbec049d66c7b23ed7d6ad86cc7229f",
+  "tests": "`pytest tests/unit/test_t0389_viewer_driven_capture.py` 15 passed（guest 无需求零读屏/需求启停/预览新鲜一次性/观看中预览/关键帧全帧像素 + coordinator 宽限取消/多查看器/新实例免疫/双环境隔离/停采重试与耗尽/免休眠不变 + surface WS 接线与异常离开/pump 发送失败）；关联回归 `test_p195*`、`test_preview_capture.py`、`test_next_core.py` 通过；全量 `tests/unit` 683 passed、`tests/integration` 23 passed（gate_venv python，round 1 冻结基线）。",
+  "blackbox": "真实 `cbrowser-zygote:2.0.0` 容器绑定挂载本 worktree 新 `next_core` 代码运行 guest_daemon（1920×1080 Xvfb + 容器内 X11 动画窗 10 次/秒红绿交替），宿主经真实 Docker backend TCP 控制通道驱动 demand/keyframe/preview：默认停采 5 秒零帧零写出；动画页需求开 3×20 秒 guest CPU 中位数 38.99%、约 10 帧/秒；需求关连续 60 秒 CPU 中位数 1.84%（降 95.28%）、0 帧；Xvfb wchar 读回速率关 0 字节/秒、开约 14.3 次全屏/秒；停采期预览确定性反映红→绿切换，纯蓝后关键帧重构中心像素 (0,0,255)；同一 guest 进程与控制连接全程不变。Round 2 复验（修复后代码同容器重跑）：采集开启时 10 次并发预览全成功且帧流不间断，容器总 CPU 40.08%→2.51%。证据：`.scratch/e2e_t0389/`（driver.py/supp.py/supp2.py/measurements.json/supplementary.json/supplementary2.json/evidence.md）。",
+  "review": "Round 1 代码 FAIL（3 important）/测试 PASS（3 minor）→ 修复后 Round 2 代码 FAIL（1 important：pump 异常中断清理）/测试 PASS（1 minor）→ Round 3 双轴 PASS 零 finding；全部 AC TICK-VALID。",
+  "review_scope": "943b135bc0c6844a",
+  "follow_up_tasks": [],
+  "findings": []
+}

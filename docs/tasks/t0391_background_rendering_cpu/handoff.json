@@ -1,0 +1,20 @@
+{
+  "tid": "t0391",
+  "attempt": 1,
+  "execution_id": "2fbd0183289042bea677021297f9a7ae",
+  "status": "done",
+  "delivery_mode": "standard",
+  "branch": "t0391_background_rendering_cpu",
+  "base_sha": "a03d86784fd7b39815708154dd3c98436097b29c",
+  "spec_source_sha": "d1119eb260018c526b057298d85131c7ab243428",
+  "tests": "`pytest tests/unit/test_t0391_background_rendering.py` 17 passed（guest 遮蔽/demand·CDP·输入·预览恢复与四路径失败拒绝（含 capture_demand）/预览 CDP 截图 + core 停采后遮蔽与查看器恢复、automation/audio/download 门控、叠加逐个退出、未知态、双环境隔离、CDP tunnel 入口恢复、artifacts 上传路由信号与在途门控、畸形 UTF-8 计数归零、demand 拒绝不登记）；回归 t0389/t0390/p195/preview/next_core/integration 全绿；全量 `tests/unit tests/integration` 734 passed（gate_venv python，round 1 基线）。",
+  "blackbox": "真实 zygote 容器（绑定挂载最终代码 + CloakBrowser 146，完整重跑 `verify2_final7.log` 且驱动硬断言全过）：动画页沙箱 cgroup CPU 中位数 192.56% → 遮蔽 3.17%（降 98.35%），gpu 线程 174.09%→0.0%、renderer 5.23%→0.30%；遮蔽 60 秒 fetch 心跳 59、SSE 推送 60、timer 59 继续推进且令牌不变；两轮遮蔽→点击循环 `__clicks` 0→1→2，10 次同脚本繁忙计算恢复后中位 5.0ms vs 映射基线 6.85ms（比值 0.730）；冻结纯蓝后遮蔽期预览中心像素 (0,0,255) 且仍 hidden；静止页遮蔽 3 窗 guest CPU 中位 1.35% 无额外轮询。证据：`.scratch/e2e_t0391/`（verify2_result.json/evidence.md、spike_driver.log 见 spikes/s0035）。",
+  "review": "Round 1 双轴 FAIL（代码 4 important/测试 5 important）→ Round 2 测试 PASS（4 minor）/代码 FAIL（1 important 上传门控）→ Round 3 测试 PASS（2 minor）/代码 FAIL（1 important 解析段泄漏）→ Round 4 双轴 PASS（测试 1 minor 遗留 t0394）；全部 AC TICK-VALID。",
+  "review_scope": "8728702d4b298c23",
+  "follow_up_tasks": [
+    "t0394"
+  ],
+  "findings": [
+    "d0062"
+  ]
+}

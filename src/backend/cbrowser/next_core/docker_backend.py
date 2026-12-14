@@ -13,6 +13,7 @@ from __future__ import annotations
 import asyncio
 import base64
 import json
+import logging
 import os
 import socket
 import time
@@ -22,6 +23,8 @@ from dataclasses import dataclass, field
 from pathlib import Path
 from typing import Any
 import uuid
+
+logger = logging.getLogger("cbrowser.next_core.docker_backend")
 
 from .guest_daemon import KIND_CBAU, KIND_CBSF, KIND_JSON, read_uds_frame, write_uds_frame
 from .linux_sandbox_driver import (
@@ -708,7 +711,7 @@ class DockerSandboxBackend:
         )
 
     async def forward_input(self, profile_id: str, handle: DockerSandboxHandle, event: InputEventFrame) -> None:
-        await self._send_cmd(
+        resp = await self._send_cmd(
             handle,
             {
                 "action": "input",
@@ -722,6 +725,13 @@ class DockerSandboxBackend:
                 "delta_y": event.delta_y,
             },
         )
+        if resp is not None and resp.get("ok") is False:
+            logger.warning(
+                "guest refused input profile=%s kind=%s error=%s",
+                profile_id,
+                event.kind.value,
+                resp.get("error"),
+            )
 
     async def capture_preview(self, profile_id: str, handle: DockerSandboxHandle) -> bytes | None:
         resp = await self._send_cmd(handle, {"action": "capture_preview"})
@@ -735,8 +745,17 @@ class DockerSandboxBackend:
             return int(resp["pending_write_bytes"])
         return 0
 
-    async def request_keyframe(self, profile_id: str, handle: DockerSandboxHandle) -> None:
-        await self._send_cmd(handle, {"action": "request_keyframe"})
+    async def request_keyframe(self, profile_id: str, handle: DockerSandboxHandle) -> bool:
+        resp = await self._send_cmd(handle, {"action": "request_keyframe"})
+        return bool(resp and resp.get("ok", True))
+
+    async def set_capture_demand(self, profile_id: str, handle: DockerSandboxHandle, active: bool) -> bool:
+        resp = await self._send_cmd(handle, {"action": "capture_demand", "enabled": bool(active)})
+        return bool(resp is None or resp.get("ok", True))
+
+    async def set_background_rendering(self, profile_id: str, handle: DockerSandboxHandle, enabled: bool) -> bool:
+        resp = await self._send_cmd(handle, {"action": "background_rendering", "enabled": bool(enabled)})
+        return bool(resp and resp.get("applied") and resp.get("occluded") is bool(enabled))
 
     async def stop(self, profile_id: str, handle: DockerSandboxHandle, *, max_wait_sec: float = 15.0) -> None:
         with suppress(Exception):
