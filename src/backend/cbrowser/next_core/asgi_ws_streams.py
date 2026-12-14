@@ -5,6 +5,7 @@ from __future__ import annotations
 import asyncio
 import base64
 import json
+import logging
 from collections.abc import Callable
 from contextlib import suppress
 from typing import Any
@@ -26,6 +27,8 @@ from .surface_stream import (
     encode_audio_packet,
     encode_surface_packet,
 )
+
+logger = logging.getLogger("cbrowser.next_core.asgi_ws_streams")
 
 
 async def handle_cdp_websocket(
@@ -355,8 +358,14 @@ async def handle_surface_websocket(
             and hasattr(coordinator.backend, "request_keyframe")
             and profile_id in coordinator.active_handles
         ):
-            with suppress(Exception):
-                await coordinator.backend.request_keyframe(profile_id, coordinator.active_handles[profile_id])
+            try:
+                keyframe_ok = await coordinator.backend.request_keyframe(
+                    profile_id, coordinator.active_handles[profile_id]
+                )
+                if keyframe_ok is False:
+                    logger.warning("keyframe request refused by guest profile=%s (restore failed?)", profile_id)
+            except Exception:
+                logger.warning("keyframe request failed profile=%s", profile_id, exc_info=True)
 
         async def _pump_frames() -> None:
             while True:

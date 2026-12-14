@@ -285,6 +285,34 @@ class _XDamageEvent(ctypes.Union):
     _fields_ = [("damage", _XDamageNotifyEvent), ("pad", ctypes.c_long * 24)]
 
 
+class _XWindowAttributes(ctypes.Structure):
+    # Field order per Xlib.h XWindowAttributes (map_state after colormap).
+    _fields_ = [
+        ("x", ctypes.c_int), ("y", ctypes.c_int), ("width", ctypes.c_int), ("height", ctypes.c_int),
+        ("border_width", ctypes.c_int), ("depth", ctypes.c_int), ("visual", ctypes.c_void_p),
+        ("root", ctypes.c_ulong), ("class_", ctypes.c_int), ("bit_gravity", ctypes.c_int),
+        ("win_gravity", ctypes.c_int), ("backing_store", ctypes.c_int), ("backing_planes", ctypes.c_ulong),
+        ("backing_pixel", ctypes.c_ulong), ("save_under", ctypes.c_int), ("colormap", ctypes.c_ulong),
+        ("map_installed", ctypes.c_int), ("map_state", ctypes.c_int),
+        ("all_event_masks", ctypes.c_long), ("your_event_mask", ctypes.c_long),
+        ("do_not_propagate_mask", ctypes.c_long), ("override_redirect", ctypes.c_int),
+        ("screen", ctypes.c_void_p),
+    ]
+
+
+class _XClientMessageEvent(ctypes.Structure):
+    _fields_ = [
+        ("type", ctypes.c_int),
+        ("serial", ctypes.c_ulong),
+        ("send_event", ctypes.c_int),
+        ("display", ctypes.c_void_p),
+        ("window", ctypes.c_ulong),
+        ("message_type", ctypes.c_ulong),
+        ("format", ctypes.c_int),
+        ("data", ctypes.c_long * 5),
+    ]
+
+
 class X11FramebufferReader:
     """Real Linux X11 root-window framebuffer reader via ctypes libX11 (BGRA -> RGBA)."""
 
@@ -317,6 +345,20 @@ class X11FramebufferReader:
         self._dpy = self._x11.XOpenDisplay(display_name.encode("ascii"))
         if not self._dpy:
             raise RuntimeError(f"cannot open X11 display {display_name!r}")
+        # Non-terminating X error handler (t0391 review f0004): window
+        # churn during recursive enumeration can yield BadWindow-class
+        # errors, for which the default handler exits the whole process.
+        # Record and swallow; callers check status/flags and degrade.
+        self._x_error_seen = False
+
+        def _on_x_error(_dpy: Any, _event: Any) -> int:
+            self._x_error_seen = True
+            return 0
+
+        self._x_error_cb = ctypes.CFUNCTYPE(ctypes.c_int, ctypes.c_void_p, ctypes.c_void_p)(_on_x_error)
+        with suppress(Exception):
+            self._x11.XSetErrorHandler.argtypes = [ctypes.c_void_p]
+            self._x11.XSetErrorHandler(self._x_error_cb)
         self._root = self._x11.XDefaultRootWindow(self._dpy)
         # One Display* is not safe for concurrent libX11 calls without
         # XInitThreads: the capture loop (thread) and one-shot preview
@@ -328,6 +370,33 @@ class X11FramebufferReader:
         self._x11.XConnectionNumber.argtypes = [ctypes.c_void_p]
         self._x11.XConnectionNumber.restype = ctypes.c_int
         self._x_fd = int(self._x11.XConnectionNumber(self._dpy))
+        self._x11.XQueryTree.argtypes = [
+            ctypes.c_void_p,
+            ctypes.c_ulong,
+            ctypes.POINTER(ctypes.c_ulong),
+            ctypes.POINTER(ctypes.c_ulong),
+            ctypes.POINTER(ctypes.POINTER(ctypes.c_ulong)),
+            ctypes.POINTER(ctypes.c_uint),
+        ]
+        self._x11.XQueryTree.restype = ctypes.c_int
+        self._x11.XGetWindowAttributes.argtypes = [ctypes.c_void_p, ctypes.c_ulong, ctypes.c_void_p]
+        self._x11.XGetWindowAttributes.restype = ctypes.c_int
+        self._x11.XSetInputFocus.argtypes = [ctypes.c_void_p, ctypes.c_ulong, ctypes.c_int, ctypes.c_ulong]
+        self._x11.XGetWindowProperty.argtypes = [
+            ctypes.c_void_p, ctypes.c_ulong, ctypes.c_ulong, ctypes.c_long, ctypes.c_long,
+            ctypes.c_int, ctypes.c_ulong, ctypes.POINTER(ctypes.c_ulong), ctypes.POINTER(ctypes.c_int),
+            ctypes.POINTER(ctypes.c_ulong), ctypes.POINTER(ctypes.c_ulong), ctypes.POINTER(ctypes.POINTER(ctypes.c_ubyte)),
+        ]
+        self._x11.XGetWindowProperty.restype = ctypes.c_int
+        self._x11.XIconifyWindow.argtypes = [ctypes.c_void_p, ctypes.c_ulong, ctypes.c_int]
+        self._x11.XMapWindow.argtypes = [ctypes.c_void_p, ctypes.c_ulong]
+        self._x11.XSendEvent.argtypes = [ctypes.c_void_p, ctypes.c_ulong, ctypes.c_int, ctypes.c_long, ctypes.c_void_p]
+        self._x11.XInternAtom.restype = ctypes.c_ulong
+        self._x11.XInternAtom.argtypes = [ctypes.c_void_p, ctypes.c_char_p, ctypes.c_int]
+        self._x11.XFree.argtypes = [ctypes.c_void_p]
+        self._x11.XFlush.argtypes = [ctypes.c_void_p]
+        self._atom_wm_pid = int(self._x11.XInternAtom(self._dpy, b"_NET_WM_PID", False))
+        self._atom_active_window = int(self._x11.XInternAtom(self._dpy, b"_NET_ACTIVE_WINDOW", False))
         # DAMAGE: one RawRectangles object on the root reports every
         # window's draws (incl. reparented browser frames) in root
         # coordinates (s0034/d0061). Unavailable -> full-frame polling.
@@ -398,6 +467,163 @@ class X11FramebufferReader:
     def capture_rgba_region(self, x: int, y: int, w: int, h: int) -> bytes:
         with self._read_lock:
             return self._capture_region_locked(x, y, w, h)
+
+    def _window_children(self, win: int) -> list[int]:
+        root_r, parent_r = ctypes.c_ulong(), ctypes.c_ulong()
+        wins = ctypes.POINTER(ctypes.c_ulong)()
+        count = ctypes.c_uint()
+        status = self._x11.XQueryTree(
+            self._dpy, win, ctypes.byref(root_r), ctypes.byref(parent_r), ctypes.byref(wins), ctypes.byref(count)
+        )
+        if not status:
+            # BadWindow-class failure (window destroyed mid-enumeration):
+            # the installed error handler swallowed it; treat as no match.
+            if wins:
+                self._x11.XFree(wins)
+            return []
+        out: list[int] = []
+        if wins:
+            arr = ctypes.cast(wins, ctypes.POINTER(ctypes.c_ulong * count.value)).contents
+            out = [int(arr[i]) for i in range(count.value)]
+            self._x11.XFree(wins)
+        return out
+
+    def _window_pid(self, win: int) -> int | None:
+        atype, fmt = ctypes.c_ulong(), ctypes.c_int()
+        nitems, after = ctypes.c_ulong(), ctypes.c_ulong()
+        prop = ctypes.POINTER(ctypes.c_ubyte)()
+        try:
+            rc = self._x11.XGetWindowProperty(
+                self._dpy, win, self._atom_wm_pid, 0, 1, False, 6,
+                ctypes.byref(atype), ctypes.byref(fmt), ctypes.byref(nitems), ctypes.byref(after), ctypes.byref(prop),
+            )
+            if rc != 0 or nitems.value == 0 or not prop:
+                return None
+            if fmt.value == 32:
+                return int(ctypes.cast(prop, ctypes.POINTER(ctypes.c_uint32))[0])
+            if fmt.value == 16:
+                return int(ctypes.cast(prop, ctypes.POINTER(ctypes.c_uint16))[0])
+            if fmt.value == 8:
+                return int(prop[0])
+            return None
+        finally:
+            if prop:
+                self._x11.XFree(prop)
+
+    def _window_map_state(self, win: int) -> int:
+        attrs = _XWindowAttributes()
+        rc = self._x11.XGetWindowAttributes(self._dpy, win, ctypes.byref(attrs))
+        # -1 sentinel: query failed (e.g. window destroyed) — never
+        # confused with a real IsUnmapped(0)/IsUnviewable(1) state.
+        return int(attrs.map_state) if rc else -1
+
+    def set_browser_occluded(self, pid: int, occluded: bool) -> bool:
+        """Iconify (``occluded``) or restore the browser window owned by ``pid``.
+
+        Occlusion is the t0391 background-rendering mechanism (s0035):
+        the compositor stops invalid draws while timers keep running
+        at background cadence. All calls serialize on the read lock.
+        """
+        try:
+            with self._read_lock:
+                found: list[int] = []
+                target: int | None = None
+
+                def _collect_matches(win: int, depth: int) -> bool:
+                    if depth > 3:
+                        return False
+                    matched = False
+                    for child in self._window_children(win):
+                        if self._window_pid(child) == pid:
+                            found.append(child)
+                            matched = True
+                        if _collect_matches(child, depth + 1):
+                            matched = True
+                    return matched
+
+                # Iconify the top-level ancestor (the WM frame): picking
+                # an arbitrary descendant window does not occlude the page.
+                # Restore maps every matching window and activates the
+                # deepest (the client), or clicks land on the desktop.
+                for top in self._window_children(self._root):
+                    found = []
+                    if self._window_pid(top) == pid:
+                        found.append(top)
+                        _collect_matches(top, 0)
+                        target = top
+                        break
+                    if _collect_matches(top, 0):
+                        target = top
+                        break
+                if target is None:
+                    return False
+                engage_target: int | None = None
+                if occluded:
+                    self._x11.XIconifyWindow(self._dpy, target, 0)
+                    self._x11.XFlush(self._dpy)
+                    engage_target = target
+                else:
+                    # Map the WM frame first: mapping only the client while
+                    # its frame is iconic is undone/ignored by the WM.
+                    def _map_and_activate() -> None:
+                        self._x11.XMapWindow(self._dpy, target)
+                        for window_id in found:
+                            self._x11.XMapWindow(self._dpy, window_id)
+                        ev = _XClientMessageEvent()
+                        ev.type = 33  # ClientMessage
+                        ev.display = ctypes.cast(self._dpy, ctypes.c_void_p).value
+                        ev.window = found[-1]
+                        ev.message_type = self._atom_active_window
+                        ev.format = 32
+                        ev.data[0] = 1
+                        ev.data[2] = found[-1]
+                        self._x11.XSendEvent(self._dpy, self._root, False, (1 << 20) | (1 << 22), ctypes.byref(ev))
+                        # Direct focus so XTest input hits the client window even
+                        # before the WM finishes activation (f0006 tail).
+                        self._x11.XSetInputFocus(self._dpy, found[-1], 2, 0)
+                        self._x11.XFlush(self._dpy)
+
+                    _map_and_activate()
+                restore_windows = list(found)
+            if engage_target is not None:
+                # Engage confirmation (f0008): bounded wait until the frame
+                # actually leaves viewable, re-issuing iconify; failure
+                # reports not-applied so core keeps its record and retries.
+                deadline = time.monotonic() + 0.5
+                attempt = 0
+                while time.monotonic() < deadline:
+                    with self._read_lock:
+                        if attempt and attempt % 10 == 0:
+                            self._x11.XIconifyWindow(self._dpy, engage_target, 0)
+                            self._x11.XFlush(self._dpy)
+                        occluded_now = self._window_map_state(engage_target) in (0, 1)
+                    if occluded_now:
+                        return True
+                    attempt += 1
+                    time.sleep(0.01)
+                logger.warning("browser window engage did not leave viewable within 0.5s")
+                return False
+            # The WM de-iconifies asynchronously (slower after long
+            # occlusion); wait boundedly, re-issuing map/activate, until
+            # the client is actually viewable before callers read pixels
+            # or dispatch the first interaction (t0391 review f0006).
+            deadline = time.monotonic() + 2.0
+            client_window = restore_windows[-1]
+            attempt = 0
+            while time.monotonic() < deadline:
+                with self._read_lock:
+                    if attempt and attempt % 10 == 0:
+                        _map_and_activate()
+                    viewable = self._window_map_state(client_window) == 2
+                if viewable:
+                    return True
+                attempt += 1
+                time.sleep(0.01)
+            logger.warning("browser window restore did not become viewable within 2s")
+            return False
+        except Exception:  # noqa: BLE001 - occlusion is best-effort optimization
+            logger.warning("browser window occlusion toggle failed", exc_info=True)
+            return False
 
     def _capture_region_locked(self, x: int, y: int, w: int, h: int) -> bytes:
         zpixmap = 2
@@ -1129,6 +1355,7 @@ class GuestSandboxDaemon:
         # an in-flight full tick in the worker thread.
         self._damage_baseline_valid = False
         self._baseline_generation = 0
+        self._browser_occluded = False
         self._last_write_bytes: int = 0
         self._audio_seq: int = 0
         self._stop_event = asyncio.Event()
@@ -1444,11 +1671,47 @@ class GuestSandboxDaemon:
         self._baseline_generation += 1
         self._damage_baseline_valid = False
 
-    def set_capture_demand(self, active: bool) -> None:
-        """Enable/disable continuous capture; enabling resets to a full frame."""
+    def _browser_pid(self) -> int | None:
+        proc = self.browser_proc
+        if proc is None:
+            return None
+        poll = getattr(proc, "poll", None)
+        if callable(poll) and poll() is not None:
+            return None
+        return int(proc.pid)
+
+    def _set_browser_occluded(self, occluded: bool) -> bool:
+        pid = self._browser_pid()
+        setter = getattr(self.reader, "set_browser_occluded", None) if self.reader is not None else None
+        if pid is None or setter is None:
+            return False
+        applied = bool(setter(pid, bool(occluded)))
+        if applied:
+            self._browser_occluded = bool(occluded)
+        return applied
+
+    def _restore_browser_window(self) -> bool:
+        """Restore the window; False means still occluded (callers must not
+        dispatch/read as if visible)."""
+        if not self._browser_occluded:
+            return True
+        return self._set_browser_occluded(False)
+
+    def set_capture_demand(self, active: bool) -> bool:
+        """Enable/disable continuous capture; enabling resets to a full frame.
+
+        Viewing demand also lifts any background occlusion first, so the
+        first frame and first interaction reach a visible window. If the
+        restore fails, demand is NOT enabled and False is returned so the
+        core keeps its demand-off record and retries (f0009).
+        """
+        if active and not self._restore_browser_window():
+            logger.warning("capture demand on but browser window restore failed; demand not enabled")
+            return False
         if active and not self._capture_enabled:
             self._reset_baseline()
         self._capture_enabled = bool(active)
+        return True
 
     def _capture_full_tick(self) -> bytes | None:
         generation = self._baseline_generation
@@ -1656,6 +1919,10 @@ class GuestSandboxDaemon:
                     return json.dumps(body).encode("utf-8")
 
                 if action == "cdp_open":
+                    # Automation arrival lifts background occlusion first.
+                    if not self._restore_browser_window():
+                        await self._send_client_frame(writer, KIND_JSON, _reply({"ok": False, "error": "restore_failed"}))
+                        continue
                     conn_id = str(cmd.get("conn_id") or "")
                     if not conn_id:
                         await self._send_client_frame(writer, KIND_JSON, _reply({"ok": False, "error": "missing_conn_id"}))
@@ -1699,6 +1966,9 @@ class GuestSandboxDaemon:
                     except Exception as exc:  # noqa: BLE001
                         await self._send_client_frame(writer, KIND_JSON, _reply({"ok": False, "error": str(exc)}))
                 elif action == "cdp_send":
+                    if not self._restore_browser_window():
+                        await self._send_client_frame(writer, KIND_JSON, _reply({"ok": False, "error": "restore_failed"}))
+                        continue
                     conn_id = str(cmd.get("conn_id") or "")
                     pair = cdp_conns.get(conn_id)
                     if pair is None:
@@ -1717,8 +1987,27 @@ class GuestSandboxDaemon:
                 elif action == "capture_preview":
                     # Fresh one-shot read (t0389): reflects the current screen
                     # even while continuous capture is off, without enabling it.
+                    # While occluded (t0391) root pixels show the desktop and a
+                    # just-restored window may not have presented its first
+                    # frame yet, so prefer a CDP screenshot (forces the
+                    # compositor to produce the current frame, s0035); fall
+                    # back to restore -> read -> re-occlude.
+                    if self._browser_occluded:
+                        shot = await self._cdp_call("Page.captureScreenshot", {"format": "png"})
+                        shot_b64 = ""
+                        if shot and "error" not in shot:
+                            shot_b64 = str(shot.get("result", {}).get("data") or "")
+                        if shot_b64:
+                            await self._send_client_frame(writer, KIND_JSON, _reply({"ok": True, "png_b64": shot_b64}))
+                            continue
+                    was_occluded = self._browser_occluded
+                    if was_occluded and not self._restore_browser_window():
+                        await self._send_client_frame(writer, KIND_JSON, _reply({"ok": False, "error": "restore_failed", "png_b64": ""}))
+                        continue
                     if self.reader is not None:
                         self._last_rgba = await asyncio.to_thread(self.reader.capture_rgba)
+                    if was_occluded and not self._browser_occluded:
+                        self._set_browser_occluded(True)
                     png_b64 = (
                         base64.b64encode(encode_rgba_to_png(self._last_rgba, self.width, self.height)).decode("ascii")
                         if self._last_rgba is not None
@@ -1732,6 +2021,10 @@ class GuestSandboxDaemon:
                     self._last_write_bytes = current
                     await self._send_client_frame(writer, KIND_JSON, _reply({"ok": True, "pending_write_bytes": delta}))
                 elif action == "input":
+                    # First interaction must reach a visible window.
+                    if not self._restore_browser_window():
+                        await self._send_client_frame(writer, KIND_JSON, _reply({"ok": False, "error": "restore_failed", "dispatched": False}))
+                        continue
                     ev_kind = str(cmd["kind"])
                     ev_code = str(cmd.get("code", ""))
                     ev_key = str(cmd.get("key", ""))
@@ -1833,14 +2126,22 @@ class GuestSandboxDaemon:
                     apply_nftables_ruleset(nft_script)
                     await self._send_client_frame(writer, KIND_JSON, _reply({"ok": True}))
                 elif action == "capture_demand":
-                    self.set_capture_demand(bool(cmd.get("enabled", False)))
-                    await self._send_client_frame(writer, KIND_JSON, _reply({"ok": True}))
+                    demand_ok = self.set_capture_demand(bool(cmd.get("enabled", False)))
+                    await self._send_client_frame(writer, KIND_JSON, _reply({"ok": demand_ok}))
+                elif action == "background_rendering":
+                    applied = self._set_browser_occluded(bool(cmd.get("enabled", False)))
+                    await self._send_client_frame(
+                        writer, KIND_JSON, _reply({"ok": True, "applied": applied, "occluded": self._browser_occluded})
+                    )
                 elif action == "request_keyframe":
                     # A keyframe request is watching demand (t0389): enable
                     # continuous capture and emit a complete frame next tick.
-                    self.set_capture_demand(True)
-                    self._reset_baseline()
-                    await self._send_client_frame(writer, KIND_JSON, _reply({"ok": True}))
+                    # If restoring the window failed, demand stays off and
+                    # the reply honestly reports not-ok (f0012).
+                    demand_ok = self.set_capture_demand(True)
+                    if demand_ok:
+                        self._reset_baseline()
+                    await self._send_client_frame(writer, KIND_JSON, _reply({"ok": demand_ok}))
                 elif action == "stop":
                     await self._send_client_frame(writer, KIND_JSON, _reply({"ok": True}))
                     self._stop_event.set()

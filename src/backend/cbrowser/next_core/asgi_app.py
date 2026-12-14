@@ -315,66 +315,93 @@ def create_asgi_app(
             )
             return
 
-        raw_body = await read_http_body(receive)
-        req_content_type = (extract_header(headers, "content-type") or "").lower()
-        raw_binary = is_raw_binary_upload(method, path, parts, query, req_content_type, raw_body)
-        parsed_body: dict[str, Any] = {}
-        if raw_body and not raw_binary:
-            try:
-                parsed_body = json.loads(raw_body.decode("utf-8"))
-            except json.JSONDecodeError:
-                await send_json(send, 400, format_error_response("invalid_json", "请求体不是合法 JSON"))
-                return
-
-        media_res = await handle_extension_artifact_and_automation_routes(
-            method=method,
-            path=path,
-            parts=parts,
-            query=query,
-            headers=headers,
-            req_content_type=req_content_type,
-            raw_body=raw_body,
-            parsed_body=parsed_body,
-            is_raw_binary_upload=raw_binary,
-            sess=sess,
-            csrf=csrf,
-            req_origin=req_origin,
-            hub=hub,
-            store=store,
-            vault=vault,
-            coordinator=coordinator,
-            artifacts=artifacts,
-            extensions=extensions,
-            automation=automation,
-            sync_profile_downloads=_sync_profile_downloads,
+        # In-flight artifact uploads count as profile activity from body
+        # receipt until the response is sent, so the idle/occlusion gates
+        # can observe them across await points (t0391 review f0007).
+        upload_pid = (
+            parts[3]
+            if method == "POST" and len(parts) == 5 and parts[:3] == ["api", "v1", "profiles"] and parts[4] == "artifacts"
+            else None
         )
-        if media_res is not None:
-            status, payload = media_res
-        else:
-            status, payload = await hub.handle_request(
-                method,
-                path,
-                session_token=sess,
-                csrf_token=csrf,
-                origin=req_origin,
+        upload_sig = (
+            coordinator.activities.get(upload_pid)
+            if upload_pid is not None and upload_pid in coordinator.active_sandboxes
+            else None
+        )
+        _upload_counted = False
+        if upload_sig is not None:
+            upload_sig.active_uploads += 1
+            _upload_counted = True
+
+        def _release_upload() -> None:
+            nonlocal _upload_counted
+            if _upload_counted and upload_sig is not None:
+                upload_sig.active_uploads = max(0, upload_sig.active_uploads - 1)
+                _upload_counted = False
+
+        try:
+            raw_body = await read_http_body(receive)
+            req_content_type = (extract_header(headers, "content-type") or "").lower()
+            raw_binary = is_raw_binary_upload(method, path, parts, query, req_content_type, raw_body)
+            parsed_body: dict[str, Any] = {}
+            if raw_body and not raw_binary:
+                try:
+                    parsed_body = json.loads(raw_body.decode("utf-8"))
+                except (json.JSONDecodeError, UnicodeDecodeError):
+                    await send_json(send, 400, format_error_response("invalid_json", "请求体不是合法 JSON"))
+                    return
+
+            media_res = await handle_extension_artifact_and_automation_routes(
+                method=method,
+                path=path,
+                parts=parts,
                 query=query,
-                body=parsed_body,
-                import_token=import_token,
-                host_header=host_header,
-                local_port=local_port,
+                headers=headers,
+                req_content_type=req_content_type,
+                raw_body=raw_body,
+                parsed_body=parsed_body,
+                is_raw_binary_upload=raw_binary,
+                sess=sess,
+                csrf=csrf,
+                req_origin=req_origin,
+                hub=hub,
+                store=store,
+                vault=vault,
+                coordinator=coordinator,
+                artifacts=artifacts,
+                extensions=extensions,
+                automation=automation,
+                sync_profile_downloads=_sync_profile_downloads,
             )
+            if media_res is not None:
+                status, payload = media_res
+            else:
+                status, payload = await hub.handle_request(
+                    method,
+                    path,
+                    session_token=sess,
+                    csrf_token=csrf,
+                    origin=req_origin,
+                    query=query,
+                    body=parsed_body,
+                    import_token=import_token,
+                    host_header=host_header,
+                    local_port=local_port,
+                )
 
-        extra_headers, final_payload = build_auth_cookie_headers(
-            path=path,
-            status=status,
-            payload=payload,
-            scope=scope,
-            headers=headers,
-            req_origin=req_origin,
-            allowed_origins=allowed_origins,
-            session_ttl_seconds=hub.session_ttl_seconds,
-        )
-        await send_json(send, status, final_payload, extra_headers=extra_headers)
+            extra_headers, final_payload = build_auth_cookie_headers(
+                path=path,
+                status=status,
+                payload=payload,
+                scope=scope,
+                headers=headers,
+                req_origin=req_origin,
+                allowed_origins=allowed_origins,
+                session_ttl_seconds=hub.session_ttl_seconds,
+            )
+            await send_json(send, status, final_payload, extra_headers=extra_headers)
+        finally:
+            _release_upload()
 
     app.hub = hub  # type: ignore[attr-defined]
     app.artifacts = artifacts  # type: ignore[attr-defined]
