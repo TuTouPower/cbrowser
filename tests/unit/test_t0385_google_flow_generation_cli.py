@@ -1937,3 +1937,33 @@ async def test_select_aspect_16_9_matches_crop_landscape_and_widescreen_trigger(
     assert any("16:9 Widescreen" in n for n in session.clicked_names)
 
 
+async def test_upload_ingredients_chunks_large_batches_to_two_per_upload() -> None:
+    class _ChunkSession(_FileChooserFakeSession):
+        async def wait_file_chooser(self, target_id: str, *, timeout: float | None = None) -> dict:
+            return {"frameId": "f-1", "mode": "selectMultiple", "backendNodeId": 99}
+
+        async def extract(self, target_id: str, expression: str) -> dict:
+            if "FLOW-PROMPT-BOX" in expression:
+                return {"value": self.prompt_box_imgs}
+            if "uploaded_in_grid_stale_picker" in expression:
+                self.prompt_box_imgs += 1
+                return {"value": {"state": "clicked"}}
+            if "cdk-overlay-backdrop" in expression:
+                return {"value": False}
+            return await super().extract(target_id, expression)
+
+    session = _ChunkSession(attach_after_reopen=True)
+    session.nodes = [
+        _node("add-ing", "button", "Add ingredients"),
+        _node("upload-media", "button", "Upload media"),
+    ]
+    ctx = _ctx(session, "image")
+    paths = await flow_mod._upload_ingredients(
+        ctx, ["a.jpg", "b.jpg", "c.jpg", "d.jpg", "e.jpg"]
+    )
+    assert len(paths) == 5
+    assert [len(files) for _bid, files in session.backend_uploads] == [2, 2, 1]
+    assert session.prompt_box_imgs == 5
+
+
+

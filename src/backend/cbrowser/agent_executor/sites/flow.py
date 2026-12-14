@@ -1528,6 +1528,12 @@ async def _upload_ingredients(
         await ctx.push_exchange_file(p, remote_name=_unique_upload_name(ctx, p))
         for p in local_paths
     ]
+    sandbox_sizes: dict[str, int] = {}
+    for lp, sp in zip(local_paths, sandbox_paths):
+        try:
+            sandbox_sizes[sp] = Path(lp).stat().st_size
+        except OSError:
+            sandbox_sizes[sp] = 0
 
     def _is_add_btn(node: dict) -> bool:
         name = str(node.get("name", ""))
@@ -1537,6 +1543,7 @@ async def _upload_ingredients(
     before_imgs = await _prompt_box_img_count(ctx)
     remaining = list(sandbox_paths)
     uploaded_names: list[str] = []
+    chunk_limit = 2 if hasattr(ctx.session, "set_intercept_file_chooser") else len(remaining)
     while remaining:
         await _close_open_overlays(ctx)
         if not await _click_matching(ctx, _is_add_btn, timeout=12.0):
@@ -1545,19 +1552,22 @@ async def _upload_ingredients(
                 "add-ingredients entry not found; reference uploads unsupported here",
                 details={"charge_status": "not_charged"},
             )
+        to_send = remaining[:chunk_limit]
+        tail_rest = remaining[chunk_limit:]
         res = await ctx.upload_via_file_chooser(
             lambda: _trigger_upload_media(
                 ctx, missing_msg="ingredient upload entry not found after opening add menu"
             ),
-            remaining,
+            to_send,
             timeout=15.0,
         )
-        batch = list(res.get("uploaded") or remaining)
+        batch = list(res.get("uploaded") or to_send)
         batch_names = [Path(p).name for p in batch]
         uploaded_names.extend(batch_names)
         if res.get("via") == "file_chooser" and before_imgs is not None:
             diag_ing: dict[str, Any] = {}
-            phase1_timeout = 38.0 if project_url else 120.0
+            batch_mb = sum(sandbox_sizes.get(p, 0) for p in batch) / 1_000_000.0
+            phase1_timeout = min(110.0, max(45.0, 28.0 + batch_mb * 10.0)) if project_url else 120.0
             attached = await _wait_and_attach_uploads(
                 ctx,
                 batch_names,
@@ -1592,7 +1602,7 @@ async def _upload_ingredients(
                     charge_status="not_charged",
                     attach_diag=diag_ing,
                 )
-        remaining = list(res.get("remaining") or [])
+        remaining = list(res.get("remaining") or []) + tail_rest
     await _close_open_overlays(ctx)
     return sandbox_paths
 
