@@ -28,9 +28,9 @@
 
 <!-- /规范 -->
 
-- [ ] AC-0001：拆分后的窗口恢复路径保持既有遮蔽/恢复/超时契约不变：仅在目标客户端窗口状态变为 `IsViewable`（`map_state == 2`）之后才发送输入焦点并返回 `True`（超时返回 `False`、异常安全兜底），且 `set_browser_occluded` 与新抽私有辅助函数的 McCabe 圈复杂度均低于 15。
-- [ ] AC-0002：`_download_via_viewer` 在点击目标格式后等待超时且 `/exchange/downloads` 未发现新文件时，退出 `download_ready` 等待态后抛出 `transient_error` 并完整保留 `charge_status`、`format_clicked` 等上下文；完整 `_image` / `_video` / `_upscale` 动作在启用 `set_render_wait` 时执行 `--max-cost` 预检且仅提交 1 次生成请求、异常或完成后确保等待态已清理。
-- [ ] AC-0003：`tests/unit/test_t0396_wait_error_recovery.py` 消除未使用导入、占位断言与只记不验字段（超时 `restore_failed` 路径显式断言未在等待期触发遮蔽下复查），`tests/unit/test_t0396_flow_wait_client.py` 注释准确对齐实际覆盖范围，`t0391` 与 `t0396` 相关测试及项目静态门禁全部通过。
+- [x] AC-0001：拆分后的窗口恢复路径保持既有遮蔽/恢复/超时契约不变：仅在目标客户端窗口状态变为 `IsViewable`（`map_state == 2`）之后才发送输入焦点并返回 `True`（超时返回 `False`、异常安全兜底），且 `set_browser_occluded` 与新抽私有辅助函数的 McCabe 圈复杂度均低于 15。
+- [x] AC-0002：`_download_via_viewer` 在点击目标格式后等待超时且 `/exchange/downloads` 未发现新文件时，退出 `download_ready` 等待态后抛出 `transient_error` 并完整保留 `charge_status`、`format_clicked` 等上下文；完整 `_image` / `_video` / `_upscale` 动作在启用 `set_render_wait` 时执行 `--max-cost` 预检且仅提交 1 次生成请求、异常或完成后确保等待态已清理。
+- [x] AC-0003：`tests/unit/test_t0396_wait_error_recovery.py` 消除未使用导入、占位断言与只记不验字段（超时 `restore_failed` 路径显式断言未在等待期触发遮蔽下复查），`tests/unit/test_t0396_flow_wait_client.py` 注释准确对齐实际覆盖范围，`t0391` 与 `t0396` 相关测试及项目静态门禁全部通过。
 
 ### 可测试性声明
 
