@@ -235,6 +235,7 @@ describe("ProfileForm", () => {
       "transparent_proxy",
       "portable_cookies",
       "launch_args",
+      "capture_preview",
     ]) {
       expect(removed in submitted).toBe(false);
     }

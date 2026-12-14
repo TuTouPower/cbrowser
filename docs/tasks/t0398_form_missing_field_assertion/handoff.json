@@ -1,0 +1,11 @@
+{
+  "tid": "t0398",
+  "status": "done",
+  "delivery_mode": "direct",
+  "base_sha": "1468993e779dd5c96e2ac8e2e354e62c0b79b78a",
+  "tests": "`npm --prefix src/frontend test -- src/features/profiles/ProfileForm.test.tsx` 与 `PYTHONPATH=src/backend .scratch/gate_venv/bin/python -m pytest -q tests/unit/test_repo_hygiene.py` 全绿（日志见 `.scratch/e2e_t0398/test.log`），且 `git diff --check` 无告警。",
+  "blackbox": "纯前端单测断言补强，无运行时生产代码变更；以真实 Vitest 渲染组件并触发提交校验 `capture_preview` 缺席为据，日志存 `.scratch/e2e_t0398/test.log`。",
+  "review": "无（`delivery_mode=direct`，跳过独立审阅）",
+  "follow_up_tasks": [],
+  "findings": []
+}

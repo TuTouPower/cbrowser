@@ -4,8 +4,8 @@ slug: "form_missing_field_assertion"
 title: "ProfileForm 已删字段缺席循环补 capture_preview 键"
 kind: "entry"
 created_at: "2026-12-14T22:27:41+08:00"
-status: "draft"
-delivery_mode: ""
+status: "done"
+delivery_mode: "direct"
 resolution: ""
 branch: ""
 worktree: ""
@@ -30,7 +30,8 @@ front matter 只经 `task.py` 修改；reviewer 只写对应 `review_*.md`。
 
 创建期不预测实施步骤。只记有追溯价值的内容；无事项时写“无”。
 
-无
+- 在 `src/frontend/src/features/profiles/ProfileForm.test.tsx` 已删字段缺席检查数组中补充 `"capture_preview"`，校验表单提交载荷不含已退役键。
+- 2026-12-15T03:07:05+08:00 | finished: draft -> done (delivery_mode=direct; base=1468993e779d)
 
 ## Review 处置
 
@@ -49,15 +50,15 @@ front matter 只经 `task.py` 修改；reviewer 只写对应 `review_*.md`。
 ### 验收与验证
 
 - task：[`task.md`](task.md)
-- 结果：全部满足 / 未满足
-- 测试：待执行时填写（靶向单测与关联静态检查命令及结果）
-- 黑盒：待执行时填写（真实运行载体 + 端到端操作步骤 + 观测结果 + 实景证据目录；纯文档写「无运行时变更（纯文档）」）
-- review：待执行时填写
-- AC 判定：见 `task.md` 行内打勾
+- 结果：全部满足
+- 测试：`npm --prefix src/frontend test -- src/features/profiles/ProfileForm.test.tsx` 与 `PYTHONPATH=src/backend .scratch/gate_venv/bin/python -m pytest -q tests/unit/test_repo_hygiene.py` 全绿（日志见 `.scratch/e2e_t0398/test.log`），且 `git diff --check` 无告警。
+- 黑盒：纯前端单测断言补强，无运行时生产代码变更；以真实 Vitest 渲染组件并触发提交校验 `capture_preview` 缺席为据，日志存 `.scratch/e2e_t0398/test.log`。
+- review：无（`delivery_mode=direct`，跳过独立审阅）
+- AC 判定：草稿直修不适用
 
 ### 结果摘要
 
-- 待执行时填写；遗留只写引用，不复制正文
+- 为 `ProfileForm.test.tsx` 补齐 `"capture_preview"` 已删字段缺席回归断言。
 
 ### 长期文档闭环
 
