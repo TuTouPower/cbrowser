@@ -1,6 +1,6 @@
 # 测试
 
-cbrowser 质量门禁与测试契约规范。章节名 `verification_policy` / `verification_notes` / `doctor_cmd` / `test_cmd` / `blackbox_verify` 是 preflight 与 skill 的机械锚点，不得改名；命令写在对应章节的代码块内，严格按 Bash 的 `-e -o pipefail` 执行。
+cbrowser 质量门禁与测试契约规范。章节名 `verification_policy` / `verification_notes` / `full_gate_cmd` / `live_verify_guide` 是 preflight 与 skill 的机械锚点，不得改名；`full_gate_cmd` 命令写在代码块内，严格按 Bash 的 `-e -o pipefail` 执行。
 
 ## verification_policy
 
@@ -22,27 +22,15 @@ project_configured
     - 严禁就地修改或运行 `docs/spikes/` 中状态为 `completed` 或 `superseded` 的实验代码；复现探针须先复制到专属 `.scratch/<probe_name>/` 目录并使用独立防冲突容器前缀，执行后完整清理临时容器、网络与卷。
     - 环境基准为个人开发机 macOS Apple Silicon + OrbStack Linux `aarch64`（10 CPU / 约 15.66 GiB 容器内存配额，CPU 纯软件渲染编码）；公网穿透可达性与原生 Linux `x86_64` 物理机运行验证正式记为 `NOT_RUN / USER_WAIVED`。
 
-## doctor_cmd
+## full_gate_cmd
 
-环境前置检查：模板契约测试可正常收集，且 `md_kx` 在 `PATH` 中可用（预览图像校验与表面流编解码均为纯进程内实现，不依赖外部二进制工具；doctor 阶段不联网、不执行系统安装）。
-
-```bash
-export TMPDIR="$(mktemp -d)"
-mkdir -p "$TMPDIR"
-pytest .repo_template/tests -q --collect-only -m contract
-command -v md_kx
-```
-
-## test_cmd
-
-本仓不使用 GitHub Actions CI。日常全量门禁的唯一入口为 `scripts/run_gates.sh`；下方代码块中的模板契约命令为模板门禁锚点，完整验收执行 `scripts/run_gates.sh`。
+合并入默认分支前的全量回归与构建命令。本仓不使用 GitHub Actions CI，日常全量门禁的唯一入口为 `scripts/run_gates.sh`；该入口内部按固定顺序执行 protocol_drift_check、requirements_check、contract、unit、integration、design_lint、design_check、frontend_test、frontend_build 等 suite，其中 contract suite 即模板契约测试（`pytest .repo_template/tests -q -m contract`），不单独作为业务门禁命令。环境前置检查（doctor 阶段）：在临时 `TMPDIR` 下确认模板契约测试可正常收集（`pytest .repo_template/tests -q --collect-only -m contract`），且 `md_kx` 在 `PATH` 中可用（`command -v md_kx`；预览图像校验与表面流编解码均为纯进程内实现，不依赖外部二进制工具；doctor 阶段不联网、不执行系统安装）。
 
 ```bash
-pytest .repo_template/tests -q -m contract
-# 全量门禁：scripts/run_gates.sh
+scripts/run_gates.sh
 ```
 
-## blackbox_verify
+## live_verify_guide
 
 真实 Docker 容器与无头 Chrome 黑盒验收通过同一入口开启 `CBROWSER_RUN_E2E=1` 执行；缺少必需镜像、缓存或宿主机无头浏览器时在单进程收集预检阶段立即失败并列出缺项，不得静默降级为跳过。
 
