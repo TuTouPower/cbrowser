@@ -1788,3 +1788,48 @@ async def test_image_download_falls_back_to_full_res_s0_fetch_on_viewer_timeout(
     assert out.read_bytes() == jpeg_bytes
     assert res["bytes"] == len(jpeg_bytes)
     assert fetched_urls and "=s0" in fetched_urls[0]
+
+
+async def test_wait_and_attach_uploads_periodically_reopens_stale_uploading_picker() -> None:
+    """When Flow keeps a stale Uploading row and flow-image-tile lacks the filename, periodic reopen still attaches."""
+
+    class _PeriodicRefreshSession(_FileChooserFakeSession):
+        def __init__(self) -> None:
+            super().__init__(attach_after_reopen=True)
+            self.add_clicks = 0
+
+        async def click(self, target_id: str, ref: str) -> dict:
+            node = next((n for n in self.nodes if n.get("ref") == ref), None)
+            if node and "Add ingredients" in str(node.get("name", "")):
+                self.add_clicks += 1
+            return await super().click(target_id, ref)
+
+        async def extract(self, target_id: str, expression: str) -> dict:
+            if "FLOW-PROMPT-BOX" in expression:
+                return {"value": self.prompt_box_imgs}
+            if "uploaded_in_grid_stale_picker" in expression:
+                # Never reports uploaded_in_grid_stale_picker; only becomes ready after periodic picker reopen.
+                if self.add_clicks < 1:
+                    return {"value": {"state": "uploading", "opt_count": 4, "opt_sample": ["|Uploading\nu_12345678_cat.jpg"]}}
+                self.prompt_box_imgs = 1
+                return {"value": {"state": "clicked"}}
+            if "cdk-overlay-backdrop" in expression:
+                return {"value": False}
+            return await super().extract(target_id, expression)
+
+    session = _PeriodicRefreshSession()
+    session.nodes = [_node("add-ing", "button", "Add ingredients")]
+    ctx = _ctx(session, "image")
+    diag: dict[str, Any] = {}
+    ok = await flow_mod._wait_and_attach_uploads(
+        ctx,
+        ["u_12345678_cat.jpg"],
+        1,
+        ingredients=True,
+        timeout=5.0,
+        diag=diag,
+    )
+    assert ok is True
+    assert session.add_clicks == 1
+    assert session.prompt_box_imgs == 1
+

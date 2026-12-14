@@ -1250,6 +1250,12 @@ async def _wait_and_attach_uploads(
     """
     attached_names: set[str] = set()
     refresh_count = 0
+    max_refreshes = max(12, len(filenames) * 4)
+    is_live = ctx.poll_interval >= 0.05
+    stale_gap = 2.5 if is_live else 0.0
+    periodic_gap = 6.0 if is_live else 0.0
+    last_refresh_at = time.monotonic()
+    last_stale_refresh_at = last_refresh_at - stale_gap
     last_state = "init"
     deadline = time.monotonic() + timeout
     polls = 0
@@ -1271,6 +1277,7 @@ async def _wait_and_attach_uploads(
             remaining = list(filenames)
 
         stale_ready_count = 0
+        uploading_count = 0
         for fname in remaining:
             stem = Path(fname).stem
             stem_prefix = stem[:10] if stem.startswith("u_") else stem[:14]
@@ -1286,6 +1293,7 @@ async def _wait_and_attach_uploads(
                 " if (opts.length === 0) return {state: 'picker_closed'};"
                 " const readyOpt = opts.find(o => { if (!nameOk(o)) return false;"
                 " if (skipSel && o.getAttribute('aria-selected') === 'true') return false;"
+                " if (/\\bUploading\\b/i.test(o.innerText || '')) return false;"
                 " const img = o.querySelector('img'); return !!(img && img.complete && img.naturalWidth > 0); });"
                 " if (readyOpt) { readyOpt.click(); return {state: 'clicked'}; }"
                 " const inGrid = Array.from(document.querySelectorAll('flow-image-tile'))"
@@ -1293,7 +1301,7 @@ async def _wait_and_attach_uploads(
                 ".some(e => { const a = e.getAttribute('aria-label')||''; return a.includes(full) || (pref.length >= 8 && a.includes(pref)); }));"
                 " return {state: inGrid ? 'uploaded_in_grid_stale_picker' : 'uploading',"
                 " opt_count: opts.length,"
-                " opt_sample: opts.slice(0, 4).map(o => ((o.getAttribute('aria-label')||'') + '|' + (o.innerText||'').trim()).slice(0, 50))};"
+                " opt_sample: opts.slice(0, 6).map(o => ((o.getAttribute('aria-label')||'') + '|' + (o.innerText||'').trim()).slice(0, 50))};"
                 "})()"
             )
             st = status.get("state") if isinstance(status, dict) else "unknown"
@@ -1301,6 +1309,7 @@ async def _wait_and_attach_uploads(
             if diag is not None and isinstance(status, dict):
                 diag.update({"last_state": last_state, "opt_count": status.get("opt_count"), "opt_sample": status.get("opt_sample")})
             if st == "picker_closed" and (slot or ingredients):
+                last_refresh_at = time.monotonic()
                 await _reopen_media_picker(ctx, slot=slot, ingredients=ingredients)
                 break
             if st == "clicked":
@@ -1319,13 +1328,23 @@ async def _wait_and_attach_uploads(
                     return True
             elif st == "uploaded_in_grid_stale_picker":
                 stale_ready_count += 1
+            elif st == "uploading":
+                uploading_count += 1
 
-        if (
-            stale_ready_count > 0
-            and (slot or ingredients)
-            and refresh_count < 4
-        ):
+        now = time.monotonic()
+        should_refresh = False
+        if (slot or ingredients) and refresh_count < max_refreshes:
+            if stale_ready_count > 0 and (now - last_stale_refresh_at) >= stale_gap:
+                should_refresh = True
+                last_stale_refresh_at = now
+            elif uploading_count > 0 and (
+                (is_live and (now - last_refresh_at) >= periodic_gap)
+                or (not is_live and polls >= 1)
+            ):
+                should_refresh = True
+        if should_refresh:
             refresh_count += 1
+            last_refresh_at = time.monotonic()
             await _reopen_media_picker(ctx, slot=slot, ingredients=ingredients)
             continue
 
