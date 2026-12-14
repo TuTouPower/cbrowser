@@ -33,6 +33,7 @@ class _FakeDamageReader:
         self.region_bytes = 0
         self.subtract_calls = 0
         self.on_region_read = None  # optional hook(x, y, w, h)
+        self.on_capture = None  # optional hook() fired mid full-read
 
     def paint(self, x: int, y: int, w: int, h: int, color: bytes) -> None:
         for row in range(y, y + h):
@@ -51,6 +52,8 @@ class _FakeDamageReader:
 
     def capture_rgba(self) -> bytes:
         self.full_reads += 1
+        if self.on_capture is not None:
+            self.on_capture()
         return bytes(self.frame)
 
     def capture_rgba_region(self, x: int, y: int, w: int, h: int) -> bytes:
@@ -252,3 +255,97 @@ def test_keyframe_while_enabled_static_emits_full_frame() -> None:
     assert reader.full_reads == full0 + 1
     _apply(screen, pkt)
     assert bytes(screen) == bytes(reader.frame)
+
+
+def test_reset_during_full_tick_never_marks_baseline_valid() -> None:
+    reader = _FakeDamageReader()
+    daemon = _daemon(reader)
+    _baseline(reader, daemon)
+    assert daemon._damage_baseline_valid is True
+
+    # Simulate the loop-thread reset landing while a full tick is in
+    # flight (inside capture): generation moves, so the completing tick
+    # must not mark the (cleared) baseline valid.
+    daemon._reset_baseline()  # noqa: SLF001
+
+    def _reset_mid_read() -> None:
+        reader.on_capture = None
+        daemon._reset_baseline()  # noqa: SLF001
+
+    reader.on_capture = _reset_mid_read
+    full0 = reader.full_reads
+    pkt = daemon._capture_tick()  # noqa: SLF001
+    assert pkt is not None
+    assert reader.full_reads == full0 + 1
+    assert daemon._damage_baseline_valid is False
+
+    # Next tick re-reads fully (static screen: CRCs already match, so no
+    # frame is emitted) and only then becomes valid.
+    daemon._capture_tick()  # noqa: SLF001
+    assert reader.full_reads == full0 + 2
+    assert daemon._damage_baseline_valid is True
+
+
+def test_handler_request_keyframe_while_enabled_emits_full_frame(tmp_path) -> None:
+    """End-to-end handler path: backend request_keyframe over the real
+    control channel while enabled+static yields a full-coverage frame."""
+    import asyncio
+    import socket
+    from contextlib import suppress
+    from pathlib import Path
+
+    from cbrowser.next_core.docker_backend import DockerSandboxBackend, DockerSandboxHandle
+    from cbrowser.next_core.guest_daemon import read_uds_frame
+
+    async def _run() -> None:
+        daemon = GuestSandboxDaemon(width=W, height=H, control_sock=None)
+        reader = _FakeDamageReader()
+        daemon.reader = reader  # type: ignore[assignment]
+        srv_sock, cli_sock = socket.socketpair(socket.AF_UNIX, socket.SOCK_STREAM)
+        srv_reader, srv_writer = await asyncio.open_unix_connection(sock=srv_sock)
+        cli_reader, cli_writer = await asyncio.open_unix_connection(sock=cli_sock)
+        srv_task = asyncio.create_task(daemon._handle_client(srv_reader, srv_writer))
+        cap_task = asyncio.create_task(daemon._capture_loop())
+        hello = await asyncio.wait_for(read_uds_frame(cli_reader), timeout=2.0)
+        assert hello is not None
+        backend = DockerSandboxBackend(zygote_image="cbrowser-zygote:2.0.0")
+        handle = DockerSandboxHandle(
+            profile_id="prf_t0392hk",
+            container_name="cb-t0392",
+            container_id="cid",
+            sock_path=Path(tmp_path) / "guest.sock",
+            spec_dir=Path(tmp_path),
+            reader=cli_reader,
+            writer=cli_writer,
+        )
+        handle.pump_task = asyncio.create_task(backend._pump_uds(handle))
+        frame_q = backend.subscribe_frames("prf_t0392hk")
+        try:
+            await backend.set_capture_demand("prf_t0392hk", handle, True)
+            first = await asyncio.wait_for(frame_q.get(), timeout=3.0)
+            assert first.startswith(b"CBSF")
+            assert daemon._damage_baseline_valid is True
+            # Drain queued frames, let the static screen settle.
+            while not frame_q.empty():
+                frame_q.get_nowait()
+            await asyncio.sleep(0.3)
+            while not frame_q.empty():
+                frame_q.get_nowait()
+
+            assert await backend.request_keyframe("prf_t0392hk", handle) is True
+            frame = await asyncio.wait_for(frame_q.get(), timeout=3.0)
+            decoded = decode_surface_packet(frame)
+            assert sum(w * h for _x, _y, w, h, _d in decoded.tiles) == W * H
+        finally:
+            backend.unsubscribe_frames("prf_t0392hk", frame_q)
+            daemon._stop_event.set()
+            cap_task.cancel()
+            if handle.pump_task is not None:
+                handle.pump_task.cancel()
+            if handle.writer is not None:
+                handle.writer.close()
+            srv_task.cancel()
+            with suppress(asyncio.CancelledError):
+                await srv_task
+
+    asyncio.run(_run())
