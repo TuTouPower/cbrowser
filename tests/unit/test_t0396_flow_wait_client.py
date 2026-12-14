@@ -438,7 +438,7 @@ async def test_site_context_and_flow_generation_wait_lifecycle(
     assert exc_to.value.details["charge_status"] == "unknown"
     assert s3.in_wait is False and s3.wait_events[-1] == ("set_render_wait", False, "generation")
 
-    # 3. CancelledError & risk_rejected always clear wait without masking.
+    # 3. CancelledError always clears wait without masking (risk_rejected covered in test_t0396_wait_error_recovery.py).
     async def _cancel_eval(tid: str, expr: str) -> dict:
         del tid, expr
         raise asyncio.CancelledError()

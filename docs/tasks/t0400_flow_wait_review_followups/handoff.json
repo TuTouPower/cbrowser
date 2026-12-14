@@ -1,0 +1,18 @@
+{
+  "tid": "t0400",
+  "attempt": 1,
+  "execution_id": "52d1cd06786b4ebd941e53b57a8f8ce4",
+  "status": "done",
+  "delivery_mode": "standard",
+  "branch": "t0400_flow_wait_review_followups",
+  "base_sha": "bf5cf820fd3c740eb6d2ba4228a89286cf35bfd7",
+  "spec_source_sha": "bf5cf820fd3c740eb6d2ba4228a89286cf35bfd7",
+  "tests": "`PYTHONPATH=src/backend ../cbrowser/.scratch/gate_venv/bin/python -m pytest -q tests/unit/test_t0391_background_rendering.py tests/unit/test_t0396*.py tests/integration/test_t0396*.py tests/unit/test_t0385_google_flow_generation_cli.py tests/unit/test_repo_hygiene.py tests/unit/test_t0370_legacy_cleanup_and_deps.py`（105 passed in 54.04s），`py_compile`、`git diff --check` 与 AST McCabe 圈复杂度校验（`set_browser_occluded` 及全部新增辅助方法 CC 2–7 < 15）通过。",
+  "blackbox": "在隔离 `cbrowser-zygote:2.0.0` 容器（`cbrowser-e2e-t0400`，只读挂载重构后的 `next_core/` 与只读 `cbrowser-data` 引擎卷）启动真实 `Xvfb :99`、Openbox WM 与 CloakBrowser Chromium 窗口（1280x720），通过重构后的 `X11FramebufferReader.set_browser_occluded` 依次执行遮蔽（`ok_engage=true`、`occluded_frame_map_state=0`）与恢复聚焦（`ok_restore=true`、`restored_client_map_state=2`），捕获还原帧字节完全匹配并呈现在实景截图；客观证据存于 `.scratch/e2e_t0400/report.json` 与 `.scratch/e2e_t0400/restored.png`（探针脚本 `.scratch/e2e_t0400/probe_inside.py`）。",
+  "review": "Round 1 通用独立评审通过（[`review_general.md`](review_general.md)，`verdict: PASS`、`coverage = 3 / 3`、0 critical / 0 important，3 条非阻塞 `minor` 已转记旁支草稿 [`t0401`](../t0401_flow_wait_test_polish/task.md)）。",
+  "review_scope": "889c44a0f2de64df",
+  "follow_up_tasks": [
+    "t0401"
+  ],
+  "findings": []
+}

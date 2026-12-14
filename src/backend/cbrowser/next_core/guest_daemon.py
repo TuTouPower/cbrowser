@@ -517,111 +517,106 @@ class X11FramebufferReader:
         # confused with a real IsUnmapped(0)/IsUnviewable(1) state.
         return int(attrs.map_state) if rc else -1
 
+    def _collect_matching_windows_locked(
+        self, win: int, pid: int, depth: int, found: list[int]
+    ) -> bool:
+        if depth > 3:
+            return False
+        matched = False
+        for child in self._window_children(win):
+            if self._window_pid(child) == pid:
+                found.append(child)
+                matched = True
+            if self._collect_matching_windows_locked(child, pid, depth + 1, found):
+                matched = True
+        return matched
+
+    def _find_pid_windows_locked(self, pid: int) -> tuple[int | None, list[int]]:
+        """Locate top-level WM frame and descendant windows owned by ``pid``."""
+        for top in self._window_children(self._root):
+            found: list[int] = []
+            if self._window_pid(top) == pid:
+                found.append(top)
+                self._collect_matching_windows_locked(top, pid, 0, found)
+                return top, found
+            if self._collect_matching_windows_locked(top, pid, 0, found):
+                return top, found
+        return None, []
+
+    def _map_and_activate_locked(self, target: int, windows: list[int]) -> None:
+        # Map the WM frame first: mapping only the client while its frame is iconic is ignored by the WM.
+        self._x11.XMapWindow(self._dpy, target)
+        for window_id in windows:
+            self._x11.XMapWindow(self._dpy, window_id)
+        ev = _XClientMessageEvent()
+        ev.type = 33  # ClientMessage
+        ev.display = ctypes.cast(self._dpy, ctypes.c_void_p).value
+        ev.window = windows[-1]
+        ev.message_type = self._atom_active_window
+        ev.format = 32
+        ev.data[0] = 1
+        ev.data[2] = windows[-1]
+        self._x11.XSendEvent(self._dpy, self._root, False, (1 << 20) | (1 << 22), ctypes.byref(ev))
+        self._x11.XFlush(self._dpy)
+
+    def _await_window_iconify(self, target: int) -> bool:
+        # Engage confirmation (f0008): bounded wait until the frame leaves viewable, re-issuing iconify.
+        deadline = time.monotonic() + 0.5
+        attempt = 0
+        while time.monotonic() < deadline:
+            with self._read_lock:
+                if attempt and attempt % 10 == 0:
+                    self._x11.XIconifyWindow(self._dpy, target, 0)
+                    self._x11.XFlush(self._dpy)
+                occluded_now = self._window_map_state(target) in (0, 1)
+            if occluded_now:
+                return True
+            attempt += 1
+            time.sleep(0.01)
+        logger.warning("browser window engage did not leave viewable within 0.5s")
+        return False
+
+    def _restore_and_focus_window(self, target: int, restore_windows: list[int]) -> bool:
+        # The WM de-iconifies asynchronously; wait until client is IsViewable before focusing (avoid BadMatch).
+        deadline = time.monotonic() + 2.0
+        client_window = restore_windows[-1]
+        attempt = 0
+        while time.monotonic() < deadline:
+            with self._read_lock:
+                if attempt and attempt % 10 == 0:
+                    self._map_and_activate_locked(target, restore_windows)
+                viewable = self._window_map_state(client_window) == 2
+                if viewable:
+                    self._x11.XSetInputFocus(self._dpy, client_window, 2, 0)
+                    self._x11.XFlush(self._dpy)
+            if viewable:
+                return True
+            attempt += 1
+            time.sleep(0.01)
+        logger.warning("browser window restore did not become viewable within 2s")
+        return False
+
     def set_browser_occluded(self, pid: int, occluded: bool) -> bool:
         """Iconify (``occluded``) or restore the browser window owned by ``pid``.
 
         Occlusion is the t0391 background-rendering mechanism (s0035):
         the compositor stops invalid draws while timers keep running
-        at background cadence. All calls serialize on the read lock.
+        at background cadence. All X11 queries serialize on the read lock.
         """
         try:
             with self._read_lock:
-                found: list[int] = []
-                target: int | None = None
-
-                def _collect_matches(win: int, depth: int) -> bool:
-                    if depth > 3:
-                        return False
-                    matched = False
-                    for child in self._window_children(win):
-                        if self._window_pid(child) == pid:
-                            found.append(child)
-                            matched = True
-                        if _collect_matches(child, depth + 1):
-                            matched = True
-                    return matched
-
-                # Iconify the top-level ancestor (the WM frame): picking
-                # an arbitrary descendant window does not occlude the page.
-                # Restore maps every matching window and activates the
-                # deepest (the client), or clicks land on the desktop.
-                for top in self._window_children(self._root):
-                    found = []
-                    if self._window_pid(top) == pid:
-                        found.append(top)
-                        _collect_matches(top, 0)
-                        target = top
-                        break
-                    if _collect_matches(top, 0):
-                        target = top
-                        break
+                target, found = self._find_pid_windows_locked(pid)
                 if target is None:
                     return False
-                engage_target: int | None = None
                 if occluded:
                     self._x11.XIconifyWindow(self._dpy, target, 0)
                     self._x11.XFlush(self._dpy)
-                    engage_target = target
                 else:
-                    # Map the WM frame first: mapping only the client while
-                    # its frame is iconic is undone/ignored by the WM.
-                    def _map_and_activate() -> None:
-                        self._x11.XMapWindow(self._dpy, target)
-                        for window_id in found:
-                            self._x11.XMapWindow(self._dpy, window_id)
-                        ev = _XClientMessageEvent()
-                        ev.type = 33  # ClientMessage
-                        ev.display = ctypes.cast(self._dpy, ctypes.c_void_p).value
-                        ev.window = found[-1]
-                        ev.message_type = self._atom_active_window
-                        ev.format = 32
-                        ev.data[0] = 1
-                        ev.data[2] = found[-1]
-                        self._x11.XSendEvent(self._dpy, self._root, False, (1 << 20) | (1 << 22), ctypes.byref(ev))
-                        self._x11.XFlush(self._dpy)
-
-                    _map_and_activate()
-                restore_windows = list(found)
-            if engage_target is not None:
-                # Engage confirmation (f0008): bounded wait until the frame
-                # actually leaves viewable, re-issuing iconify; failure
-                # reports not-applied so core keeps its record and retries.
-                deadline = time.monotonic() + 0.5
-                attempt = 0
-                while time.monotonic() < deadline:
-                    with self._read_lock:
-                        if attempt and attempt % 10 == 0:
-                            self._x11.XIconifyWindow(self._dpy, engage_target, 0)
-                            self._x11.XFlush(self._dpy)
-                        occluded_now = self._window_map_state(engage_target) in (0, 1)
-                    if occluded_now:
-                        return True
-                    attempt += 1
-                    time.sleep(0.01)
-                logger.warning("browser window engage did not leave viewable within 0.5s")
-                return False
-            # The WM de-iconifies asynchronously (slower after long
-            # occlusion); wait boundedly, re-issuing map/activate, until
-            # the client is actually viewable before callers read pixels
-            # or dispatch the first interaction (t0391 review f0006).
-            deadline = time.monotonic() + 2.0
-            client_window = restore_windows[-1]
-            attempt = 0
-            while time.monotonic() < deadline:
-                with self._read_lock:
-                    if attempt and attempt % 10 == 0:
-                        _map_and_activate()
-                    viewable = self._window_map_state(client_window) == 2
-                    if viewable:
-                        # Focus only after client is IsViewable (map_state == 2) to avoid X11 BadMatch.
-                        self._x11.XSetInputFocus(self._dpy, client_window, 2, 0)
-                        self._x11.XFlush(self._dpy)
-                if viewable:
-                    return True
-                attempt += 1
-                time.sleep(0.01)
-            logger.warning("browser window restore did not become viewable within 2s")
-            return False
+                    self._map_and_activate_locked(target, found)
+                    restore_windows = list(found)
+            if occluded:
+                return self._await_window_iconify(target)
+            return self._restore_and_focus_window(target, restore_windows)
         except Exception:  # noqa: BLE001 - occlusion is best-effort optimization
             logger.warning("browser window occlusion toggle failed", exc_info=True)
             return False

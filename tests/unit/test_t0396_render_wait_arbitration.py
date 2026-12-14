@@ -2,8 +2,10 @@
 
 from __future__ import annotations
 
+import ast
 import asyncio
 import json
+import threading
 from pathlib import Path
 from types import SimpleNamespace
 from typing import Any
@@ -446,41 +448,23 @@ async def test_guest_daemon_wait_mode_vs_interactive_restore_and_refusal(
         shutil.rmtree(sock_dir, ignore_errors=True)
 
 
-def test_guest_x11_set_input_focus_runs_only_after_viewable(monkeypatch: pytest.MonkeyPatch) -> None:
+def _make_fake_x11_reader(
+    monkeypatch: pytest.MonkeyPatch,
+    states: list[int],
+    *,
+    has_target: bool = True,
+) -> tuple[X11FramebufferReader, list[tuple[str, Any]]]:
     calls: list[tuple[str, Any]] = []
-    attrs_checks = 0
+    state_iter = iter(states)
 
     class _FakeX11:
-        def XQueryTree(self, dpy: Any, win: int, root_p: Any, parent_p: Any, ch_p: Any, n_p: Any) -> int:
-            del dpy, root_p, parent_p
-            if win == 1:
-                import ctypes
-
-                arr = (ctypes.c_ulong * 1)(100)
-                ctypes.cast(ch_p, ctypes.POINTER(ctypes.POINTER(ctypes.c_ulong)))[0] = arr
-                ctypes.cast(n_p, ctypes.POINTER(ctypes.c_uint))[0] = 1
-            elif win == 100:
-                import ctypes
-
-                arr = (ctypes.c_ulong * 1)(200)
-                ctypes.cast(ch_p, ctypes.POINTER(ctypes.POINTER(ctypes.c_ulong)))[0] = arr
-                ctypes.cast(n_p, ctypes.POINTER(ctypes.c_uint))[0] = 1
-            else:
-                import ctypes
-
-                ctypes.cast(n_p, ctypes.POINTER(ctypes.c_uint))[0] = 0
-            return 1
-
-        def XFree(self, ptr: Any) -> None:
-            del ptr
-
-        def XGetWindowProperty(self, *args: Any) -> int:
-            del args
-            return 1
-
         def XMapWindow(self, dpy: Any, win: int) -> None:
             del dpy
             calls.append(("XMapWindow", win))
+
+        def XIconifyWindow(self, dpy: Any, win: int, screen: int) -> None:
+            del dpy, screen
+            calls.append(("XIconifyWindow", win))
 
         def XSendEvent(self, *args: Any) -> None:
             del args
@@ -492,38 +476,125 @@ def test_guest_x11_set_input_focus_runs_only_after_viewable(monkeypatch: pytest.
 
         def XFlush(self, dpy: Any) -> None:
             del dpy
+            calls.append(("XFlush", None))
 
-        def XGetWindowAttributes(self, dpy: Any, win: int, attrs_ptr: Any) -> int:
-            del dpy, win, attrs_ptr
-            nonlocal attrs_checks
-            attrs_checks += 1
-            calls.append(("XGetWindowAttributes", attrs_checks))
-            return 1
-
-    # Bypass real CDLL initialization and verify exact X11 restore call ordering.
     reader = X11FramebufferReader.__new__(X11FramebufferReader)
-    import threading
-
     reader._dpy = 123  # noqa: SLF001
     reader._root = 1  # noqa: SLF001
     reader._x11 = _FakeX11()  # noqa: SLF001
     reader._read_lock = threading.RLock()  # noqa: SLF001
     reader._atom_pid = 10  # noqa: SLF001
     reader._atom_active_window = 20  # noqa: SLF001
-    monkeypatch.setattr(reader, "_window_children", lambda win: [100] if win == 1 else ([200] if win == 100 else []))
-    monkeypatch.setattr(reader, "_window_pid", lambda win: 777 if win in (100, 200) else None)
-    states = iter([0, 2])
+    if has_target:
+        monkeypatch.setattr(reader, "_window_children", lambda win: [100] if win == 1 else ([200] if win == 100 else []))
+        monkeypatch.setattr(reader, "_window_pid", lambda win: 777 if win in (100, 200) else None)
+    else:
+        monkeypatch.setattr(reader, "_window_children", lambda win: [100] if win == 1 else [])
+        monkeypatch.setattr(reader, "_window_pid", lambda win: None)
     monkeypatch.setattr(
         reader,
         "_window_map_state",
-        lambda win: (calls.append(("map_state", win)) or next(states)),
+        lambda win: (calls.append(("map_state", win)) or next(state_iter, states[-1])),
     )
+    return reader, calls
 
+
+def _mccabe_branches(func_node: ast.FunctionDef) -> int:
+    score = 1
+    for node in ast.walk(func_node):
+        if node is not func_node and isinstance(node, (ast.FunctionDef, ast.AsyncFunctionDef, ast.ClassDef)):
+            continue
+        if isinstance(
+            node,
+            (ast.If, ast.While, ast.For, ast.AsyncFor, ast.ExceptHandler, ast.With, ast.AsyncWith, ast.IfExp, ast.comprehension),
+        ):
+            score += 1
+        elif isinstance(node, ast.BoolOp):
+            score += len(node.values) - 1
+    return score
+
+
+def test_guest_x11_set_input_focus_runs_only_after_viewable(monkeypatch: pytest.MonkeyPatch) -> None:
+    reader, calls = _make_fake_x11_reader(monkeypatch, [0, 2])
     assert reader.set_browser_occluded(777, False) is True
     focus_idx = next(i for i, c in enumerate(calls) if c[0] == "XSetInputFocus")
     assert focus_idx > next(i for i, c in enumerate(calls) if c[0] == "map_state")
     assert calls[focus_idx] == ("XSetInputFocus", 200)
-    # Focus happens only on the viewable check (never before map_state == 2).
     assert [c[0] for c in calls].count("XSetInputFocus") == 1
     assert any(c[0] == "map_state" for c in calls[:focus_idx])
     assert RenderWaitTracker().tunnel_count("missing") == 0
+
+
+def test_guest_x11_set_browser_occluded_paths_and_complexity(monkeypatch: pytest.MonkeyPatch) -> None:
+    from cbrowser.next_core import guest_daemon as gd_mod
+
+    monkeypatch.setattr(gd_mod.time, "sleep", lambda _s: None)
+
+    # 1. Restore re-issues map/activate at 10th poll before succeeding at IsViewable (2).
+    reader_retry, calls_retry = _make_fake_x11_reader(monkeypatch, [0] * 11 + [2])
+    assert reader_retry.set_browser_occluded(777, False) is True
+    assert [c for c in calls_retry if c == ("XMapWindow", 200)] == [("XMapWindow", 200), ("XMapWindow", 200)]
+    assert [c[0] for c in calls_retry].count("XSetInputFocus") == 1
+
+    # 2. Restore timeout (never IsViewable) returns False without calling XSetInputFocus.
+    mono_restore = iter([0.0, 0.1, 0.2, 2.5])
+    monkeypatch.setattr(gd_mod.time, "monotonic", lambda: next(mono_restore))
+    reader_to, calls_to = _make_fake_x11_reader(monkeypatch, [0, 1])
+    assert reader_to.set_browser_occluded(777, False) is False
+    assert not any(c[0] == "XSetInputFocus" for c in calls_to)
+
+    # 3. Engage iconify retry succeeds on IsUnmapped (0), and 0.5s engage timeout returns False.
+    mono_ok = iter([0.0 + i * 0.01 for i in range(20)])
+    monkeypatch.setattr(gd_mod.time, "monotonic", lambda: next(mono_ok))
+    reader_eng, calls_eng = _make_fake_x11_reader(monkeypatch, [2] * 11 + [0])
+    assert reader_eng.set_browser_occluded(777, True) is True
+    assert calls_eng.count(("XIconifyWindow", 100)) == 2
+
+    mono_eng_to = iter([0.0, 0.1, 0.6])
+    monkeypatch.setattr(gd_mod.time, "monotonic", lambda: next(mono_eng_to))
+    reader_eng_to, _ = _make_fake_x11_reader(monkeypatch, [2, 2])
+    assert reader_eng_to.set_browser_occluded(777, True) is False
+
+    # 4. Missing target window and exception safety return False with _read_lock released.
+    reader_missing, _ = _make_fake_x11_reader(monkeypatch, [2], has_target=False)
+    assert reader_missing.set_browser_occluded(777, False) is False
+    assert reader_missing.set_browser_occluded(777, True) is False
+
+    def _boom(_win: int) -> list[int]:
+        raise RuntimeError("x11 error")
+
+    monkeypatch.setattr(reader_missing, "_window_children", _boom)
+    assert reader_missing.set_browser_occluded(777, False) is False
+    acquired = [False]
+
+    def _probe_lock() -> None:
+        got = reader_missing._read_lock.acquire(blocking=False)  # noqa: SLF001
+        if got:
+            acquired[0] = True
+            reader_missing._read_lock.release()  # noqa: SLF001
+
+    t = threading.Thread(target=_probe_lock)
+    t.start()
+    t.join(timeout=2.0)
+    assert acquired[0] is True
+
+    # 5. set_browser_occluded and its extracted helpers all stay strictly under McCabe CC 15.
+    tree = ast.parse(Path(gd_mod.__file__).read_text(encoding="utf-8"))
+    reader_cls = next(
+        n for n in tree.body if isinstance(n, ast.ClassDef) and n.name == "X11FramebufferReader"
+    )
+    occlusion_methods = {
+        "_collect_matching_windows_locked",
+        "_find_pid_windows_locked",
+        "_map_and_activate_locked",
+        "_await_window_iconify",
+        "_restore_and_focus_window",
+        "set_browser_occluded",
+    }
+    found_ccs = {
+        n.name: _mccabe_branches(n)
+        for n in reader_cls.body
+        if isinstance(n, ast.FunctionDef) and n.name in occlusion_methods
+    }
+    assert set(found_ccs) == occlusion_methods
+    assert all(cc < 15 for cc in found_ccs.values()), found_ccs
