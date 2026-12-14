@@ -1682,10 +1682,18 @@ async def _download_via_viewer(
     # "270p Animated GIF", "720p Original size", "1080p Upscaled",
     # "4K Upscaled · 50 credits").  Pick the requested format once
     # it renders; direct-download assets land without a menu.
-    wait_budget = 40.0 if (kind == "image" and not require_format) else 120.0
+    if kind == "image" and not require_format:
+        wait_budget = 40.0
+    elif "1080p" in format_hint or "4K" in format_hint:
+        wait_budget = 210.0
+    else:
+        wait_budget = 120.0
     deadline = time.monotonic() + wait_budget
     polls = 0
     format_clicked = False
+    picked_name = ""
+    seen_menu_names: list[str] = []
+    toast_download_clicked = False
     while True:
         listing = await ctl.list_artifacts(ctx.profile_selector)
         fresh = [
@@ -1716,6 +1724,8 @@ async def _download_via_viewer(
         # gone the download is in flight; just wait for it to land.
         nodes = await ctx.snapshot_nodes()
         menuitems = [n for n in nodes if n.get("role") == "menuitem" and n.get("ref")]
+        if menuitems and not seen_menu_names:
+            seen_menu_names = [str(n.get("name", "")) for n in menuitems[:8]]
         picked = next(
             (n for n in menuitems if format_hint in str(n.get("name", ""))),
             None,
@@ -1732,10 +1742,29 @@ async def _download_via_viewer(
             )
         if picked is not None:
             try:
+                picked_name = str(picked.get("name", ""))
                 await ctx.click_ref(str(picked["ref"]))
                 format_clicked = True
             except Exception:  # noqa: BLE001 - stale ref; next poll re-locates
                 pass
+        elif format_clicked and not toast_download_clicked:
+            # Some Flow builds display a toast with a "Download" action button once 1080p finishes.
+            toast_btn = next(
+                (
+                    n
+                    for n in nodes
+                    if n.get("role") == "button"
+                    and str(n.get("name", "")).strip() == "Download"
+                    and n.get("ref")
+                ),
+                None,
+            )
+            if toast_btn is not None:
+                try:
+                    await ctx.click_ref(str(toast_btn["ref"]))
+                    toast_download_clicked = True
+                except Exception:  # noqa: BLE001
+                    pass
         elif not format_clicked and polls in (8, 18):
             # Re-click "Download media" once or twice if the opening click landed mid-animation.
             retry_dl = await ctx.locate_ref(text="Download media", role="button")
@@ -1745,19 +1774,26 @@ async def _download_via_viewer(
                 except Exception:  # noqa: BLE001
                     pass
         polls += 1
-        if polls >= 200 or time.monotonic() >= deadline:
+        if polls >= 240 or time.monotonic() >= deadline:
             if require_format and not format_clicked:
                 raise _flow_error(
                     ctx,
                     "unsupported_capability",
                     f"viewer format {format_hint!r} not offered for this asset",
                     charge_status="not_charged",
+                    seen_menu=seen_menu_names,
                 )
+            body_tail = str(await ctx.evaluate("(document.body ? document.body.innerText : '')") or "")[-400:]
             raise _flow_error(
                 ctx,
                 "transient_error",
                 "viewer download did not land in /exchange/downloads",
                 charge_status=charge_status,
+                format_clicked=format_clicked,
+                picked_name=picked_name,
+                seen_menu=seen_menu_names,
+                toast_download_clicked=toast_download_clicked,
+                body_tail=body_tail,
             )
         await asyncio.sleep(max(ctx.poll_interval, 1.0))
 
