@@ -4,18 +4,18 @@ slug: "remove_capture_preview"
 title: "移除采集预览功能（capture_preview 整套退役）"
 kind: "entry"
 created_at: "2026-12-14T20:28:59+08:00"
-status: "draft"
+status: "todo"
 delivery_mode: ""
 resolution: ""
 branch: ""
 worktree: ""
-review_level: ""
+review_level: "full"
 review_limit: "5"
 verify_limit: "5"
 diff_anchor: ""
 spec_source_sha: ""
-depends_on: ""
-conflicts_with: ""
+depends_on: "t0392"
+conflicts_with: "t0392"
 spec: "profile_preview"
 note: ""
 ---
@@ -30,7 +30,7 @@ front matter 只经 `task.py` 修改；reviewer 只写对应 `review_*.md`。
 
 创建期不预测实施步骤。只记有追溯价值的内容；无事项时写“无”。
 
-无
+- 2026-12-14T21:41:19+08:00 | promoted: draft -> todo (review_level=full)
 
 ## Review 处置
 
