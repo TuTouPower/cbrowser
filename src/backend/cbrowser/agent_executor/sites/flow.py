@@ -1248,7 +1248,7 @@ async def _wait_and_attach_uploads(
     count reaches *expected_box_imgs*.
     """
     attached_names: set[str] = set()
-    refreshed_after_upload = False
+    refresh_count = 0
     deadline = time.monotonic() + timeout
     polls = 0
     while True:
@@ -1310,12 +1310,11 @@ async def _wait_and_attach_uploads(
                 stale_ready_count += 1
 
         if (
-            stale_ready_count == len(remaining)
-            and stale_ready_count > 0
+            stale_ready_count > 0
             and (slot or ingredients)
-            and not refreshed_after_upload
+            and refresh_count < 4
         ):
-            refreshed_after_upload = True
+            refresh_count += 1
             await _reopen_media_picker(ctx, slot=slot, ingredients=ingredients)
             continue
 
@@ -1445,6 +1444,8 @@ async def _upload_ingredients(ctx: SiteContext, local_paths: list[str]) -> list[
 
 
 async def _set_prompt(ctx: SiteContext, prompt: str) -> None:
+    await _close_open_overlays(ctx)
+
     async def _attempt() -> None:
         ref = (
             await ctx.locate_ref(text="What do you want to create?", role="textbox")
@@ -1468,6 +1469,19 @@ async def _set_prompt(ctx: SiteContext, prompt: str) -> None:
 
 
 async def _click_generate(ctx: SiteContext) -> None:
+    await _close_open_overlays(ctx)
+    # Wait briefly if Flow's generate button is still finishing upload/input validation.
+    wait_end = time.monotonic() + min(6.0, max(0.0, ctx.poll_interval * 30.0))
+    while time.monotonic() < wait_end:
+        disabled = await ctx.evaluate(
+            "(() => { const h = document.querySelector('flow-generate-icon-button, FLOW-GENERATE-ICON-BUTTON');"
+            " const b = h ? (h.querySelector('button') || h) : null;"
+            " return !!(b && (b.disabled || b.getAttribute('aria-disabled') === 'true')); })()"
+        )
+        if not disabled:
+            break
+        await asyncio.sleep(max(ctx.poll_interval, 0.25))
+
     async def _attempt() -> None:
         ref = await ctx.locate_ref(tag="FLOW-GENERATE-ICON-BUTTON")
         if not ref:
