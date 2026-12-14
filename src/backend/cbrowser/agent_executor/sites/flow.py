@@ -1238,6 +1238,7 @@ async def _wait_and_attach_uploads(
     slot: str | None = None,
     ingredients: bool = False,
     timeout: float = 75.0,
+    diag: dict[str, Any] | None = None,
 ) -> bool:
     """Wait for uploaded files to complete and attach every item into FLOW-PROMPT-BOX.
 
@@ -1249,8 +1250,10 @@ async def _wait_and_attach_uploads(
     """
     attached_names: set[str] = set()
     refresh_count = 0
+    last_state = "init"
     deadline = time.monotonic() + timeout
     polls = 0
+    skip_selected = bool(ingredients and not slot)
     while True:
         cur_imgs = await _prompt_box_img_count(ctx)
         if cur_imgs is None:
@@ -1276,21 +1279,27 @@ async def _wait_and_attach_uploads(
                 f"(() => {{"
                 f" const full = {json.dumps(fname)};"
                 f" const pref = {json.dumps(stem_prefix)};"
+                f" const skipSel = {'true' if skip_selected else 'false'};"
                 " const nameOk = (el) => { const t = ((el.getAttribute('aria-label')||'') + ' ' + (el.innerText||''));"
                 " return t.includes(full) || (pref.length >= 6 && t.includes(pref)); };"
                 " const opts = Array.from(document.querySelectorAll('[role=\"option\"]'));"
                 " if (opts.length === 0) return {state: 'picker_closed'};"
                 " const readyOpt = opts.find(o => { if (!nameOk(o)) return false;"
-                " if (o.getAttribute('aria-selected') === 'true') return false;"
+                " if (skipSel && o.getAttribute('aria-selected') === 'true') return false;"
                 " const img = o.querySelector('img'); return !!(img && img.complete && img.naturalWidth > 0); });"
                 " if (readyOpt) { readyOpt.click(); return {state: 'clicked'}; }"
                 " const inGrid = Array.from(document.querySelectorAll('flow-image-tile'))"
                 ".some(t => Array.from(t.querySelectorAll('[aria-label]'))"
                 ".some(e => { const a = e.getAttribute('aria-label')||''; return a.includes(full) || (pref.length >= 8 && a.includes(pref)); }));"
-                " return {state: inGrid ? 'uploaded_in_grid_stale_picker' : 'uploading'};"
+                " return {state: inGrid ? 'uploaded_in_grid_stale_picker' : 'uploading',"
+                " opt_count: opts.length,"
+                " opt_sample: opts.slice(0, 4).map(o => ((o.getAttribute('aria-label')||'') + '|' + (o.innerText||'').trim()).slice(0, 50))};"
                 "})()"
             )
             st = status.get("state") if isinstance(status, dict) else "unknown"
+            last_state = str(st)
+            if diag is not None and isinstance(status, dict):
+                diag.update({"last_state": last_state, "opt_count": status.get("opt_count"), "opt_sample": status.get("opt_sample")})
             if st == "picker_closed" and (slot or ingredients):
                 await _reopen_media_picker(ctx, slot=slot, ingredients=ingredients)
                 break
@@ -1325,6 +1334,8 @@ async def _wait_and_attach_uploads(
             break
         await asyncio.sleep(max(ctx.poll_interval, 0.6))
     final_imgs = await _prompt_box_img_count(ctx)
+    if diag is not None:
+        diag.update({"final_imgs": final_imgs, "expected_imgs": expected_box_imgs, "refresh_count": refresh_count, "last_state": last_state})
     return final_imgs is None or final_imgs >= expected_box_imgs
 
 
@@ -1374,12 +1385,14 @@ async def _upload_frame(ctx: SiteContext, local_path: str, slot: str) -> str:
         timeout=15.0,
     )
     if res.get("via") == "file_chooser" and before_imgs is not None:
+        diag: dict[str, Any] = {}
         attached = await _wait_and_attach_uploads(
             ctx,
             [Path(sandbox_path).name],
             before_imgs + 1,
             slot=slot,
-            timeout=45.0,
+            timeout=75.0,
+            diag=diag,
         )
         await _close_open_overlays(ctx)
         if not attached:
@@ -1388,6 +1401,7 @@ async def _upload_frame(ctx: SiteContext, local_path: str, slot: str) -> str:
                 "transient_error",
                 f"{slot} frame did not attach into FLOW-PROMPT-BOX; refusing silent t2v submit",
                 charge_status="not_charged",
+                attach_diag=diag,
             )
     return sandbox_path
 
@@ -1426,12 +1440,14 @@ async def _upload_ingredients(ctx: SiteContext, local_paths: list[str]) -> list[
         batch = list(res.get("uploaded") or remaining)
         uploaded_count += len(batch)
         if res.get("via") == "file_chooser" and before_imgs is not None:
+            diag_ing: dict[str, Any] = {}
             attached = await _wait_and_attach_uploads(
                 ctx,
                 [Path(p).name for p in batch],
                 before_imgs + uploaded_count,
                 ingredients=True,
                 timeout=120.0,
+                diag=diag_ing,
             )
             if not attached:
                 await _close_open_overlays(ctx)
@@ -1440,6 +1456,7 @@ async def _upload_ingredients(ctx: SiteContext, local_paths: list[str]) -> list[
                     "transient_error",
                     "ingredient references did not attach into FLOW-PROMPT-BOX; refusing silent t2i submit",
                     charge_status="not_charged",
+                    attach_diag=diag_ing,
                 )
         remaining = list(res.get("remaining") or [])
     await _close_open_overlays(ctx)
