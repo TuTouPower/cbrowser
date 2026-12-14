@@ -50,7 +50,6 @@ CBROWSER_RUN_E2E=1 scripts/run_gates.sh
 
 |suite|最小用例数|计数来源|
 |---|---|---|
-|`contract`|417|pytest JUnit `testcase` 计数|
 |`unit`|672|并行与 `serial` 两阶段合并 JUnit|
 |`integration`|23|并行与 `serial` 两阶段合并 JUnit|
 |`frontend_test`|837|Vitest JSON `numTotalTests`|

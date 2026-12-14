@@ -83,7 +83,8 @@ def test_collected_count_below_minimum_rejects_gate(tmp_path):
     assert result.returncode != 0
     manifest = json.loads((evidence / "manifest.json").read_text())
     assert not manifest["all_passed"]
-    for name in ("contract", "unit", "integration"):
+    # contract 无下限（原 417 删除后默认 1），stub 计数 1 不触发其守卫。
+    for name in ("unit", "integration"):
         assert (
             next(s for s in manifest["suites"] if s["name"] == name)["exit_code"] != 0
         )
