@@ -1833,3 +1833,107 @@ async def test_wait_and_attach_uploads_periodically_reopens_stale_uploading_pick
     assert session.add_clicks == 1
     assert session.prompt_box_imgs == 1
 
+
+async def test_upload_ingredients_reloads_project_to_flush_stale_uploading_state(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """When Angular keeps a stale Uploading row in-memory, reloading the project hydrates & attaches persisted uploads."""
+
+    class _ReloadFlushSession(_FileChooserFakeSession):
+        def __init__(self) -> None:
+            super().__init__(attach_after_reopen=False)
+            self.reloaded_urls: list[str] = []
+
+        async def wait_file_chooser(self, target_id: str, *, timeout: float | None = None) -> dict:
+            return {"frameId": "f-1", "mode": "selectMultiple", "backendNodeId": 88}
+
+        async def navigate(self, target_id: str, url: str) -> dict:
+            self.reloaded_urls.append(url)
+            self.url = url
+            return {"url": url}
+
+        async def extract(self, target_id: str, expression: str) -> dict:
+            if "FLOW-PROMPT-BOX" in expression:
+                return {"value": self.prompt_box_imgs}
+            if "uploaded_in_grid_stale_picker" in expression:
+                if not self.reloaded_urls:
+                    return {"value": {"state": "uploading", "opt_count": 2, "opt_sample": ["|Uploading\nu_deadbeef_cat.jpg"]}}
+                self.prompt_box_imgs += 1
+                return {"value": {"state": "clicked"}}
+            if "cdk-overlay-backdrop" in expression:
+                return {"value": False}
+            return await super().extract(target_id, expression)
+
+    session = _ReloadFlushSession()
+    session.nodes = [
+        _node("add-ing", "button", "Add ingredients"),
+        _node("upload-media", "button", "Upload media"),
+    ]
+    ctx = _ctx(session, "image")
+    real_wait = flow_mod._wait_and_attach_uploads
+    calls = 0
+
+    async def _fast_phase1_wait(*args: Any, **kwargs: Any) -> bool:
+        nonlocal calls
+        calls += 1
+        if calls == 1:
+            return False
+        kwargs["timeout"] = 5.0
+        return await real_wait(*args, **kwargs)
+
+    monkeypatch.setattr(flow_mod, "_wait_and_attach_uploads", _fast_phase1_wait)
+    restored: list[bool] = []
+
+    async def _on_reload() -> None:
+        restored.append(True)
+
+    url = "https://flow.google.com/project/p-reload"
+    paths = await flow_mod._upload_ingredients(
+        ctx,
+        ["cat_portrait.jpg", "cat_body.jpg"],
+        project_url=url,
+        on_reload=_on_reload,
+    )
+    assert len(paths) == 2
+    assert session.reloaded_urls == [url]
+    assert restored == [True]
+    assert len(session.backend_uploads) == 1  # uploaded once; zero re-upload after reload
+    assert session.prompt_box_imgs == 2
+
+
+async def test_select_aspect_16_9_matches_crop_landscape_and_widescreen_trigger() -> None:
+    class _LandscapeSession(FakeSession):
+        def __init__(self) -> None:
+            super().__init__()
+            self.settings_label = "Nano Banana 3\ncrop_9_16\nx1"
+            self.nodes = [
+                _node("btn-set", "button", "Settings trigger"),
+                _node("r-img", "radio", "Image"),
+                _node("r-vid", "radio", "Video"),
+                _node("asp-btn", "button", "Aspect ratio: 9:16 Stories"),
+                _node("r-x1", "radio", "x1"),
+            ]
+
+        async def click(self, target_id: str, ref: str) -> dict:
+            res = await super().click(target_id, ref)
+            name = self.clicked_names[-1]
+            if name.startswith("Aspect ratio:"):
+                self._add(_node("mi-16-9", "menuitemradio", "crop_landscape 16:9 Widescreen"))
+            elif "16:9 Widescreen" in name:
+                self.settings_label = "Nano Banana 3\ncrop_landscape\nx1"
+                self.nodes = [
+                    n for n in self.nodes if n.get("role") != "menuitemradio" and n.get("ref") != "asp-btn"
+                ]
+                self._add(_node("asp-btn", "button", "Aspect ratio: 16:9 Widescreen"))
+            return res
+
+        async def extract(self, target_id: str, expression: str) -> dict:
+            if "=== 'x1'" in expression:
+                return {"value": True}
+            return await super().extract(target_id, expression)
+
+    session = _LandscapeSession()
+    await flow_mod._select_aspect(_ctx(session, "image"), "16:9")
+    assert any("16:9 Widescreen" in n for n in session.clicked_names)
+
+

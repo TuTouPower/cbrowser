@@ -862,15 +862,41 @@ async def _aspect_trigger_value(ctx: SiteContext) -> str:
     return str(node.get("name", "")).split(":", 1)[1].strip() if node else ""
 
 
+def _aspect_text_matches(text: str, aspect: str) -> bool:
+    """Match an aspect string or its Material icon/label alias without false positives."""
+    if not text:
+        return False
+    if re.search(rf"(?<!\d){re.escape(aspect)}(?!\d)", text):
+        return True
+    crop_form = "crop_" + aspect.replace(":", "_")
+    if crop_form in text:
+        return True
+    if aspect == "16:9":
+        return any(tok in text for tok in ("crop_landscape", "Widescreen", "Landscape"))
+    if aspect == "9:16":
+        if re.search(r"(?<!\d)3:4(?!\d)", text):
+            return False
+        return any(tok in text for tok in ("crop_portrait", "Stories"))
+    return False
+
+
 async def _composer_matches_aspect(ctx: SiteContext, aspect: str) -> bool:
     trigger_text = await _settings_label(ctx)
-    if aspect in trigger_text or ("crop_" + aspect.replace(":", "_")) in trigger_text:
+    if _aspect_text_matches(trigger_text, aspect):
         return True
-    if (await _aspect_trigger_value(ctx)) == aspect:
+    trig_val = await _aspect_trigger_value(ctx)
+    if _aspect_text_matches(trig_val, aspect):
         return True
+    aliases = [aspect]
+    if aspect == "16:9":
+        aliases.extend(["Landscape", "16:9 Landscape", "16:9 Widescreen"])
+    elif aspect == "9:16":
+        aliases.extend(["Portrait", "9:16 Portrait", "9:16 Stories"])
     checked = await ctx.evaluate(
-        "(() => { const r = Array.from(document.querySelectorAll('[role=\"radio\"]'))"
-        f".find(x => (x.getAttribute('aria-label')||x.innerText||'').trim() === {json.dumps(aspect)});"
+        "(() => {"
+        f" const aliases = {json.dumps(aliases)};"
+        " const r = Array.from(document.querySelectorAll('[role=\"radio\"]'))"
+        ".find(x => aliases.includes((x.getAttribute('aria-label')||x.innerText||'').trim()));"
         " return !!(r && r.getAttribute('aria-checked') === 'true'); })()"
     )
     return bool(checked)
@@ -948,14 +974,17 @@ async def _select_aspect(ctx: SiteContext, aspect: str) -> None:
 
     def _is_aspect_menuitem(node: dict) -> bool:
         name = str(node.get("name", "")).strip()
-        return node.get("role") in ("menuitemradio", "menuitem", "option") and (
-            name == aspect or name.startswith(aspect + " ") or crop_form in name
+        return node.get("role") in ("menuitemradio", "menuitem", "option", "radio") and (
+            _aspect_text_matches(name, aspect) or name in video_aliases
         )
 
     def _is_aspect_fallback(node: dict) -> bool:
         name = str(node.get("name", "")).strip()
-        return name == aspect or crop_form in name
+        if node.get("role") == "button" and name.startswith("Aspect ratio:"):
+            return False
+        return _aspect_text_matches(name, aspect) or crop_form in name
 
+    clicked_any = False
     for _attempt in range(3):
         if not await _find_node(ctx, _is_aspect_menuitem):
             # After _select_model closes its dropdown, Angular may also close the
@@ -987,11 +1016,15 @@ async def _select_aspect(ctx: SiteContext, aspect: str) -> None:
                     charge_status="not_charged",
                     aspect=aspect,
                 )
+            menu_settle = min(0.4, max(0.0, ctx.poll_interval * 2.0))
+            if menu_settle > 0:
+                await asyncio.sleep(menu_settle)
         clicked = await _click_matching(ctx, _is_aspect_menuitem, timeout=6.0)
         if not clicked:
             clicked = await _click_matching(ctx, _is_aspect_fallback, timeout=3.0)
         if not clicked:
             continue
+        clicked_any = True
         verify_deadline = time.monotonic() + 8.0
         verify_polls = 0
         while True:
@@ -1008,10 +1041,20 @@ async def _select_aspect(ctx: SiteContext, aspect: str) -> None:
                 break
             await asyncio.sleep(max(ctx.poll_interval, 0.1))
 
+    aspect_diag = {
+        "trigger_text": (await _settings_label(ctx))[:120],
+        "aspect_trigger": await _aspect_trigger_value(ctx),
+        "clicked_any": clicked_any,
+        "menu_nodes": [
+            f"{n.get('role')}:{str(n.get('name', ''))[:40]}"
+            for n in await ctx.snapshot_nodes()
+            if n.get("role") in ("menuitemradio", "menuitem", "option", "radio")
+        ][:16],
+    }
     raise SiteError(
         "unsupported_capability",
         f"aspect {aspect} option not found in composer",
-        details={"aspect": aspect, "charge_status": "not_charged"},
+        details={"aspect": aspect, "charge_status": "not_charged", "aspect_diag": aspect_diag},
     )
 
 
@@ -1252,8 +1295,8 @@ async def _wait_and_attach_uploads(
     refresh_count = 0
     max_refreshes = max(12, len(filenames) * 4)
     is_live = ctx.poll_interval >= 0.05
-    stale_gap = 2.5 if is_live else 0.0
-    periodic_gap = 6.0 if is_live else 0.0
+    stale_gap = 4.0 if is_live else 0.0
+    periodic_gap = 12.0 if is_live else 0.0
     last_refresh_at = time.monotonic()
     last_stale_refresh_at = last_refresh_at - stale_gap
     last_state = "init"
@@ -1294,7 +1337,9 @@ async def _wait_and_attach_uploads(
                 " const readyOpt = opts.find(o => { if (!nameOk(o)) return false;"
                 " if (skipSel && o.getAttribute('aria-selected') === 'true') return false;"
                 " if (/\\bUploading\\b/i.test(o.innerText || '')) return false;"
-                " const img = o.querySelector('img'); return !!(img && img.complete && img.naturalWidth > 0); });"
+                " const img = o.querySelector('img');"
+                " if (img) return !!(img.complete && img.naturalWidth > 0);"
+                " return true; });"
                 " if (readyOpt) { readyOpt.click(); return {state: 'clicked'}; }"
                 " const inGrid = Array.from(document.querySelectorAll('flow-image-tile'))"
                 ".some(t => Array.from(t.querySelectorAll('[aria-label]'))"
@@ -1379,7 +1424,31 @@ async def _trigger_upload_media(ctx: SiteContext, *, missing_msg: str) -> None:
         )
 
 
-async def _upload_frame(ctx: SiteContext, local_path: str, slot: str) -> str:
+async def _reload_project_for_uploads(
+    ctx: SiteContext, project_url: str, on_reload: Any = None
+) -> None:
+    """Reload the Flow project page to flush Angular's stale in-memory Uploading state."""
+    await _open(ctx, project_url)
+    try:
+        await ctx.wait_for_expression(
+            "!!document.querySelector('flow-prompt-box, [class*=\"prompt-box\"]')",
+            timeout_ms=20000,
+        )
+    except Exception:  # noqa: BLE001 - composer check below handles absence
+        pass
+    if on_reload is not None:
+        await on_reload()
+
+
+async def _upload_frame(
+    ctx: SiteContext,
+    local_path: str,
+    slot: str,
+    *,
+    project_url: str | None = None,
+    on_reload: Any = None,
+    prior_frames: list[tuple[str, str]] | None = None,
+) -> str:
     """Upload and attach one frame into a Frames-mode slot (Start/End)."""
     sandbox_path = await ctx.push_exchange_file(
         local_path, remote_name=_unique_upload_name(ctx, local_path)
@@ -1405,14 +1474,35 @@ async def _upload_frame(ctx: SiteContext, local_path: str, slot: str) -> str:
     )
     if res.get("via") == "file_chooser" and before_imgs is not None:
         diag: dict[str, Any] = {}
+        fname = Path(sandbox_path).name
+        phase1_timeout = 35.0 if project_url else 75.0
         attached = await _wait_and_attach_uploads(
             ctx,
-            [Path(sandbox_path).name],
+            [fname],
             before_imgs + 1,
             slot=slot,
-            timeout=75.0,
+            timeout=phase1_timeout,
             diag=diag,
         )
+        if not attached and project_url:
+            await _reload_project_for_uploads(ctx, project_url, on_reload=on_reload)
+            for p_name, p_slot in prior_frames or []:
+                cur_base = await _prompt_box_img_count(ctx) or 0
+                await _reopen_media_picker(ctx, slot=p_slot)
+                await _wait_and_attach_uploads(
+                    ctx, [p_name], cur_base + 1, slot=p_slot, timeout=30.0
+                )
+            cur_base = await _prompt_box_img_count(ctx) or 0
+            await _reopen_media_picker(ctx, slot=slot)
+            attached = await _wait_and_attach_uploads(
+                ctx,
+                [fname],
+                cur_base + 1,
+                slot=slot,
+                timeout=45.0,
+                diag=diag,
+            )
+            diag["reloaded_project"] = True
         await _close_open_overlays(ctx)
         if not attached:
             raise _flow_error(
@@ -1425,7 +1515,13 @@ async def _upload_frame(ctx: SiteContext, local_path: str, slot: str) -> str:
     return sandbox_path
 
 
-async def _upload_ingredients(ctx: SiteContext, local_paths: list[str]) -> list[str]:
+async def _upload_ingredients(
+    ctx: SiteContext,
+    local_paths: list[str],
+    *,
+    project_url: str | None = None,
+    on_reload: Any = None,
+) -> list[str]:
     if not local_paths:
         return []
     sandbox_paths = [
@@ -1440,7 +1536,7 @@ async def _upload_ingredients(ctx: SiteContext, local_paths: list[str]) -> list[
 
     before_imgs = await _prompt_box_img_count(ctx)
     remaining = list(sandbox_paths)
-    uploaded_count = 0
+    uploaded_names: list[str] = []
     while remaining:
         await _close_open_overlays(ctx)
         if not await _click_matching(ctx, _is_add_btn, timeout=12.0):
@@ -1457,17 +1553,36 @@ async def _upload_ingredients(ctx: SiteContext, local_paths: list[str]) -> list[
             timeout=15.0,
         )
         batch = list(res.get("uploaded") or remaining)
-        uploaded_count += len(batch)
+        batch_names = [Path(p).name for p in batch]
+        uploaded_names.extend(batch_names)
         if res.get("via") == "file_chooser" and before_imgs is not None:
             diag_ing: dict[str, Any] = {}
+            phase1_timeout = 38.0 if project_url else 120.0
             attached = await _wait_and_attach_uploads(
                 ctx,
-                [Path(p).name for p in batch],
-                before_imgs + uploaded_count,
+                batch_names,
+                before_imgs + len(uploaded_names),
                 ingredients=True,
-                timeout=120.0,
+                timeout=phase1_timeout,
                 diag=diag_ing,
             )
+            if not attached and project_url:
+                # Flow's Angular picker can freeze on a stale "Uploading" row for
+                # large files even after the server upload finished. Reloading the
+                # project hydrates the persisted u_<hex>_* assets into the picker
+                # so all ingredients attach cleanly without re-uploading.
+                await _reload_project_for_uploads(ctx, project_url, on_reload=on_reload)
+                before_imgs = await _prompt_box_img_count(ctx) or 0
+                await _reopen_media_picker(ctx, ingredients=True)
+                attached = await _wait_and_attach_uploads(
+                    ctx,
+                    list(uploaded_names),
+                    before_imgs + len(uploaded_names),
+                    ingredients=True,
+                    timeout=55.0,
+                    diag=diag_ing,
+                )
+                diag_ing["reloaded_project"] = True
             if not attached:
                 await _close_open_overlays(ctx)
                 raise _flow_error(
@@ -1919,7 +2034,18 @@ async def _image(ctx: SiteContext, params: dict) -> dict:
     # afterwards would race the settings panel state.
     actual_model = await _select_model(ctx, model)
     await _select_aspect(ctx, aspect)
-    sandbox_refs = await _upload_ingredients(ctx, [str(p) for p in refs])
+
+    async def _restore_image_composer() -> None:
+        await _ensure_image_mode(ctx)
+        await _select_model(ctx, model)
+        await _select_aspect(ctx, aspect)
+
+    sandbox_refs = await _upload_ingredients(
+        ctx,
+        [str(p) for p in refs],
+        project_url=_url,
+        on_reload=_restore_image_composer,
+    )
     await _set_prompt(ctx, prompt)
     before_tiles = await _media_tiles(ctx)
     baseline = len(before_tiles)
@@ -1985,15 +2111,42 @@ async def _video(ctx: SiteContext, params: dict) -> dict:
                 charge_status="not_charged",
                 estimate=estimate,
             )
+    async def _restore_video_composer(*, frames_mode: bool = True) -> None:
+        await _ensure_video_mode(ctx)
+        await _select_model(ctx, model)
+        await _select_aspect(ctx, aspect)
+        if resolution_param:
+            await _select_resolution(ctx, str(resolution_param))
+        if frames_mode:
+            await _select_frames_mode(ctx)
+
     # Start/end frames via Frames-mode slots (live-verified); fall
     # back to ingredients upload when Frames mode is not offered.
     if await _select_frames_mode(ctx):
-        await _upload_frame(ctx, start_frame, "Start")
+        start_sandbox = await _upload_frame(
+            ctx,
+            start_frame,
+            "Start",
+            project_url=_url,
+            on_reload=lambda: _restore_video_composer(frames_mode=True),
+        )
         if end_frame:
-            await _upload_frame(ctx, str(end_frame), "End")
+            await _upload_frame(
+                ctx,
+                str(end_frame),
+                "End",
+                project_url=_url,
+                on_reload=lambda: _restore_video_composer(frames_mode=True),
+                prior_frames=[(Path(start_sandbox).name, "Start")],
+            )
     else:
         frames = [start_frame] + ([str(end_frame)] if end_frame else [])
-        await _upload_ingredients(ctx, frames)
+        await _upload_ingredients(
+            ctx,
+            frames,
+            project_url=_url,
+            on_reload=lambda: _restore_video_composer(frames_mode=False),
+        )
     await _set_prompt(ctx, prompt)
     before_tiles = await _media_tiles(ctx)
     baseline = len(before_tiles)
@@ -2304,10 +2457,20 @@ async def _video_refs(ctx: SiteContext, params: dict) -> dict:
     await _ensure_video_mode(ctx)
     actual_model = await _select_model(ctx, model)
     await _select_aspect(ctx, aspect)
+    async def _restore_video_refs_composer() -> None:
+        await _ensure_video_mode(ctx)
+        await _select_model(ctx, model)
+        await _select_aspect(ctx, aspect)
+
     # Video mode was already entered above; do NOT toggle any
     # sidebar "Videos" filter here — switching mode after upload
     # risks discarding the uploaded references.
-    await _upload_ingredients(ctx, [str(p) for p in refs])
+    await _upload_ingredients(
+        ctx,
+        [str(p) for p in refs],
+        project_url=_url,
+        on_reload=_restore_video_refs_composer,
+    )
     await _set_prompt(ctx, prompt)
     before_tiles = await _media_tiles(ctx)
     baseline = len(before_tiles)
