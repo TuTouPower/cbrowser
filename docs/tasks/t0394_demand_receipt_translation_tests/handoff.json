@@ -1,0 +1,11 @@
+{
+  "tid": "t0394",
+  "status": "done",
+  "delivery_mode": "direct",
+  "base_sha": "0634e0ca1333e107fcfdf9a881e838e54d91d47b",
+  "tests": "`pytest tests/unit/test_t0391_background_rendering.py` 18 passed（含新增翻译层失败模式用例）；关联回归 test_t0389/test_t0390/test_preview_capture/test_next_core/integration 全绿（合计 63 passed 本轮附加运行）。日志：`.scratch/e2e_t0394/pytest.log`。",
+  "blackbox": "纯测试新增，无运行时代码变更；以靶向套件实跑为据（经真实 DockerSandboxBackend.\\_send_cmd 与 socketpair guest 链路），证据见 `.scratch/e2e_t0394/pytest.log`。",
+  "review": "无（delivery_mode=direct，跳过独立审阅）",
+  "follow_up_tasks": [],
+  "findings": []
+}

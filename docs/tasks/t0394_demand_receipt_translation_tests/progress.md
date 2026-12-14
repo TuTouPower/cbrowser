@@ -4,8 +4,8 @@ slug: "demand_receipt_translation_tests"
 title: "capture_demand/keyframe 回执翻译层失败模式测试补强"
 kind: "entry"
 created_at: "2026-12-14T21:13:52+08:00"
-status: "draft"
-delivery_mode: ""
+status: "done"
+delivery_mode: "direct"
 resolution: ""
 branch: ""
 worktree: ""
@@ -30,7 +30,8 @@ front matter 只经 `task.py` 修改；reviewer 只写对应 `review_*.md`。
 
 创建期不预测实施步骤。只记有追溯价值的内容；无事项时写“无”。
 
-无
+- 直修补强：新增 `test_backend_demand_translation_failure_returns_false`，经真实 `DockerSandboxBackend` wrapper 断言 guest 恢复失败时 `set_capture_demand`/`request_keyframe` 均返回 False 且不重置基线代次、成功路径返回 True。此前仅 guest 原始回执与 core fake 两端有测，wrapper 翻译层恒 True 回归将无测试拦截。
+- 2026-12-14T21:40:11+08:00 | finished: draft -> done (delivery_mode=direct; base=0634e0ca1333)
 
 ## Review 处置
 
@@ -49,15 +50,15 @@ front matter 只经 `task.py` 修改；reviewer 只写对应 `review_*.md`。
 ### 验收与验证
 
 - task：[`task.md`](task.md)
-- 结果：全部满足 / 未满足
-- 测试：待执行时填写（靶向单测与关联静态检查命令及结果）
-- 黑盒：待执行时填写（真实运行载体 + 端到端操作步骤 + 观测结果 + 实景证据目录；纯文档写「无运行时变更（纯文档）」）
-- review：待执行时填写
-- AC 判定：见 `task.md` 行内打勾
+- 结果：全部满足
+- 测试：`pytest tests/unit/test_t0391_background_rendering.py` 18 passed（含新增翻译层失败模式用例）；关联回归 test_t0389/test_t0390/test_preview_capture/test_next_core/integration 全绿（合计 63 passed 本轮附加运行）。日志：`.scratch/e2e_t0394/pytest.log`。
+- 黑盒：纯测试新增，无运行时代码变更；以靶向套件实跑为据（经真实 DockerSandboxBackend.\_send_cmd 与 socketpair guest 链路），证据见 `.scratch/e2e_t0394/pytest.log`。
+- review：无（delivery_mode=direct，跳过独立审阅）
+- AC 判定：草稿直修不适用
 
 ### 结果摘要
 
-- 待执行时填写；遗留只写引用，不复制正文
+- 补齐 capture_demand/keyframe 回执翻译层失败模式断言，关闭恒 True 回归盲区。
 
 ### 长期文档闭环
 

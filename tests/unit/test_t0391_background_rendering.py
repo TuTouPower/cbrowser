@@ -795,6 +795,33 @@ def test_guest_capture_demand_restore_failure_refused(tmp_path: Path) -> None:
     asyncio.run(_run())
 
 
+def test_backend_demand_translation_failure_returns_false(tmp_path: Path) -> None:
+    """Docker backend must translate guest ok=False to False (t0394)."""
+
+    async def _run() -> None:
+        daemon, reader, backend, handle, srv_task = await _guest_harness(tmp_path)
+        try:
+            # Success path through the real wrapper returns True.
+            assert await backend.set_capture_demand("prf_t0391", handle, True) is True
+            assert await backend.request_keyframe("prf_t0391", handle) is True
+            await backend.set_capture_demand("prf_t0391", handle, False)
+
+            await backend.set_background_rendering("prf_t0391", handle, True)  # type: ignore[attr-defined]
+            assert reader.occluded is True
+            reader.fail_occlusion = True
+            generation_before = daemon._baseline_generation
+
+            assert await backend.set_capture_demand("prf_t0391", handle, True) is False
+            assert daemon._capture_enabled is False
+            assert await backend.request_keyframe("prf_t0391", handle) is False
+            # Failed keyframe must not reset the baseline generation.
+            assert daemon._baseline_generation == generation_before
+        finally:
+            await _teardown(daemon, handle, srv_task)
+
+    asyncio.run(_run())
+
+
 def test_coordinator_capture_demand_refusal_not_registered(tmp_path: Path) -> None:
     store, coord, backend = _coordinator(tmp_path / "refused")
 
