@@ -1598,8 +1598,11 @@ async def _download_via_viewer(
     ctl = ctx.control_client
     assert ctl is not None
     listing = await ctl.list_artifacts(ctx.profile_selector)
-    before_names = {
-        str(i.get("name") or i.get("filename") or "")
+    before_keys = {
+        (
+            str(i.get("artifact_id") or i.get("id") or ""),
+            str(i.get("name") or i.get("filename") or ""),
+        )
         for i in listing.get("items") or []
         if str(i.get("direction") or "download") == "download"
     }
@@ -1617,10 +1620,12 @@ async def _download_via_viewer(
         )
     # Reuse an already-open viewer (e.g. _viewer_media_url ran first):
     # clicking the tile under the overlay could dismiss it.
+    viewer_just_opened = False
     download_ref = await ctx.locate_ref(text="Download media", role="button")
     if not download_ref:
         await _retry_stale(lambda: ctx.click_ref(str(hosts[tile_index].get("ref", ""))))
         download_ref = await _wait_locate(ctx, text="Download media", role="button")
+        viewer_just_opened = True
     if not download_ref:
         raise _flow_error(
             ctx,
@@ -1628,6 +1633,10 @@ async def _download_via_viewer(
             "Download media button not found in tile viewer",
             charge_status=charge_status,
         )
+    if viewer_just_opened:
+        open_settle = min(0.8, max(0.0, ctx.poll_interval * 4.0))
+        if open_settle > 0:
+            await asyncio.sleep(open_settle)
     await _retry_stale(lambda: ctx.click_ref(download_ref))
     # Give Angular's download format menu a brief settle beat after opening so
     # the first click does not land mid slide-in animation on a neighboring
@@ -1639,7 +1648,8 @@ async def _download_via_viewer(
     # "270p Animated GIF", "720p Original size", "1080p Upscaled",
     # "4K Upscaled · 50 credits").  Pick the requested format once
     # it renders; direct-download assets land without a menu.
-    deadline = time.monotonic() + 120.0
+    wait_budget = 40.0 if (kind == "image" and not require_format) else 120.0
+    deadline = time.monotonic() + wait_budget
     polls = 0
     format_clicked = False
     while True:
@@ -1648,7 +1658,11 @@ async def _download_via_viewer(
             str(i.get("name") or i.get("filename") or "")
             for i in listing.get("items") or []
             if str(i.get("direction") or "download") == "download"
-            and str(i.get("name") or i.get("filename") or "") not in before_names
+            and (
+                str(i.get("artifact_id") or i.get("id") or ""),
+                str(i.get("name") or i.get("filename") or ""),
+            )
+            not in before_keys
         ]
         if fresh:
             pulled = await ctl.pull_artifact(ctx.profile_selector, fresh[-1], dest)
@@ -1666,14 +1680,36 @@ async def _download_via_viewer(
         # hit-testable), and success must mean activation, not
         # dispatch (live-verified failure mode).  Once the menu is
         # gone the download is in flight; just wait for it to land.
-        for node in await ctx.snapshot_nodes():
-            if node.get("role") == "menuitem" and format_hint in str(node.get("name", "")):
+        nodes = await ctx.snapshot_nodes()
+        menuitems = [n for n in nodes if n.get("role") == "menuitem" and n.get("ref")]
+        picked = next(
+            (n for n in menuitems if format_hint in str(n.get("name", ""))),
+            None,
+        )
+        if picked is None and kind == "image" and not require_format and menuitems:
+            picked = next(
+                (
+                    n
+                    for n in menuitems
+                    if "credit" not in str(n.get("name", "")).lower()
+                    and any(k in str(n.get("name", "")).lower() for k in ("original", "1k", "2k", "download", "jpg", "png"))
+                ),
+                None,
+            )
+        if picked is not None:
+            try:
+                await ctx.click_ref(str(picked["ref"]))
+                format_clicked = True
+            except Exception:  # noqa: BLE001 - stale ref; next poll re-locates
+                pass
+        elif not format_clicked and polls in (8, 18):
+            # Re-click "Download media" once or twice if the opening click landed mid-animation.
+            retry_dl = await ctx.locate_ref(text="Download media", role="button")
+            if retry_dl:
                 try:
-                    await ctx.click_ref(str(node["ref"]))
-                    format_clicked = True
-                except Exception:  # noqa: BLE001 - stale ref; next poll re-locates
+                    await ctx.click_ref(retry_dl)
+                except Exception:  # noqa: BLE001
                     pass
-                break
         polls += 1
         if polls >= 200 or time.monotonic() >= deadline:
             if require_format and not format_clicked:
@@ -1728,22 +1764,26 @@ async def _download_tile(
             return await _download_via_viewer(
                 ctx, int(index), dest, kind=kind, charge_status=charge_status
             )
-        except SiteError:
-            raise
+        except SiteError as exc:
+            # If the viewer download timed out on an image tile, fall through to
+            # full-resolution in-page fetch (=s0) instead of discarding the image.
+            if not (kind == "image" and src and "did not land in /exchange/downloads" in exc.message):
+                raise
         except Exception:  # noqa: BLE001 - fall back to in-page fetch below
             pass
     if not src:
         raise _flow_error(
             ctx, "transient_error", "generated tile has no downloadable media src", charge_status=charge_status
         )
+    fetch_src = re.sub(r"=s\d+(?:-[a-z0-9]+)?$", "=s0", src) if kind == "image" else src
     # Media URLs are authenticated: fetch in-page (session cookies)
     # and transfer bytes back as base64.
     import base64 as _b64
 
     encoded = await ctx.evaluate(
         "(async () => { const r = await fetch("
-        + json.dumps(src)
-        + "); const buf = await r.arrayBuffer(); const bytes = new Uint8Array(buf);"
+        + json.dumps(fetch_src)
+        + "); if (!r.ok) return ''; const buf = await r.arrayBuffer(); const bytes = new Uint8Array(buf);"
         " let bin = ''; for (let i = 0; i < bytes.length; i += 32768) {"
         " bin += String.fromCharCode.apply(null, bytes.subarray(i, i + 32768)); }"
         " return btoa(bin); })()"

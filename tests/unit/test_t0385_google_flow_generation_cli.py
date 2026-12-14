@@ -1749,3 +1749,42 @@ async def test_select_aspect_reopens_panel_when_model_select_closes_it() -> None
     await flow_mod._select_aspect(_ctx(session, "image"), "9:16")
     assert "Settings trigger" in session.clicked_names
     assert "9:16 Stories" in session.clicked_names
+
+
+async def test_image_download_falls_back_to_full_res_s0_fetch_on_viewer_timeout(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    import base64
+
+    fetched_urls: list[str] = []
+    jpeg_bytes = b"\xff\xd8\xff\xe0\x00\x10JFIF" + b"\x00" * 32
+
+    class _FetchSession(FakeSession):
+        async def extract(self, target_id: str, expression: str) -> dict:
+            if "await fetch(" in expression:
+                fetched_urls.append(expression)
+                return {"value": base64.b64encode(jpeg_bytes).decode("ascii")}
+            return await super().extract(target_id, expression)
+
+    async def _timeout_viewer(*args: Any, **kwargs: Any) -> dict:
+        raise SiteError(
+            "transient_error",
+            "viewer download did not land in /exchange/downloads",
+            details={"charge_status": "unknown"},
+        )
+
+    monkeypatch.setattr(flow_mod, "_download_via_viewer", _timeout_viewer)
+    session = _FetchSession()
+    ctx = _ctx(session, "image")
+    out = tmp_path / "fallback.jpg"
+    tile = {
+        "id": "TOKFB1",
+        "kind": "image",
+        "src": "https://flow.google.com/asb/TOKFB1=s512-rw",
+        "poster": "",
+        "_index": 0,
+    }
+    res = await flow_mod._download_tile(ctx, tile, str(out))
+    assert out.read_bytes() == jpeg_bytes
+    assert res["bytes"] == len(jpeg_bytes)
+    assert fetched_urls and "=s0" in fetched_urls[0]
