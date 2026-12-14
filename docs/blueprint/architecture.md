@@ -44,7 +44,7 @@ cbrowser-zygote 沙箱容器（按活跃 Profile 创建，接入单一受管网�
   ├── UID/GID 1000，只读 rootfs，--cap-drop=ALL，禁止挂载 Docker Socket 或其他 Profile 目录
   ├── Linux 表级出站防火墙（linux_sandbox_driver.py）：原子替换 table inet cbrowser_egress，保留 Docker 127.0.0.11 DNS NAT
   ├── guest_daemon.py：托管 Xvfb (:99) + Openbox + PulseAudio + CloakBrowser 子进程
-  ├── libX11 脏区差量抓取（静止零帧 / 无损脏块 / 区域运动）+ PCM 音频切片 -> 回传核心编码 CBSF/CBAU；持续抓取仅在核心显式观看需求（capture_demand）下运行，默认停采
+  ├── libX11 脏区差量抓取（静止零帧 / 无损脏块 / 区域运动）+ PCM 音频切片 -> 回传核心编码 CBSF/CBAU；持续抓取仅在核心显式观看需求（capture_demand）下运行，默认停采；观看期以根窗口 XDamage 事件驱动分块区域读回（静止零读屏），扩展不可用回退整屏差量
   └── 按绑定只读挂载字体白名单（/mnt/fonts）与受管扩展（/data/vault），读写本环境专属 /data/profile 与 /exchange
 ```
 
