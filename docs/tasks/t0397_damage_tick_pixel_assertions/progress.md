@@ -4,8 +4,8 @@ slug: "damage_tick_pixel_assertions"
 title: "t0392 评审遗留：handler/竞态用例像素重构断言补强"
 kind: "entry"
 created_at: "2026-12-14T21:49:27+08:00"
-status: "draft"
-delivery_mode: ""
+status: "done"
+delivery_mode: "direct"
 resolution: ""
 branch: ""
 worktree: ""
@@ -30,7 +30,8 @@ front matter 只经 `task.py` 修改；reviewer 只写对应 `review_*.md`。
 
 创建期不预测实施步骤。只记有追溯价值的内容；无事项时写“无”。
 
-无
+- 补强 `tests/unit/test_t0390_damage_capture.py` 的 `test_reset_during_full_tick_never_marks_baseline_valid`（校验在途拍 `pkt` 全覆盖 `W * H` 且 `_apply` 像素逐字节等于参考帧，显式断言下一拍 `next_pkt is None` 且 `_damage_baseline_valid is True`）与 `test_handler_request_keyframe_while_enabled_emits_full_frame`（对 handler 返回帧 `_apply` 后断言逐字节等于参考帧）。
+- 2026-12-15T03:06:18+08:00 | finished: draft -> done (delivery_mode=direct; base=5db5c92dae5a)
 
 ## Review 处置
 
@@ -49,15 +50,15 @@ front matter 只经 `task.py` 修改；reviewer 只写对应 `review_*.md`。
 ### 验收与验证
 
 - task：[`task.md`](task.md)
-- 结果：全部满足 / 未满足
-- 测试：待执行时填写（靶向单测与关联静态检查命令及结果）
-- 黑盒：待执行时填写（真实运行载体 + 端到端操作步骤 + 观测结果 + 实景证据目录；纯文档写「无运行时变更（纯文档）」）
-- review：待执行时填写
-- AC 判定：见 `task.md` 行内打勾
+- 结果：全部满足
+- 测试：`PYTHONPATH=src/backend .scratch/gate_venv/bin/python -m pytest -q tests/unit/test_t0390_damage_capture.py tests/unit/test_t0391_background_rendering.py tests/unit/test_repo_hygiene.py`（见 `.scratch/e2e_t0397/pytest.log`）全部通过，且 `git diff --check` 无告警。
+- 黑盒：纯测试代码变更（无运行时源码或界面改动）；以真实 `GuestSandboxDaemon` + `socketpair` + `DockerSandboxBackend` 链路靶向套件实跑校验为据，日志存 `.scratch/e2e_t0397/pytest.log`。
+- review：无（`delivery_mode=direct`，跳过独立审阅）
+- AC 判定：草稿直修不适用
 
 ### 结果摘要
 
-- 待执行时填写；遗留只写引用，不复制正文
+- 补齐 `test_t0390_damage_capture.py` 竞态在途拍与 handler 关键帧回归的像素重构与下拍返回值断言。
 
 ### 长期文档闭环
 

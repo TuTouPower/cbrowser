@@ -1,0 +1,11 @@
+{
+  "tid": "t0397",
+  "status": "done",
+  "delivery_mode": "direct",
+  "base_sha": "5db5c92dae5a4e52f483372b6a045d016f6b28a6",
+  "tests": "`PYTHONPATH=src/backend .scratch/gate_venv/bin/python -m pytest -q tests/unit/test_t0390_damage_capture.py tests/unit/test_t0391_background_rendering.py tests/unit/test_repo_hygiene.py`（见 `.scratch/e2e_t0397/pytest.log`）全部通过，且 `git diff --check` 无告警。",
+  "blackbox": "纯测试代码变更（无运行时源码或界面改动）；以真实 `GuestSandboxDaemon` + `socketpair` + `DockerSandboxBackend` 链路靶向套件实跑校验为据，日志存 `.scratch/e2e_t0397/pytest.log`。",
+  "review": "无（`delivery_mode=direct`，跳过独立审阅）",
+  "follow_up_tasks": [],
+  "findings": []
+}

@@ -276,12 +276,18 @@ def test_reset_during_full_tick_never_marks_baseline_valid() -> None:
     full0 = reader.full_reads
     pkt = daemon._capture_tick()  # noqa: SLF001
     assert pkt is not None
+    decoded_inflight = decode_surface_packet(pkt)
+    assert sum(w * h for _x, _y, w, h, _d in decoded_inflight.tiles) == W * H
+    inflight_screen = bytearray(W * H * 4)
+    _apply(inflight_screen, pkt)
+    assert bytes(inflight_screen) == bytes(reader.frame)
     assert reader.full_reads == full0 + 1
     assert daemon._damage_baseline_valid is False
 
     # Next tick re-reads fully (static screen: CRCs already match, so no
     # frame is emitted) and only then becomes valid.
-    daemon._capture_tick()  # noqa: SLF001
+    next_pkt = daemon._capture_tick()  # noqa: SLF001
+    assert next_pkt is None
     assert reader.full_reads == full0 + 2
     assert daemon._damage_baseline_valid is True
 
@@ -336,6 +342,9 @@ def test_handler_request_keyframe_while_enabled_emits_full_frame(tmp_path) -> No
             frame = await asyncio.wait_for(frame_q.get(), timeout=3.0)
             decoded = decode_surface_packet(frame)
             assert sum(w * h for _x, _y, w, h, _d in decoded.tiles) == W * H
+            screen = bytearray(W * H * 4)
+            _apply(screen, frame)
+            assert bytes(screen) == bytes(reader.frame)
         finally:
             backend.unsubscribe_frames("prf_t0392hk", frame_q)
             daemon._stop_event.set()
