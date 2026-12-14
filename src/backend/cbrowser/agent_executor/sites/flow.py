@@ -958,10 +958,31 @@ async def _select_aspect(ctx: SiteContext, aspect: str) -> None:
 
     for _attempt in range(3):
         if not await _find_node(ctx, _is_aspect_menuitem):
+            # After _select_model closes its dropdown, Angular may also close the
+            # settings panel asynchronously; re-open it if the aspect button vanished.
+            if not await _find_node(ctx, _is_aspect_trigger_node):
+                await _open_settings_panel(ctx)
+            if await _find_node(
+                ctx,
+                lambda n: n.get("role") == "radio"
+                and str(n.get("name", "")).strip() in video_aliases,
+            ):
+                await _click_matching(
+                    ctx,
+                    lambda n: n.get("role") == "radio"
+                    and str(n.get("name", "")).strip() in video_aliases,
+                    timeout=8.0,
+                )
+                await _ensure_single_output(ctx)
+                return
             if not await _click_matching(ctx, _is_aspect_trigger_node, timeout=12.0):
+                if _attempt < 2:
+                    await _close_open_overlays(ctx)
+                    await _open_settings_panel(ctx)
+                    continue
                 raise _flow_error(
                     ctx,
-                    "unsupported_capability",
+                    "transient_error",
                     "aspect ratio menu trigger not found in settings panel",
                     charge_status="not_charged",
                     aspect=aspect,

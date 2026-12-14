@@ -1711,3 +1711,41 @@ async def test_download_and_upscale_wait_for_lazy_tile_hydration(
     )
     assert up["asset_id"] == "VIDLAZY9"
     assert up["resolution_verified"] is True
+
+
+async def test_select_aspect_reopens_panel_when_model_select_closes_it() -> None:
+    class _PanelAutoCloseSession(FakeSession):
+        def __init__(self) -> None:
+            super().__init__()
+            self.panel_open = False
+            self.settings_label = "Nano Banana 3\ncrop_16_9\nx1"
+            # Panel starts closed right after model dropdown closed it.
+            self.nodes = [_node("trig", "button", "Settings trigger")]
+
+        async def click(self, target_id: str, ref: str) -> dict:
+            node = next((n for n in self.nodes if n.get("ref") == ref), None)
+            name = str(node.get("name", "")) if node else ""
+            res = await super().click(target_id, ref)
+            if name == "Settings trigger":
+                self.panel_open = not self.panel_open
+                if self.panel_open:
+                    self._add(_node("r-img", "radio", "Image"))
+                    self._add(_node("r-vid", "radio", "Video"))
+                    self._add(_node("asp-btn", "button", "Aspect ratio: 16:9"))
+                    self._add(_node("r-x1", "radio", "x1"))
+            elif name.startswith("Aspect ratio:"):
+                self._add(_node("mi-9-16", "menuitemradio", "9:16 Stories"))
+            elif name == "9:16 Stories":
+                self.settings_label = "Nano Banana 3\ncrop_9_16\nx1"
+                self.nodes = [n for n in self.nodes if n.get("role") != "menuitemradio"]
+            return res
+
+        async def extract(self, target_id: str, expression: str) -> dict:
+            if "=== 'x1'" in expression:
+                return {"value": True}
+            return await super().extract(target_id, expression)
+
+    session = _PanelAutoCloseSession()
+    await flow_mod._select_aspect(_ctx(session, "image"), "9:16")
+    assert "Settings trigger" in session.clicked_names
+    assert "9:16 Stories" in session.clicked_names
