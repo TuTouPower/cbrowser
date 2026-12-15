@@ -153,17 +153,10 @@ async def _locate_button(
     return _match_button_in_snap(snap, hints=labels, role="button")
 
 
-async def _ensure_gemini_ready(
-    ctx: SiteContext,
-    *,
-    target_url: str | None = None,
-    force_reload: bool = False,
-    navigate_if_away: bool = True,
-    timeout_ms: int = 20000,
-) -> dict[str, Any]:
-    """Adopt/open Gemini Web, verify login, wait hydration, and hydrate chat turns if ``/app/<id>``."""
-    if not ctx.target_id and not getattr(ctx.session, "active_target_id", None):
-        await ctx.adopt_by_url_contains("gemini.google.com")
+async def _navigate_for_ready(
+    ctx: SiteContext, *, target_url: str | None, force_reload: bool, navigate_if_away: bool
+) -> None:
+    """Land the active page on the requested Gemini URL (or home when away)."""
     if target_url:
         current = str(await ctx.evaluate("location.href") or "")
         if force_reload or current != target_url:
@@ -177,6 +170,9 @@ async def _ensure_gemini_ready(
         if not current or current == "about:blank" or not host.endswith("gemini.google.com"):
             await ctx.open_page(GEMINI_HOME)
 
+
+async def _wait_for_composer(ctx: SiteContext, *, timeout_ms: int) -> None:
+    """Wait for the Gemini host, composer hydration, and risk-wall clearance."""
     await ctx.wait_for_host("gemini.google.com", timeout_ms=timeout_ms, abort_hosts=_ABORT_HOSTS)
     await ctx.wait_for_expression(
         "document.readyState !== 'loading' && "
@@ -188,6 +184,21 @@ async def _ensure_gemini_ready(
     if settle := min(0.5, max(0.0, ctx.poll_interval)):
         await asyncio.sleep(settle)
     await ctx.assert_no_risk()
+
+
+async def _ensure_gemini_ready(
+    ctx: SiteContext,
+    *,
+    target_url: str | None = None,
+    force_reload: bool = False,
+    navigate_if_away: bool = True,
+    timeout_ms: int = 20000,
+) -> dict[str, Any]:
+    """Adopt/open Gemini Web, verify login, wait hydration, and hydrate chat turns if ``/app/<id>``."""
+    if not ctx.target_id and not getattr(ctx.session, "active_target_id", None):
+        await ctx.adopt_by_url_contains("gemini.google.com")
+    await _navigate_for_ready(ctx, target_url=target_url, force_reload=force_reload, navigate_if_away=navigate_if_away)
+    await _wait_for_composer(ctx, timeout_ms=timeout_ms)
 
     acct = await ctx.evaluate(_JS_ACCOUNT_PROBE)
     if not isinstance(acct, dict) or not acct.get("logged_in"):
@@ -445,6 +456,24 @@ async def _wait_sidebar_loaded(ctx: SiteContext) -> dict[str, Any]:
     return probe if isinstance(probe, dict) else {"chats": []}
 
 
+async def _scroll_once(
+    ctx: SiteContext, prev_len: int
+) -> tuple[dict[str, Any], list[dict[str, Any]], bool]:
+    """Scroll the sidebar once and poll briefly for newly loaded conversations."""
+    await ctx.evaluate(_JS_SCROLL_CHATS)
+    probe: dict[str, Any] = {}
+    chats: list[dict[str, Any]] = []
+    grew = False
+    for wait_step in (_sleep_step(ctx, 0.25), min(1.0, max(0.05, ctx.poll_interval * 4))):
+        await asyncio.sleep(wait_step)
+        probe = await ctx.evaluate(_JS_CHATS_PROBE) or {}
+        chats = list(probe.get("chats") or [])
+        if len(chats) > prev_len:
+            grew = True
+            break
+    return probe, chats, grew
+
+
 async def _scroll_for_more_chats(
     ctx: SiteContext, probe: dict[str, Any], *, limit: int, query: str | None, include_all: bool
 ) -> list[dict[str, Any]]:
@@ -455,16 +484,9 @@ async def _scroll_for_more_chats(
     for _ in range(max_scrolls):
         if not need_scroll or (not include_all and not query and len(chats) >= limit):
             break
-        await ctx.evaluate(_JS_SCROLL_CHATS)
-        grew = False
-        for wait_step in (_sleep_step(ctx, 0.25), min(1.0, max(0.05, ctx.poll_interval * 4))):
-            await asyncio.sleep(wait_step)
-            probe = await ctx.evaluate(_JS_CHATS_PROBE) or {}
-            chats = list(probe.get("chats") or [])
-            if len(chats) > prev_len:
-                prev_len = len(chats)
-                grew = True
-                break
+        probe, chats, grew = await _scroll_once(ctx, prev_len)
+        if grew:
+            prev_len = len(chats)
         need_scroll = bool(probe.get("scrolled_more"))
         if not grew:
             break
@@ -688,11 +710,8 @@ async def _find_delete_menu_ref(ctx: SiteContext) -> str | None:
     return None
 
 
-async def delete_conversation_flow(ctx: SiteContext, cid: str, *, wait_timeout: float) -> dict[str, Any]:
-    """Open conversation menu, confirm deletion, and verify removal cleanly."""
-    was_in_sidebar = bool(
-        await ctx.evaluate(f"!!document.querySelector('conversations-list a[href*={json.dumps(cid)}]')")
-    )
+async def _open_delete_dialog(ctx: SiteContext, cid: str, *, wait_timeout: float) -> None:
+    """Open the conversation actions menu and confirm deletion in its dialog."""
     await _click_located(
         ctx,
         lambda: _locate_button(
@@ -717,6 +736,33 @@ async def delete_conversation_flow(ctx: SiteContext, cid: str, *, wait_timeout: 
     await asyncio.sleep(0.45)
     await _click_located(ctx, lambda: _find_dialog_confirm_ref(ctx), timeout=4.0, error_message=f"delete confirmation button not found for chat {cid}")
 
+
+def _sidebar_confirms_deleted(state: Any, was_in_sidebar: bool) -> bool:
+    """True when the sidebar list was present before and the item is now gone."""
+    return bool(
+        was_in_sidebar
+        and isinstance(state, dict)
+        and state.get("hasList")
+        and not state.get("hasItem")
+    )
+
+
+async def _recheck_reopened(ctx: SiteContext, cid: str, final_url: str) -> dict[str, Any] | None:
+    """Reopen ``/app/<cid>`` after dialog close; deleted payload or ``None`` when it survives."""
+    await ctx.open_page(f"{GEMINI_HOME}/{cid}")
+    # Cold history loads lag seconds behind the composer; only a
+    # settled-empty landing (or redirect away) proves deletion.
+    recheck_status, recheck_turns = await wait_chat_hydrated(ctx, cid, timeout=15.0)
+    final_url = str(recheck_turns.get("url") or recheck_status.get("url") or final_url)
+    if extract_chat_id(final_url) != cid or not (recheck_turns.get("turns")):
+        return {"deleted": True, "chat_id": cid, "url": final_url}
+    return None
+
+
+async def _await_deletion_verified(
+    ctx: SiteContext, cid: str, *, was_in_sidebar: bool, wait_timeout: float
+) -> dict[str, Any]:
+    """Verify deletion via URL/sidebar disappearance or settled-empty reopen."""
     deadline = time.monotonic() + max(3.0, wait_timeout)
     final_url = ""
     dlg_closed_at: float | None = None
@@ -729,20 +775,25 @@ async def delete_conversation_flow(ctx: SiteContext, cid: str, *, wait_timeout: 
         if extract_chat_id(final_url) != cid:
             return {"deleted": True, "chat_id": cid, "url": final_url}
         if isinstance(state, dict) and not state.get("dlg"):
-            if was_in_sidebar and state.get("hasList") and not state.get("hasItem"):
+            if _sidebar_confirms_deleted(state, was_in_sidebar):
                 return {"deleted": True, "chat_id": cid, "url": final_url}
             dlg_closed_at = dlg_closed_at or time.monotonic()
             if time.monotonic() - dlg_closed_at >= 2.0:
-                await ctx.open_page(f"{GEMINI_HOME}/{cid}")
-                # Cold history loads lag seconds behind the composer; only a
-                # settled-empty landing (or redirect away) proves deletion.
-                recheck_status, recheck_turns = await wait_chat_hydrated(ctx, cid, timeout=15.0)
-                final_url = str(recheck_turns.get("url") or recheck_status.get("url") or final_url)
-                if extract_chat_id(final_url) != cid or not (recheck_turns.get("turns")):
-                    return {"deleted": True, "chat_id": cid, "url": final_url}
+                rechecked = await _recheck_reopened(ctx, cid, final_url)
+                if rechecked is not None:
+                    return rechecked
                 break
         if time.monotonic() >= deadline:
             break
         await asyncio.sleep(_sleep_step(ctx, 0.25))
 
     raise SiteError("verification_failed", f"failed to confirm deletion of Gemini chat {cid}", details={"chat_id": cid, "url": final_url})
+
+
+async def delete_conversation_flow(ctx: SiteContext, cid: str, *, wait_timeout: float) -> dict[str, Any]:
+    """Open conversation menu, confirm deletion, and verify removal cleanly."""
+    was_in_sidebar = bool(
+        await ctx.evaluate(f"!!document.querySelector('conversations-list a[href*={json.dumps(cid)}]')")
+    )
+    await _open_delete_dialog(ctx, cid, wait_timeout=wait_timeout)
+    return await _await_deletion_verified(ctx, cid, was_in_sidebar=was_in_sidebar, wait_timeout=wait_timeout)

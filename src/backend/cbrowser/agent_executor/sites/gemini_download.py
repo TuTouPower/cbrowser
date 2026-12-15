@@ -100,22 +100,28 @@ async def _await_fresh_artifact_name(
         await asyncio.sleep(_sleep_step(ctx, 0.35))
 
 
-async def download_generated_image(
-    ctx: SiteContext,
-    *,
-    turns: list[dict[str, Any]],
-    turn_index: int | None,
-    image_index: int,
-    dest: Path,
-    timeout: float,
-) -> dict[str, Any]:
-    """Trigger Gemini's official download button and pull & validate image bytes."""
-    ctl = ctx.control_client
-    if ctl is None or not hasattr(ctl, "list_artifacts"):
-        raise SiteError("connection_failed", "control_client artifact bridge is required to pull downloaded images")
-    if dest.exists() and dest.is_dir():
-        raise SiteError("invalid_params", f"--out points to an existing directory: {dest}", details={"out": str(dest)})
-    resolved_turn, target_img, flat_dl_idx = _resolve_target_image(turns, turn_index, image_index)
+def _artifact_keys(listing: dict[str, Any]) -> set[tuple[str, str]]:
+    return {
+        (str(i.get("artifact_id") or i.get("id") or ""), str(i.get("name") or i.get("filename") or ""))
+        for i in (listing.get("items") or [])
+        if str(i.get("direction") or "download") == "download"
+    }
+
+
+def _make_download_clicker(ctx: SiteContext, flat_dl_idx: int) -> Callable[[], Awaitable[None]]:
+    async def _click_dl() -> None:
+        fresh_nodes = await _find_download_buttons(ctx)
+        if flat_dl_idx >= len(fresh_nodes):
+            raise SiteError("target_not_found", f"download button #{flat_dl_idx} disappeared before click")
+        await ctx.click_ref(str(fresh_nodes[flat_dl_idx]["ref"]))
+
+    return _click_dl
+
+
+async def _locate_download_button(
+    ctx: SiteContext, flat_dl_idx: int, timeout: float, resolved_turn: int, image_index: int
+) -> None:
+    """Scroll the target generated image into view and wait for its download button."""
     await ctx.evaluate(
         f"(() => {{ const hosts = document.querySelectorAll('single-image.generated-image'); "
         f"const els = hosts.length ? hosts : document.querySelectorAll('generated-image'); "
@@ -129,29 +135,12 @@ async def download_generated_image(
     if flat_dl_idx >= len(dl_nodes):
         raise SiteError("target_not_found", f"download button #{flat_dl_idx} not found in snapshot (found {len(dl_nodes)})", details={"turn_index": resolved_turn, "image_index": image_index})
 
-    before_listing = await ctl.list_artifacts(ctx.profile_selector)
-    before_keys = {
-        (str(i.get("artifact_id") or i.get("id") or ""), str(i.get("name") or i.get("filename") or ""))
-        for i in (before_listing.get("items") or [])
-        if str(i.get("direction") or "download") == "download"
-    }
 
-    async def _click_dl() -> None:
-        fresh_nodes = await _find_download_buttons(ctx)
-        if flat_dl_idx >= len(fresh_nodes):
-            raise SiteError("target_not_found", f"download button #{flat_dl_idx} disappeared before click")
-        await ctx.click_ref(str(fresh_nodes[flat_dl_idx]["ref"]))
-
-    await _retry_stale(_click_dl)
-    fresh_name = await _await_fresh_artifact_name(
-        ctx,
-        before_keys=before_keys,
-        deadline=time.monotonic() + max(5.0, float(timeout)),
-        retry_after=time.monotonic() + 12.0,
-        click_again=_click_dl,
-        error_details={"turn_index": resolved_turn, "image_index": image_index},
-    )
-
+async def _pull_and_validate_image(
+    ctx: SiteContext, fresh_name: str, dest: Path, target_img: dict[str, Any], resolved_turn: int, image_index: int
+) -> dict[str, Any]:
+    """Pull the downloaded artifact locally and verify it holds real image bytes."""
+    ctl = ctx.control_client
     await ctl.pull_artifact(ctx.profile_selector, fresh_name, dest)
     raw = dest.read_bytes() if dest.is_file() else b""
     if not raw or not looks_like_image(raw):
@@ -169,3 +158,34 @@ async def download_generated_image(
         "turn_index": resolved_turn,
         "image_index": image_index,
     }
+
+
+async def download_generated_image(
+    ctx: SiteContext,
+    *,
+    turns: list[dict[str, Any]],
+    turn_index: int | None,
+    image_index: int,
+    dest: Path,
+    timeout: float,
+) -> dict[str, Any]:
+    """Trigger Gemini's official download button and pull & validate image bytes."""
+    ctl = ctx.control_client
+    if ctl is None or not hasattr(ctl, "list_artifacts"):
+        raise SiteError("connection_failed", "control_client artifact bridge is required to pull downloaded images")
+    if dest.exists() and dest.is_dir():
+        raise SiteError("invalid_params", f"--out points to an existing directory: {dest}", details={"out": str(dest)})
+    resolved_turn, target_img, flat_dl_idx = _resolve_target_image(turns, turn_index, image_index)
+    await _locate_download_button(ctx, flat_dl_idx, timeout, resolved_turn, image_index)
+    before_keys = _artifact_keys(await ctl.list_artifacts(ctx.profile_selector))
+    click_dl = _make_download_clicker(ctx, flat_dl_idx)
+    await _retry_stale(click_dl)
+    fresh_name = await _await_fresh_artifact_name(
+        ctx,
+        before_keys=before_keys,
+        deadline=time.monotonic() + max(5.0, float(timeout)),
+        retry_after=time.monotonic() + 12.0,
+        click_again=click_dl,
+        error_details={"turn_index": resolved_turn, "image_index": image_index},
+    )
+    return await _pull_and_validate_image(ctx, fresh_name, dest, target_img, resolved_turn, image_index)

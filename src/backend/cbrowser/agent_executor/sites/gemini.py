@@ -306,6 +306,118 @@ async def _chat_status(ctx: SiteContext, params: dict[str, Any]) -> dict[str, An
     return await read_status(ctx)
 
 
+async def _settle_after_input(ctx: SiteContext) -> None:
+    """Brief pause letting the composer render its send button after input."""
+    if step := min(0.25, max(0.0, ctx.poll_interval)):
+        await asyncio.sleep(step)
+
+
+def _completed_turn_payload(
+    turns_probe: dict[str, Any],
+    final_status: dict[str, Any],
+    prompt: str,
+    *,
+    extra: dict[str, Any] | None = None,
+    include_generated: bool = False,
+) -> dict[str, Any]:
+    """Build the synchronous send/send-image success payload from the latest turn."""
+    turns = list(turns_probe.get("turns") or [])
+    latest = turns[-1] if turns else {}
+    payload: dict[str, Any] = {
+        "submitted": True,
+        **(extra or {}),
+        "chat_id": turns_probe.get("chat_id") or final_status.get("chat_id"),
+        "url": turns_probe.get("url") or final_status.get("url"),
+        "state": "completed",
+        "turn_index": len(turns) - 1 if turns else 0,
+        "user_prompt": latest.get("user_prompt") or prompt,
+        "reply": latest.get("reply") or "",
+    }
+    if include_generated:
+        payload["generated_images"] = latest.get("generated_images") or []
+    return payload
+
+
+def _resolve_selected_turn(params: dict[str, Any], turns: list[dict[str, Any]]) -> tuple[int, dict[str, Any]]:
+    """Resolve ``--turn``/``--turn-index`` (default latest) to ``(index, turn)``."""
+    raw_idx = params.get("turn_index") if params.get("turn_index") is not None else params.get("turn")
+    turn_idx = -1 if raw_idx is None else int(raw_idx)
+    try:
+        resolved_idx = list(range(len(turns)))[turn_idx]
+    except IndexError as exc:
+        raise SiteError("invalid_params", f"turn_index {turn_idx} out of range (turns={len(turns)})") from exc
+    return resolved_idx, turns[resolved_idx]
+
+
+def _build_reply_payload(
+    turns_probe: dict[str, Any],
+    status_info: dict[str, Any],
+    selected: dict[str, Any],
+    resolved_idx: int,
+    *,
+    turn_count: int,
+    all_turns: bool,
+    turns: list[dict[str, Any]],
+) -> dict[str, Any]:
+    """Assemble the reply payload, surfacing top-level errors when present."""
+    payload: dict[str, Any] = {
+        "chat_id": turns_probe.get("chat_id") or status_info.get("chat_id"),
+        "url": turns_probe.get("url") or status_info.get("url"),
+        "title": turns_probe.get("title") or "",
+        "state": status_info.get("state") or "completed",
+        "turn_count": turn_count,
+        "turn_index": resolved_idx,
+        "user_prompt": selected.get("user_prompt") or "",
+        "reply": selected.get("reply") or "",
+        "uploaded_images": selected.get("uploaded_images") or [],
+        "generated_images": selected.get("generated_images") or [],
+    }
+    if status_info.get("state") == "error":
+        payload["error_code"] = status_info.get("error_code") or "generation_failed"
+        payload["error_message"] = status_info.get("error_message") or ""
+    if all_turns:
+        payload["turns"] = turns
+    return payload
+
+
+def _validate_create_params(params: dict[str, Any]) -> tuple[str, Path, list[Path], float]:
+    """Validate create-image prompt/out/ref-image params before touching the page."""
+    prompt = str(params.get("prompt") or "")
+    out_raw = str(params.get("out") or "").strip()
+    if not prompt.strip():
+        raise SiteError("invalid_params", "--prompt must not be empty")
+    if not out_raw:
+        raise SiteError("invalid_params", "--out is required")
+    dest = Path(out_raw).expanduser()
+    if dest.exists() and dest.is_dir():
+        raise SiteError("invalid_params", f"--out is an existing directory: {out_raw}")
+    ref_paths = (
+        normalize_image_paths({"image": params.get("ref_image"), "images": params.get("ref_images")})
+        if (params.get("ref_image") or params.get("ref_images"))
+        else []
+    )
+    return prompt, dest, ref_paths, float(params.get("wait_timeout") or 180.0)
+
+
+def _require_generated_turn(
+    turns_probe: dict[str, Any], final_status: dict[str, Any]
+) -> tuple[int, dict[str, Any], list[dict[str, Any]]]:
+    """Return ``(index, latest_turn, turns)`` or raise the diagnosed generation error."""
+    turns = list(turns_probe.get("turns") or [])
+    if not turns:
+        raise SiteError("generation_failed", "Gemini finished without returning a response turn")
+    resolved_idx = len(turns) - 1
+    latest = turns[resolved_idx]
+    if not list(latest.get("generated_images") or []):
+        reply_text = str(latest.get("reply") or "")
+        raise SiteError(
+            classify_gemini_error(reply_text),
+            f"Gemini did not generate an image: {reply_text[:240] or 'empty response'}",
+            details={"chat_id": turns_probe.get("chat_id") or final_status.get("chat_id"), "url": turns_probe.get("url") or final_status.get("url"), "reply": reply_text},
+        )
+    return resolved_idx, latest, turns
+
+
 async def _send(ctx: SiteContext, params: dict[str, Any]) -> dict[str, Any]:
     prompt = str(params.get("prompt") or "")
     if not prompt.strip():
@@ -315,26 +427,14 @@ async def _send(ctx: SiteContext, params: dict[str, Any]) -> dict[str, Any]:
     await prepare_conversation(ctx, params)
     pre_count = len((await read_turns(ctx)).get("turns") or [])
     await input_textbox(ctx, prompt)
-    if step := min(0.25, max(0.0, ctx.poll_interval)):
-        await asyncio.sleep(step)
+    await _settle_after_input(ctx)
     await submit_composer(ctx)
     ack = await _wait_for_submission_ack(ctx, pre_count=pre_count)
     if no_wait:
         return _finish_no_wait(ack, prompt, pre_count)
     final_status = await _wait_turn_completed(ctx, pre_count=pre_count, timeout=wait_timeout, prompt_preview=prompt)
     turns_probe = await read_turns(ctx)
-    turns = list(turns_probe.get("turns") or [])
-    latest = turns[-1] if turns else {}
-    return {
-        "submitted": True,
-        "chat_id": turns_probe.get("chat_id") or final_status.get("chat_id"),
-        "url": turns_probe.get("url") or final_status.get("url"),
-        "state": "completed",
-        "turn_index": len(turns) - 1 if turns else 0,
-        "user_prompt": latest.get("user_prompt") or prompt,
-        "reply": latest.get("reply") or "",
-        "generated_images": latest.get("generated_images") or [],
-    }
+    return _completed_turn_payload(turns_probe, final_status, prompt, include_generated=True)
 
 
 async def _reply(ctx: SiteContext, params: dict[str, Any]) -> dict[str, Any]:
@@ -350,31 +450,11 @@ async def _reply(ctx: SiteContext, params: dict[str, Any]) -> dict[str, Any]:
     turns = list(turns_probe.get("turns") or [])
     if not turns:
         raise SiteError("target_not_found", "no conversation turns found on active Gemini page", details={"url": turns_probe.get("url") or status_info.get("url")})
-    raw_idx = params.get("turn_index") if params.get("turn_index") is not None else params.get("turn")
-    turn_idx = -1 if raw_idx is None else int(raw_idx)
-    try:
-        resolved_idx = list(range(len(turns)))[turn_idx]
-    except IndexError as exc:
-        raise SiteError("invalid_params", f"turn_index {turn_idx} out of range (turns={len(turns)})") from exc
-    selected = turns[resolved_idx]
-    payload: dict[str, Any] = {
-        "chat_id": turns_probe.get("chat_id") or status_info.get("chat_id"),
-        "url": turns_probe.get("url") or status_info.get("url"),
-        "title": turns_probe.get("title") or "",
-        "state": status_info.get("state") or "completed",
-        "turn_count": len(turns),
-        "turn_index": resolved_idx,
-        "user_prompt": selected.get("user_prompt") or "",
-        "reply": selected.get("reply") or "",
-        "uploaded_images": selected.get("uploaded_images") or [],
-        "generated_images": selected.get("generated_images") or [],
-    }
-    if status_info.get("state") == "error":
-        payload["error_code"] = status_info.get("error_code") or "generation_failed"
-        payload["error_message"] = status_info.get("error_message") or ""
-    if all_turns:
-        payload["turns"] = turns
-    return payload
+    resolved_idx, selected = _resolve_selected_turn(params, turns)
+    return _build_reply_payload(
+        turns_probe, status_info, selected, resolved_idx,
+        turn_count=len(turns), all_turns=all_turns, turns=turns,
+    )
 
 
 async def _send_image(ctx: SiteContext, params: dict[str, Any]) -> dict[str, Any]:
@@ -387,8 +467,7 @@ async def _send_image(ctx: SiteContext, params: dict[str, Any]) -> dict[str, Any
     await upload_images_to_composer(ctx, local_paths, wait_timeout=wait_timeout)
     if prompt.strip():
         await input_textbox(ctx, prompt)
-        if step := min(0.25, max(0.0, ctx.poll_interval)):
-            await asyncio.sleep(step)
+        await _settle_after_input(ctx)
     await submit_composer(ctx)
     ack = await _wait_for_submission_ack(ctx, pre_count=pre_count)
     extra = {"uploaded_count": len(local_paths), "uploaded_files": [str(p) for p in local_paths]}
@@ -396,59 +475,22 @@ async def _send_image(ctx: SiteContext, params: dict[str, Any]) -> dict[str, Any
         return _finish_no_wait(ack, prompt, pre_count, **extra)
     final_status = await _wait_turn_completed(ctx, pre_count=pre_count, timeout=wait_timeout, prompt_preview=prompt)
     turns_probe = await read_turns(ctx)
-    turns = list(turns_probe.get("turns") or [])
-    latest = turns[-1] if turns else {}
-    return {
-        "submitted": True,
-        **extra,
-        "chat_id": turns_probe.get("chat_id") or final_status.get("chat_id"),
-        "url": turns_probe.get("url") or final_status.get("url"),
-        "state": "completed",
-        "turn_index": len(turns) - 1 if turns else 0,
-        "user_prompt": latest.get("user_prompt") or prompt,
-        "reply": latest.get("reply") or "",
-    }
+    return _completed_turn_payload(turns_probe, final_status, prompt, extra=extra)
 
 
 async def _create_image(ctx: SiteContext, params: dict[str, Any]) -> dict[str, Any]:
-    prompt = str(params.get("prompt") or "")
-    out_raw = str(params.get("out") or "").strip()
-    if not prompt.strip():
-        raise SiteError("invalid_params", "--prompt must not be empty")
-    if not out_raw:
-        raise SiteError("invalid_params", "--out is required")
-    dest = Path(out_raw).expanduser()
-    if dest.exists() and dest.is_dir():
-        raise SiteError("invalid_params", f"--out is an existing directory: {out_raw}")
-    ref_paths = (
-        normalize_image_paths({"image": params.get("ref_image"), "images": params.get("ref_images")})
-        if (params.get("ref_image") or params.get("ref_images"))
-        else []
-    )
-    wait_timeout = float(params.get("wait_timeout") or 180.0)
+    prompt, dest, ref_paths, wait_timeout = _validate_create_params(params)
     await prepare_conversation(ctx, params)
     await enable_image_create_tool(ctx)
     if ref_paths:
         await upload_images_to_composer(ctx, ref_paths, wait_timeout=wait_timeout)
     pre_count = len((await read_turns(ctx)).get("turns") or [])
     await input_textbox(ctx, prompt)
-    if step := min(0.25, max(0.0, ctx.poll_interval)):
-        await asyncio.sleep(step)
+    await _settle_after_input(ctx)
     await submit_composer(ctx)
     final_status = await _wait_turn_completed(ctx, pre_count=pre_count, timeout=wait_timeout, prompt_preview=prompt, expect_image=True)
     turns_probe = await read_turns(ctx)
-    turns = list(turns_probe.get("turns") or [])
-    if not turns:
-        raise SiteError("generation_failed", "Gemini finished without returning a response turn")
-    resolved_idx = len(turns) - 1
-    latest = turns[resolved_idx]
-    if not list(latest.get("generated_images") or []):
-        reply_text = str(latest.get("reply") or "")
-        raise SiteError(
-            classify_gemini_error(reply_text),
-            f"Gemini did not generate an image: {reply_text[:240] or 'empty response'}",
-            details={"chat_id": turns_probe.get("chat_id") or final_status.get("chat_id"), "url": turns_probe.get("url") or final_status.get("url"), "reply": reply_text},
-        )
+    resolved_idx, latest, turns = _require_generated_turn(turns_probe, final_status)
     dl = await download_generated_image(ctx, turns=turns, turn_index=resolved_idx, image_index=0, dest=dest, timeout=min(wait_timeout, 45.0))
     return {"chat_id": turns_probe.get("chat_id") or final_status.get("chat_id"), "url": turns_probe.get("url") or final_status.get("url"), "state": "completed", "reply": latest.get("reply") or "", **dl}
 

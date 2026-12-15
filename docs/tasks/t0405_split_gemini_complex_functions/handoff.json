@@ -1,0 +1,11 @@
+{
+  "tid": "t0405",
+  "status": "done",
+  "delivery_mode": "direct",
+  "base_sha": "fa0c8332dcbf282d93c5e04c1ae4ad370111f5f1",
+  "tests": "靶向 `test_t0402_gemini_probes_js.py` + `test_t0402_gemini_site_cli.py` + `test_t0386_skill_site_contract.py` 45 passed；全量 `tests/unit` 783 passed / 34 subtests passed（基线不变）；近似 McCabe 口径复算四模块全部 \\<15（拆分前 9 函数 ≥15、峰值 24）；`uvx ruff check src/backend` All checks passed；`md_format.py --changed --check` PASS；`git diff --check` 无输出。",
+  "blackbox": "US-fae（`#88`）真实 Gemini 网页：status（Pro 登录）、send 同步探针回复、已有对话 `send --no-wait`→generating（turn_count 3）、`reply --wait`→completed（质数列表）、delete-chat 次呼删除成功且 select 复检 `target_not_found`、收尾 new-chat idle；证据 `.scratch/e2e_t0405/`。",
+  "review": "无（delivery_mode=direct，跳过独立审阅）",
+  "follow_up_tasks": [],
+  "findings": []
+}
