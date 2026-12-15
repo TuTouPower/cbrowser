@@ -4,7 +4,6 @@ import argparse
 import json
 import os
 import re
-import shutil
 import subprocess
 import sys
 from pathlib import Path
@@ -107,6 +106,53 @@ def _append_impl_note_entry(body: str, entry: str) -> str:
     new_lines = head + filtered + [""] + tail
     return "\n".join(new_lines).rstrip() + "\n"
 
+def _read_validated_task_template(repo: ctx.RepoContext) -> tuple[str, dict, str, dict[str, bytes]]:
+    """只读校验 task_template（拒软链、校验结构与 front matter 契约）并收集附加普通文件。"""
+    if repo.template_dir.is_symlink():
+        sys.exit(f"模板目录不能是软链：{repo.rel(repo.template_dir)}")
+    if not repo.template_dir.is_dir():
+        sys.exit(f"缺模板目录 {repo.rel(repo.template_dir)}")
+    template_task = repo.template_dir / "task.md"
+    template_note = repo.template_dir / ctx.PROGRESS_FILE
+    if template_task.is_symlink() or template_note.is_symlink():
+        sys.exit(f"模板文件不能是软链：{repo.rel(repo.template_dir)}")
+    if not template_task.is_file() or not template_note.is_file():
+        sys.exit(f"模板目录 {repo.rel(repo.template_dir)} 缺 task.md 或 {ctx.PROGRESS_FILE}")
+
+    template_task_text = template_task.read_text(encoding="utf-8")
+    template_fm, template_note_body = parse_front_matter(template_note, repo=repo)
+    template_problems, _ = validate_task_documents(
+        template_task_text,
+        template_note_body,
+        allow_template_placeholders=True,
+        repo=repo,
+    )
+    if template_problems:
+        sys.exit("模板结构校验失败：" + "；".join(template_problems))
+    stale_fields = sorted(set(template_fm) - set(ctx.FRONT_MATTER_KEYS))
+    if stale_fields:
+        sys.exit(
+            f"模板 front matter 含当前契约外字段：{', '.join(stale_fields)}；"
+            "请先更新 .repo_template/docs/task_template/，旧字段只能经显式迁移处理"
+        )
+
+    extra_files: dict[str, bytes] = {}
+    for root_dir, dir_names, file_names in os.walk(repo.template_dir, followlinks=False):
+        current = Path(root_dir)
+        for dname in dir_names:
+            dpath = current / dname
+            if dpath.is_symlink():
+                sys.exit(f"模板目录内禁止软链：{repo.rel(dpath)}")
+        for fname in file_names:
+            fpath = current / fname
+            if fpath.is_symlink():
+                sys.exit(f"模板目录内禁止软链：{repo.rel(fpath)}")
+            rel = fpath.relative_to(repo.template_dir).as_posix()
+            if rel not in ("task.md", ctx.PROGRESS_FILE):
+                extra_files[rel] = fpath.read_bytes()
+    return template_task_text, template_fm, template_note_body, extra_files
+
+
 @control_locked
 def cmd_add(args):
     repo = args.repo
@@ -129,30 +175,30 @@ def cmd_add(args):
     if not is_draft and review_level not in ctx.REVIEW_LEVELS:
         sys.exit(f"review_level 非法：{review_level!r}（可选 {ctx.REVIEW_LEVELS}）")
 
-    if not repo.template_dir.is_dir():
-        sys.exit(f"缺模板目录 {repo.rel(repo.template_dir)}")
-    template_task = repo.template_dir / "task.md"
-    template_note = repo.template_dir / ctx.PROGRESS_FILE
-    if not template_task.is_file() or not template_note.is_file():
-        sys.exit(f"模板目录 {repo.rel(repo.template_dir)} 缺 task.md 或 {ctx.PROGRESS_FILE}")
-    _, template_note_body = parse_front_matter(template_note)
-    template_problems, _ = validate_task_documents(
-        template_task.read_text(encoding="utf-8"),
-        template_note_body,
-        allow_template_placeholders=True,
-        repo=repo,
-    )
-    if template_problems:
-        sys.exit("模板结构校验失败：" + "；".join(template_problems))
+    template_task_text, template_fm, template_note_body, extra_files = _read_validated_task_template(repo)
 
-    # 取号 + 建目录持统一 ID 锁（剥离宿主 GIT_* 重定向），与三类取号互斥（RT-009）
+    # 取号 + 原子发布持统一 ID 锁（剥离宿主 GIT_* 重定向），与三类取号互斥（RT-009）
     try:
-        from _id_scan import IdScanError, canonical_entry_id, id_lock, require_current_schema, scan_max_id
+        from _id_scan import (
+            IdScanError,
+            canonical_entry_id,
+            id_lock,
+            publish_dir,
+            require_current_schema,
+            scan_max_id,
+        )
     except ImportError:
         scripts_dir = str(Path(__file__).resolve().parent.parent)
         if scripts_dir not in sys.path:
             sys.path.insert(0, scripts_dir)
-        from _id_scan import IdScanError, canonical_entry_id, id_lock, require_current_schema, scan_max_id
+        from _id_scan import (
+            IdScanError,
+            canonical_entry_id,
+            id_lock,
+            publish_dir,
+            require_current_schema,
+            scan_max_id,
+        )
     with id_lock(repo.root):
         try:
             require_current_schema(repo.root)
@@ -176,15 +222,12 @@ def cmd_add(args):
             except SpecError as error:
                 sys.exit(str(error))
             raw_spec = ",".join(spec_slugs)
-        task_dir = repo.tasks_dir / f"{tid}_{args.slug}"
-        if task_dir.exists():
+        entry_name = f"{tid}_{args.slug}"
+        task_dir = repo.tasks_dir / entry_name
+        if task_dir.is_symlink() or task_dir.exists():
             sys.exit(f"{repo.rel(task_dir)} 已存在；请提示用户处理")
-        shutil.copytree(repo.template_dir, task_dir)
-        if is_draft:
-            atomic_write_text(task_dir / "task.md", draft_task_md(kind))
-        note_md = task_dir / ctx.PROGRESS_FILE
-        fm, body = parse_front_matter(note_md)
         status = "draft" if is_draft else "todo"
+        fm = dict(template_fm)
         fm.update({
             "tid": tid,
             "slug": args.slug,
@@ -204,14 +247,18 @@ def cmd_add(args):
             "spec": raw_spec,
             "note": args.note or "",
         })
-        stale_fields = sorted(set(fm) - set(ctx.FRONT_MATTER_KEYS))
-        if stale_fields:
-            shutil.rmtree(task_dir, ignore_errors=True)
-            sys.exit(
-                f"模板 front matter 含当前契约外字段：{', '.join(stale_fields)}；"
-                "请先更新 .repo_template/docs/task_template/，旧字段只能经显式迁移处理"
+        files: dict[str, str | bytes] = dict(extra_files)
+        files["task.md"] = draft_task_md(kind) if is_draft else template_task_text
+        files[ctx.PROGRESS_FILE] = dump_front_matter(fm) + "\n" + template_note_body
+        try:
+            publish_dir(
+                repo.root,
+                target_dir=repo.tasks_dir,
+                entry_name=entry_name,
+                files=files,
             )
-        write_front_matter(note_md, fm, body)
+        except IdScanError as error:
+            sys.exit(str(error))
     level_desc = f" review_level={fm['review_level']}" if not is_draft else ""
     print(f"added {tid} '{fm['title']}' status={status} kind={kind}{level_desc}")
     print(f"工作区：{repo.rel(task_dir)}（{'草稿' if is_draft else '正式契约'} task.md / {ctx.PROGRESS_FILE}）")
@@ -1063,7 +1110,9 @@ def _check_markdown_format(task_dir: Path, *, repo) -> None:
 
 
 def _verify_post_commit_scope(
-    review_scope: str, diff_anchor: str, task_rel: str, tid: str, *, repo
+    review_scope: str, diff_anchor: str, task_rel: str, tid: str, *, repo,
+    before_entries=None,
+    ref: str = "HEAD",
 ) -> None:
     """提交后统一核对 review scope 重算（正常路径与所有 committed 分支共用，P1-2）。
 
@@ -1072,7 +1121,9 @@ def _verify_post_commit_scope(
     from .monitoring import review_scope_fingerprint
 
     try:
-        actual_scope = review_scope_fingerprint(diff_anchor, task_rel, ref="HEAD", repo=repo)
+        actual_scope = review_scope_fingerprint(
+            diff_anchor, task_rel, ref=ref, repo=repo, before_entries=before_entries,
+        )
     except ctx.TaskDataError as error:
         sys.exit(
             f"finish=FAIL：提交后 review 指纹重算失败（{error}）；HEAD 已前移不回滚，"
@@ -1269,7 +1320,9 @@ def _finish_prechecks(args) -> dict:
     _validate_live_e2e_evidence(tid, task["dir"], summary["blackbox"], policy, repo=repo)
 
     # 6. review 门禁
-    scope = review_scope_fingerprint(fm.get("diff_anchor", ""), task["dir"], repo=repo)
+    scope = review_scope_fingerprint(
+        fm.get("diff_anchor", ""), task["dir"], repo=repo, before_entries=before_entries,
+    )
     try:
         review = evaluate_review(task_dir, fm, scope or None)
     except (ReviewDataError, ctx.TaskDataError) as error:
@@ -1300,24 +1353,27 @@ def _finish_prechecks(args) -> dict:
     # 8. 校验最后一轮遗留 fix_ref 并机器生成 handoff.json（progress.md 验证摘要为空或仍是占位时拒绝）
     try:
         legacy_refs = legacy_follow_up_refs(path)
-        staged_entries = git_index_entries(repo.root)
-        allowed_drafts = allowed_new_draft_task_dirs(
-            before_entries,
-            staged_entries,
-            {task_dir.name},
-            blob_reader=lambda rel, _oid: (repo.root / rel).read_text(encoding="utf-8"),
-        )
-        base_tasks = {t["tid"]: t for t in scan_tasks_at_ref(head, repo=repo)}
-        primary_tasks = {
-            t["tid"]: t for t in scan_tasks(repo=ctx.RepoContext.for_root(repo.primary_root))
-        }
-        validated_legacy = validate_legacy_disposition_refs(
-            tid,
-            legacy_refs,
-            allowed_new_draft_tids={name.split("_", 1)[0] for name in allowed_drafts},
-            existing_tasks={**base_tasks, **primary_tasks},
-            allow_existing_done=False,
-        )
+        if legacy_refs:
+            staged_entries = git_index_entries(repo.root)
+            allowed_drafts = allowed_new_draft_task_dirs(
+                before_entries,
+                staged_entries,
+                {task_dir.name},
+                blob_reader=lambda rel, _oid: (repo.root / rel).read_text(encoding="utf-8"),
+            )
+            base_tasks = {t["tid"]: t for t in scan_tasks_at_ref(head, repo=repo)}
+            primary_tasks = {
+                t["tid"]: t for t in scan_tasks(repo=repo.primary_context)
+            }
+            validated_legacy = validate_legacy_disposition_refs(
+                tid,
+                legacy_refs,
+                allowed_new_draft_tids={name.split("_", 1)[0] for name in allowed_drafts},
+                existing_tasks={**base_tasks, **primary_tasks},
+                allow_existing_done=False,
+            )
+        else:
+            validated_legacy = []
         handoff = build_handoff(
             tid=tid, attempt=attempt, execution_id=execution_id, branch=fm["branch"],
             base_sha=head, spec_source_sha=fm["spec_source_sha"],
@@ -1330,21 +1386,57 @@ def _finish_prechecks(args) -> dict:
     return {
         "args": args, "message_path": message_path, "note_path": path, "task_dir": task_dir,
         "task_rel": task["dir"], "handoff": handoff, "diff_anchor": head,
-        "review_scope": scope,
+        "review_scope": scope, "before_entries": before_entries,
     }
 
 
-def _accept_finish_txn(worktree: Path, transaction: dict) -> None:
+def _accept_finish_txn(
+    worktree: Path,
+    transaction: dict,
+    *,
+    accept_tree_drift: bool = False,
+    drift_reason: str = "",
+    repo=None,
+    before_entries=None,
+    _verified_commit_sha: str | None = None,
+) -> tuple[str, list[str]]:
     """所有 committed 收尾共享验证顺序；任一验证失败都保留 journal 和快照。"""
     from .commit_txn import finalize, verify_committed_tree
+
+    worktree_resolved = worktree.resolve()
+    worktree_repo = (
+        repo
+        if repo is not None and repo.root.resolve() == worktree_resolved
+        else ctx.RepoContext.for_root(worktree)
+    )
     if transaction.get("delivery_mode", "standard") == "standard":
-        worktree_repo = ctx.RepoContext.for_root(worktree)
         _verify_post_commit_scope(
             transaction["review_scope"], transaction["diff_anchor"], transaction["task_rel"], transaction["tid"],
             repo=worktree_repo,
+            before_entries=before_entries,
+            ref=_verified_commit_sha or "HEAD",
         )
-    verify_committed_tree(worktree, transaction)
+    commit_sha, drifted = verify_committed_tree(
+        worktree,
+        transaction,
+        accept_tree_drift=accept_tree_drift,
+        _verified_commit_sha=_verified_commit_sha,
+    )
+    if accept_tree_drift and drifted:
+        clean_reason = drift_reason.strip()
+        if not clean_reason:
+            raise ctx.TaskDataError("--accept-tree-drift 必须提供非空 --reason 说明人工核验依据")
+        shown = ",".join(drifted[:10]) + (f"(+{len(drifted) - 10})" if len(drifted) > 10 else "")
+        append_audit(
+            "finish_txn_accept_drift",
+            tid=transaction["tid"],
+            fr=transaction["expected_tree"][:12],
+            to=commit_sha[:12],
+            reason=f"mode={transaction['delivery_mode']} paths={shown} | {clean_reason}",
+            repo=repo or worktree_repo,
+        )
     finalize(worktree)
+    return commit_sha, drifted
 
 
 def _settle_finish_txn_failure(worktree: Path, txn: dict, tid: str, reason: str) -> None:
@@ -1436,7 +1528,7 @@ def _settle_stale_finish_txn(tid: str, *, repo) -> None:
 def _finish_direct_locked(args) -> None:
     """主仓 main 直修收尾：draft -> done[delivery_mode=direct] + 持久事务单次 commit；失败按事务语义恢复。"""
     from .commit_txn import (
-        begin, judge, mark_phase, stage, write_file, run_git_commit,
+        begin, find_committed_sha, judge, mark_phase, stage, write_file, run_git_commit,
         txn_lock_path,
     )
     from .finalization import check_finalization
@@ -1576,12 +1668,14 @@ def _finish_direct_locked(args) -> None:
             )
         mark_phase(primary, txn, "committed")
         try:
-            _accept_finish_txn(primary, txn)
+            _accept_finish_txn(primary, txn, repo=repo)
         except ctx.TaskDataError as error:
-            sys.exit(
-                f"finish=FAIL：直修提交已验证，事务清理失败（{error}）；"
-                f"运行 `python3 .repo_template/scripts/task.py recovery txn-clear {tid}`"
+            hint = (
+                ""
+                if "recovery txn-clear" in str(error)
+                else f"；运行 `python3 .repo_template/scripts/task.py recovery txn-clear {tid}`"
             )
+            sys.exit(f"finish=FAIL：直修提交已验证，事务清理失败（{error}）{hint}")
         print(f"finish=OK {tid} mode=direct commit={_get_head(repo=repo)}")
 
 
@@ -1599,7 +1693,7 @@ def cmd_finish(args):
 def _finish_standard_locked(args) -> None:
     """标准通道收尾与其它控制面写命令同域互斥（控制锁外层、txn 锁内层，与 direct 同序）。"""
     from .commit_txn import (
-        begin, judge, mark_phase, stage, write_file, run_git_commit,
+        begin, find_committed_sha, judge, mark_phase, stage, write_file, run_git_commit,
         txn_lock_path,
     )
     from .locks import file_lock
@@ -1647,18 +1741,27 @@ def _finish_standard_locked(args) -> None:
                 worktree, txn, tid,
                 f"git commit 失败（pre-commit / commit-msg hook 拒绝或其它原因）：\n{detail}",
             )
-        verdict, detail = judge(worktree, txn)
-        if verdict != "committed":
-            sys.exit(f"finish=FAIL：提交无法认领（{detail}）；保留 journal 与快照，按 recovery inspect {tid} 核查")
+        committed_sha, detail = find_committed_sha(worktree, txn)
+        if committed_sha is None:
+            _, jdetail = judge(worktree, txn)
+            sys.exit(f"finish=FAIL：提交无法认领（{detail or jdetail}）；保留 journal 与快照，按 recovery inspect {tid} 核查")
         mark_phase(worktree, txn, "committed")
         try:
-            _accept_finish_txn(worktree, txn)
-        except ctx.TaskDataError as error:
-            sys.exit(
-                f"finish=FAIL：实现提交已验证，事务清理失败（{error}）；"
-                f"运行 `python3 .repo_template/scripts/task.py recovery txn-clear {tid}`"
+            _accept_finish_txn(
+                worktree,
+                txn,
+                repo=repo,
+                before_entries=plan["before_entries"],
+                _verified_commit_sha=committed_sha,
             )
-        print(f"finish=OK {tid} commit={_get_head(repo=repo)}")
+        except ctx.TaskDataError as error:
+            hint = (
+                ""
+                if "recovery txn-clear" in str(error)
+                else f"；运行 `python3 .repo_template/scripts/task.py recovery txn-clear {tid}`"
+            )
+            sys.exit(f"finish=FAIL：实现提交已验证，事务清理失败（{error}）{hint}")
+        print(f"finish=OK {tid} commit={committed_sha}")
 
 @control_locked
 def cmd_drop(args):

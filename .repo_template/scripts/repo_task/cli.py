@@ -32,6 +32,7 @@ from .recovery import (
     cmd_ledger_import,
     cmd_recovery,
     cmd_recovery_ledger_tail,
+    cmd_recovery_reopen,
     cmd_recovery_resume,
     cmd_recovery_unwind,
 )
@@ -44,7 +45,7 @@ def _add_identity(parser: argparse.ArgumentParser) -> None:
     parser.add_argument("--execution-id", help="与 --attempt 同时提供或同时省略")
 
 
-def main():
+def main(argv: list[str] | None = None, *, repo: ctx.RepoContext | None = None):
     parser = argparse.ArgumentParser(
         description=f"task 状态入口（状态权威 = {ctx.PROGRESS_FILE}；执行权威 = exact attempt identity）"
     )
@@ -250,8 +251,8 @@ def main():
     specs.add_argument("--json", action="store_true", help="JSON 输出")
     specs.set_defaults(func=cmd_specs_list)
 
-    # 4. 灾难恢复命名空间（1 个，含 6 个子命令）
-    recovery = sub.add_parser("recovery", help="中断恢复、事务清理与 ledger 灾难恢复命名空间")
+    # 4. 灾难恢复命名空间（1 个，含 7 个子命令）
+    recovery = sub.add_parser("recovery", help="中断恢复、受控重开、事务清理与 ledger 灾难恢复命名空间")
     rec_sub = recovery.add_subparsers(dest="recovery_cmd", required=True)
 
     rec_inspect = rec_sub.add_parser("inspect", help="只读判定中断阶段与推荐恢复步骤（JSON）")
@@ -274,8 +275,27 @@ def main():
     _add_identity(rec_unwind)
     rec_unwind.set_defaults(func=cmd_recovery_unwind)
 
+    rec_reopen = rec_sub.add_parser(
+        "reopen",
+        help="将已关闭（done）但未合入主干的标准分支受控重开为 active 新 attempt（支持 --onto 重放至新基线）",
+    )
+    rec_reopen.add_argument("tid")
+    rec_reopen.add_argument("--owner-id", required=True, help="当前会话唯一标识，写入新 attempt 的 ledger claim")
+    rec_reopen.add_argument("--reason", required=True, help="非空重开理由，写入账本、progress 与审计日志")
+    rec_reopen.add_argument("--onto", help="可选目标基线 ref/SHA（链前驱修复后重放后继或对齐最新主干时指定）")
+    rec_reopen.add_argument("--session-id", help="可选宿主真实 session ID（未传时自动读取宿主环境变量）")
+    rec_reopen.add_argument("--model", help="可选记录本次重开执行模型")
+    _add_identity(rec_reopen)
+    rec_reopen.set_defaults(func=cmd_recovery_reopen)
+
     rec_txn_clear = rec_sub.add_parser("txn-clear", help="清理已完成（committed）的 finish 提交事务 journal")
     rec_txn_clear.add_argument("tid")
+    rec_txn_clear.add_argument(
+        "--accept-tree-drift",
+        action="store_true",
+        help="经人工核验落盘提交内容无误后，接受因提交钩子格式化等导致的落盘 tree 漂移（须配 --reason，仍强校验身份/核心资产/标准通道 review 指纹并写审计）",
+    )
+    rec_txn_clear.add_argument("--reason", help="配合 --accept-tree-drift 填写人工核验依据，写入审计日志")
     rec_txn_clear.set_defaults(func=cmd_finish_txn_clear)
 
     rec_import = rec_sub.add_parser("ledger-import", help="从严格验证的 standard done 分支/handoff 重建遗失 ledger")
@@ -288,9 +308,9 @@ def main():
     rec_tail.add_argument("-n", type=int, default=20)
     rec_tail.set_defaults(func=cmd_recovery_ledger_tail)
 
-    args = parser.parse_args()
+    args = parser.parse_args(argv)
     # 入口构造不可变仓库身份，所有子命令显式接收；不再依赖模块级路径。
-    args.repo = ctx.RepoContext.from_code_location(Path(__file__))
+    args.repo = repo if repo is not None else ctx.RepoContext.from_code_location(Path(__file__))
     try:
         args.func(args)
     except ctx.TaskDataError as error:

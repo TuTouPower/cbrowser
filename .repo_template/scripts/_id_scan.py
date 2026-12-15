@@ -35,6 +35,7 @@ import secrets
 import shutil
 import subprocess
 import sys
+from collections.abc import Mapping
 from contextlib import contextmanager
 from dataclasses import dataclass
 from pathlib import Path, PurePosixPath
@@ -492,19 +493,23 @@ def require_current_schema(repo_root: Path) -> None:
         raise IdScanError("未建立当前实体 schema；先从固定来源运行 repo_sync.py apply 完成内置迁移，批准后单次提交同步结果")
 
 
+def schema_text_is_current(text: str, *, source: str) -> bool:
+    try:
+        data = json.loads(text)
+    except ValueError as error:
+        raise IdScanError(f"{source} 损坏：{error}") from error
+    try:
+        return is_current_schema(data, source=source)
+    except TaskDataError as error:
+        raise IdScanError(str(error)) from error
+
+
 def branch_uses_current_schema(repo_root: Path, ref: str) -> bool:
     listed = _run_git(repo_root, ["ls-tree", "--name-only", ref, "--", SCHEMA_PATH])
     if not listed.strip():
         return False
     text = _run_git(repo_root, ["show", f"{ref}:{SCHEMA_PATH}"])
-    try:
-        data = json.loads(text)
-    except ValueError as error:
-        raise IdScanError(f"{ref}:{SCHEMA_PATH} 损坏：{error}") from error
-    try:
-        return is_current_schema(data, source=f"{ref}:{SCHEMA_PATH}")
-    except TaskDataError as error:
-        raise IdScanError(str(error)) from error
+    return schema_text_is_current(text, source=f"{ref}:{SCHEMA_PATH}")
 
 
 def validate_merge_sources(repo_root: Path) -> bool:
@@ -539,13 +544,51 @@ def _check_canonical_entry_shape(
 
 
 def validate_snapshot_ids(
-    repo_root: Path, ref: str | None = None, *, preserve_index: bool = False
+    repo_root: Path,
+    ref: str | None = None,
+    *,
+    preserve_index: bool = False,
+    tree_entries: dict[str, tuple[str, str]] | None = None,
 ) -> None:
     """合并/提交边界校验当前布局编号唯一性，不加载历史解析器。
 
     hook 校验 `git commit --only` 时传 preserve_index=True，按 Git 设置的
-    GIT_INDEX_FILE 读取实际待提交树，而非主 index。
+    GIT_INDEX_FILE 读取实际待提交树，而非主 index。调用方已有完整
+    git_tree_entries(ref) 时可传入 tree_entries，避免重复执行 ls-tree。
     """
+    if tree_entries is not None:
+        scope = ref or "tree"
+        for prefix, directory, kind in ENTRY_KINDS:
+            found: dict[int, list[str]] = {}
+            dir_prefix = directory + "/"
+            seen_dirs: set[str] = set()
+            for rel, (mode, _oid) in tree_entries.items():
+                if not rel.startswith(dir_prefix):
+                    continue
+                tail = rel[len(dir_prefix):].split("/")
+                if kind == "file":
+                    if mode == "160000":
+                        continue
+                    if len(tail) != 1:
+                        raise IdScanError(f"当前实体布局禁止嵌套条目：{rel}；先从固定来源运行 repo_sync.py plan / apply 完成内置迁移")
+                    number = _entry_number(prefix, tail[0], kind="file")
+                else:
+                    if len(tail) < 2:
+                        continue
+                    dir_name = tail[0]
+                    if dir_name in seen_dirs:
+                        continue
+                    seen_dirs.add(dir_name)
+                    number = _entry_number(prefix, dir_name, kind="dir")
+                if number is None:
+                    _check_canonical_entry_shape(scope, directory, prefix, tail[0], kind)
+                    continue
+                identity = directory + "/" + tail[0]
+                bucket = found.setdefault(number, [])
+                if identity not in bucket:
+                    bucket.append(identity)
+            _check_duplicates(scope, found, prefix)
+        return
     if ref is None:
         files = _run_git(
             repo_root, ["ls-files", "-z"], preserve_index=preserve_index
@@ -699,8 +742,10 @@ def _stage_dir(parent: Path, label: str) -> Path:
     raise IdScanError(f"无法为 {label} 创建唯一临时目录")
 
 
-def _verify_staged_file(path: Path, label: str) -> None:
-    """发布前校验内容非空、重新 fsync（formatter 可能原地重写），并拒绝软链。"""
+def _verify_staged_file(
+    path: Path, label: str, *, require_nonempty_text: bool = True,
+) -> None:
+    """发布前校验非软链、重新 fsync（formatter 可能原地重写），文本条目另验非空。"""
     if path.is_symlink():
         raise IdScanError(f"生成条目文件为软链：{label}；拒绝发布")
     fd = os.open(path, _O_NOFOLLOW_READ)
@@ -708,8 +753,20 @@ def _verify_staged_file(path: Path, label: str) -> None:
         os.fsync(fd)
     finally:
         os.close(fd)
-    if not path.read_text(encoding="utf-8").strip():
+    if require_nonempty_text and not path.read_text(encoding="utf-8").strip():
         raise IdScanError(f"生成条目内容为空：{label}；拒绝发布")
+
+
+def _prepare_publish_target(repo_root: Path, target_dir: Path, path: Path) -> None:
+    """校验路径链路无软链、确保 target_dir 就绪并回收崩溃残留 staging。"""
+    if path.is_symlink() or path.exists():
+        raise IdScanError(f"{path} 已存在；请先处理后重试")
+    _assert_no_symlink(repo_root, target_dir)
+    target_dir.mkdir(parents=True, exist_ok=True)
+    _fsync_dir(target_dir.parent if target_dir.parent.exists() else repo_root)
+    _assert_no_symlink(repo_root, target_dir)
+    _assert_no_symlink(repo_root, path)
+    reclaim_staging(target_dir)
 
 
 def _fsync_parent_of(target: Path) -> None:
@@ -766,14 +823,7 @@ def allocate(
         number = scan_max_id(repo_root, prefix) + 1
         entry_id = canonical_entry_id(prefix, number)
         path = target_dir / f"{entry_id}_{slug}.md"
-        if path.is_symlink() or path.exists():
-            raise IdScanError(f"{path} 已存在；请先处理后重试")
-        _assert_no_symlink(repo_root, target_dir)
-        target_dir.mkdir(parents=True, exist_ok=True)
-        _fsync_dir(target_dir.parent if target_dir.parent.exists() else repo_root)
-        _assert_no_symlink(repo_root, target_dir)
-        _assert_no_symlink(repo_root, path)
-        reclaim_staging(target_dir)
+        _prepare_publish_target(repo_root, target_dir, path)
         staging = _stage_file(
             target_dir,
             f"{entry_id}_{slug}",
@@ -807,6 +857,68 @@ def _safe_file_name(name: str) -> str:
     return path.as_posix()
 
 
+def _safe_entry_dir_name(name: str) -> str:
+    """校验待发布目录名：必须为单个非隐藏目录段，拒绝路径分隔与越界字符。"""
+    if (
+        not name
+        or "\x00" in name
+        or name in (".", "..")
+        or name.startswith(".")
+        or "/" in name
+        or "\\" in name
+        or ":" in name
+    ):
+        raise IdScanError(f"目录名非法：{name!r}")
+    return name
+
+
+def publish_dir(
+    repo_root: Path,
+    *,
+    target_dir: Path,
+    entry_name: str,
+    files: Mapping[str, str | bytes],
+    formatter=None,
+) -> Path:
+    """在 target_dir 的唯一临时目录制备并校验全部文件，再原子 os.replace 发布为 entry_name。"""
+    dir_name = _safe_entry_dir_name(entry_name)
+    if not files:
+        raise IdScanError("发布目录文件集合不能为空")
+    safe_files = {_safe_file_name(name): content for name, content in files.items()}
+    path = target_dir / dir_name
+    _prepare_publish_target(repo_root, target_dir, path)
+    staging = _stage_dir(target_dir, dir_name)
+    try:
+        for name, content in safe_files.items():
+            dest_file = staging / name
+            dest_file.parent.mkdir(parents=True, exist_ok=True)
+            if isinstance(content, str):
+                raw_bytes = content.encode("utf-8")
+                is_text = True
+            elif isinstance(content, bytes):
+                raw_bytes = content
+                is_text = False
+            else:
+                raise IdScanError(f"文件内容类型非法（{name}）：须为 str 或 bytes")
+            _write_exclusive(dest_file, raw_bytes)
+            if formatter is not None:
+                formatter(dest_file)
+            _verify_staged_file(
+                dest_file,
+                name,
+                require_nonempty_text=(is_text or formatter is not None),
+            )
+        if path.is_symlink() or path.exists():
+            raise IdScanError(f"{path} 已存在；请先处理后重试")
+        _assert_no_symlink(repo_root, target_dir)
+        os.replace(staging, path)
+        _fsync_parent_of(path)
+    except BaseException as error:
+        _cleanup_staging(staging)
+        _reraise_publish_error(error)
+    return path
+
+
 def allocate_dir(
     repo_root: Path,
     *,
@@ -829,30 +941,13 @@ def allocate_dir(
         require_current_schema(repo_root)
         number = scan_max_id(repo_root, prefix) + 1
         entry_id = canonical_entry_id(prefix, number)
-        path = target_dir / f"{entry_id}_{slug}"
-        if path.is_symlink() or path.exists():
-            raise IdScanError(f"{path} 已存在；请先处理后重试")
-        _assert_no_symlink(repo_root, target_dir)
-        target_dir.mkdir(parents=True, exist_ok=True)
-        _fsync_dir(target_dir.parent if target_dir.parent.exists() else repo_root)
-        _assert_no_symlink(repo_root, target_dir)
-        _assert_no_symlink(repo_root, path)
-        reclaim_staging(target_dir)
-        staging = _stage_dir(target_dir, f"{entry_id}_{slug}")
-        try:
-            for name, content in safe_files.items():
-                dest_file = staging / name
-                dest_file.parent.mkdir(parents=True, exist_ok=True)
-                _write_exclusive(dest_file, content.replace("{id}", entry_id).encode("utf-8"))
-                if formatter is not None:
-                    formatter(dest_file)
-                _verify_staged_file(dest_file, name)
-            if path.is_symlink() or path.exists():
-                raise IdScanError(f"{path} 已存在；请先处理后重试")
-            _assert_no_symlink(repo_root, target_dir)
-            os.replace(staging, path)
-            _fsync_parent_of(path)
-        except BaseException as error:
-            _cleanup_staging(staging)
-            _reraise_publish_error(error)
-    return path
+        rendered_files = {
+            name: content.replace("{id}", entry_id) for name, content in safe_files.items()
+        }
+        return publish_dir(
+            repo_root,
+            target_dir=target_dir,
+            entry_name=f"{entry_id}_{slug}",
+            files=rendered_files,
+            formatter=formatter,
+        )
