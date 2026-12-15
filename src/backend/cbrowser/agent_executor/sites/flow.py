@@ -302,7 +302,11 @@ async def _models(ctx: SiteContext, params: dict) -> dict:
         await ctx.press_key("Escape")
         return names
 
-    start_video = (await _settings_label(ctx)).strip().startswith("Video")
+    start_video = _is_video_settings_label(await _settings_label(ctx))
+    if not start_video and not (await _settings_label(ctx)).strip():
+        state = await _agent_centric_state(ctx)
+        if state["is_agent"]:
+            await _ensure_image_mode(ctx)
     current = await _current_model(ctx)
     models: list[dict[str, Any]] = []
     if start_video:
@@ -711,11 +715,13 @@ async def _model_selector_ref(ctx: SiteContext) -> str:
         nodes = await ctx.snapshot_nodes()
         for node in nodes:
             name = str(node.get("name", ""))
-            if node.get("role") == "button" and ("Nano Banana" in name or "Veo" in name or "Imagen" in name):
+            if node.get("role") == "button" and (
+                "Nano Banana" in name or "Veo" in name or "Imagen" in name or "Omni" in name or name == "Settings trigger"
+            ):
                 return str(node.get("ref", ""))
         for node in nodes:
             name = str(node.get("name", ""))
-            if "Nano Banana" in name or "Veo" in name or "Imagen" in name:
+            if "Nano Banana" in name or "Veo" in name or "Imagen" in name or "Omni" in name:
                 if node.get("ref"):
                     return str(node["ref"])
         polls += 1
@@ -959,14 +965,15 @@ async def _select_aspect(ctx: SiteContext, aspect: str) -> None:
         video_aliases.update({"Portrait", "9:16 Portrait", "9:16 Stories"})
     elif aspect == "16:9":
         video_aliases.update({"Landscape", "16:9 Landscape", "16:9 Widescreen"})
-    if await _find_node(
-        ctx, lambda n: n.get("role") == "radio" and str(n.get("name", "")).strip() in video_aliases
-    ):
-        await _click_matching(
-            ctx,
-            lambda n: n.get("role") == "radio" and str(n.get("name", "")).strip() in video_aliases,
-            timeout=8.0,
-        )
+
+    def _is_video_aspect_radio(n: dict) -> bool:
+        if n.get("role") != "radio":
+            return False
+        nm = str(n.get("name", "")).strip()
+        return nm in video_aliases or _aspect_text_matches(nm, aspect)
+
+    if await _find_node(ctx, _is_video_aspect_radio):
+        await _click_matching(ctx, _is_video_aspect_radio, timeout=8.0)
         await _ensure_single_output(ctx)
         return
 
@@ -993,17 +1000,8 @@ async def _select_aspect(ctx: SiteContext, aspect: str) -> None:
             # settings panel asynchronously; re-open it if the aspect button vanished.
             if not await _find_node(ctx, _is_aspect_trigger_node):
                 await _open_settings_panel(ctx)
-            if await _find_node(
-                ctx,
-                lambda n: n.get("role") == "radio"
-                and str(n.get("name", "")).strip() in video_aliases,
-            ):
-                await _click_matching(
-                    ctx,
-                    lambda n: n.get("role") == "radio"
-                    and str(n.get("name", "")).strip() in video_aliases,
-                    timeout=8.0,
-                )
+            if await _find_node(ctx, _is_video_aspect_radio):
+                await _click_matching(ctx, _is_video_aspect_radio, timeout=8.0)
                 await _ensure_single_output(ctx)
                 return
             if not await _click_matching(ctx, _is_aspect_trigger_node, timeout=12.0):
@@ -1060,14 +1058,101 @@ async def _select_aspect(ctx: SiteContext, aspect: str) -> None:
     )
 
 
-async def _ensure_video_mode(ctx: SiteContext) -> None:
-    """Switch the composer settings panel to Video mode (live-verified).
+def _is_video_settings_label(label: str) -> bool:
+    """Return True when the composer Settings trigger represents Video/Animate mode."""
+    txt = str(label or "").strip()
+    if not txt:
+        return False
+    if txt.startswith("Video"):
+        return True
+    return any(tok in txt for tok in ("Omni", "Veo", "\n8s", "\n5s", "8 Sec", "5 Sec"))
 
-    The settings trigger label flips from the image model name to
-    ``Video · <resolution> · <duration>`` once Video is selected.
-    """
-    if (await _settings_label(ctx)).strip().startswith("Video"):
-        return
+
+async def _agent_centric_state(ctx: SiteContext) -> dict[str, Any]:
+    """Detect Flow's agent-centric slash-command composer (`is-agent-centric`)."""
+    raw = await ctx.evaluate(
+        "(() => { const pb = document.querySelector('flow-prompt-box, FLOW-PROMPT-BOX');"
+        " if (!pb) return {is_agent: false, has_remove: false, has_start: false, text: ''};"
+        " const cls = String(pb.className || '');"
+        " const btns = Array.from(pb.querySelectorAll('button'));"
+        " const hasRemove = btns.some(b => (b.getAttribute('aria-label') || '') === 'Remove command');"
+        " const hasStart = btns.some(b => (b.innerText || '').trim() === 'Start');"
+        " const hasAgentBtn = btns.some(b => (b.getAttribute('aria-label') || '').includes('Agent settings'));"
+        " return {is_agent: cls.includes('is-agent-centric') || hasAgentBtn || hasRemove,"
+        " has_remove: hasRemove, has_start: hasStart, text: String(pb.innerText || '').slice(0, 240)}; })()"
+    )
+    if not isinstance(raw, dict):
+        return {"is_agent": False, "has_remove": False, "has_start": False, "text": ""}
+    return {
+        "is_agent": bool(raw.get("is_agent")),
+        "has_remove": bool(raw.get("has_remove")),
+        "has_start": bool(raw.get("has_start")),
+        "text": str(raw.get("text") or ""),
+    }
+
+
+async def _activate_direct_command(ctx: SiteContext, command: str) -> bool:
+    """Switch Flow's agent-centric composer to direct mode via `/image`, `/video`, or `/animate`."""
+    await _close_open_overlays(ctx)
+    state = await _agent_centric_state(ctx)
+    chip_token = {"/animate": "Animate", "/video": "Video", "/image": "Image"}.get(command, "")
+    if state["has_remove"] and chip_token and chip_token in state["text"] and (await _settings_label(ctx)).strip():
+        return True
+    if state["has_remove"]:
+        await ctx.evaluate(
+            "(() => { const b = document.querySelector('flow-prompt-box button[aria-label=\"Remove command\"]');"
+            " if (b) b.click(); return !!b; })()"
+        )
+        await asyncio.sleep(max(ctx.poll_interval, 0.25))
+
+    typed = await ctx.evaluate(
+        "(() => { const pm = document.querySelector('flow-prompt-box .ProseMirror, .ProseMirror[contenteditable=\"true\"]');"
+        " if (!pm) return false; pm.focus();"
+        " document.execCommand('selectAll', false, null);"
+        " document.execCommand('delete', false, null);"
+        " document.execCommand('insertText', false, '/'); return true; })()"
+    )
+    if not typed:
+        return False
+
+    deadline = time.monotonic() + 10.0
+    clicked = False
+    while time.monotonic() < deadline:
+        clicked = bool(
+            await ctx.evaluate(
+                "(() => { const cmd = " + json.dumps(command) + ";"
+                " const b = Array.from(document.querySelectorAll('.cdk-overlay-container button, .cdk-overlay-container [role=\"option\"]'))"
+                ".find(x => (x.innerText || '').includes(cmd));"
+                " if (b) { b.click(); return true; } return false; })()"
+            )
+        )
+        if clicked:
+            break
+        await asyncio.sleep(max(ctx.poll_interval, 0.1))
+    if not clicked:
+        return False
+
+    wait_end = time.monotonic() + 10.0
+    while time.monotonic() < wait_end:
+        if (await _settings_label(ctx)).strip():
+            return True
+        await asyncio.sleep(max(ctx.poll_interval, 0.1))
+    return False
+
+
+async def _ensure_video_mode(ctx: SiteContext, *, frames: bool = False) -> None:
+    """Switch the composer settings panel to Video / Animate mode (legacy + agent-centric)."""
+    label = (await _settings_label(ctx)).strip()
+    state = await _agent_centric_state(ctx)
+    if _is_video_settings_label(label):
+        if not (frames and state["is_agent"] and not state["has_start"]):
+            return
+    if state["is_agent"]:
+        cmd = "/animate" if frames else "/video"
+        if await _activate_direct_command(ctx, cmd):
+            return
+        if frames and await _activate_direct_command(ctx, "/video"):
+            return
     if not await _click_radio(ctx, "Video"):
         raise _flow_error(
             ctx,
@@ -1078,7 +1163,7 @@ async def _ensure_video_mode(ctx: SiteContext) -> None:
     deadline = time.monotonic() + 8.0
     polls = 0
     while True:
-        if (await _settings_label(ctx)).strip().startswith("Video"):
+        if _is_video_settings_label(await _settings_label(ctx)):
             return
         polls += 1
         if polls >= 80 or time.monotonic() >= deadline:
@@ -1111,10 +1196,13 @@ async def _settings_label(ctx: SiteContext) -> str:
 
 
 async def _panel_radio_present(ctx: SiteContext) -> bool:
-    return any(
-        n.get("role") == "radio" and str(n.get("name", "")).strip() in ("Image", "Video")
-        for n in await ctx.snapshot_nodes()
-    )
+    for n in await ctx.snapshot_nodes():
+        if n.get("role") != "radio":
+            continue
+        nm = str(n.get("name", "")).strip()
+        if nm in ("Image", "Video", "x1", "x2", "720p", "360p") or _aspect_text_matches(nm, "16:9") or _aspect_text_matches(nm, "9:16"):
+            return True
+    return False
 
 
 async def _open_settings_panel(ctx: SiteContext) -> bool:
@@ -1176,10 +1264,14 @@ async def _click_radio(ctx: SiteContext, name: str) -> bool:
 
 
 async def _ensure_image_mode(ctx: SiteContext) -> None:
-    """Switch the composer settings panel back to Image mode."""
-    label = await _settings_label(ctx)
-    if label and not label.strip().startswith("Video"):
+    """Switch the composer settings panel back to Image mode (legacy + agent-centric)."""
+    label = (await _settings_label(ctx)).strip()
+    if label and not _is_video_settings_label(label):
         return
+    state = await _agent_centric_state(ctx)
+    if state["is_agent"]:
+        if await _activate_direct_command(ctx, "/image"):
+            return
     if not await _click_radio(ctx, "Image"):
         raise _flow_error(
             ctx,
@@ -1190,8 +1282,8 @@ async def _ensure_image_mode(ctx: SiteContext) -> None:
     deadline = time.monotonic() + 8.0
     polls = 0
     while True:
-        label = await _settings_label(ctx)
-        if label and not label.strip().startswith("Video"):
+        label = (await _settings_label(ctx)).strip()
+        if label and not _is_video_settings_label(label):
             return
         polls += 1
         if polls >= 80 or time.monotonic() >= deadline:
@@ -1230,8 +1322,17 @@ async def _select_resolution(ctx: SiteContext, resolution: str) -> None:
 
 
 async def _select_frames_mode(ctx: SiteContext) -> bool:
-    """Select the Frames (start/end) input mode when offered."""
-    return await _click_radio(ctx, "Frames")
+    """Select the Frames (start/end) input mode when offered (or already active via /animate)."""
+    state = await _agent_centric_state(ctx)
+    if state["is_agent"] and state["has_start"]:
+        return True
+    if await _click_radio(ctx, "Frames"):
+        return True
+    return bool(
+        await _find_node(
+            ctx, lambda n: n.get("role") == "button" and str(n.get("name", "")).strip() == "Start"
+        )
+    )
 
 
 async def _close_open_overlays(ctx: SiteContext) -> None:
@@ -1615,8 +1716,24 @@ async def _set_prompt(ctx: SiteContext, prompt: str) -> None:
     async def _attempt() -> None:
         ref = (
             await ctx.locate_ref(text="What do you want to create?", role="textbox")
-            or await ctx.locate_ref(role="textbox")
+            or await ctx.locate_ref(text="Describe the video", role="textbox")
+            or await ctx.locate_ref(text="Describe the image", role="textbox")
+            or await ctx.locate_ref(text="Describe your goal", role="textbox")
         )
+        if not ref:
+            # Prefer contenteditable ProseMirror textbox over unrelated page <input> fields (e.g. project title).
+            pm_node = await _find_node(
+                ctx,
+                lambda n: n.get("role") == "textbox"
+                and (
+                    str((n.get("attrs") or {}).get("contenteditable", "")).lower() == "true"
+                    or "prosemirror" in str((n.get("attrs") or {}).get("class", "")).lower()
+                ),
+            )
+            if pm_node:
+                ref = str(pm_node["ref"])
+        if not ref:
+            ref = await ctx.locate_ref(role="textbox")
         if not ref:
             raise SiteError("target_not_found", "prompt textbox not found", details={"charge_status": "not_charged"})
         await ctx.click_ref(ref)
@@ -1624,7 +1741,7 @@ async def _set_prompt(ctx: SiteContext, prompt: str) -> None:
         # original prompt): CDP insertText appends at the cursor, so
         # select-all + delete first keeps the prompt verbatim.
         await ctx.evaluate(
-            "(() => { const el = document.querySelector('[contenteditable=\"true\"]');"
+            "(() => { const el = document.querySelector('flow-prompt-box [contenteditable=\"true\"], [contenteditable=\"true\"]');"
             " if (!el) return false; el.focus();"
             " document.execCommand('selectAll', false, null);"
             " document.execCommand('delete', false, null); return true; })()"
@@ -1637,23 +1754,33 @@ async def _set_prompt(ctx: SiteContext, prompt: str) -> None:
 async def _click_generate(ctx: SiteContext) -> None:
     await _close_open_overlays(ctx)
     # Wait briefly if Flow's generate button is still finishing upload/input validation.
+    disabled = False
     wait_end = time.monotonic() + min(6.0, max(0.0, ctx.poll_interval * 30.0))
     while time.monotonic() < wait_end:
-        disabled = await ctx.evaluate(
-            "(() => { const h = document.querySelector('flow-generate-icon-button, FLOW-GENERATE-ICON-BUTTON');"
-            " const b = h ? (h.querySelector('button') || h) : null;"
-            " return !!(b && (b.disabled || b.getAttribute('aria-disabled') === 'true')); })()"
+        disabled = bool(
+            await ctx.evaluate(
+                "(() => { const h = document.querySelector('flow-generate-icon-button, FLOW-GENERATE-ICON-BUTTON');"
+                " const b = (h ? (h.querySelector('button') || h) : null) || document.querySelector('button[aria-label=\"Start generation\"]');"
+                " return !!(b && (b.disabled || b.getAttribute('aria-disabled') === 'true')); })()"
+            )
         )
         if not disabled:
             break
         await asyncio.sleep(max(ctx.poll_interval, 0.25))
+    if disabled:
+        raise _flow_error(
+            ctx,
+            "transient_error",
+            "generate button stayed disabled after setting prompt/media; refusing to submit",
+            charge_status="not_charged",
+        )
 
     async def _attempt() -> None:
-        ref = await ctx.locate_ref(tag="FLOW-GENERATE-ICON-BUTTON")
+        ref = await ctx.locate_ref(text="Start generation", role="button")
+        if not ref:
+            ref = await ctx.locate_ref(tag="FLOW-GENERATE-ICON-BUTTON")
         if not ref:
             ref = await ctx.locate_ref(text="arrow_forward")
-        if not ref:
-            ref = await ctx.locate_ref(text="Start generation", role="button")
         if not ref:
             raise SiteError(
                 "unsupported_capability",
@@ -1894,7 +2021,7 @@ async def _video(ctx: SiteContext, params: dict) -> dict:
     upscale_1080p = bool(params.get("upscale_1080p", False))
     out = str(_param(params, "out", required=True, action="video"))
     project_id, _url = await _open_project(ctx, params)
-    await _ensure_video_mode(ctx)
+    await _ensure_video_mode(ctx, frames=True)
     actual_model = await _select_model(ctx, model)
     await _select_aspect(ctx, aspect)
     if resolution_param:
@@ -1921,7 +2048,7 @@ async def _video(ctx: SiteContext, params: dict) -> dict:
                 estimate=estimate,
             )
     async def _restore_video_composer(*, frames_mode: bool = True) -> None:
-        await _ensure_video_mode(ctx)
+        await _ensure_video_mode(ctx, frames=frames_mode)
         await _select_model(ctx, model)
         await _select_aspect(ctx, aspect)
         if resolution_param:

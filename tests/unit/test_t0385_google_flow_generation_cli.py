@@ -1966,4 +1966,102 @@ async def test_upload_ingredients_chunks_large_batches_to_two_per_upload() -> No
     assert session.prompt_box_imgs == 5
 
 
+async def test_agent_centric_composer_switches_via_slash_commands() -> None:
+    class _AgentCentricSession(FakeSession):
+        def __init__(self) -> None:
+            super().__init__()
+            self.settings_label = ""
+            self.mode_chip = ""
+            self.has_start = False
+            self.slash_open = False
+            self.activated_commands: list[str] = []
+            self.nodes = [
+                _node("btn-set", "button", "Settings trigger"),
+            ]
+
+        async def extract(self, target_id: str, expression: str) -> dict:
+            if "is-agent-centric" in expression:
+                return {
+                    "value": {
+                        "is_agent": True,
+                        "has_remove": bool(self.mode_chip),
+                        "has_start": self.has_start,
+                        "text": f"{self.mode_chip}\n{self.settings_label}",
+                    }
+                }
+            if 'Remove command' in expression:
+                self.mode_chip = ""
+                self.has_start = False
+                self.settings_label = ""
+                self.nodes = [n for n in self.nodes if n.get("name") != "Start"]
+                return {"value": True}
+            if "insertText', false, '/'" in expression:
+                self.slash_open = True
+                return {"value": True}
+            if ".cdk-overlay-container button" in expression and "includes(cmd)" in expression:
+                for cmd, chip, lbl, start in (
+                    ("/animate", "Animate", "Omni 1.2 Flash\ncrop_16_9\n8s\nx1", True),
+                    ("/video", "Video", "Omni 1.2 Flash\ncrop_16_9\n8s\nx1", False),
+                    ("/image", "Image", "Nano Banana 3\ncrop_16_9\nx1", False),
+                ):
+                    if f'"{cmd}"' in expression:
+                        self.activated_commands.append(cmd)
+                        self.mode_chip = chip
+                        self.settings_label = lbl
+                        self.has_start = start
+                        if start and not any(n.get("name") == "Start" for n in self.nodes):
+                            self._add(_node("btn-start", "button", "Start"))
+                        return {"value": True}
+                return {"value": False}
+            return await super().extract(target_id, expression)
+
+    session = _AgentCentricSession()
+    ctx = _ctx(session, "video")
+    await flow_mod._ensure_video_mode(ctx, frames=True)
+    assert session.activated_commands == ["/animate"]
+    assert await flow_mod._select_frames_mode(ctx) is True
+
+    # Switching back to image mode clicks Remove command and selects /image
+    await flow_mod._ensure_image_mode(ctx)
+    assert session.activated_commands == ["/animate", "/image"]
+    assert flow_mod._is_video_settings_label(session.settings_label) is False
+
+
+async def test_select_aspect_matches_crop_prefixed_video_radio() -> None:
+    session = FakeSession()
+    session.settings_label = "Omni 1.2 Flash\ncrop_9_16\n8s\nx1"
+    session.nodes = [
+        _node("trig", "button", "Settings trigger"),
+        _node("r-16-9", "radio", "crop_16_9\n16:9"),
+        _node("r-9-16", "radio", "crop_9_16\n9:16"),
+        _node("r-720", "radio", "720p"),
+        _node("r-x1", "radio", "x1"),
+    ]
+    ctx = _ctx(session, "video")
+    assert await flow_mod._panel_radio_present(ctx) is True
+    await flow_mod._select_aspect(ctx, "16:9")
+    assert "crop_16_9\n16:9" in session.clicked_names
+
+
+async def test_set_prompt_targets_describe_the_video_over_unrelated_title_input() -> None:
+    session = FakeSession()
+    session.nodes = [
+        _node("title-input", "textbox", "Editable text", tag="INPUT", attrs={"class": "editable-text-input"}),
+        _node(
+            "prompt-box",
+            "textbox",
+            "Describe the video",
+            tag="DIV",
+            attrs={"class": "ProseMirror", "contenteditable": "true"},
+        ),
+    ]
+    ctx = _ctx(session, "video")
+    await flow_mod._set_prompt(ctx, "camera push in")
+    assert "Describe the video" in session.clicked_names
+    assert "Editable text" not in session.clicked_names
+    assert session.inputs == ["camera push in"]
+
+
+
+
 
