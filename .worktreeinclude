@@ -4,3 +4,6 @@
 # 下面目录被 .gitignore 的 /data/ 规则忽略，登记后由 run-begin 软链回主仓，
 # 使每个 worktree 访问主仓同一份字体集。
 /data/fonts
+# 前端依赖与主仓共享同一份（lockfile 决定内容）：登记后 run-begin 软链回主仓，
+# 使 task worktree 内 design/frontend 门禁无需手工 npm ci 即可复验（t0403）。
+/src/frontend/node_modules

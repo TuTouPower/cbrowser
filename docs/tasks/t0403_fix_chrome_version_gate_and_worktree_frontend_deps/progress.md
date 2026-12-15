@@ -4,8 +4,8 @@ slug: "fix_chrome_version_gate_and_worktree_frontend_deps"
 title: "修复 test_t0352 真机 Chrome 版本断言与 worktree 门禁前端依赖衔接"
 kind: "bug"
 created_at: "2026-12-15T17:11:35+08:00"
-status: "draft"
-delivery_mode: ""
+status: "done"
+delivery_mode: "direct"
 resolution: ""
 branch: ""
 worktree: ""
@@ -30,7 +30,10 @@ front matter 只经 `task.py` 修改；reviewer 只写对应 `review_*.md`。
 
 创建期不预测实施步骤。只记有追溯价值的内容；无事项时写“无”。
 
-无
+- 复现（红）：`test_real_chrome158_isolated_profile_discovery_and_extraction` 在宿主机 Chrome `159.0.8154.59` 上断言 `startswith("158.")` 失败（`.scratch/e2e_t0403/repro_red.log`）。
+- 修复：断言改比对 profile `Last Version` 文件实值（导出器 `_detect_chrome_version` 同源读取，`chrome_host_snapshot.py:77`）并校验四段数字格式，与宿主机 Chrome 版本解耦。
+- 前端依赖衔接：`.worktreeinclude` 登记 `/src/frontend/node_modules`，`run-begin` 的 `link_local_files` 整目录软链回主仓 worktree（`.repo_template/scripts/repo_task/worktrees.py:31`）；临时 worktree 实测：无软链时 `design:lint` 失败exit 1，软链后 `design:lint` 0 error 且 vitest 829 passed（`.scratch/e2e_t0403/wt_*.log`），随后规范移除临时 worktree。
+- 2026-12-15T18:23:56+08:00 | finished: draft -> done (delivery_mode=direct; base=5170250d5637)
 
 ## Review 处置
 
@@ -49,15 +52,15 @@ front matter 只经 `task.py` 修改；reviewer 只写对应 `review_*.md`。
 ### 验收与验证
 
 - task：[`task.md`](task.md)
-- 结果：全部满足 / 未满足
-- 测试：待执行时填写（靶向单测与关联静态检查命令及结果）
-- 黑盒：待执行时填写（真实运行载体 + 端到端操作步骤 + 观测结果 + 实景证据目录；纯文档写「无运行时变更（纯文档）」）
-- review：待执行时填写
-- AC 判定：见 `task.md` 行内打勾
+- 结果：全部满足
+- 测试：复现红：单用例 1 failed（`159.0.8154.59` vs `158.`）；修复后单用例 1 passed、`tests/integration` 全套 25 passed、`test_t0352_chrome_host_exporter.py`+`test_t0177_chrome_import.py` 26 passed（gate venv，`PYTHONPATH=src/backend`）；`md_format.py --changed --check` PASS；`git diff --check` 无输出。
+- 黑盒：真实宿主机 Chrome 端到端集成测试（启动真机 Chrome→导出 bundle→断言版本传播）转绿；临时 worktree 前端门禁：无 `node_modules` 时 `design:lint` exit 1，登记路径软链后 `design:lint` 0 error / 0 warning、vitest 104 files/829 tests passed；证据 `.scratch/e2e_t0403/`。
+- review：无（delivery_mode=direct，跳过独立审阅）
+- AC 判定：草稿直修不适用
 
 ### 结果摘要
 
-- 待执行时填写；遗留只写引用，不复制正文
+- 版本断言与宿主机 Chrome 版本解耦；`.worktreeinclude` 登记前端 `node_modules` 软链，worktree 门禁无需手工安装依赖。
 
 ### 长期文档闭环
 

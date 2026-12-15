@@ -6,6 +6,7 @@ import asyncio
 import http.server
 import json
 import os
+import re
 import socket
 import sqlite3
 import subprocess
@@ -477,7 +478,12 @@ def test_real_chrome158_isolated_profile_discovery_and_extraction(tmp_path: Path
             bundle_path=bpath,
             keychain_provider=_FakeKeychainProvider(b"mock_password"),
         )
-        assert summary.source["chrome_version"].startswith("158.")
+        # The exporter reports the profile's "Last Version" (rewritten by the
+        # real Chrome this test launches), so compare against that file's
+        # actual value instead of pinning a Chrome major version.
+        expected_version = (udd / "Last Version").read_text(encoding="utf-8").strip()
+        assert re.fullmatch(r"\d+\.\d+\.\d+\.\d+", expected_version)
+        assert summary.source["chrome_version"] == expected_version
         recs = [json.loads(line) for line in bpath.read_text(encoding="utf-8").splitlines()[1:]]
         cookies = {r["data"]["name"]: r["data"]["value"] for r in recs if r["type"] == "cookies"}
         assert cookies == {"real_ck": "v158_cookie_ok"}

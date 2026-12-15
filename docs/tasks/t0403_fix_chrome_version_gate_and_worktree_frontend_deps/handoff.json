@@ -1,0 +1,11 @@
+{
+  "tid": "t0403",
+  "status": "done",
+  "delivery_mode": "direct",
+  "base_sha": "5170250d5637d4712aec5af66ec44f6d72b9e6e7",
+  "tests": "复现红：单用例 1 failed（`159.0.8154.59` vs `158.`）；修复后单用例 1 passed、`tests/integration` 全套 25 passed、`test_t0352_chrome_host_exporter.py`+`test_t0177_chrome_import.py` 26 passed（gate venv，`PYTHONPATH=src/backend`）；`md_format.py --changed --check` PASS；`git diff --check` 无输出。",
+  "blackbox": "真实宿主机 Chrome 端到端集成测试（启动真机 Chrome→导出 bundle→断言版本传播）转绿；临时 worktree 前端门禁：无 `node_modules` 时 `design:lint` exit 1，登记路径软链后 `design:lint` 0 error / 0 warning、vitest 104 files/829 tests passed；证据 `.scratch/e2e_t0403/`。",
+  "review": "无（delivery_mode=direct，跳过独立审阅）",
+  "follow_up_tasks": [],
+  "findings": []
+}
