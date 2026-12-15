@@ -18,10 +18,14 @@ from typing import Any
 import pytest
 from cbrowser.agent_executor.sites.gemini import classify_chat_status
 from cbrowser.agent_executor.sites.gemini_probes import (
+    _JS_ACCOUNT_PROBE,
     _JS_CHATS_PROBE,
+    _JS_HYDRATION_STATE,
     _JS_MODES_PROBE,
+    _JS_PLUS_MENU_ITEMS,
     _JS_STATUS_PROBE,
     _JS_TURNS_PROBE,
+    _JS_UPLOAD_PREVIEW,
 )
 
 _MINI_DOM = r"""
@@ -206,6 +210,7 @@ const host = el("single-image", { class: "generated-image" }, [
 const mc = el("message-content", {}, [
   el("span", { class: "cdk-visually-hidden" }, [txt("Gemini said:")]),
   el("source-inline-chip", {}, [txt("CHIPXYZ")]),
+  el("source-footnote", {}, [txt("FOOTNOTEZZ")]),
   el("p", {}, [txt("第一段。"), el("sup", {}, [txt("2")]), txt("完。")]),
   el("ol", {}, [
     el("li", {}, [el("p", {}, [txt("Python")])]),
@@ -304,6 +309,7 @@ def test_turns_probe_js_cleans_hidden_chips_and_lists(tmp_path: Path) -> None:
     assert turn["reply"] == "第一段。完。\n1. Python\n2. Go"
     assert "Gemini said" not in turn["reply"]
     assert "CHIPXYZ" not in turn["reply"]
+    assert "FOOTNOTEZZ" not in turn["reply"]
     assert turn["generated_images"][0]["ready"] is True
     assert turn["generated_images"][0]["width"] == 2048
     assert turn["generated_images"][0]["has_download_button"] is True
@@ -363,4 +369,118 @@ def test_modes_probe_js_splits_name_and_description(tmp_path: Path) -> None:
             "locked": True,
             "available": False,
         },
+    ]
+
+
+# --- t0404 (Round 2 minor follow-ups): filters + remaining four probes ---
+
+_SCENARIO_STATUS_FILTERED = r"""
+const disabledStop = el("button", {}, [el("mat-icon", { fonticon: "stop" })], { props: { disabled: true } });
+const hiddenStop = el("button", {}, [el("mat-icon", { fonticon: "stop" })], { style: { opacity: "0" } });
+const area = el("input-area-v2", {}, [disabledStop, hiddenStop]);
+const mr = el("model-response", {}, [
+  el("message-content", {}, [el("p", {}, [txt("done")])]),
+  el("message-actions", {}, [el("button", {}, [txt("复制")])]),
+]);
+const uq = el("user-query", {}, [el("p", { class: "query-text-line" }, [txt("hi")])]);
+const banner = el("gemini-quota-banner", {}, [txt("quota exceeded")], { style: { opacity: "0" } });
+globalThis.document = makeDocument(el("div", {}, [area, mr, uq, banner]));
+"""
+
+_SCENARIO_ACCOUNT_LOGGED_IN = r"""
+const signOut = el("a", { class: "mavatar-footer-left", "aria-label": "Google 账号：Test User" }, [txt("Test User")]);
+const pill = el("button", { class: "pill" }, [txt("Pro")]);
+const modeBtn = el("button", { "data-test-id": "bard-mode-menu-button" }, [txt("自动")]);
+const textbox = el("div", { class: "ql-editor", role: "textbox" }, [txt("")]);
+globalThis.document = makeDocument(el("div", {}, [signOut, pill, modeBtn, textbox]));
+"""
+
+_SCENARIO_ACCOUNT_SIGNED_OUT = r"""
+const loginCta = el("a", { href: "https://accounts.google.com/ServiceLogin" }, [txt("登录")]);
+const modeBtn = el("button", { "data-test-id": "bard-mode-menu-button" }, [txt("自动")]);
+const textbox = el("div", { class: "ql-editor", role: "textbox" }, [txt("")]);
+globalThis.document = makeDocument(el("div", {}, [loginCta, modeBtn, textbox]));
+"""
+
+_SCENARIO_UPLOAD_PREVIEW = r"""
+const readyImg = el("img", { src: "blob:x/1" }, [], { props: { complete: true, naturalWidth: 128 } });
+const pendingImg = el("img", { src: "data:image/png;base64,AAA" }, [], { props: { complete: false, naturalWidth: 0 } });
+const spinner = el("mat-progress-spinner", {});
+const area = el("input-area-v2", {}, [readyImg, pendingImg, spinner]);
+const quota = el("freemium-file-upload-quota-exceeded-disclaimer", {}, [txt("quota")], { style: { opacity: "0" } });
+globalThis.document = makeDocument(el("div", {}, [area, quota]));
+"""
+
+_SCENARIO_HYDRATION_LOADING = r"""
+const spin = el("mat-progress-spinner", {});
+const wrap = el("div", { class: "loading-content-spinner-container" }, [spin]);
+globalThis.document = makeDocument(el("div", {}, [wrap]));
+globalThis.document.readyState = "interactive";
+"""
+
+_SCENARIO_HYDRATION_SETTLED = r"""
+const spin = el("mat-progress-spinner", {}, [], { style: { opacity: "0" } });
+const wrap = el("div", { class: "loading-content-spinner-container" }, [spin]);
+globalThis.document = makeDocument(el("div", {}, [wrap]));
+globalThis.document.readyState = "complete";
+"""
+
+_SCENARIO_PLUS_MENU = r"""
+const item1 = el("gem-menu-item", { role: "menuitemcheckbox" }, [
+  el("mat-icon", { fonticon: "image_create" }),
+  el("span", {}, [txt("制作图片")]),
+]);
+const item2 = el("gem-menu-item", { role: "menuitemcheckbox", "aria-checked": "true" }, [
+  el("mat-icon", {}, [txt("lock")]),
+  el("span", {}, [txt("已锁定工具")]),
+]);
+const menu = el("gem-menu", {}, [item1, item2]);
+globalThis.document = makeDocument(el("div", {}, [menu]));
+"""
+
+
+def test_status_probe_js_filters_disabled_hidden_stop_and_banner(tmp_path: Path) -> None:
+    """f0006: disabled/hidden stop buttons and hidden banners never count."""
+    raw = _run_probe(tmp_path, _JS_STATUS_PROBE, _SCENARIO_STATUS_FILTERED)
+    assert raw["has_stop_button"] is False
+    assert raw["error_signals"] == []
+    assert classify_chat_status(raw)["state"] == "completed"
+
+
+def test_account_probe_js_logged_in_and_signed_out(tmp_path: Path) -> None:
+    """f0007: account probe extracts identity/plan/mode and gates sign-out state."""
+    logged = _run_probe(tmp_path, _JS_ACCOUNT_PROBE, _SCENARIO_ACCOUNT_LOGGED_IN)
+    assert logged["logged_in"] is True
+    assert logged["account"] == "Google 账号：Test User"
+    assert logged["plan"] == "Pro"
+    assert logged["active_mode"] == "自动"
+    assert logged["chat_id"] == "abc123def456"
+    assert logged["has_textbox"] is True
+
+    signed_out = _run_probe(tmp_path, _JS_ACCOUNT_PROBE, _SCENARIO_ACCOUNT_SIGNED_OUT)
+    assert signed_out["logged_in"] is False
+    assert signed_out["plan"] == ""
+    assert signed_out["has_textbox"] is True
+
+
+def test_upload_preview_probe_js_counts_ready_and_spinner(tmp_path: Path) -> None:
+    """f0007: preview probe counts only loaded images; hidden quota banner ignored."""
+    result = _run_probe(tmp_path, _JS_UPLOAD_PREVIEW, _SCENARIO_UPLOAD_PREVIEW)
+    assert result == {"ready_count": 1, "spinner_count": 1, "quota_error": ""}
+
+
+def test_hydration_state_probe_js_loading_vs_settled(tmp_path: Path) -> None:
+    """f0007: hydration probe distinguishes visible loading from settled page."""
+    loading = _run_probe(tmp_path, _JS_HYDRATION_STATE, _SCENARIO_HYDRATION_LOADING)
+    assert loading == {"ready": "interactive", "loading_visible": True}
+    settled = _run_probe(tmp_path, _JS_HYDRATION_STATE, _SCENARIO_HYDRATION_SETTLED)
+    assert settled == {"ready": "complete", "loading_visible": False}
+
+
+def test_plus_menu_items_probe_js_extracts_icons(tmp_path: Path) -> None:
+    """f0007: plus-menu probe reads icon names and lock/disabled state."""
+    items = _run_probe(tmp_path, _JS_PLUS_MENU_ITEMS, _SCENARIO_PLUS_MENU)
+    assert items == [
+        {"icon": "image_create", "text": "制作图片", "checked": False, "disabled": False},
+        {"icon": "lock", "text": "已锁定工具", "checked": True, "disabled": True},
     ]

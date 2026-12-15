@@ -1246,7 +1246,7 @@ def test_chat_status_cli_idle_error_and_reply_error_fields(capsys: pytest.Captur
     code, _, _ = _run_cli(["gemini", "reply", "--profile", "p"], session=sess)
     out = json.loads(capsys.readouterr().out.strip())
     assert code == 0 and out["data"]["state"] == "error"
-    assert out["data"]["error_code"]
+    assert out["data"]["error_code"] == "generation_failed"
     assert "Something went wrong" in out["data"]["error_message"]
 
 

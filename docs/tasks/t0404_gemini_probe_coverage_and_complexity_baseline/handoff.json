@@ -1,0 +1,11 @@
+{
+  "tid": "t0404",
+  "status": "done",
+  "delivery_mode": "direct",
+  "base_sha": "3b7c99567b5ecb47a4f1858975cce9678b9ec77a",
+  "tests": "`test_t0402_gemini_probes_js.py` + `test_t0402_gemini_site_cli.py` + `test_t0386_skill_site_contract.py` 45 passed；全量 `tests/unit` 783 passed / 34 subtests passed（基线同步 783）；`uvx ruff check src/backend`（仓内配置）All checks passed；`md_format.py --changed --check` PASS；`git diff --check` 无输出。",
+  "blackbox": "无生产运行时逻辑变更（测试、构建配置与文档）；以真实工具复算为载体：ruff 基线检查全绿、Node 真实执行五探针新增场景全绿，证据 `.scratch/e2e_t0404/`（`ruff_baseline.log`、`targeted.log`）；unit 全量计数由 JUnit 实测 783 后才同步基线。",
+  "review": "无（delivery_mode=direct，跳过独立审阅）",
+  "follow_up_tasks": [],
+  "findings": []
+}

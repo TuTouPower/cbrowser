@@ -50,10 +50,12 @@ CBROWSER_RUN_E2E=1 scripts/run_gates.sh
 
 |suite|最小用例数|计数来源|
 |---|---|---|
-|`unit`|778|并行与 `serial` 两阶段合并 JUnit|
+|`unit`|783|并行与 `serial` 两阶段合并 JUnit|
 |`integration`|23|并行与 `serial` 两阶段合并 JUnit|
 |`frontend_test`|829|Vitest JSON `numTotalTests`|
 |`e2e`|8|并行与 `serial` 两阶段合并 JUnit（`CBROWSER_RUN_E2E=1` 时必跑）|
+
+圈复杂度基线（t0404）：`pyproject.toml` 的 `[tool.ruff]` 固定 `C901` 与 `max-complexity = 10`，基线建立时已超限的 39 个存量文件逐文件豁免并随拆分递减；复算命令为 `uvx ruff check src/backend`（无仓内 ruff 依赖声明时经 uvx 拉取）。
 
 2. **共享门禁环境与容器租约回收**：
     - `scripts/gate_run.py` 使用 `fcntl.flock` 协调共享门禁虚拟环境（`.scratch/gate_venv`，按 `scripts/gate-requirements.txt` 哈希戳复用）与当前工作树构建产物独占锁。
