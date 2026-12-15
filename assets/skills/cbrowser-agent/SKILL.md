@@ -1,6 +1,6 @@
 ---
 name: cbrowser-agent
-description: 操控 cbrowser 隐私浏览器管理系统与沙箱内的 CloakBrowser 反指纹浏览器。支持查询/创建/配置/启停隐私环境（Profile）、管理与探测代理出口、签发 cbat_ 令牌、宿主机与隔离沙箱文件互传（/exchange）、将本机 Google Chrome 数据导入指定容器环境，以及通过受控 CDP 隧道执行页面导航、DOM/无障碍树快照（snapshot/ref）、点击输入、按键、JS 提取、弹窗应答、截图与人机协同，并内置常用网站（抖音、vcc.agency、flower.yt、闲鱼、淘宝、京东、推特 X、知乎、哔哩哔哩、YouTube、Linux.do、V2EX、Reddit、Google Flow）操作实战手册（sites/）与 14 个固化站点适配器命令（`cbrowser-agent site`）。涉及 cbrowser、多身份隐私浏览器自动化或上述站点操作时使用。
+description: 操控 cbrowser 隐私浏览器管理系统与沙箱内的 CloakBrowser 反指纹浏览器。支持查询/创建/配置/启停隐私环境（Profile）、管理与探测代理出口、签发 cbat_ 令牌、宿主机与隔离沙箱文件互传（/exchange）、将本机 Google Chrome 数据导入指定容器环境，以及通过受控 CDP 隧道执行页面导航、DOM/无障碍树快照（snapshot/ref）、点击输入、按键、JS 提取、弹窗应答、截图与人机协同，并内置常用网站（抖音、vcc.agency、flower.yt、闲鱼、淘宝、京东、推特 X、知乎、哔哩哔哩、YouTube、Linux.do、V2EX、Reddit、Google Flow、Google Gemini）操作实战手册（sites/）与 15 个固化站点适配器命令（`cbrowser-agent site`）。涉及 cbrowser、多身份隐私浏览器自动化或上述站点操作时使用。
 ---
 
 # cbrowser 与隐私浏览器操控指南（`cbrowser-agent`）
@@ -235,7 +235,7 @@ cbrowser-agent site <site> <action> --profile <selector> [--confirm] [动作参�
 - **确认与网络策略门禁**：不可逆写/公开发布动作未传 `--confirm`（发布类另需 `--publish`）返回 `confirmation_required`；执行前按站点 `network_policy` 预检环境代理绑定，不匹配返回 `network_policy_mismatch`（仅显式 `--allow-network-policy-mismatch` 放行）。
 - **单 Profile 串行**：同环境并发站点调用由串行锁拒绝（`profile_lock_conflict`），勿并发重试。
 - **外部适配器覆写**：临时新版站点适配器可经 `--adapter-dir <path>` 或 `CBROWSER_SITE_ADAPTER_DIR` 从系统临时目录加载并覆写同名内置版（见 §5.4 兜底闭环），加载失败返回 `adapter_load_failed` 且不改仓库文件。
-- **已固化 14 站索引**（子文档路径与网络要求以 §5.3 表为准）：`douyin`、`bilibili`、`zhihu`、`xianyu`、`taobao`、`jd`（国内直连）；`twitter`、`youtube`、`linux_do`、`v2ex`、`reddit`、`vcc`（别名 `vcc_agency`）、`flower`（别名 `flower_yt`）、`flow`（别名 `google_flow`，Google Flow 图像/视频生成）（海外代理）。
+- **已固化 15 站索引**（子文档路径与网络要求以 §5.3 表为准）：`douyin`、`bilibili`、`zhihu`、`xianyu`、`taobao`、`jd`（国内直连）；`twitter`、`youtube`、`linux_do`、`v2ex`、`reddit`、`vcc`（别名 `vcc_agency`）、`flower`（别名 `flower_yt`）、`flow`（别名 `google_flow`，Google Flow 图像/视频生成）、`gemini`（别名 `google_gemini`，Google Gemini 网页对话与图文生成）（海外代理）。
 - 固化命令未覆盖的站点或命令异常时，才按 §5.4 临时目录兜底流程处理；页面级手工操作经验见 `sites/<site>.md` 子文档。
 
 ______________________________________________________________________
@@ -270,7 +270,7 @@ ______________________________________________________________________
 3. **`extract` 必须 `try/catch` 包裹返回结构化对象**：避免网络抖动或 DOM 异常抛错触发 `cbrowser-agent run` 的 fail-safe 自动清理关掉正在操作的受管标签页。
 4. **弹窗 / 新窗口触发必须走真实 CDP `click`**：客服窗口、OAuth 弹窗等由 `window.open()` 唤起的动作，在 `extract` 中调用 `el.click()` 会因缺少真实用户手势被拦截；须先 `snapshot` 取 `ref` 再执行 CDP `click`，配合 `targets` / `wait_for_target_count` 捕获新标签页。
 5. **同源签名免逆向与大整数 ID 防截断**：抖音（`a_bogus`/`msToken`）、闲鱼（`window.lib.mtop.request`）、推特（从页面 bundle 动态抠 `queryId`）、知乎/Linux.do/VCC 均优先在已登录同源页内执行 `extract` 请求，禁止外部硬造签名；知乎/抖音 16+ 位长整数 ID 须在 `JSON.parse` 前用正则转字符串防精度丢失。
-6. **国内外代理严格隔离**：国内站点（抖音、B站、知乎、闲鱼、淘宝、京东）必须使用国内直连环境；海外站点（`vcc.agency`、`flower.yt`、X、YouTube、Linux.do、V2EX、Reddit、Google Flow）使用绑定海外代理的环境（临时切代理后务必执行 `profiles restart`，任务完成后按需还原配置，切勿在挂海外代理时刷新国内站标签页）。
+6. **国内外代理严格隔离**：国内站点（抖音、B站、知乎、闲鱼、淘宝、京东）必须使用国内直连环境；海外站点（`vcc.agency`、`flower.yt`、X、YouTube、Linux.do、V2EX、Reddit、Google Flow、Google Gemini）使用绑定海外代理的环境（临时切代理后务必执行 `profiles restart`，任务完成后按需还原配置，切勿在挂海外代理时刷新国内站标签页）。
 7. **风控零容忍熔断**：一旦出现滑块、图形验证码、Turnstile 人工勾选、账号安全拦截（如抖音「为保护账号安全」、淘宝 `punish`/`baxia`、京东 `risk_handler`）、429 限流或二次登录墙，**立即停止该站点所有自动动作与重试**，切人机协同由用户在 `http://127.0.0.1:56661/session/<profile_id>` 处理。
 
 ### 5.2 自动登录联动（`oms`：`bitwarden-vault` + `kkmail-skill`）
@@ -299,6 +299,7 @@ ______________________________________________________________________
 |**V2EX**|`sites/v2ex.md`|海外代理|CF 挑战熔断、公开 JSON API、外部检索配合、`once` Token 机制下的发帖/回帖/签到|
 |**Reddit**|`sites/reddit.md`|海外代理|站内搜索、帖子详情与评论树、发帖草稿、顶层评论和楼中楼回复草稿|
 |**Google Flow**|`sites/flow.md`|海外代理|模型枚举与账号状态、项目 CRUD 与默认项目、文生图/图生图、首帧图生视频（含费用上限预检）、1080p 放大、资产下载找回与三态扣费回执|
+|**Google Gemini**|`sites/gemini.md`|海外代理|登录与模式枚举、新建/切换/删除对话、流式四态诊断、文本问答与多图上传识别、AI 生图与官方按钮原图下载|
 
 ### 5.4 临时目录先执行再汇报（故障兜底闭环）
 
