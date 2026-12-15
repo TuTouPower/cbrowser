@@ -6,6 +6,7 @@ from .bilibili import BILIBILI_ADAPTER
 from .douyin import DOUYIN_ADAPTER
 from .flower import FLOWER_ADAPTER
 from .flow import FLOW_ADAPTER
+from .gemini import GEMINI_ADAPTER
 from .jd import JD_ADAPTER
 from .linux_do import LINUX_DO_ADAPTER
 from .reddit import REDDIT_ADAPTER
@@ -30,6 +31,7 @@ BUILTIN_ADAPTERS: tuple[SiteAdapter, ...] = (
     VCC_ADAPTER,
     FLOWER_ADAPTER,
     FLOW_ADAPTER,
+    GEMINI_ADAPTER,
     LINUX_DO_ADAPTER,
     V2EX_ADAPTER,
     REDDIT_ADAPTER,
