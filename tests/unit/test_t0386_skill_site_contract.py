@@ -22,6 +22,7 @@ ADAPTER_SRC_DIR = REPO_ROOT / "src" / "backend" / "cbrowser" / "agent_executor" 
 BANNED_PATTERNS = [
     re.compile(r"Us thd|US-thd"),
     re.compile(r"Us fae|US-fae"),
+    re.compile(r"Us zkc|US-zkc"),
     re.compile(r"名称为\s*173|--search\s+173\b|173\s*环境"),
     re.compile(r"prf_[0-9a-f]{12,}"),
 ]
@@ -42,7 +43,7 @@ def _doc_file_for(adapter) -> str | None:
 def test_all_registered_sites_have_subdocs_and_skill_index_entries() -> None:
     registry = _registry()
     adapters = registry.adapters()
-    assert len(adapters) == 15, [a.name for a in adapters]
+    assert len(adapters) == 16, [a.name for a in adapters]
 
     skill_text = SKILL_MD.read_text(encoding="utf-8")
     for adapter in adapters:

@@ -65,6 +65,17 @@ def _parse_jpeg_dimensions(data: bytes) -> tuple[int, int] | None:
     return None
 
 
+def looks_like_image(data: bytes) -> bool:
+    """Return True when ``data`` starts with PNG, JPEG, GIF, or WebP magic bytes."""
+    webp = len(data) >= 12 and data[:4] == b"RIFF" and data[8:12] == b"WEBP"
+    return (
+        data.startswith(b"\x89PNG\r\n\x1a\n")
+        or data.startswith(b"\xff\xd8\xff")
+        or data.startswith((b"GIF87a", b"GIF89a"))
+        or webp
+    )
+
+
 def parse_image_dimensions(data: bytes) -> tuple[int, int] | None:
     """Parse ``(width, height)`` from PNG, JPEG, GIF, or WebP headers."""
     if data.startswith(b"\x89PNG\r\n\x1a\n") and len(data) >= 24 and data[12:16] == b"IHDR":

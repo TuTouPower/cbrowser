@@ -5,7 +5,10 @@ from __future__ import annotations
 import re
 from typing import Any
 
-from .image_headers import parse_image_dimensions as parse_image_dimensions
+from .image_headers import (
+    looks_like_image as looks_like_image,
+    parse_image_dimensions as parse_image_dimensions,
+)
 
 GEMINI_HOME = "https://gemini.google.com/app"
 
@@ -83,17 +86,6 @@ def extract_chat_id(value: str | None) -> str | None:
     if _BARE_CHAT_ID_RE.match(raw):
         return raw
     return None
-
-
-def looks_like_image(data: bytes) -> bool:
-    """Return True when ``data`` starts with PNG, JPEG, GIF, or WebP magic bytes."""
-    webp = len(data) >= 12 and data[:4] == b"RIFF" and data[8:12] == b"WEBP"
-    return (
-        data.startswith(b"\x89PNG\r\n\x1a\n")
-        or data.startswith(b"\xff\xd8\xff")
-        or data.startswith((b"GIF87a", b"GIF89a"))
-        or webp
-    )
 
 
 def classify_gemini_error(text: str | None) -> str:

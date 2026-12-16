@@ -1,0 +1,18 @@
+{
+  "tid": "t0407",
+  "attempt": 1,
+  "execution_id": "1b932fbe96314d4badf65b3439c33581",
+  "status": "done",
+  "delivery_mode": "standard",
+  "branch": "t0407_claude_web_cli",
+  "base_sha": "5fbb5349a03f1c758f94b4cb463dfe6438654454",
+  "spec_source_sha": "5fbb5349a03f1c758f94b4cb463dfe6438654454",
+  "tests": "`uvx ruff check src/backend tests/unit/test_t0407_claude_probes_js.py tests/unit/test_t0407_claude_site_files.py`（`All checks passed!`，含全部 `claude*.py` `C901 <= 10`）；`uv run --group gate pytest tests/unit/test_t0407_claude_probes_js.py tests/unit/test_t0407_claude_site_cli.py tests/unit/test_t0407_claude_site_files.py tests/unit/test_t0386_skill_site_contract.py tests/unit/test_t0402_gemini_site_cli.py tests/unit/test_repo_hygiene.py tests/unit/test_t051_generation_hygiene.py`（`71 passed in 94.05s`，含 Claude 20 项单测与 Node JS 探针、Skill 16 站点契约、Gemini 回归及卫生门禁；`tests/unit` 收集 823 用例，`scripts/check_gate_count.py` 与 `docs/blueprint/testing.md` `unit` 基线同步由 783 调至 803）",
+  "blackbox": "在受管隐私浏览器 `overseas_proxy` 测试环境（Free 账号）实测 `https://claude.ai/` 全 18 项动作闭环并将脱敏回执与下载产物归档 `.scratch/e2e_t0407/`（`01_list.json`–`33_final_chats.json`、`e2e_out.txt`、`e2e_split.png`、`e2e_note.txt`）：覆盖 `site list/info/schema`、`status`（`logged_in: true`、`plan: Free`）、`models`（12 模型 + 5 档 `Effort`，选中锁定模型 `Opus 5.5` 返回 `mode_locked`）、`new-chat --incognito` 与 `close-tab`、`new-chat --model \"Haiku 5.5\" --effort Low` + `send --no-wait` -> `chat-status`（`generating`）-> `reply --wait`（`CLAUDE_E2E_ACK`）、`chats` + `select-chat`（含未命中报 `target_not_found`）、`rename-chat` + `pin-chat`/`--unpin`、长文 `send` + `stop`（`stopped: true`、`stopped_by_user: true`）、`send-image`（识别红蓝双色图）、`send-file` + `files`（列出 `wiggle` 上传/输出与 `dom_card`）+ `download-file`（经 `exchange_downloads` 落盘 12 字节 `E2E_FILE_OK`）、多标签并发 `send`/`tabs`/`reply`/`close-tab`，以及 `delete-chat` 清理临时会话并核验原 4 个历史会话完好保留。",
+  "review": "Round 1 `code=FAIL(important 1, minor 3) / test=PASS(minor 3)` → Round 2 `code=PASS(0 new) / test=PASS(0 new)`，`review-status` 核验 `overall=PASS`、`review_scope=ok`、`ac_review=ok`",
+  "review_scope": "84e3da96ea0a5d10",
+  "follow_up_tasks": [],
+  "findings": [
+    "d0067"
+  ]
+}

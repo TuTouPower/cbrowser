@@ -62,12 +62,12 @@
 
 <!-- /规范 -->
 
-- [ ] AC-0001：`cbrowser-agent site list` 注册包含 `claude`（别名 `claude_ai`、`anthropic_claude`，`network_policy="overseas_proxy"`），`cbrowser-agent site schema claude` 完整输出 `status`、`models`、`tabs`、`close-tab`、`new-chat`、`chats`、`select-chat`、`rename-chat`、`pin-chat`、`delete-chat`、`chat-status`、`send`、`stop`、`reply`、`send-image`、`send-file`、`files`、`download-file` 的参数 schema；所有动作强制显式 `--profile` 并输出标准 JSON 信封。
-- [ ] AC-0002：账号、模型与会话管理行为准确：`status` 返回登录态、套餐级别、当前模型、当前 Effort 与会话信息；`models` 区分可用模型、带升级锁定的付费模型（选定锁定模型稳定报错 `mode_locked`）及 `Effort` 档位；`new-chat` 支持 `--model`/`--effort`/`--mode` 与 `--incognito`（或 `--temp`）；`chats` 支持 `--query`/`--limit` 枚举会话与置顶状态；`select-chat` 精确/唯一标题切换并优先复用已开标签（未命中报 `target_not_found`，多命中报 `ambiguous_chat`）；`rename-chat`、`pin-chat`（含 `--unpin`）与 `delete-chat` 均强制 `--confirm` 且完成页面/状态复核。
-- [ ] AC-0003：消息交互、并发标签与状态机行为准确：`tabs` 与 `close-tab` 追踪多标签会话状态并保护用户原标签与末标签；`chat-status` 稳定区分 `idle`、`generating`、`completed` 与 `error`；`send`（强制 `--confirm`）原样透传 `--prompt`、支持 `--no-wait` 即时返回确认状态、超时报 `submitted_outcome_unknown` 且绝不自动重试；`stop`（强制 `--confirm`）中止进行中的流式响应；`reply` 分离返回 `user_prompt`、`reply` 最终答复、`thinking` / `turn_statuses` 思考摘要、附件列表及错误信息。
-- [ ] AC-0004：文件上传与会话 `Files` 能力闭环：`send-image`、`send-file` 及带附件 `send`（均强制 `--confirm`）经 `/exchange` 推入沙箱并设置至上传控件，校验附件缩略图/就绪态且无上传报错后再提交（失败或空文件报可诊断错误）；`files` 列出当前或指定会话关联及产出的文件/Artifacts 清单；`download-file` 将目标文件或 Artifact 经 `/exchange/downloads` 拉取落盘至 `--out` 并校验文件有效性与非空字节。
-- [ ] AC-0005：同步更新 `SKILL.md`、`sites/claude.md`、`skill_guide.py`、`docs/specs/agent_executor.md`、`docs/blueprint/automation.md`、`docs/blueprint/testing.md`、`scripts/check_gate_count.py` 与 `tests/unit/test_t0386_skill_site_contract.py`（零个人环境硬编码残留），新增单元与 JS 探针测试全部通过，Claude 适配器模块满足 Ruff `C901 <= 10` 门禁。
-- [ ] [deploy] AC-0006：在指定海外代理测试环境 `US-zkc`（`#84`）使用无痕或新建临时测试会话完成真实网页端到端实测并将客观脱敏证据与下载产物留档 `.scratch/e2e_t0407/`（不动既有历史会话且测完 `delete-chat` 清理）：覆盖 `status`、`models`（含验证锁定模型 `mode_locked` 诊断）、`new-chat`（含 `--incognito` 与 `--model`/`--effort`）、`chats`、`select-chat`、`send --no-wait` → `chat-status`（`generating`）→ `reply --wait`、`send` + `stop`、`send-image`、`send-file`、`rename-chat`、`pin-chat`、`files` + `download-file`、`tabs`/`close-tab` 与 `delete-chat` 复检删除。
+- [x] AC-0001：`cbrowser-agent site list` 注册包含 `claude`（别名 `claude_ai`、`anthropic_claude`，`network_policy="overseas_proxy"`），`cbrowser-agent site schema claude` 完整输出 `status`、`models`、`tabs`、`close-tab`、`new-chat`、`chats`、`select-chat`、`rename-chat`、`pin-chat`、`delete-chat`、`chat-status`、`send`、`stop`、`reply`、`send-image`、`send-file`、`files`、`download-file` 的参数 schema；所有动作强制显式 `--profile` 并输出标准 JSON 信封。
+- [x] AC-0002：账号、模型与会话管理行为准确：`status` 返回登录态、套餐级别、当前模型、当前 Effort 与会话信息；`models` 区分可用模型、带升级锁定的付费模型（选定锁定模型稳定报错 `mode_locked`）及 `Effort` 档位；`new-chat` 支持 `--model`/`--effort`/`--mode` 与 `--incognito`（或 `--temp`）；`chats` 支持 `--query`/`--limit` 枚举会话与置顶状态；`select-chat` 精确/唯一标题切换并优先复用已开标签（未命中报 `target_not_found`，多命中报 `ambiguous_chat`）；`rename-chat`、`pin-chat`（含 `--unpin`）与 `delete-chat` 均强制 `--confirm` 且完成页面/状态复核。
+- [x] AC-0003：消息交互、并发标签与状态机行为准确：`tabs` 与 `close-tab` 追踪多标签会话状态并保护用户原标签与末标签；`chat-status` 稳定区分 `idle`、`generating`、`completed` 与 `error`；`send`（强制 `--confirm`）原样透传 `--prompt`、支持 `--no-wait` 即时返回确认状态、超时报 `submitted_outcome_unknown` 且绝不自动重试；`stop`（强制 `--confirm`）中止进行中的流式响应；`reply` 分离返回 `user_prompt`、`reply` 最终答复、`thinking` / `turn_statuses` 思考摘要、附件列表及错误信息。
+- [x] AC-0004：文件上传与会话 `Files` 能力闭环：`send-image`、`send-file` 及带附件 `send`（均强制 `--confirm`）经 `/exchange` 推入沙箱并设置至上传控件，校验附件缩略图/就绪态且无上传报错后再提交（失败或空文件报可诊断错误）；`files` 列出当前或指定会话关联及产出的文件/Artifacts 清单；`download-file` 将目标文件或 Artifact 经 `/exchange/downloads` 拉取落盘至 `--out` 并校验文件有效性与非空字节。
+- [x] AC-0005：同步更新 `SKILL.md`、`sites/claude.md`、`skill_guide.py`、`docs/specs/agent_executor.md`、`docs/blueprint/automation.md`、`docs/blueprint/testing.md`、`scripts/check_gate_count.py` 与 `tests/unit/test_t0386_skill_site_contract.py`（零个人环境硬编码残留），新增单元与 JS 探针测试全部通过，Claude 适配器模块满足 Ruff `C901 <= 10` 门禁。
+- [x] [deploy] AC-0006：在指定海外代理测试环境 `US-zkc`（`#84`）使用无痕或新建临时测试会话完成真实网页端到端实测并将客观脱敏证据与下载产物留档 `.scratch/e2e_t0407/`（不动既有历史会话且测完 `delete-chat` 清理）：覆盖 `status`、`models`（含验证锁定模型 `mode_locked` 诊断）、`new-chat`（含 `--incognito` 与 `--model`/`--effort`）、`chats`、`select-chat`、`send --no-wait` → `chat-status`（`generating`）→ `reply --wait`、`send` + `stop`、`send-image`、`send-file`、`rename-chat`、`pin-chat`、`files` + `download-file`、`tabs`/`close-tab` 与 `delete-chat` 复检删除。
 
 ### 可测试性声明
 
@@ -81,7 +81,7 @@
 
 ## 上下文区
 
-- 来源：用户口述需求；`t0402`（`gemini` 站点适配器实现与契约参考）
+- 来源：用户提出；`s0038` spike、`d0067` finding；`t0402`（`gemini` 站点适配器实现与契约参考）
 
 ### 有意不测
 
@@ -102,11 +102,11 @@
 
 <!-- /规范 -->
 
-- Claude 网页真实发送消息、流式传输中/结束/中止/失败的 DOM 与同源事件信号（含 `stop` 按钮选择器、`data-is-streaming` 变化与错误提示容器）：`UNVERIFIED-SPIKE`，在 `task-work` 初期通过 `US-zkc` 无痕/测试会话实测探针（`spikes.py new`）确认并沉淀为 `dNNNN` finding。
-- Claude 网页模型与 `Effort` 切换生效校验、以及点击 `Upgrade` 锁定模型时的弹窗/拦截表现：`UNVERIFIED-SPIKE`，在 `US-zkc` spike 中实测验证并改写结论。
-- Claude 网页上传图片与非图片文件（如 `.txt`/`.zip`/`.pdf`）后的附件预览/上传进度/就绪 DOM 锚点及体积/格式报错提示：`UNVERIFIED-SPIKE`，在 `US-zkc` spike 中实测验证。
-- Claude 网页 `rename-chat`、`pin-chat`、`delete-chat` 的交互弹窗/确认按钮选择器与侧边栏同步延时：`UNVERIFIED-SPIKE`，在 `US-zkc` spike 中实测验证。
-- Claude 网页 `Files` 面板与生成 Artifact（如 Claude Doc / 代码 / 文档文件）的渲染结构与下载按钮触发 `/exchange/downloads` 的真实下载流：`UNVERIFIED-SPIKE`，在 `US-zkc` spike 中实测验证。
+- Claude 网页真实发送消息、流式传输中/结束/中止/失败的 DOM 与同源事件信号：`s0038` / `d0067` 已验证——发送后跳转 `/chat/<uuid>`，生成中 `[data-testid="assistant-message"]` 置 `data-is-streaming="true"` 且出现 `button[data-testid="chat-input-stop"]`（工具运行末期 Stop 钮可短暂消失，须结合 `data-is-streaming="true"` 或缺失 `[data-testid="message-actions"]` 共同判别 `generating`）；完成后 `data-is-streaming="false"` 且挂载 `[data-testid="message-actions"]`；点击 `chat-input-stop` 可中止且 `stop_reason="user_canceled"`、末行提示 `"You stopped Claude’s response"`；报错信号位于 `[data-testid="failed-send-status-region"]` 与 `[data-testid="hub-turn-failure-announcer"]`。
+- Claude 网页模型与 `Effort` 切换生效校验、以及点击 `Upgrade` 锁定模型时的弹窗/拦截表现：`s0038` / `d0067` 已验证——切模型与 `Effort` 后 `button[data-testid="model-selector-dropdown"]` 的 `aria-label` 即时同步为 `Model: <Model> <Effort>`；可用项为 `role="menuitemradio"`，付费锁定项（如 `Opus`/`Fable`）为带 `Upgrade` 文案的 `role="menuitem"`，选定前即可直接拦截并报 `mode_locked`。
+- Claude 网页上传图片与非图片文件后的附件预览/上传进度/就绪 DOM 锚点：`s0038` / `d0067` 已验证——注入 `input[data-testid="file-upload"]`（`multiple=true`）后呈现 `[data-testid="file-thumbnail"]` 与 `button[aria-label^="Remove "]`（图片另带 `img[src^="blob:"]` 且 `complete && naturalWidth > 0`），提交后均被准确读取识别。
+- Claude 网页 `rename-chat`、`pin-chat`、`delete-chat` 的交互控件与同步验证：`s0038` / `d0067` 已验证——`chat-title-menu` 分别触发 `pin-session-trigger`（`Pin`/`Unpin`，同步 `is_starred` 与 `sidebar-pinned`）、`rename-session-trigger`（页头 `input[data-testid="name-chat"]`，须 JS `focus()+select()` + `Backspace` 清空后 `input_text` + `Enter` 提交，避免 `press_key` 不支持 `"Control+a"`）与 `delete-session-trigger`（`[role="alertdialog"]` 内 `Delete` 确认后跳转 `/new`）。
+- Claude 网页 `Files` 面板与生成 Artifact 的渲染与下载流：`s0038` / `d0067` 已验证——`button[data-testid="wiggle-controls-actions-toggle"]` 展开 `[role="region"][aria-label="Files"][data-chat-files-list]`，可联合同源 `GET /api/organizations/{org_id}/conversations/{chat_id}/wiggle/list-files`（注意段名为 `conversations`）与 `/artifacts/{chat_id}/versions` 枚举文件；侧边面板 `More options` → `Download as ...`（及内联卡片）触发 `wiggle/download-file` 经 `<a download>` 写入 `/exchange/downloads` 供 `pull_artifact` 取回，并可辅以同源 `wiggle/download-file` 兜底。
 
 ### 风险与回退
 
