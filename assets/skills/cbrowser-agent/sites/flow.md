@@ -41,12 +41,12 @@ cbrowser-agent site flow projects-delete --profile <selector> --confirm --projec
 ## 4. 图像生成
 
 ```bash
-cbrowser-agent site flow image --profile <selector> --confirm --prompt <提示词> --model "Nano Banana 3" --aspect 9:16 --project <id> [--ref-image <本地路径> ...] --out <本地路径>
+cbrowser-agent site flow image --profile <selector> --confirm --prompt <提示词> --model "Nano Banana 3" --aspect 9:16 [--resolution 8K|4K|2K|highest] --project <id> [--ref-image <本地路径> ...] --out <本地路径>
 ```
 
 - 文生图与带 1~12 张本地参考图的图生图共用 `image`；参考图经 `/exchange` 推入沙箱，点击 `Upload media` 前开启原生 CDP 文件选择拦截（`Page.setInterceptFileChooserDialog` → `Page.fileChooserOpened` → `DOM.setFileInputFiles(backendNodeId=...)`，不弹系统文件框且不篡改页面 JS/DOM），等待后台上传完成后自动在选择器选中并校验已挂载入 `FLOW-PROMPT-BOX` 才提交。
 - 设置面板自动状态感知并锁定单出图 `x1`（Flow 默认 `x2` 会翻倍消耗积分）；画幅下拉菜单精确匹配 `menuitemradio`（如 `16:9 Widescreen` / `9:16 Stories`）。
-- 输出走查看器全分辨率下载（非缩略图）：图片为浏览器直下 JPG/PNG 后拉取落盘。
+- 输出走查看器全分辨率下载（非缩略图）：默认下载原图（`2K Original size (2K)`），传 `--resolution` / `--format`（如 `8K`、`4K`、`highest`）时按查看器菜单对应分辨率选项下载或放大后拉取落盘。
 
 ## 5. 视频生成与费用预检
 
@@ -63,15 +63,15 @@ cbrowser-agent site flow video --profile <selector> --confirm --prompt <提示�
 ## 6. 放大、下载与找回
 
 ```bash
-cbrowser-agent site flow upscale --profile <selector> --confirm --asset-id <id> --project <id> --out <本地路径>
+cbrowser-agent site flow upscale --profile <selector> --confirm --asset-id <id> [--resolution 1080p|4K|8K|highest] --project <id> --out <本地路径>
 cbrowser-agent site flow assets-list --profile <selector> --project <id>
 cbrowser-agent site flow assets-find --profile <selector> --project <id> --asset-id <id>
-cbrowser-agent site flow download --profile <selector> --project <id> --asset-id <id> --out <本地路径>
+cbrowser-agent site flow download --profile <selector> --project <id> --asset-id <id> [--format 2K|4K|8K|1080p|highest] --out <本地路径>
 cbrowser-agent site flow assets-delete --profile <selector> --confirm --asset-id <id> --project <id>
 ```
 
-- `upscale` 走查看器下载菜单的 `1080p Upscaled` 格式（服务端处理约 30 秒）；短边不足 1080 时以 `verification_failed` 报错并携带实测值，不可探测时回报 `unknown` + 未验证标记。
-- `download` 只下载不生成、不二次扣费；签名过期的资产先 `assets-find` 按规范化 ID 找回再下载。视频优先取播放器签名 CDN 直链并校验魔数，图片走查看器浏览器下载经 `/exchange/downloads` 拉取；三路落盘前统一校验魔数（HTML 错误页不得冒充媒体）。
+- `upscale` 走查看器下载菜单：视频默认 `1080p Upscaled`（也可指定 `--resolution 4K`），图片默认 `highest`（按 `8K` > `4K` > `2K` 选最高可用清晰度，也可显式指定 `--resolution 4K` / `8K`）；按目标清晰度核验实测分辨率（`1080p` 短边 ≥ 1080、`4K` 长边 ≥ 3200、`8K` 长边 ≥ 6400），不足时以 `verification_failed` 报错并携带实测值，不可探测时回报 `unknown` + 未验证标记。
+- `download` 只下载不生成、不二次扣费；签名过期的资产先 `assets-find` 按规范化 ID 找回再下载。视频优先取播放器签名 CDN 直链并校验魔数（指定 `--format` 时改走查看器菜单选免费清晰度，`highest` 自动跳过含 `credits` 的付费项，显式指定付费清晰度如 `4K Upscaled · 50 credits` 时以 `confirmation_required` + `not_charged` 拒绝并提示改用 `upscale --confirm`），图片走查看器浏览器下载经 `/exchange/downloads` 拉取；三路落盘前统一校验魔数（HTML 错误页不得冒充媒体）。
 - 查看器下载菜单（`270p Animated GIF` / `720p Original size` / `1080p Upscaled` / `4K Upscaled · 50 credits`）在打开动画期点击可落空，须点击至菜单实际关闭；对话框动画期点击可落背板误触取消，须等动画沉降。
 - 资产 ID：瓦片无 DOM id，身份取媒体 URL token 并剥离图片渲染后缀（如 `=s512-rw`）；大项目虚拟滚动下 DOM 瓦片总数恒定，因此新瓦片检测按提交前基线 ID 差集匹配并自动跳过本地上传参考图瓦片（`isUpload` / 无 `Reuse prompt`）；连续两次轮询 token 稳定后才认定。`download` / `upscale` 自动短暂轮询等待懒水合瓦片加载。
 

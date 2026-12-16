@@ -33,6 +33,7 @@ async def _pull_verified_download(
     charge_status: str,
     looks_like_media: Callable[[bytes, str], bool],
     flow_error_fn: Callable[..., Exception],
+    format_name: str = "",
 ) -> dict[str, Any]:
     pulled = await ctl.pull_artifact(ctx.profile_selector, filename, dest)
     if not looks_like_media(dest.read_bytes(), kind):
@@ -43,7 +44,10 @@ async def _pull_verified_download(
             f"viewer download bytes are not valid {kind} media",
             charge_status=charge_status,
         )
-    return {"path": str(dest), "bytes": int(pulled.get("bytes") or 0), "src": ""}
+    result: dict[str, Any] = {"path": str(dest), "bytes": int(pulled.get("bytes") or 0), "src": ""}
+    if format_name:
+        result["format"] = format_name
+    return result
 
 
 async def _open_viewer_download_menu(
@@ -87,12 +91,68 @@ async def _open_viewer_download_menu(
         await _sleep(settle)
 
 
+_HIGHEST_FORMAT_TIERS = ("8k", "4k", "2k", "1080p", "original", "720p", "1k")
+
+
 def _download_budget_sec(kind: str, format_hint: str, require_format: bool) -> float:
     if kind == "image" and not require_format:
         return 40.0
-    if "1080p" in format_hint or "4K" in format_hint:
+    upper = format_hint.strip().upper()
+    if "8K" in upper or upper in ("HIGHEST", "MAX", "BEST"):
+        return 180.0
+    if "1080P" in upper or "4K" in upper:
         return 95.0
-    return 120.0
+    return 60.0
+
+
+def _is_enabled_menuitem(node: dict[str, Any]) -> bool:
+    attrs = node.get("attrs") or {}
+    if str(attrs.get("aria-disabled", "")).lower() == "true":
+        return False
+    if "disabled" in attrs and str(attrs.get("disabled", "")).lower() != "false":
+        return False
+    return True
+
+
+def _is_paid_menuitem(node: dict[str, Any]) -> bool:
+    name = str(node.get("name", "")).lower()
+    return "credit" in name or "积分" in name
+
+
+def _pick_highest_menuitem(
+    menuitems: list[dict[str, Any]], *, allow_paid: bool = True
+) -> dict[str, Any] | None:
+    pool = [
+        n
+        for n in menuitems
+        if _is_enabled_menuitem(n) and (allow_paid or not _is_paid_menuitem(n))
+    ]
+    for tier in _HIGHEST_FORMAT_TIERS:
+        match = next((n for n in pool if tier in str(n.get("name", "")).lower()), None)
+        if match is not None:
+            return match
+    return None
+
+
+def _find_blocked_paid_menuitem(
+    menuitems: list[dict[str, Any]], format_hint: str
+) -> dict[str, Any] | None:
+    lowered_hint = format_hint.strip().lower()
+    if not lowered_hint:
+        return None
+    if lowered_hint in ("highest", "max", "best"):
+        picked = _pick_highest_menuitem(menuitems, allow_paid=True)
+        return picked if picked is not None and _is_paid_menuitem(picked) else None
+    return next(
+        (
+            n
+            for n in menuitems
+            if _is_enabled_menuitem(n)
+            and _is_paid_menuitem(n)
+            and lowered_hint in str(n.get("name", "")).lower()
+        ),
+        None,
+    )
 
 
 def _pick_download_menuitem(
@@ -101,15 +161,24 @@ def _pick_download_menuitem(
     format_hint: str,
     kind: str,
     require_format: bool,
+    allow_paid: bool = True,
 ) -> dict[str, Any] | None:
-    picked = next((n for n in menuitems if format_hint in str(n.get("name", ""))), None)
+    enabled = [n for n in menuitems if _is_enabled_menuitem(n)]
+    lowered_hint = format_hint.strip().lower()
+    if lowered_hint in ("highest", "max", "best"):
+        return _pick_highest_menuitem(enabled, allow_paid=allow_paid)
+    pool = enabled if allow_paid else [n for n in enabled if not _is_paid_menuitem(n)]
+    picked = next(
+        (n for n in pool if lowered_hint and lowered_hint in str(n.get("name", "")).lower()),
+        None,
+    )
     if picked is not None or kind != "image" or require_format:
         return picked
     return next(
         (
             n
-            for n in menuitems
-            if "credit" not in str(n.get("name", "")).lower()
+            for n in enabled
+            if not _is_paid_menuitem(n)
             and any(
                 k in str(n.get("name", "")).lower()
                 for k in ("original", "1k", "2k", "download", "jpg", "png")
@@ -174,6 +243,7 @@ async def _handle_download_timeout(
             charge_status=charge_status,
             looks_like_media=looks_like_media,
             flow_error_fn=flow_error_fn,
+            format_name=picked_name,
         )
     body_tail = str(await ctx.evaluate("(document.body ? document.body.innerText : '')") or "")[-400:]
     raise flow_error_fn(
@@ -214,6 +284,33 @@ async def _retry_download_menu_if_needed(ctx: Any, state: dict[str, Any], polls:
         await _click_after_wait_exit(ctx, state, retry_dl)
 
 
+async def _raise_if_paid_blocked(
+    ctx: Any,
+    menuitems: list[dict[str, Any]],
+    *,
+    format_hint: str,
+    require_format: bool,
+    allow_paid: bool,
+    state: dict[str, Any],
+    flow_error_fn: Callable[..., Exception],
+) -> None:
+    if allow_paid or not require_format:
+        return
+    blocked = _find_blocked_paid_menuitem(menuitems, format_hint)
+    if blocked is None:
+        return
+    await _exit_viewer_wait(ctx, state)
+    name = str(blocked.get("name", format_hint))
+    raise flow_error_fn(
+        ctx,
+        "confirmation_required",
+        f"viewer format {name!r} requires credits; use upscale --confirm instead of read-only download",
+        charge_status="not_charged",
+        format=name,
+        seen_menu=state["seen_menu_names"],
+    )
+
+
 async def _process_viewer_nodes(
     ctx: Any,
     nodes: list[dict[str, Any]],
@@ -222,13 +319,21 @@ async def _process_viewer_nodes(
     format_hint: str,
     kind: str,
     require_format: bool,
+    allow_paid: bool,
     state: dict[str, Any],
+    flow_error_fn: Callable[..., Exception],
 ) -> bool:
     """Process menu/toast/retry clicks; returns True if download-ready wait is eligible."""
     menuitems = [n for n in nodes if n.get("role") == "menuitem" and n.get("ref")]
     if menuitems and not state["seen_menu_names"]:
         state["seen_menu_names"] = [str(n.get("name", "")) for n in menuitems[:8]]
-    picked = _pick_download_menuitem(menuitems, format_hint=format_hint, kind=kind, require_format=require_format)
+    picked = _pick_download_menuitem(
+        menuitems,
+        format_hint=format_hint,
+        kind=kind,
+        require_format=require_format,
+        allow_paid=allow_paid,
+    )
     if picked is not None:
         state["picked_name"] = str(picked.get("name", ""))
         if await _click_after_wait_exit(ctx, state, str(picked["ref"])):
@@ -237,6 +342,15 @@ async def _process_viewer_nodes(
         if (toast_btn := _find_toast_download_btn(nodes)) is not None:
             state["toast_clicked"] = await _click_after_wait_exit(ctx, state, str(toast_btn["ref"]))
     else:
+        await _raise_if_paid_blocked(
+            ctx,
+            menuitems,
+            format_hint=format_hint,
+            require_format=require_format,
+            allow_paid=allow_paid,
+            state=state,
+            flow_error_fn=flow_error_fn,
+        )
         await _retry_download_menu_if_needed(ctx, state, polls)
     return bool(state["format_clicked"] and not menuitems and not state["toast_clicked"])
 
@@ -249,6 +363,7 @@ async def _run_viewer_poll_loop(
     *,
     format_hint: str,
     require_format: bool,
+    allow_paid: bool,
     kind: str,
     charge_status: str,
     looks_like_media: Callable[[bytes, str], bool],
@@ -264,11 +379,13 @@ async def _run_viewer_poll_loop(
             return await _pull_verified_download(
                 ctx, ctl, fresh[-1], dest, kind=kind, charge_status=charge_status,
                 looks_like_media=looks_like_media, flow_error_fn=flow_error_fn,
+                format_name=state["picked_name"],
             )
         nodes = await ctx.snapshot_nodes()
         should_wait = await _process_viewer_nodes(
             ctx, nodes, polls=polls, format_hint=format_hint, kind=kind,
-            require_format=require_format, state=state,
+            require_format=require_format, allow_paid=allow_paid, state=state,
+            flow_error_fn=flow_error_fn,
         )
         polls += 1
         if polls >= 240 or time.monotonic() >= deadline:
@@ -291,6 +408,7 @@ async def run_download_via_viewer(
     *,
     format_hint: str = "Original size",
     require_format: bool = False,
+    allow_paid: bool = True,
     kind: str = "image",
     charge_status: str = "unknown",
     retry_stale: Callable[[Any], Awaitable[Any]],
@@ -322,8 +440,8 @@ async def run_download_via_viewer(
     try:
         return await _run_viewer_poll_loop(
             ctx, ctl, before_keys, dest, format_hint=format_hint, require_format=require_format,
-            kind=kind, charge_status=charge_status, looks_like_media=looks_like_media,
-            flow_error_fn=flow_error_fn, state=state,
+            allow_paid=allow_paid, kind=kind, charge_status=charge_status,
+            looks_like_media=looks_like_media, flow_error_fn=flow_error_fn, state=state,
         )
     except BaseException as exc:
         body_exc = exc

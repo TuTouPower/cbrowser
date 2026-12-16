@@ -188,3 +188,22 @@ def test_replaced_node_signature_mismatch_is_stale() -> None:
             _entries()[0],
             resolved_signature=describe_signature("BUTTON", {"id": "other"}),
         )
+
+
+def test_snapshot_preserves_disabled_attributes() -> None:
+    entries = build_snapshot(
+        target_id="t-1",
+        frames=[("frame-1", "loader-1")],
+        dom_nodes={
+            20: ("BUTTON", {"aria-disabled": "true", "data-noise": "x"}, 0),
+            21: ("BUTTON", {"disabled": ""}, 0),
+        },
+        ax_nodes=[
+            {"backendDOMNodeId": 20, "frameId": "", "role": {"value": "menuitem"}, "name": {"value": "8K Upscaled"}},
+            {"backendDOMNodeId": 21, "frameId": "", "role": {"value": "menuitem"}, "name": {"value": "4K Upscaled"}},
+        ],
+        runtime_instance_id="i1",
+    )
+    assert entries[0].attrs == {"aria-disabled": "true"}
+    assert entries[1].attrs == {"disabled": ""}
+

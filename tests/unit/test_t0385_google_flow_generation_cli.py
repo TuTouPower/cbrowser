@@ -2062,6 +2062,346 @@ async def test_set_prompt_targets_describe_the_video_over_unrelated_title_input(
     assert session.inputs == ["camera push in"]
 
 
+async def test_parse_image_dimensions_supports_png_jpeg_webp_and_gif() -> None:
+    import struct
 
+    png_hdr = b"\x89PNG\r\n\x1a\n" + struct.pack(">I", 13) + b"IHDR" + struct.pack(">II", 5440, 3060)
+    assert flow_mod.parse_image_dimensions(png_hdr) == {"width": 5440, "height": 3060, "short_side": 3060}
+    bad_png = b"\x89PNG\r\n\x1a\n" + struct.pack(">I", 13) + b"XXXX" + struct.pack(">II", 5440, 3060)
+    assert flow_mod.parse_image_dimensions(bad_png) == {"width": 0, "height": 0, "short_side": 0}
+
+    app0 = b"\xff\xe0" + struct.pack(">H", 16) + b"JFIF\x00\x01\x01\x00\x00\x01\x00\x01\x00\x00"
+    sof0_payload = b"\x08" + struct.pack(">HH", 4320, 7680) + b"\x03\x01\x22\x00\x02\x11\x01\x03\x11\x01"
+    sof0 = b"\xff\xc0" + struct.pack(">H", len(sof0_payload) + 2) + sof0_payload
+    jpeg_hdr = b"\xff\xd8" + app0 + sof0
+    assert flow_mod.parse_image_dimensions(jpeg_hdr) == {"width": 7680, "height": 4320, "short_side": 4320}
+
+    gif87 = b"GIF87a" + struct.pack("<HH", 640, 480)
+    gif89 = b"GIF89a" + struct.pack("<HH", 1280, 720)
+    assert flow_mod.parse_image_dimensions(gif87) == {"width": 640, "height": 480, "short_side": 480}
+    assert flow_mod.parse_image_dimensions(gif89) == {"width": 1280, "height": 720, "short_side": 720}
+
+    vp8x = b"RIFF" + struct.pack("<I", 22) + b"WEBP" + b"VP8X" + struct.pack("<I", 10) + b"\x00\x00\x00\x00" + (3840 - 1).to_bytes(3, "little") + (2160 - 1).to_bytes(3, "little")
+    assert flow_mod.parse_image_dimensions(vp8x) == {"width": 3840, "height": 2160, "short_side": 2160}
+
+    vp8 = b"RIFF" + struct.pack("<I", 22) + b"WEBP" + b"VP8 " + struct.pack("<I", 10) + b"\x00\x00\x00\x9d\x01\x2a" + struct.pack("<HH", 1920, 1080)
+    assert flow_mod.parse_image_dimensions(vp8) == {"width": 1920, "height": 1080, "short_side": 1080}
+
+    # Short 25-byte WebP VP8L header (must not require >= 30 bytes).
+    vp8l_bits = ((4096 - 1) & 0x3FFF) | (((2048 - 1) & 0x3FFF) << 14)
+    vp8l = b"RIFF" + struct.pack("<I", 17) + b"WEBP" + b"VP8L" + struct.pack("<I", 5) + b"\x2f" + struct.pack("<I", vp8l_bits)
+    assert len(vp8l) == 25
+    assert flow_mod.parse_image_dimensions(vp8l) == {"width": 4096, "height": 2048, "short_side": 2048}
+
+
+async def test_image_and_upscale_select_highest_8k_format_and_skip_s0_fallback(
+    tmp_path: Path,
+) -> None:
+    import struct
+
+    class _HiResImageSession(FakeSession):
+        async def click(self, target_id: str, ref: str) -> dict:
+            node = next((n for n in self.nodes if n.get("ref") == ref), None)
+            name = str(node.get("name", "")) if node else ""
+            if name == "Download media":
+                self.calls.append(("click", ref))
+                self.clicked_names.append(name)
+                self._add(_node("fmt-2k", "menuitem", "2K Original size (2K)"))
+                self._add(_node("fmt-4k", "menuitem", "4K Upscaled"))
+                self._add(_node("fmt-8k", "menuitem", "8K Upscaled"))
+                return {"x": 1, "y": 2}
+            return await super().click(target_id, ref)
+
+    app0 = b"\xff\xe0" + struct.pack(">H", 16) + b"JFIF\x00\x01\x01\x00\x00\x01\x00\x01\x00\x00"
+    sof0_payload = b"\x08" + struct.pack(">HH", 10880, 6120) + b"\x03\x01\x22\x00\x02\x11\x01\x03\x11\x01"
+    sof0 = b"\xff\xc0" + struct.pack(">H", len(sof0_payload) + 2) + sof0_payload
+    jpg_8k = b"\xff\xd8" + app0 + sof0
+
+    session = _HiResImageSession()
+    _image_composer(session)
+    fresh = _fresh_image_row()
+    session.tile_queue = [[], [fresh], [fresh]]
+    control = FakeControl()
+    control.pull_bytes = jpg_8k
+    control.artifacts_queue = [
+        {"items": []},
+        {"items": []},
+        {"items": [{"name": "studio_8k.jpg", "direction": "download"}]},
+    ]
+    data = await _handler("image")(
+        _ctx(session, "image", control=control),
+        {
+            "prompt": "modern walnut bookshelf",
+            "model": "Nano Banana 3",
+            "aspect": "9:16",
+            "resolution": "highest",
+            "project": "proj-1",
+            "out": str(tmp_path / "bg_8k.jpg"),
+        },
+    )
+    assert "8K Upscaled" in session.clicked_names
+    assert data["format"] == "8K Upscaled"
+    assert data["width"] == 6120 and data["height"] == 10880
+
+    # Independent image upscale action defaults to highest (8K > 4K > 2K) and preserves zero-credit status.
+    session2 = _HiResImageSession()
+    session2.nodes = [_node("host0", "none", "", tag="FLOW-IMAGE-TILE")]
+    session2.tile_queue = [[fresh]]
+    control2 = FakeControl()
+    control2.pull_bytes = jpg_8k
+    control2.artifacts_queue = [
+        {"items": []},
+        {"items": []},
+        {"items": [{"name": "up_8k.jpg", "direction": "download"}]},
+    ]
+    up = await _handler("upscale")(
+        _ctx(session2, "upscale", control=control2, confirm=True),
+        {"asset_id": "TOKIMG123", "project": "proj-1", "out": str(tmp_path / "up_8k.jpg")},
+    )
+    assert up["format"] == "8K Upscaled"
+    assert up["charge_status"] == "not_charged"
+    assert up["resolution"] == {"width": 6120, "height": 10880, "short_side": 6120}
+    assert up["resolution_verified"] is True
+
+
+async def test_image_explicit_format_timeout_does_not_silently_downgrade_to_s0(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    async def _timeout_viewer(*args: Any, **kwargs: Any) -> dict:
+        raise SiteError(
+            "transient_error",
+            "viewer download did not land in /exchange/downloads",
+            details={"charge_status": "charged"},
+        )
+
+    monkeypatch.setattr(flow_mod, "_download_via_viewer", _timeout_viewer)
+    session = FakeSession()
+    tile = {
+        "id": "TOKHI1",
+        "kind": "image",
+        "src": "https://flow.google.com/asb/TOKHI1=s512-rw",
+        "poster": "",
+        "_index": 0,
+    }
+    with pytest.raises(SiteError) as exc:
+        await flow_mod._download_tile(
+            _ctx(session, "image"),
+            tile,
+            str(tmp_path / "strict_8k.jpg"),
+            format_hint="8K",
+            require_format=True,
+        )
+    assert exc.value.code == "transient_error"
+    assert not (tmp_path / "strict_8k.jpg").exists()
+
+    # Also fail closed when viewer download is unavailable (no control client or no tile index).
+    ctx_no_ctl = _ctx(session, "image", control=None)
+    ctx_no_ctl.control_client = None
+    with pytest.raises(SiteError) as exc_no_ctl:
+        await flow_mod._download_tile(
+            ctx_no_ctl,
+            tile,
+            str(tmp_path / "strict_8k_no_ctl.jpg"),
+            format_hint="8K",
+            require_format=True,
+        )
+    assert exc_no_ctl.value.code == "transient_error"
+    assert not (tmp_path / "strict_8k_no_ctl.jpg").exists()
+
+
+async def test_pick_download_menuitem_skips_disabled_from_real_snapshot_and_ranks_highest() -> None:
+    from cbrowser.agent_executor.refs import build_snapshot
+    from cbrowser.agent_executor.sites.flow_viewer_wait import (
+        _download_budget_sec,
+        _pick_download_menuitem,
+    )
+
+    # Real build_snapshot output must propagate aria-disabled and HTML disabled.
+    entries = build_snapshot(
+        target_id="t-1",
+        frames=[("f0", "l0")],
+        dom_nodes={
+            1: ("BUTTON", {}, 0),
+            2: ("BUTTON", {"disabled": ""}, 0),
+            3: ("BUTTON", {"aria-disabled": "true"}, 0),
+        },
+        ax_nodes=[
+            {"backendDOMNodeId": 1, "frameId": "", "role": {"value": "menuitem"}, "name": {"value": "2K Original size (2K)"}},
+            {"backendDOMNodeId": 2, "frameId": "", "role": {"value": "menuitem"}, "name": {"value": "4K Upscaled"}},
+            {"backendDOMNodeId": 3, "frameId": "", "role": {"value": "menuitem"}, "name": {"value": "8K Upscaled"}},
+        ],
+        runtime_instance_id="rt-1",
+    )
+    items = [e.to_dict() for e in entries]
+    picked = _pick_download_menuitem(items, format_hint="highest", kind="image", require_format=True)
+    assert picked is not None and picked["name"] == "2K Original size (2K)"
+    # Explicit format_hint also skips disabled menuitems.
+    assert _pick_download_menuitem(items, format_hint="8K", kind="image", require_format=True) is None
+    assert _pick_download_menuitem(items, format_hint="4K", kind="image", require_format=True) is None
+    # When all items are disabled, highest returns None rather than clicking a disabled item.
+    all_disabled = [{**it, "attrs": {"aria-disabled": "true"}} for it in items]
+    assert _pick_download_menuitem(all_disabled, format_hint="highest", kind="image", require_format=True) is None
+
+    # Enable 8K -> highest selects 8K.
+    items[2]["attrs"] = {}
+    picked2 = _pick_download_menuitem(items, format_hint="highest", kind="image", require_format=True)
+    assert picked2 is not None and picked2["name"] == "8K Upscaled"
+
+    # Budget ordering is monotonic: default image < 2K/Original < 1080p/4K < 8K/highest.
+    assert (
+        _download_budget_sec("image", "Original size", False)
+        < _download_budget_sec("image", "2K", True)
+        < _download_budget_sec("video", "1080p", True)
+        < _download_budget_sec("image", "8K", True)
+    )
+
+
+async def test_download_with_format_blocks_paid_credit_items_and_skips_paid_under_highest(
+    tmp_path: Path,
+) -> None:
+    class _VideoMenuSession(FakeSession):
+        async def click(self, target_id: str, ref: str) -> dict:
+            node = next((n for n in self.nodes if n.get("ref") == ref), None)
+            name = str(node.get("name", "")) if node else ""
+            if name == "Download media":
+                self.calls.append(("click", ref))
+                self.clicked_names.append(name)
+                self._add(_node("fmt-720", "menuitem", "720p Original size"))
+                self._add(_node("fmt-1080", "menuitem", "1080p Upscaled"))
+                self._add(_node("fmt-4k-paid", "menuitem", "4K Upscaled · 50 credits"))
+                return {"x": 1, "y": 2}
+            return await super().click(target_id, ref)
+
+    video_tile = {
+        "kind": "video",
+        "id": "",
+        "text": "play_circle",
+        "src": "https://flow.google.com/asb/VIDPAID1",
+        "poster": "",
+    }
+    mp4_bytes = b"\x00\x00\x00\x18ftypmp42" + b"\x00" * 64
+
+    # 1. Explicit paid format via read-only `download` must fail fast with confirmation_required and zero click.
+    s_block = _VideoMenuSession()
+    s_block.nodes = [_node("host0", "none", "", tag="FLOW-VIDEO-TILE")]
+    s_block.tile_queue = [[video_tile]]
+    ctl_block = FakeControl()
+    with pytest.raises(SiteError) as exc_paid:
+        await _handler("download")(
+            _ctx(s_block, "download", control=ctl_block),
+            {"asset_id": "VIDPAID1", "project": "proj-1", "format": "4K", "out": str(tmp_path / "paid.mp4")},
+        )
+    assert exc_paid.value.code == "confirmation_required"
+    assert exc_paid.value.details["charge_status"] == "not_charged"
+    assert "4K Upscaled · 50 credits" not in s_block.clicked_names
+
+    # 2. `download --format highest` skips paid 4K and downloads free 1080p Upscaled.
+    s_free = _VideoMenuSession()
+    s_free.nodes = [_node("host0", "none", "", tag="FLOW-VIDEO-TILE")]
+    s_free.tile_queue = [[video_tile]]
+    ctl_free = FakeControl()
+    ctl_free.pull_bytes = mp4_bytes
+    ctl_free.artifacts_queue = [
+        {"items": []},
+        {"items": []},
+        {"items": [{"name": "clip_1080p.mp4", "direction": "download"}]},
+    ]
+    res = await _handler("download")(
+        _ctx(s_free, "download", control=ctl_free),
+        {"asset_id": "VIDPAID1", "project": "proj-1", "format": "highest", "out": str(tmp_path / "free.mp4")},
+    )
+    assert res["format"] == "1080p Upscaled"
+    assert res["charge_status"] == "not_charged"
+    assert "1080p Upscaled" in s_free.clicked_names
+    assert "4K Upscaled · 50 credits" not in s_free.clicked_names
+
+
+async def test_upscale_verifies_4k_video_and_8k_image_resolutions_and_empty_format_charge(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    import struct
+
+    # 1. Video 4K upscale that actually lands as 1080p must raise verification_failed.
+    session, control = _upscale_fake()
+    async def _fake_4k_video_dl(*args: Any, **kwargs: Any) -> dict:
+        dest = Path(args[2])
+        dest.write_bytes(b"\x00\x00\x00\x18ftypmp42" + b"\x00" * 32)
+        return {"path": str(dest), "bytes": 40, "src": "", "format": "4K Upscaled · 50 credits"}
+
+    monkeypatch.setattr(flow_mod, "_download_via_viewer", _fake_4k_video_dl)
+    monkeypatch.setattr(
+        flow_mod,
+        "_probe_video",
+        lambda path: {"has_audio": True, "width": 1080, "height": 1920, "short_side": 1080, "duration": 8.0},
+    )
+    with pytest.raises(SiteError) as exc_v4k:
+        await _handler("upscale")(
+            _ctx(session, "upscale", control=control, confirm=True),
+            {"asset_id": "VIDTOK9", "project": "proj-1", "resolution": "4K", "out": str(tmp_path / "v4k.mp4")},
+        )
+    assert exc_v4k.value.code == "verification_failed"
+    assert "4K" in exc_v4k.value.message
+
+    # 2. Image 8K upscale that actually lands as 2K must raise verification_failed.
+    png_2k = b"\x89PNG\r\n\x1a\n" + struct.pack(">I", 13) + b"IHDR" + struct.pack(">II", 1530, 2720)
+    s_img = FakeSession()
+    s_img.nodes = [_node("host0", "none", "", tag="FLOW-IMAGE-TILE")]
+    s_img.tile_queue = [[_fresh_image_row()]]
+
+    async def _fake_8k_img_bad(*args: Any, **kwargs: Any) -> dict:
+        dest = Path(args[2])
+        dest.write_bytes(png_2k)
+        return {"path": str(dest), "bytes": len(png_2k), "src": "", "format": "8K Upscaled"}
+
+    monkeypatch.setattr(flow_mod, "_download_via_viewer", _fake_8k_img_bad)
+    with pytest.raises(SiteError) as exc_i8k:
+        await _handler("upscale")(
+            _ctx(s_img, "upscale", control=FakeControl(), confirm=True),
+            {"asset_id": "TOKIMG123", "project": "proj-1", "resolution": "8K", "out": str(tmp_path / "i8k.png")},
+        )
+    assert exc_i8k.value.code == "verification_failed"
+    assert "8K" in exc_i8k.value.message
+
+    # 3. Image upscale with empty selected format must report charge_status='unknown', not 'not_charged'.
+    async def _fake_img_empty_fmt(*args: Any, **kwargs: Any) -> dict:
+        dest = Path(args[2])
+        dest.write_bytes(png_2k)
+        return {"path": str(dest), "bytes": len(png_2k), "src": ""}
+
+    monkeypatch.setattr(flow_mod, "_download_via_viewer", _fake_img_empty_fmt)
+    up_unknown = await _handler("upscale")(
+        _ctx(s_img, "upscale", control=FakeControl(), confirm=True),
+        {"asset_id": "TOKIMG123", "project": "proj-1", "resolution": "2K", "out": str(tmp_path / "i2k.png")},
+    )
+    assert up_unknown["charge_status"] == "unknown"
+
+
+async def test_status_single_eval_and_immediate_logged_out_exit() -> None:
+    class _LoginStateSession(FakeSession):
+        def __init__(self, state_payload: dict[str, bool]) -> None:
+            super().__init__()
+            self.state_payload = state_payload
+            self.login_evals = 0
+
+        async def set_intercept_file_chooser(self, target_id: str, enabled: bool) -> dict:
+            return {}
+
+        async def extract(self, target_id: str, expression: str) -> dict:
+            if "newProject" in expression:
+                self.login_evals += 1
+                return {"value": dict(self.state_payload)}
+            return await super().extract(target_id, expression)
+
+    # 1. Logged-in via hasAcct + hasCard fallback executes a single evaluation.
+    s_in = _LoginStateSession({"newProject": False, "hasAcct": True, "hasCard": True, "loggedOut": False})
+    res_in = await _handler("status")(_ctx(s_in, "status"), {})
+    assert res_in == {"logged_in": True}
+    assert s_in.login_evals == 1
+
+    # 2. Explicit loggedOut signal exits immediately without an 8s hydration stall.
+    s_out = _LoginStateSession({"newProject": False, "hasAcct": False, "hasCard": False, "loggedOut": True})
+    res_out = await _handler("status")(_ctx(s_out, "status"), {})
+    assert res_out == {"logged_in": False}
+    assert s_out.login_evals == 1
 
 

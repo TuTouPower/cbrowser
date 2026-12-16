@@ -25,6 +25,7 @@ from urllib.parse import quote
 from .errors import SiteError
 from .flow_viewer_wait import run_download_via_viewer
 from .flow_wait import run_wait_new_tile
+from .image_headers import parse_image_dimensions as _parse_image_wh
 from .registry import ActionDef, SiteAdapter
 from .runtime import SiteContext
 
@@ -72,6 +73,30 @@ def _probe_video(path: str) -> dict[str, Any]:
         return parse_ffprobe_streams(json.loads(proc.stdout or "{}"))
     except Exception:  # noqa: BLE001 - probe is best-effort evidence
         return {"has_audio": None, "width": 0, "height": 0, "short_side": 0, "duration": 0.0}
+
+
+def parse_image_dimensions(data: bytes) -> dict[str, int]:
+    """Read pixel width/height from PNG/JPEG/GIF/WebP headers without external deps."""
+    dims = _parse_image_wh(data)
+    if dims is None:
+        return {"width": 0, "height": 0, "short_side": 0}
+    width, height = dims
+    return {"width": width, "height": height, "short_side": min(width, height)}
+
+
+def _probe_image(path: str) -> dict[str, int]:
+    try:
+        dims = parse_image_dimensions(Path(path).read_bytes())
+        if dims["width"] > 0 and dims["height"] > 0:
+            return dims
+    except OSError:
+        return {"width": 0, "height": 0, "short_side": 0}
+    vid_probe = _probe_video(path)
+    return {
+        "width": int(vid_probe.get("width") or 0),
+        "height": int(vid_probe.get("height") or 0),
+        "short_side": int(vid_probe.get("short_side") or 0),
+    }
 
 
 _DOWNLOAD_HOSTS = {"flow.google.com", "flow-content.google"}
@@ -154,26 +179,54 @@ async def _open(ctx: SiteContext, url: str) -> None:
     await ctx.assert_no_risk()
 
 
-async def _logged_in(ctx: SiteContext) -> bool:
+async def _login_state(ctx: SiteContext) -> dict[str, bool]:
     state = await ctx.evaluate(
-        "(() => { const btns = Array.from(document.querySelectorAll('button'));"
-        " return {newProject: btns.some(b => (b.innerText || '').includes('New project'))}; })()"
+        "(() => { const btns = Array.from(document.querySelectorAll('button, a'));"
+        " const acct = document.querySelector('[aria-label*=\"Google Account\"], [data-email]');"
+        " const card = document.querySelector('a[href*=\"/project/\"], flow-project-card');"
+        " const authHost = /accounts\\.google\\.com/i.test(location.hostname || '');"
+        " const signIn = btns.some(b => /^\\s*sign\\s*in\\s*$/i.test(b.innerText || ''));"
+        " return {newProject: btns.some(b => /new project|create project/i.test(b.innerText || '')),"
+        " hasAcct: !!acct, hasCard: !!card, loggedOut: authHost || signIn}; })()"
     )
-    return bool(isinstance(state, dict) and state.get("newProject"))
+    if not isinstance(state, dict):
+        return {"logged_in": False, "logged_out": False}
+    logged_in = bool(state.get("newProject") or (state.get("hasAcct") and state.get("hasCard")))
+    return {"logged_in": logged_in, "logged_out": bool(state.get("loggedOut")) and not logged_in}
+
+
+async def _logged_in(ctx: SiteContext) -> bool:
+    return (await _login_state(ctx))["logged_in"]
+
+
+async def _wait_logged_in(ctx: SiteContext) -> bool:
+    state = await _login_state(ctx)
+    if state["logged_in"] or state["logged_out"]:
+        return state["logged_in"]
+    if not hasattr(ctx.session, "set_intercept_file_chooser"):
+        return False
+    deadline = time.monotonic() + 8.0
+    while time.monotonic() < deadline:
+        await asyncio.sleep(max(ctx.poll_interval, 0.25))
+        state = await _login_state(ctx)
+        if state["logged_in"] or state["logged_out"]:
+            return state["logged_in"]
+    return False
 
 
 async def _status(ctx: SiteContext, params: dict) -> dict:
     await _open(ctx, BASE)
-    return {"logged_in": await _logged_in(ctx)}
+    return {"logged_in": await _wait_logged_in(ctx)}
 
 
 async def _account(ctx: SiteContext, params: dict) -> dict:
     await _open(ctx, BASE)
+    logged_in = await _wait_logged_in(ctx)
     name = await ctx.evaluate(
         "(() => { const a = document.querySelector('[aria-label*=\"Google Account\"], [data-email]');"
         " return a ? (a.getAttribute('aria-label') || a.getAttribute('data-email') || '') : ''; })()"
     )
-    return {"logged_in": await _logged_in(ctx), "account": str(name or "")}
+    return {"logged_in": logged_in, "account": str(name or "")}
 
 
 async def _balance(ctx: SiteContext, params: dict) -> dict:
@@ -190,11 +243,13 @@ async def _balance(ctx: SiteContext, params: dict) -> dict:
 _PROJECTS_JS = """
 (() => {
   const rows = [];
-  for (const a of document.querySelectorAll('a[href^="/project/"]')) {
+  for (const a of document.querySelectorAll('a[href*="/project/"]')) {
     const card = a.closest('flow-project-card') || a.parentElement;
     const titleEl = card ? card.querySelector('.project-title-text') : null;
+    const href = a.getAttribute('href') || '';
+    const m = href.match(/\\/project\\/([^/?#]+)/);
     rows.push({
-      id: (a.getAttribute('href') || '').split('/').filter(Boolean)[1] || '',
+      id: m ? m[1] : '',
       name: titleEl ? (titleEl.innerText || '').trim() : '',
       url: a.href,
       card_text: card ? (card.innerText || '').trim().slice(0, 200) : '',
@@ -208,6 +263,11 @@ _PROJECTS_JS = """
 async def _list_projects(ctx: SiteContext) -> list[dict]:
     await _open(ctx, BASE)
     rows = await ctx.evaluate(_PROJECTS_JS)
+    if not rows and hasattr(ctx.session, "set_intercept_file_chooser"):
+        deadline = time.monotonic() + 8.0
+        while time.monotonic() < deadline and not rows:
+            await asyncio.sleep(max(ctx.poll_interval, 0.25))
+            rows = await ctx.evaluate(_PROJECTS_JS)
     out = []
     seen = set()
     for row in rows or []:
@@ -1850,6 +1910,7 @@ async def _download_via_viewer(
     *,
     format_hint: str = "Original size",
     require_format: bool = False,
+    allow_paid: bool = True,
     kind: str = "image",
     charge_status: str = "unknown",
 ) -> dict:
@@ -1859,6 +1920,7 @@ async def _download_via_viewer(
         dest,
         format_hint=format_hint,
         require_format=require_format,
+        allow_paid=allow_paid,
         kind=kind,
         charge_status=charge_status,
         retry_stale=_retry_stale,
@@ -1875,6 +1937,9 @@ async def _download_tile(
     tile_index: int | None = None,
     *,
     charge_status: str = "unknown",
+    format_hint: str = "Original size",
+    require_format: bool = False,
+    allow_paid: bool = True,
 ) -> dict:
     src = str(tile.get("src") or tile.get("poster") or "")
     dest = Path(out)
@@ -1885,7 +1950,7 @@ async def _download_tile(
     ctl = ctx.control_client
     index = tile_index if tile_index is not None else tile.get("_index")
     kind = str(tile.get("kind", "image"))
-    if index is not None and kind == "video":
+    if index is not None and kind == "video" and not require_format:
         # Fast path (live-verified): viewer <video> currentSrc is a
         # signed CDN URL; fetch host-side and magic-check the bytes.
         try:
@@ -1902,15 +1967,32 @@ async def _download_tile(
     if ctl is not None and hasattr(ctl, "list_artifacts") and index is not None:
         try:
             return await _download_via_viewer(
-                ctx, int(index), dest, kind=kind, charge_status=charge_status
+                ctx,
+                int(index),
+                dest,
+                format_hint=format_hint,
+                require_format=require_format,
+                allow_paid=allow_paid,
+                kind=kind,
+                charge_status=charge_status,
             )
         except SiteError as exc:
-            # If the viewer download timed out on an image tile, fall through to
-            # full-resolution in-page fetch (=s0) instead of discarding the image.
-            if not (kind == "image" and src and "did not land in /exchange/downloads" in exc.message):
+            # If the viewer download timed out on an image tile and no explicit
+            # resolution/format was requested, fall through to full-resolution
+            # in-page fetch (=s0) instead of discarding the image.
+            if require_format or not (kind == "image" and src and "did not land in /exchange/downloads" in exc.message):
                 raise
         except Exception:  # noqa: BLE001 - fall back to in-page fetch below
-            pass
+            if require_format:
+                raise
+    if require_format:
+        raise _flow_error(
+            ctx,
+            "transient_error",
+            f"viewer download unavailable for required format {format_hint!r}",
+            charge_status=charge_status,
+            format_hint=format_hint,
+        )
     if not src:
         raise _flow_error(
             ctx, "transient_error", "generated tile has no downloadable media src", charge_status=charge_status
@@ -1964,6 +2046,7 @@ async def _image(ctx: SiteContext, params: dict) -> dict:
     if len(refs) > 12:
         raise SiteError("invalid_params", f"ref-image count {len(refs)} exceeds 12", details={"charge_status": "not_charged"})
     out = str(_param(params, "out", required=True, action="image"))
+    requested_format = str(_param(params, "format", "resolution") or "").strip()
     project_id, _url = await _open_project(ctx, params)
     await _ensure_image_mode(ctx)
     # Model/aspect selection first: opening the ingredients panel
@@ -1988,8 +2071,21 @@ async def _image(ctx: SiteContext, params: dict) -> dict:
     baseline_ids = {_norm_asset_id(t.get("id")) for t in before_tiles if _norm_asset_id(t.get("id"))}
     await _click_generate(ctx)
     tile = await _wait_new_tile(ctx, baseline, baseline_ids=baseline_ids, kind="image")
-    downloaded = await _download_tile(ctx, tile, out)
-    return {
+    try:
+        downloaded = await _download_tile(
+            ctx,
+            tile,
+            out,
+            charge_status="charged",
+            format_hint=requested_format or "Original size",
+            require_format=bool(requested_format),
+        )
+    except SiteError as exc:
+        if tile.get("id") and "asset_id" not in exc.details:
+            exc.details["asset_id"] = tile.get("id", "")
+        raise
+    probe = _probe_image(str(downloaded["path"]))
+    res: dict[str, Any] = {
         "asset_id": tile.get("id", ""),
         "model": actual_model,
         "path": downloaded["path"],
@@ -1997,6 +2093,12 @@ async def _image(ctx: SiteContext, params: dict) -> dict:
         "project_id": project_id,
         "refs": sandbox_refs,
     }
+    if downloaded.get("format"):
+        res["format"] = downloaded["format"]
+    if probe["width"] > 0 and probe["height"] > 0:
+        res["width"] = probe["width"]
+        res["height"] = probe["height"]
+    return res
 
 
 async def _video(ctx: SiteContext, params: dict) -> dict:
@@ -2185,6 +2287,7 @@ async def _wait_for_asset_tile(
 async def _download(ctx: SiteContext, params: dict) -> dict:
     asset_id = _norm_asset_id(_param(params, "asset_id", "id", required=True, action="download"))
     out = str(_param(params, "out", required=True, action="download"))
+    requested_format = str(_param(params, "format", "resolution") or "").strip()
     project_id, _url = await _open_project(ctx, params)
     tiles, tile_index = await _wait_for_asset_tile(ctx, asset_id)
     tile = tiles[tile_index] if tile_index is not None else None
@@ -2195,9 +2298,24 @@ async def _download(ctx: SiteContext, params: dict) -> dict:
             details={"project_id": project_id, "charge_status": "not_charged"},
         )
     downloaded = await _download_tile(
-        ctx, tile, out, tile_index=tile_index, charge_status="not_charged"
+        ctx,
+        tile,
+        out,
+        tile_index=tile_index,
+        charge_status="not_charged",
+        format_hint=requested_format or "Original size",
+        require_format=bool(requested_format),
+        allow_paid=False,
     )
-    return {"asset_id": asset_id, "path": downloaded["path"], "charge_status": "not_charged"}
+    res: dict[str, Any] = {"asset_id": asset_id, "path": downloaded["path"], "charge_status": "not_charged"}
+    if downloaded.get("format"):
+        res["format"] = downloaded["format"]
+    if str(tile.get("kind", "image")) == "image":
+        probe = _probe_image(str(downloaded["path"]))
+        if probe["width"] > 0 and probe["height"] > 0:
+            res["width"] = probe["width"]
+            res["height"] = probe["height"]
+    return res
 
 
 async def _assets_list(ctx: SiteContext, params: dict) -> dict:
@@ -2270,48 +2388,128 @@ async def _assets_delete(ctx: SiteContext, params: dict) -> dict:
         await asyncio.sleep(ctx.poll_interval)
 
 
+def _upscale_min_requirement(kind: str, target_text: str) -> tuple[str, int, str] | None:
+    lowered = target_text.lower()
+    if "8k" in lowered:
+        return ("long_side", 6400, "8K")
+    if "4k" in lowered:
+        return ("long_side", 3200, "4K")
+    if kind == "video" and "1080" in lowered:
+        return ("short_side", 1080, "1080p")
+    return None
+
+
+def _verify_upscale_resolution(
+    ctx: SiteContext,
+    *,
+    kind: str,
+    format_hint: str,
+    selected_fmt: str,
+    probe: dict[str, Any],
+    asset_id: str,
+    path: str,
+    charge_status: str,
+) -> None:
+    width = int(probe.get("width") or 0)
+    height = int(probe.get("height") or 0)
+    short_side = int(probe.get("short_side") or 0)
+    if not (width and height and short_side):
+        return
+    req = _upscale_min_requirement(kind, selected_fmt or format_hint)
+    if req is None:
+        return
+    metric, minimum, label = req
+    actual = short_side if metric == "short_side" else max(width, height)
+    if actual < minimum:
+        raise _flow_error(
+            ctx,
+            "verification_failed",
+            f"upscaled {kind} {metric.replace('_', ' ')} {actual} is below {minimum} ({label})",
+            charge_status=charge_status,
+            asset_id=asset_id,
+            path=path,
+            format=selected_fmt or None,
+            width=width,
+            height=height,
+            short_side=short_side,
+        )
+
+
 async def _upscale(ctx: SiteContext, params: dict) -> dict:
     asset_id = _norm_asset_id(_param(params, "asset_id", "id", "video_id", required=True, action="upscale"))
     out = str(_param(params, "out", required=True, action="upscale"))
+    requested_format = str(_param(params, "format", "resolution") or "").strip()
     project_id, _url = await _open_project(ctx, params)
-    _tiles, tile_index = await _wait_for_asset_tile(ctx, asset_id)
+    tiles, tile_index = await _wait_for_asset_tile(ctx, asset_id)
     if tile_index is None:
         raise SiteError(
             "target_not_found",
             f"asset {asset_id} not found in project; use assets-find first",
             details={"project_id": project_id, "charge_status": "not_charged"},
         )
-    # Live-verified: the viewer Download menu offers "1080p Upscaled";
-    # that format download IS the upscale path (no separate tile).
+    kind = str(tiles[tile_index].get("kind", "video"))
+    default_hint = "highest" if kind == "image" else "1080p"
+    format_hint = requested_format or default_hint
+    # Live-verified: the viewer Download menu offers "1080p Upscaled" for
+    # videos and "2K Original size (2K)" / "4K Upscaled" / "8K Upscaled" for
+    # images; that format download IS the upscale path (no separate tile).
     downloaded = await _download_via_viewer(
         ctx,
         tile_index,
         Path(out),
-        format_hint="1080p",
+        format_hint=format_hint,
         require_format=True,
-        kind="video",
+        kind=kind,
         charge_status="unknown",
     )
+    selected_fmt = str(downloaded.get("format") or "")
+    if kind == "image":
+        probe = _probe_image(str(downloaded["path"]))
+        short_side = int(probe.get("short_side") or 0)
+        if not selected_fmt:
+            img_charge = "unknown"
+        elif "credit" in selected_fmt.lower() or "积分" in selected_fmt:
+            img_charge = "charged"
+        else:
+            img_charge = "not_charged"
+        _verify_upscale_resolution(
+            ctx,
+            kind="image",
+            format_hint=format_hint,
+            selected_fmt=selected_fmt,
+            probe=probe,
+            asset_id=asset_id,
+            path=str(downloaded["path"]),
+            charge_status=img_charge,
+        )
+        return {
+            "asset_id": asset_id,
+            "path": downloaded["path"],
+            "format": selected_fmt or None,
+            "charge_status": img_charge if short_side else "unknown",
+            "resolution": {"width": probe["width"], "height": probe["height"], "short_side": short_side} if short_side else None,
+            "resolution_verified": bool(short_side),
+            "project_id": project_id,
+        }
     probe = _probe_video(str(downloaded["path"]))
     short_side = int(probe.get("short_side") or 0)
-    if short_side and short_side < 1080:
-        raise _flow_error(
-            ctx,
-            "verification_failed",
-            f"upscaled video short side {short_side} is below 1080",
-            charge_status="charged",
-            asset_id=asset_id,
-            path=downloaded["path"],
-            width=probe.get("width", 0),
-            height=probe.get("height", 0),
-            short_side=short_side,
-        )
+    _verify_upscale_resolution(
+        ctx,
+        kind="video",
+        format_hint=format_hint,
+        selected_fmt=selected_fmt,
+        probe=probe,
+        asset_id=asset_id,
+        path=str(downloaded["path"]),
+        charge_status="charged",
+    )
     if not short_side:
         # Probe unavailable: never report an unverified upscale as a
         # verified success.
         return {
             "asset_id": asset_id,
             "path": downloaded["path"],
+            "format": selected_fmt or None,
             "charge_status": "unknown",
             "resolution": None,
             "resolution_verified": False,
@@ -2320,6 +2518,7 @@ async def _upscale(ctx: SiteContext, params: dict) -> dict:
     return {
         "asset_id": asset_id,
         "path": downloaded["path"],
+        "format": selected_fmt or None,
         "charge_status": "charged",
         "resolution": {"width": probe["width"], "height": probe["height"], "short_side": short_side},
         "resolution_verified": True,
@@ -2587,10 +2786,10 @@ FLOW_ADAPTER = SiteAdapter(
         ActionDef("projects-set-default", level="write", description="设置默认项目（本地配置）", params_schema=_p(project="string", project_id="string", required=["project"]), handler=_projects_set_default),
         ActionDef("projects-get-default", level="read", description="读取默认项目（本地配置）", handler=_projects_get_default),
         ActionDef("projects-items", level="read", description="项目内媒体列表", params_schema=_p(project="string", project_id="string"), handler=_projects_items),
-        ActionDef("image", level="write", description="文生图/图生图（提示词原样透传，模型必填）", params_schema=_p(prompt="string", model="string", aspect="string", project="string", ref_image="array", out="string", required=["prompt", "model", "out"]), handler=_image),
+        ActionDef("image", level="write", description="文生图/图生图（提示词原样透传，模型必填，支持 --resolution/--format 指定清晰度如 2K/4K/8K/highest）", params_schema=_p(prompt="string", model="string", aspect="string", resolution="string", format="string", project="string", ref_image="array", out="string", required=["prompt", "model", "out"]), handler=_image),
         ActionDef("video", level="write", description="首帧图生视频（含费用预检钩子）", params_schema=_p(prompt="string", model="string", project="string", start_frame="string", end_frame="string", aspect="string", resolution="string", duration="integer", max_cost="number", upscale_1080p="boolean", out="string", required=["prompt", "model", "start_frame", "out"]), handler=_video),
-        ActionDef("upscale", level="write", description="视频放大到 1080p", params_schema=_p(asset_id="string", project="string", out="string", required=["asset_id", "out"]), handler=_upscale),
-        ActionDef("download", level="read", description="按 ID 下载已生成资产（不二次扣费）", params_schema=_p(asset_id="string", project="string", out="string", required=["asset_id", "out"]), handler=_download),
+        ActionDef("upscale", level="write", description="视频放大到 1080p/4K 或图片放大到 4K/8K/highest", params_schema=_p(asset_id="string", project="string", resolution="string", format="string", out="string", required=["asset_id", "out"]), handler=_upscale),
+        ActionDef("download", level="read", description="按 ID 下载已生成资产（不二次扣费，可选 --format/--resolution 指定清晰度）", params_schema=_p(asset_id="string", project="string", resolution="string", format="string", out="string", required=["asset_id", "out"]), handler=_download),
         ActionDef("assets-list", level="read", description="按项目列资产", params_schema=_p(project="string", project_id="string"), handler=_assets_list),
         ActionDef("assets-find", level="read", description="按 ID/提示词找回资产", params_schema=_p(asset_id="string", prompt="string", q="string", project="string"), handler=_assets_find),
         ActionDef("assets-delete", level="write", description="删除资产（需 --confirm）", params_schema=_p(asset_id="string", project="string", required=["asset_id"]), handler=_assets_delete),
