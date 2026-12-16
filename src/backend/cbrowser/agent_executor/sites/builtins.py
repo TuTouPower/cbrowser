@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 from .bilibili import BILIBILI_ADAPTER
+from .claude import CLAUDE_ADAPTER
 from .douyin import DOUYIN_ADAPTER
 from .flower import FLOWER_ADAPTER
 from .flow import FLOW_ADAPTER
@@ -32,6 +33,7 @@ BUILTIN_ADAPTERS: tuple[SiteAdapter, ...] = (
     FLOWER_ADAPTER,
     FLOW_ADAPTER,
     GEMINI_ADAPTER,
+    CLAUDE_ADAPTER,
     LINUX_DO_ADAPTER,
     V2EX_ADAPTER,
     REDDIT_ADAPTER,

@@ -50,7 +50,7 @@ CBROWSER_RUN_E2E=1 scripts/run_gates.sh
 
 |suite|最小用例数|计数来源|
 |---|---|---|
-|`unit`|783|并行与 `serial` 两阶段合并 JUnit|
+|`unit`|803|并行与 `serial` 两阶段合并 JUnit|
 |`integration`|23|并行与 `serial` 两阶段合并 JUnit|
 |`frontend_test`|829|Vitest JSON `numTotalTests`|
 |`e2e`|8|并行与 `serial` 两阶段合并 JUnit（`CBROWSER_RUN_E2E=1` 时必跑）|
