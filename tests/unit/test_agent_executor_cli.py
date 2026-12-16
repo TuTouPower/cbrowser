@@ -858,3 +858,68 @@ def test_pyproject_declares_src_backend_package_layout_and_cli_runtime_deps() ->
     runtime_deps = data["project"].get("dependencies", [])
     for pkg in ("httpx[socks]==", "websockets==", "cryptography=="):
         assert any(dep.startswith(pkg) for dep in runtime_deps), f"missing runtime dependency {pkg!r}"
+
+
+@pytest.mark.asyncio
+async def test_executor_session_close_target_activate_and_touched_deltas(tmp_path) -> None:
+    """Real ExecutorSession close_target pops _snapshots, activate keeps @active, and deltas skip observed tabs."""
+    from cbrowser.agent_executor.session import ExecutorSession
+
+    fake = _FakeCdp()
+    port = _free_port()
+    server = await websockets.serve(fake.handler, "127.0.0.1", port)
+    try:
+        sess = ExecutorSession(
+            endpoint=f"ws://127.0.0.1:{port}/cdp",
+            token=TOKEN,
+            profile_id="p1",
+            runtime_instance_id="i1",
+        )
+        await sess.start()
+        try:
+            # Passive mid-session targetCreated from a sibling process stays untouched.
+            sess._handle_event(
+                {
+                    "method": "Target.targetCreated",
+                    "params": {"targetInfo": {"targetId": "t-sibling", "type": "page", "url": "http://x/"}},
+                }
+            )
+            touched, closed = sess.export_target_deltas()
+            assert "t-sibling" not in touched
+            assert "t-user" not in touched
+
+            created = await sess.new_page("http://x/")
+            t_new = created["target_id"]
+            assert sess.active_target_id == t_new
+            await sess.snapshot(t_new)
+            assert t_new in sess._snapshots
+
+            # Activating another target never overwrites @active (active_target_id).
+            await sess.activate("t-user")
+            assert sess.active_target_id == t_new
+            act_count_1 = sum(1 for m in fake.methods() if m == "Target.activateTarget")
+            await sess.activate("t-user")
+            act_count_2 = sum(1 for m in fake.methods() if m == "Target.activateTarget")
+            assert act_count_2 == act_count_1  # cached within same lock window
+            sess.invalidate_activation()
+            await sess.activate("t-user")
+            act_count_3 = sum(1 for m in fake.methods() if m == "Target.activateTarget")
+            assert act_count_3 == act_count_1 + 1
+
+            # User tab and unknown targets are protected; agent tab closes cleanly with _snapshots popped.
+            assert (await sess.close_target("t-user"))["reason"] == "user_tab_protected"
+            assert (await sess.close_target("t-missing"))["reason"] == "not_found"
+            res = await sess.close_target(t_new)
+            assert res == {"closed": True, "target_id": t_new}
+            assert t_new not in sess._snapshots
+            assert sess.active_target_id is None
+            touched, closed = sess.export_target_deltas()
+            assert t_new in closed and t_new not in touched
+            # Last remaining tab is protected even if marked agent-cleanable.
+            sess.ledger.record_created("t-user")
+            assert (await sess.close_target("t-user"))["reason"] == "last_tab_protected"
+        finally:
+            await sess.close()
+    finally:
+        server.close()
+        await server.wait_closed()

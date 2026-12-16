@@ -30,6 +30,7 @@ import json
 import os
 import re
 import time
+import weakref
 from collections.abc import AsyncIterator, Awaitable, Callable
 from contextlib import asynccontextmanager
 from dataclasses import dataclass, field
@@ -186,8 +187,9 @@ _SUBSCRIPTION_PATH_RE = re.compile(
 )
 _GROUPED_CARD_RE = re.compile(r"\b\d{4}[- ]\d{4}[- ]\d{4}[- ]\d{4}\b")
 _CARD_CONTEXT_RE = re.compile(
-    r"(?i)\b(card(?:_number|_no|num)?|cvv|cvc|pan)\b(\s*[:=]\s*)[^\s,\"'};]+"
+    r"(?i)(?<![-\w.])(card(?:_number|_no|num)?|pan)\b(\s*[:=]\s*)[\"']?\d[\d\- ]{10,22}\d[\"']?"
 )
+_CVV_RE = re.compile(r"(?i)(?<![-\w.])(cvv|cvc)\b(\s*[:=]\s*)\d{3,4}\b")
 _SENSITIVE_KEY_RE = re.compile(
     r"(?i)^(password|passwd|secret|api[_-]?key|access[_-]?token|refresh[_-]?token|"
     r"authorization|cookie|set-cookie|cvv|cvc|card[_-]?(?:number|no|num|pan)|"
@@ -206,6 +208,7 @@ def redact_sensitive_text(text: str, secrets: tuple[str, ...] = ()) -> str:
     out = _SUBSCRIPTION_PATH_RE.sub(REDACTED, out)
     out = _GROUPED_CARD_RE.sub(REDACTED, out)
     out = _CARD_CONTEXT_RE.sub(rf"\1\2{REDACTED}", out)
+    out = _CVV_RE.sub(rf"\1\2{REDACTED}", out)
     return _shared_redact(out)
 
 
@@ -411,13 +414,23 @@ def default_lock_dir() -> Path:
 
 
 class ProfileLock:
-    """Non-blocking cross-process lock keyed by resolved profile id."""
+    """Cross-process lock keyed by resolved profile id (and optional scope)."""
 
-    def __init__(self, profile_id: str, lock_dir: Path | str | None = None) -> None:
+    def __init__(
+        self,
+        profile_id: str,
+        lock_dir: Path | str | None = None,
+        *,
+        scope: str = "",
+        shared: bool = False,
+    ) -> None:
         self.profile_id = profile_id
-        digest = hashlib.sha256(profile_id.encode("utf-8")).hexdigest()[:16]
+        self.shared = shared
+        lock_key = f"{profile_id}:{scope}" if scope else profile_id
+        digest = hashlib.sha256(lock_key.encode("utf-8")).hexdigest()[:16]
         safe = re.sub(r"[^A-Za-z0-9_.-]+", "_", profile_id)[:48]
-        self.path = (Path(lock_dir) if lock_dir else default_lock_dir()) / f"{safe}-{digest}.lock"
+        suffix = f"-{re.sub(r'[^A-Za-z0-9_.-]+', '_', scope)[:16]}" if scope else ""
+        self.path = (Path(lock_dir) if lock_dir else default_lock_dir()) / f"{safe}{suffix}-{digest}.lock"
         self._fd: int | None = None
 
     def acquire(self) -> None:
@@ -430,8 +443,9 @@ class ProfileLock:
                 f"cannot create profile lock for {self.profile_id!r}: {exc}",
                 details={"profile_id": self.profile_id},
             ) from None
+        mode = fcntl.LOCK_SH if self.shared else fcntl.LOCK_EX
         try:
-            fcntl.flock(fd, fcntl.LOCK_EX | fcntl.LOCK_NB)
+            fcntl.flock(fd, mode | fcntl.LOCK_NB)
         except OSError:
             os.close(fd)
             raise SiteError(
@@ -440,6 +454,18 @@ class ProfileLock:
                 details={"profile_id": self.profile_id},
             ) from None
         self._fd = fd
+
+    async def acquire_async(self, *, timeout: float = 45.0, poll_interval: float = 0.05) -> None:
+        """Wait up to ``timeout`` seconds to acquire the lock across concurrent workers."""
+        deadline = time.monotonic() + max(0.05, timeout)
+        while True:
+            try:
+                self.acquire()
+                return
+            except SiteError as exc:
+                if exc.code != "profile_lock_conflict" or time.monotonic() >= deadline:
+                    raise
+                await asyncio.sleep(poll_interval)
 
     def release(self) -> None:
         if self._fd is not None:
@@ -621,6 +647,24 @@ class _SessionLike(Protocol):
     async def extract(self, target_id: str, expression: str) -> dict: ...
 
 
+_IN_PROCESS_UI_LOCKS: weakref.WeakKeyDictionary[
+    asyncio.AbstractEventLoop, dict[str, asyncio.Lock]
+] = weakref.WeakKeyDictionary()
+
+
+def _in_process_ui_lock(lock_key: str) -> asyncio.Lock:
+    loop = asyncio.get_running_loop()
+    per_loop = _IN_PROCESS_UI_LOCKS.get(loop)
+    if per_loop is None:
+        per_loop = {}
+        _IN_PROCESS_UI_LOCKS[loop] = per_loop
+    lock = per_loop.get(lock_key)
+    if lock is None:
+        lock = asyncio.Lock()
+        per_loop[lock_key] = lock
+    return lock
+
+
 @dataclass
 class SiteContext:
     session: Any
@@ -638,7 +682,67 @@ class SiteContext:
     control_client: Any = None
     target_id: str | None = None
     poll_interval: float = 0.25
+    lock_dir: Path | str | None = None
+    concurrent_sessions: bool = False
+    pinned_target: bool = False
+    on_ui_unlock: Callable[[], Awaitable[None]] | None = None
+    _ui_lock_depth: int = 0
     _secrets: list[str] = field(default_factory=list)
+
+    async def _acquire_ui_guards(self, timeout: float) -> tuple[asyncio.Lock, ProfileLock]:
+        wait_limit = max(0.05, timeout)
+        deadline = time.monotonic() + wait_limit
+        lock_dir_key = str(Path(self.lock_dir).resolve()) if self.lock_dir else str(default_lock_dir())
+        async_lock = _in_process_ui_lock(f"{self.profile_id}:{lock_dir_key}")
+        try:
+            await asyncio.wait_for(async_lock.acquire(), timeout=wait_limit)
+        except asyncio.TimeoutError:
+            raise SiteError(
+                "profile_lock_conflict",
+                f"timed out waiting for UI lock on profile {self.profile_id!r}",
+                details={"profile_id": self.profile_id},
+            ) from None
+        file_lock = ProfileLock(self.profile_id, self.lock_dir, scope="ui")
+        try:
+            await file_lock.acquire_async(timeout=max(0.05, deadline - time.monotonic()))
+        except BaseException:
+            async_lock.release()
+            raise
+        return async_lock, file_lock
+
+    @asynccontextmanager
+    async def ui_lock(self, *, timeout: float = 45.0) -> AsyncIterator[None]:
+        """Serialize only short focus/DOM-mutating steps across concurrent workers.
+
+        Passive waits (e.g. LLM generation polling) run outside this guard so many
+        tabs can execute in parallel without browser focus or menu collisions.
+        """
+        if not self.concurrent_sessions or self._ui_lock_depth > 0:
+            self._ui_lock_depth += 1
+            try:
+                yield
+            finally:
+                self._ui_lock_depth -= 1
+            return
+
+        async_lock, file_lock = await self._acquire_ui_guards(timeout)
+        invalidate = getattr(self.session, "invalidate_activation", None)
+        if invalidate is not None:
+            invalidate()
+        self._ui_lock_depth += 1
+        try:
+            yield
+        finally:
+            self._ui_lock_depth -= 1
+            if invalidate is not None:
+                invalidate()
+            if self.on_ui_unlock is not None:
+                try:
+                    await self.on_ui_unlock()
+                except Exception:  # noqa: BLE001 - best-effort flush before releasing lock
+                    pass
+            file_lock.release()
+            async_lock.release()
 
     # -- basics ------------------------------------------------------------
 
@@ -712,11 +816,12 @@ class SiteContext:
     async def ensure_target(self) -> str:
         if self.target_id:
             return self.target_id
+        targets = await self.session.list_targets()
+        live_ids = {str(item.get("target_id") or "") for item in (targets or []) if item.get("target_id")}
         active = getattr(self.session, "active_target_id", None)
-        if active:
+        if active and (not live_ids or str(active) in live_ids):
             self.target_id = str(active)
             return self.target_id
-        targets = await self.session.list_targets()
         for item in targets or []:
             url = str(item.get("url", ""))
             if url and url != "about:blank":
@@ -729,12 +834,38 @@ class SiteContext:
             raise SiteError("target_not_found", "no page target available")
         return self.target_id
 
+    async def bind_target(self, target_id: str) -> str:
+        """Adopt and pin ``target_id`` after verifying it is live on this profile."""
+        tid = target_id.strip()
+        if not tid:
+            raise SiteError("invalid_params", "--target must not be empty")
+        targets = await self.session.list_targets()
+        live_ids = [str(item.get("target_id") or "") for item in (targets or []) if item.get("target_id")]
+        if tid not in live_ids:
+            raise SiteError(
+                "target_not_found",
+                f"target tab {tid!r} not found in live targets",
+                details={"target_id": tid, "live_targets": live_ids},
+            )
+        adopted = await self.session.adopt(tid)
+        self.target_id = str(adopted.get("target_id") or tid)
+        self.pinned_target = True
+        return self.target_id
+
+    async def open_new_page(self, url: str | None = None) -> str:
+        """Open a dedicated new tab (never reusing/overwriting an existing tab)."""
+        created = await self.session.new_page(url)
+        self.target_id = str(created.get("target_id", ""))
+        if not self.target_id:
+            raise SiteError("target_not_found", "new_page returned empty target_id")
+        return self.target_id
+
     async def open_page(self, url: str | None = None) -> str:
         """Create/reuse the managed page, optionally navigating it."""
         if url:
-            if self.target_id or getattr(self.session, "active_target_id", None):
-                target = await self.ensure_target()
-                await self.session.navigate(target, url)
+            existing = await self.ensure_target() if (self.target_id or getattr(self.session, "active_target_id", None)) else None
+            if existing:
+                await self.session.navigate(existing, url)
             else:
                 created = await self.session.new_page(url)
                 self.target_id = str(created.get("target_id", ""))

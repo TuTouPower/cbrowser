@@ -100,6 +100,9 @@ class ExecutorSession:
         self._render_wait_active = False
         self._render_wait_seq = 0
         self._render_wait_lock = asyncio.Lock()
+        self._activated_target_id: str | None = None
+        self._touched_targets: set[str] = set()
+        self._closed_targets: set[str] = set()
 
     def export_state(self) -> tuple[dict[str, dict[str, dict]], dict[str, dict]]:
         """Serialize snapshots + ledger for the state file (no secrets)."""
@@ -117,6 +120,28 @@ class ExecutorSession:
             for record in self.ledger.all()
         }
         return snapshots, ledger
+
+    def export_target_deltas(self) -> tuple[set[str], set[str]]:
+        """Return target IDs created/adopted/snapshotted vs closed in this session."""
+        return set(self._touched_targets), set(self._closed_targets)
+
+    def invalidate_activation(self) -> None:
+        """Clear in-process foreground cache after lock boundaries or focus loss."""
+        self._activated_target_id = None
+
+    def _drop_target_state(self, target_id: str) -> None:
+        self.ledger.record_closed(target_id)
+        session_id = self._target_sessions.pop(target_id, None)
+        if session_id is not None:
+            self._session_targets.pop(session_id, None)
+        self._snapshots.pop(target_id, None)
+        self._file_choosers.pop(target_id, None)
+        self._touched_targets.discard(target_id)
+        self._closed_targets.add(target_id)
+        if self.active_target_id == target_id:
+            self.active_target_id = None
+        if self._activated_target_id == target_id:
+            self._activated_target_id = None
 
     # -- lifecycle -----------------------------------------------------------
 
@@ -237,19 +262,14 @@ class ExecutorSession:
                 target_id, opener_id=info.get("openerId")
             )
             if record.origin == "agent":
+                self._touched_targets.add(target_id)
+                self._closed_targets.discard(target_id)
                 task = asyncio.create_task(self._attach_safe(target_id))
                 self._attach_tasks.add(task)
                 task.add_done_callback(self._attach_tasks.discard)
         elif method == "Target.targetDestroyed":
             target_id = str(params.get("targetId", ""))
-            self.ledger.record_closed(target_id)
-            session_id = self._target_sessions.pop(target_id, None)
-            if session_id is not None:
-                self._session_targets.pop(session_id, None)
-            self._snapshots.pop(target_id, None)
-            self._file_choosers.pop(target_id, None)
-            if self.active_target_id == target_id:
-                self.active_target_id = None
+            self._drop_target_state(target_id)
         elif method == "Page.javascriptDialogOpening":
             session_id = msg.get("sessionId")
             target_id = self._session_targets.get(session_id) if session_id else None
@@ -356,6 +376,8 @@ class ExecutorSession:
         if not target_id:
             raise SessionError("target_not_found", "Target.createTarget gave no id")
         self.ledger.record_created(target_id)
+        self._touched_targets.add(target_id)
+        self._closed_targets.discard(target_id)
         await self.attach(target_id)
         self.active_target_id = target_id
         return {"target_id": target_id}
@@ -365,6 +387,8 @@ class ExecutorSession:
         if target_id not in live:
             raise SessionError("target_not_found", f"target {target_id} not live")
         record = self.ledger.adopt(target_id)
+        self._touched_targets.add(target_id)
+        self._closed_targets.discard(target_id)
         await self.attach(target_id)
         self.active_target_id = target_id
         return {
@@ -373,6 +397,31 @@ class ExecutorSession:
             "manageable": record.manageable,
             "cleanable": record.cleanable,
         }
+
+    async def activate(self, target_id: str, *, force: bool = False) -> dict:
+        """Bring ``target_id`` to the foreground so Chrome renders overlays & focus cleanly."""
+        await self._exit_render_wait()
+        session_id = await self.attach(target_id)
+        if not force and self._activated_target_id == target_id:
+            return {"target_id": target_id}
+        try:
+            await self._client.send(
+                "Target.activateTarget",
+                {"targetId": target_id},
+                timeout=self.step_timeout,
+            )
+        except CdpError:
+            pass
+        try:
+            await self._client.send(
+                "Page.bringToFront",
+                session_id=session_id,
+                timeout=self.step_timeout,
+            )
+        except CdpError:
+            pass
+        self._activated_target_id = target_id
+        return {"target_id": target_id}
 
     async def snapshot(self, target_id: str) -> dict:
         session_id = await self.attach(target_id)
@@ -418,6 +467,7 @@ class ExecutorSession:
             runtime_instance_id=self.runtime_instance_id,
         )
         self._snapshots[target_id] = {e.ref: e for e in entries}
+        self._touched_targets.add(target_id)
         return {
             "target_id": target_id,
             "nodes": [
@@ -519,6 +569,7 @@ class ExecutorSession:
 
     async def click(self, target_id: str, ref: str) -> dict:
         await self._exit_render_wait()
+        await self.activate(target_id)
         entry = await self._validated_entry(target_id, ref)
         session_id = await self.attach(target_id)
         resolved = await self._client.send(
@@ -632,6 +683,7 @@ class ExecutorSession:
 
     async def input_text(self, target_id: str, ref: str, text: str) -> dict:
         await self._exit_render_wait()
+        await self.activate(target_id)
         entry = await self._validated_entry(target_id, ref)
         session_id = await self.attach(target_id)
         await self._client.send(
@@ -652,6 +704,7 @@ class ExecutorSession:
         self, target_id: str, key: str, ref: str | None = None
     ) -> dict:
         await self._exit_render_wait()
+        await self.activate(target_id)
         if ref is not None:
             entry = await self._validated_entry(target_id, ref)
             session_id = await self.attach(target_id)
@@ -1065,8 +1118,25 @@ class ExecutorSession:
                 {"targetId": target_id},
                 timeout=self.step_timeout,
             )
-            self.ledger.record_closed(target_id)
-            if self.active_target_id == target_id:
-                self.active_target_id = None
+            self._drop_target_state(target_id)
             closed.append(target_id)
         return {"closed": closed, "refused": refused}
+
+    async def close_target(self, target_id: str) -> dict:
+        """Close one agent-managed tab while protecting user and last remaining tabs."""
+        await self._exit_render_wait()
+        live = await self._live_page_ids()
+        if target_id not in live:
+            return {"closed": False, "target_id": target_id, "reason": "not_found"}
+        if len(live) <= 1:
+            return {"closed": False, "target_id": target_id, "reason": "last_tab_protected"}
+        rec = self.ledger.get(target_id)
+        if rec is None or not rec.cleanable:
+            return {"closed": False, "target_id": target_id, "reason": "user_tab_protected"}
+        await self._client.send(
+            "Target.closeTarget",
+            {"targetId": target_id},
+            timeout=self.step_timeout,
+        )
+        self._drop_target_state(target_id)
+        return {"closed": True, "target_id": target_id}

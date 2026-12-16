@@ -438,7 +438,12 @@ async def _run_site_command(
             )
         if not allow_mismatch:
             assert_network_policy(adapter.network_policy, profile_detail or {})
-        lock = ProfileLock(profile_id, reserved.get("lock_dir"))
+        concurrent_sessions = bool((adapter.extra or {}).get("concurrent_sessions"))
+        lock = ProfileLock(
+            profile_id,
+            reserved.get("lock_dir"),
+            shared=concurrent_sessions,
+        )
         lock.acquire()
 
         session, profile_id, runtime_instance = await _build_session(
@@ -467,7 +472,21 @@ async def _run_site_command(
             config=config,
             credential_provider=EnvCredentialProvider(),
             control_client=_control(),
+            lock_dir=reserved.get("lock_dir"),
+            concurrent_sessions=concurrent_sessions,
         )
+        if concurrent_sessions:
+            async def _flush_concurrent_state() -> None:
+                await _save_session_state(
+                    session,
+                    reserved,
+                    profile_id,
+                    runtime_instance,
+                    merge=True,
+                    ctx=ctx,
+                )
+
+            ctx.on_ui_unlock = _flush_concurrent_state
         for secret in _seed_secrets():
             ctx.register_secret(secret)
         try:
@@ -495,8 +514,10 @@ async def _run_site_command(
         sys.stdout.write(encoded + "\n")
         return 0
     except SiteError as exc:
-        # Best-effort managed-page cleanup on failure (mirrors `run` mode).
-        if session is not None:
+        # Best-effort managed-page cleanup on failure (mirrors `run` mode),
+        # skipped for concurrent-session adapters so one worker's failure or
+        # timeout never closes tabs still streaming in sibling processes.
+        if session is not None and not (ctx is not None and ctx.concurrent_sessions):
             try:
                 await session.cleanup()
             except Exception:  # noqa: BLE001 - cleanup is best-effort
@@ -505,7 +526,14 @@ async def _run_site_command(
     finally:
         if session is not None:
             try:
-                await _save_session_state(session, reserved, profile_id, runtime_instance)
+                await _save_session_state(
+                    session,
+                    reserved,
+                    profile_id,
+                    runtime_instance,
+                    merge=bool(ctx is not None and ctx.concurrent_sessions),
+                    ctx=ctx,
+                )
             except Exception:  # noqa: BLE001 - state loss must not mask outcome
                 pass
             try:
@@ -625,11 +653,18 @@ async def _save_session_state(
     reserved: dict[str, Any],
     profile_id: str,
     runtime_instance: str | None,
+    *,
+    merge: bool = False,
+    ctx: SiteContext | None = None,
 ) -> None:
     export = getattr(session, "export_state", None)
     if export is None or not runtime_instance:
         return
-    from cbrowser.agent_executor.state import default_state_path, save_state
+    from cbrowser.agent_executor.state import (
+        default_state_path,
+        merge_save_state,
+        save_state,
+    )
 
     snapshots, ledger = export()
     state_path = (
@@ -637,11 +672,41 @@ async def _save_session_state(
         if reserved.get("state_file")
         else default_state_path(profile_id, str(runtime_instance))
     )
-    save_state(
+    if not merge:
+        save_state(
+            state_path,
+            snapshots,
+            ledger,
+            profile_id=profile_id,
+            runtime_instance_id=str(runtime_instance),
+            active_target_id=getattr(session, "active_target_id", None),
+        )
+        return
+
+    delta_fn = getattr(session, "export_target_deltas", None)
+    if delta_fn is not None:
+        touched_ids, closed_ids = delta_fn()
+    else:
+        touched_ids = set(ledger.keys())
+        closed_ids = set()
+    if ctx is not None and ctx.target_id and ctx.target_id not in closed_ids:
+        touched_ids.add(ctx.target_id)
+    live_ids: set[str] | None = None
+    try:
+        targets = await session.list_targets()
+        if isinstance(targets, list):
+            live_ids = {str(t.get("target_id") or "") for t in targets if t.get("target_id")}
+    except Exception:  # noqa: BLE001 - best-effort live prune
+        live_ids = None
+    merge_save_state(
         state_path,
         snapshots,
         ledger,
         profile_id=profile_id,
         runtime_instance_id=str(runtime_instance),
         active_target_id=getattr(session, "active_target_id", None),
+        update_active_target=not bool(ctx is not None and ctx.pinned_target),
+        touched_target_ids=touched_ids,
+        live_target_ids=live_ids,
+        closed_target_ids=closed_ids,
     )

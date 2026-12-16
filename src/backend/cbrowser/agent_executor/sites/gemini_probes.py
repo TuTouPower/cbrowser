@@ -225,6 +225,7 @@ def classify_chat_status(probe: dict[str, Any] | None) -> dict[str, Any]:
         "last_has_generated_image": last_has_img,
         "has_generated_image": last_has_img,
         "last_image_ready": bool(data.get("last_image_ready")),
+        "last_image_loading": bool(data.get("last_image_loading")),
     }
 
     if errors and not base["has_stop_button"] and not base["has_busy_markdown"]:
@@ -385,6 +386,57 @@ return items.map((el) => {
   }
   return {
     id,
+    name,
+    description: desc,
+    selected: el.getAttribute('aria-checked') === 'true',
+    locked,
+    available: !locked,
+  };
+});
+})()"""
+)
+
+_JS_MODE_MENU_EXTRAS_PROBE = (
+    "(() => { /* __GEMINI_MODE_MENU_EXTRAS_PROBE__ */\n"
+    + _JS_HELPERS
+    + r"""
+const menus = Array.from(
+  document.querySelectorAll('gem-menu[data-test-id="gem-mode-menu"], gem-menu-item[data-test-id^="bard-mode-option-"]')
+).filter(_visible);
+const modeMenu = Array.from(document.querySelectorAll('gem-menu[data-test-id="gem-mode-menu"]')).find(_visible);
+const scope = modeMenu || document;
+const triggers = Array.from(
+  scope.querySelectorAll('gem-menu-item[role="menuitem"], [role="menu"] gem-menu-item[role="menuitem"]')
+).filter(_visible);
+const thinkingTrigger = triggers.find((el) => {
+  const t = _clean(el).toLowerCase();
+  return t.includes('thinking level') || t.includes('思考');
+});
+return {
+  menu_open: menus.length > 0,
+  has_thinking_level: !!thinkingTrigger,
+  thinking_trigger_text: thinkingTrigger ? _clean(thinkingTrigger) : '',
+};
+})()"""
+)
+
+_JS_THINKING_OPTIONS_PROBE = (
+    "(() => { /* __GEMINI_THINKING_OPTIONS_PROBE__ */\n"
+    + _JS_HELPERS
+    + r"""
+const menus = Array.from(document.querySelectorAll('gem-menu, [role="menu"]'));
+const subMenu = menus.find((m) => m.getAttribute('data-test-id') !== 'gem-mode-menu' && _visible(m));
+if (!subMenu) return [];
+const items = Array.from(subMenu.querySelectorAll('gem-menu-item[role="menuitemradio"]')).filter(
+  (el) => !(el.getAttribute('data-test-id') || '').startsWith('bard-mode-option-') && _visible(el)
+);
+return items.map((el) => {
+  const lines = _clean(el, true).split('\n').map((s) => s.trim()).filter(Boolean);
+  const name = lines[0] || _clean(el);
+  const desc = lines.length > 1 ? lines.slice(1).join(' ') : '';
+  const locked = !!el.querySelector('mat-icon[fonticon="lock"], mat-icon[data-mat-icon-name="lock"]')
+    || el.getAttribute('aria-disabled') === 'true';
+  return {
     name,
     description: desc,
     selected: el.getAttribute('aria-checked') === 'true',

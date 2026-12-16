@@ -572,8 +572,9 @@ def test_scrub_secrets_never_leaks() -> None:
     payload = {
         "password": "hunter2-secret",
         "nested": {"api_key": "sk-live-123"},
-        "text": "token=abc123 card 4111-1111-1111-1111 cvv=123 "
+        "text": "token=abc123 card 4111-1111-1111-1111 cvv=123 card_number=4111222233334444 "
         "ss://ZXNjb3JlZA@host:8388#sub https://x/sub?token=zzz",
+        "css": "--card: #171c36; .bet-card:hover { color: red; } const card = items[0];",
         "subscription_url": "https://example.com/sub?token=zzz",
         "normal": "visible",
     }
@@ -582,6 +583,9 @@ def test_scrub_secrets_never_leaks() -> None:
     for leak in ("hunter2-secret", "sk-live-123", "4111", "ss://", "/sub?token="):
         assert leak not in blob
     assert scrubbed["normal"] == "visible"
+    assert "--card: #171c36;" in scrubbed["css"]
+    assert ".bet-card:hover" in scrubbed["css"]
+    assert "const card = items[0];" in scrubbed["css"]
     assert "abc123" not in blob
     assert "cvv=123" not in blob
 
@@ -829,6 +833,79 @@ async def test_missing_token_is_structured_not_systemexit(
     assert code != 0
     assert payload["error"]["code"] == "missing_token"
 
+
+def test_profile_lock_shared_vs_exclusive_modes(tmp_path: Path) -> None:
+    """Shared profile locks coexist while remaining mutually exclusive with non-concurrent exclusive locks."""
+    shared_a = ProfileLock("prf_mix", tmp_path, shared=True)
+    shared_b = ProfileLock("prf_mix", tmp_path, shared=True)
+    exclusive = ProfileLock("prf_mix", tmp_path, shared=False)
+
+    shared_a.acquire()
+    try:
+        shared_b.acquire()
+        try:
+            with pytest.raises(SiteError) as exc:
+                exclusive.acquire()
+            assert exc.value.code == "profile_lock_conflict"
+        finally:
+            shared_b.release()
+    finally:
+        shared_a.release()
+
+    exclusive.acquire()
+    try:
+        with pytest.raises(SiteError) as exc2:
+            shared_a.acquire()
+        assert exc2.value.code == "profile_lock_conflict"
+    finally:
+        exclusive.release()
+
+
+async def test_ui_lock_enforces_timeout_invalidates_activation_and_flushes(tmp_path: Path) -> None:
+    class _Sess(FakeSession):
+        def __init__(self) -> None:
+            super().__init__()
+            self.invalidated = 0
+
+        def invalidate_activation(self) -> None:
+            self.invalidated += 1
+
+    sess = _Sess()
+    flushed = 0
+
+    async def _flush() -> None:
+        nonlocal flushed
+        flushed += 1
+
+    ctx1 = SiteContext(
+        session=sess,
+        adapter=_adapter(),
+        action=ActionDef("status", level="read", description="s", params_schema={}),
+        profile_selector="Demo",
+        profile_id="prf_ui",
+        lock_dir=tmp_path / "locks",
+        concurrent_sessions=True,
+        on_ui_unlock=_flush,
+    )
+    ctx2 = SiteContext(
+        session=sess,
+        adapter=_adapter(),
+        action=ActionDef("status", level="read", description="s", params_schema={}),
+        profile_selector="Demo",
+        profile_id="prf_ui",
+        lock_dir=tmp_path / "locks",
+        concurrent_sessions=True,
+    )
+
+    async with ctx1.ui_lock(timeout=1.0):
+        assert sess.invalidated == 1
+        with pytest.raises(SiteError) as exc:
+            async with ctx2.ui_lock(timeout=0.08):
+                pass
+        assert exc.value.code == "profile_lock_conflict"
+    assert sess.invalidated == 2
+    assert flushed == 1
+
     # Nonexistent --token-file is also missing_token, not internal_error.
     code, payload = await _run_capture(
         [
@@ -842,3 +919,76 @@ async def test_missing_token_is_structured_not_systemexit(
     )
     assert code != 0
     assert payload["error"]["code"] == "missing_token"
+
+
+def test_profile_lock_shared_vs_exclusive_modes(tmp_path: Path) -> None:
+    """Shared profile locks coexist while remaining mutually exclusive with non-concurrent exclusive locks."""
+    shared_a = ProfileLock("prf_mix", tmp_path, shared=True)
+    shared_b = ProfileLock("prf_mix", tmp_path, shared=True)
+    exclusive = ProfileLock("prf_mix", tmp_path, shared=False)
+
+    shared_a.acquire()
+    try:
+        shared_b.acquire()
+        try:
+            with pytest.raises(SiteError) as exc:
+                exclusive.acquire()
+            assert exc.value.code == "profile_lock_conflict"
+        finally:
+            shared_b.release()
+    finally:
+        shared_a.release()
+
+    exclusive.acquire()
+    try:
+        with pytest.raises(SiteError) as exc2:
+            shared_a.acquire()
+        assert exc2.value.code == "profile_lock_conflict"
+    finally:
+        exclusive.release()
+
+
+async def test_ui_lock_enforces_timeout_invalidates_activation_and_flushes(tmp_path: Path) -> None:
+    class _Sess(FakeSession):
+        def __init__(self) -> None:
+            super().__init__()
+            self.invalidated = 0
+
+        def invalidate_activation(self) -> None:
+            self.invalidated += 1
+
+    sess = _Sess()
+    flushed = 0
+
+    async def _flush() -> None:
+        nonlocal flushed
+        flushed += 1
+
+    ctx1 = SiteContext(
+        session=sess,
+        adapter=_adapter(),
+        action=ActionDef("status", level="read", description="s", params_schema={}),
+        profile_selector="Demo",
+        profile_id="prf_ui",
+        lock_dir=tmp_path / "locks",
+        concurrent_sessions=True,
+        on_ui_unlock=_flush,
+    )
+    ctx2 = SiteContext(
+        session=sess,
+        adapter=_adapter(),
+        action=ActionDef("status", level="read", description="s", params_schema={}),
+        profile_selector="Demo",
+        profile_id="prf_ui",
+        lock_dir=tmp_path / "locks",
+        concurrent_sessions=True,
+    )
+
+    async with ctx1.ui_lock(timeout=1.0):
+        assert sess.invalidated == 1
+        with pytest.raises(SiteError) as exc:
+            async with ctx2.ui_lock(timeout=0.08):
+                pass
+        assert exc.value.code == "profile_lock_conflict"
+    assert sess.invalidated == 2
+    assert flushed == 1

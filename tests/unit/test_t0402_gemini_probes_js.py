@@ -21,9 +21,11 @@ from cbrowser.agent_executor.sites.gemini_probes import (
     _JS_ACCOUNT_PROBE,
     _JS_CHATS_PROBE,
     _JS_HYDRATION_STATE,
+    _JS_MODE_MENU_EXTRAS_PROBE,
     _JS_MODES_PROBE,
     _JS_PLUS_MENU_ITEMS,
     _JS_STATUS_PROBE,
+    _JS_THINKING_OPTIONS_PROBE,
     _JS_TURNS_PROBE,
     _JS_UPLOAD_PREVIEW,
 )
@@ -484,3 +486,44 @@ def test_plus_menu_items_probe_js_extracts_icons(tmp_path: Path) -> None:
         {"icon": "image_create", "text": "制作图片", "checked": False, "disabled": False},
         {"icon": "lock", "text": "已锁定工具", "checked": True, "disabled": True},
     ]
+
+
+_SCENARIO_THINKING_MENU = r"""
+const m1 = el("gem-menu-item", { role: "menuitemradio", "data-test-id": "bard-mode-option-carbon", "aria-checked": "true" }, [
+  el("div", { class: "mode-title" }, [txt("Code & complex work")]),
+  el("div", { class: "mode-desc" }, [txt("4 Carbon")]),
+]);
+const trigger = el("gem-menu-item", { role: "menuitem" }, [txt("Thinking level")]);
+const modeMenu = el("gem-menu", { "data-test-id": "gem-mode-menu" }, [m1, trigger]);
+const t1 = el("gem-menu-item", { role: "menuitemradio", "aria-checked": "false" }, [
+  el("div", {}, [txt("Low")]),
+  el("div", {}, [txt("Fast")]),
+]);
+const t2 = el("gem-menu-item", { role: "menuitemradio", "aria-checked": "true" }, [
+  el("div", {}, [txt("High")]),
+  el("div", {}, [txt("Deep reasoning")]),
+]);
+const t3 = el("gem-menu-item", { role: "menuitemradio", "aria-disabled": "true" }, [
+  el("div", {}, [txt("Max")]),
+  el("mat-icon", { fonticon: "lock" }),
+]);
+const subMenu = el("gem-menu", {}, [t1, t2, t3]);
+globalThis.document = makeDocument(el("div", {}, [modeMenu, subMenu]));
+"""
+
+
+def test_thinking_menu_probes_js_detect_trigger_and_exclude_base_modes(tmp_path: Path) -> None:
+    extras = _run_probe(tmp_path, _JS_MODE_MENU_EXTRAS_PROBE, _SCENARIO_THINKING_MENU)
+    assert extras["menu_open"] is True
+    assert extras["has_thinking_level"] is True
+    assert "Thinking level" in extras["thinking_trigger_text"]
+
+    levels = _run_probe(tmp_path, _JS_THINKING_OPTIONS_PROBE, _SCENARIO_THINKING_MENU)
+    assert levels == [
+        {"name": "Low", "description": "Fast", "selected": False, "locked": False, "available": True},
+        {"name": "High", "description": "Deep reasoning", "selected": True, "locked": False, "available": True},
+        {"name": "Max", "description": "", "selected": False, "locked": True, "available": False},
+    ]
+
+    closed = _run_probe(tmp_path, _JS_MODE_MENU_EXTRAS_PROBE, 'globalThis.document = makeDocument(el("div", {}, []));')
+    assert closed == {"menu_open": False, "has_thinking_level": False, "thinking_trigger_text": ""}

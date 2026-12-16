@@ -12,9 +12,12 @@ target, frame, loader, signature) still rejects every stale ref.
 
 from __future__ import annotations
 
+import fcntl
 import json
 import os
+from contextlib import contextmanager
 from pathlib import Path
+from typing import Iterator
 
 from cbrowser.shared.atomic_write import atomic_write_text
 
@@ -121,6 +124,133 @@ def save_state(
     if active_target_id:
         payload["active_target_id"] = active_target_id
     atomic_write_text(path, json.dumps(payload), mode=0o600)
+
+
+@contextmanager
+def _state_file_lock(path: Path) -> Iterator[None]:
+    lock_path = Path(f"{path}.lock")
+    lock_path.parent.mkdir(parents=True, exist_ok=True)
+    fd = os.open(lock_path, os.O_CREAT | os.O_RDWR, 0o600)
+    try:
+        fcntl.flock(fd, fcntl.LOCK_EX)
+        yield
+    finally:
+        try:
+            fcntl.flock(fd, fcntl.LOCK_UN)
+        finally:
+            os.close(fd)
+
+
+def _merge_ledger_entry(prev_entry: object, incoming: dict) -> dict:
+    """Merge a target ledger record without downgrading existing agent ownership."""
+    if isinstance(prev_entry, dict) and prev_entry.get("origin") == "agent" and incoming.get("origin") != "agent":
+        return {
+            **prev_entry,
+            "manageable": bool(prev_entry.get("manageable")) or bool(incoming.get("manageable")),
+        }
+    return dict(incoming)
+
+
+def _apply_target_updates(
+    merged_snaps: dict[str, dict[str, dict]],
+    merged_ledger: dict[str, dict],
+    snapshots: dict[str, dict[str, dict]],
+    ledger: dict[str, dict],
+    touched_target_ids: set[str] | None,
+) -> None:
+    targets = touched_target_ids if touched_target_ids is not None else (set(snapshots) | set(ledger))
+    for tid in targets:
+        if tid in snapshots:
+            merged_snaps[tid] = snapshots[tid]
+        if tid in ledger:
+            merged_ledger[tid] = _merge_ledger_entry(merged_ledger.get(tid), ledger[tid])
+
+
+def _prune_dead_targets(
+    merged_snaps: dict[str, dict[str, dict]],
+    merged_ledger: dict[str, dict],
+    live_target_ids: set[str] | None,
+    closed_target_ids: set[str] | None,
+) -> None:
+    dead = set(closed_target_ids or ())
+    if live_target_ids is not None:
+        dead |= {tid for tid in merged_snaps if tid not in live_target_ids}
+        dead |= {tid for tid in merged_ledger if tid not in live_target_ids}
+    for tid in dead:
+        merged_snaps.pop(tid, None)
+        merged_ledger.pop(tid, None)
+
+
+def _resolve_next_active(
+    prev_active: str | None,
+    active_target_id: str | None,
+    update_active_target: bool,
+    live_target_ids: set[str] | None,
+    closed_target_ids: set[str] | None,
+) -> str | None:
+    next_active = active_target_id if update_active_target else (prev_active or active_target_id)
+    if next_active and closed_target_ids and next_active in closed_target_ids:
+        next_active = None
+    if next_active and live_target_ids is not None and next_active not in live_target_ids:
+        if (
+            active_target_id
+            and active_target_id in live_target_ids
+            and not (closed_target_ids and active_target_id in closed_target_ids)
+        ):
+            return active_target_id
+        return None
+    return next_active
+
+
+def merge_save_state(
+    path: Path,
+    snapshots: dict[str, dict[str, dict]],
+    ledger: dict[str, dict],
+    *,
+    profile_id: str,
+    runtime_instance_id: str,
+    active_target_id: str | None = None,
+    update_active_target: bool = True,
+    touched_target_ids: set[str] | None = None,
+    live_target_ids: set[str] | None = None,
+    closed_target_ids: set[str] | None = None,
+) -> None:
+    """Merge per-target state under a brief file lock so concurrent workers don't clobber sibling tabs."""
+    path = Path(path)
+    with _state_file_lock(path):
+        existing = load_state(path)
+        prev_snaps, prev_ledger = bound_state(
+            existing,
+            profile_id=profile_id,
+            runtime_instance_id=runtime_instance_id,
+        )
+        merged_snaps: dict[str, dict[str, dict]] = dict(prev_snaps)
+        merged_ledger: dict[str, dict] = dict(prev_ledger)
+
+        _apply_target_updates(merged_snaps, merged_ledger, snapshots, ledger, touched_target_ids)
+        _prune_dead_targets(merged_snaps, merged_ledger, live_target_ids, closed_target_ids)
+
+        prev_active = bound_active_target(
+            existing,
+            profile_id=profile_id,
+            runtime_instance_id=runtime_instance_id,
+        )
+        next_active = _resolve_next_active(
+            prev_active,
+            active_target_id,
+            update_active_target,
+            live_target_ids,
+            closed_target_ids,
+        )
+
+        save_state(
+            path,
+            merged_snaps,
+            merged_ledger,
+            profile_id=profile_id,
+            runtime_instance_id=runtime_instance_id,
+            active_target_id=next_active,
+        )
 
 
 def decode_snapshots(raw: dict) -> dict[str, dict[str, RefEntry]]:

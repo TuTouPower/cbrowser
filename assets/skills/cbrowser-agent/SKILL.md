@@ -233,7 +233,7 @@ cbrowser-agent site <site> <action> --profile <selector> [--confirm] [动作参�
 - **强制显式 `--profile`**：所有站点动作都必须显式传 `--profile <selector>`（支持 `prf_...`、`#<展示序号>` 或唯一环境名）；缺失返回 `profile_required`，框架永不从本地配置猜测环境。
 - **默认 JSON 信封**：成功输出 `{"ok": true, "data": ...}`，失败输出 `{"ok": false, "error": {"code", "message", "details"?}}` 并以非零码退出；先用 `site schema <site>` 查参数再调用，未知参数不要猜。
 - **确认与网络策略门禁**：不可逆写/公开发布动作未传 `--confirm`（发布类另需 `--publish`）返回 `confirmation_required`；执行前按站点 `network_policy` 预检环境代理绑定，不匹配返回 `network_policy_mismatch`（仅显式 `--allow-network-policy-mismatch` 放行）。
-- **单 Profile 串行**：同环境并发站点调用由串行锁拒绝（`profile_lock_conflict`），勿并发重试。
+- **单 Profile 串行与多标签并发**：默认站点同环境并发调用由串行锁拒绝（`profile_lock_conflict`），勿并发重试；声明 `concurrent_sessions` 的站点（如 `gemini`）以共享级 Profile 锁 + 短临界区 UI 锁支持同 Profile 多标签并发会话（`--new-tab` / `--target`），但与非并发站点之间仍保持互斥。
 - **外部适配器覆写**：临时新版站点适配器可经 `--adapter-dir <path>` 或 `CBROWSER_SITE_ADAPTER_DIR` 从系统临时目录加载并覆写同名内置版（见 §5.4 兜底闭环），加载失败返回 `adapter_load_failed` 且不改仓库文件。
 - **已固化 15 站索引**（子文档路径与网络要求以 §5.3 表为准）：`douyin`、`bilibili`、`zhihu`、`xianyu`、`taobao`、`jd`（国内直连）；`twitter`、`youtube`、`linux_do`、`v2ex`、`reddit`、`vcc`（别名 `vcc_agency`）、`flower`（别名 `flower_yt`）、`flow`（别名 `google_flow`，Google Flow 图像/视频生成）、`gemini`（别名 `google_gemini`，Google Gemini 网页对话与图文生成）（海外代理）。
 - 固化命令未覆盖的站点或命令异常时，才按 §5.4 临时目录兜底流程处理；页面级手工操作经验见 `sites/<site>.md` 子文档。
@@ -299,7 +299,7 @@ ______________________________________________________________________
 |**V2EX**|`sites/v2ex.md`|海外代理|CF 挑战熔断、公开 JSON API、外部检索配合、`once` Token 机制下的发帖/回帖/签到|
 |**Reddit**|`sites/reddit.md`|海外代理|站内搜索、帖子详情与评论树、发帖草稿、顶层评论和楼中楼回复草稿|
 |**Google Flow**|`sites/flow.md`|海外代理|模型枚举与账号状态、项目 CRUD 与默认项目、文生图/图生图、首帧图生视频（含费用上限预检）、1080p 放大、资产下载找回与三态扣费回执|
-|**Google Gemini**|`sites/gemini.md`|海外代理|登录与模式枚举、新建/切换/删除对话、流式四态诊断、文本问答与多图上传识别、AI 生图与官方按钮原图下载|
+|**Google Gemini**|`sites/gemini.md`|海外代理|登录与模式/思考程度枚举、多标签并发（`tabs`/`close-tab`/`--target`/`--new-tab`）、新建/切换/删除对话、流式四态诊断、文本问答与多图上传识别、AI 生图与官方按钮原图下载|
 
 ### 5.4 临时目录先执行再汇报（故障兜底闭环）
 

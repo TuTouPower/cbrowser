@@ -579,6 +579,8 @@ def test_gemini_registered_in_registry_and_schema(capsys: pytest.CaptureFixture[
     expected_actions = {
         "status",
         "models",
+        "tabs",
+        "close-tab",
         "new-chat",
         "chats",
         "select-chat",
@@ -602,7 +604,7 @@ def test_gemini_registered_in_registry_and_schema(capsys: pytest.CaptureFixture[
     assert "query" in actions["chats"]["params_schema"]["properties"]
     for write_act in ("send", "send-image", "create-image", "delete-chat"):
         assert actions[write_act]["level"] == "write"
-    for read_act in ("status", "models", "new-chat", "chats", "select-chat", "chat-status", "reply", "download-image"):
+    for read_act in ("status", "models", "tabs", "close-tab", "new-chat", "chats", "select-chat", "chat-status", "reply", "download-image"):
         assert actions[read_act]["level"] == "read"
 
 
@@ -1565,3 +1567,665 @@ def test_chat_target_already_on_page_still_waits_hydration(capsys: pytest.Captur
     assert code == 0
     assert out["data"]["turn_index"] == 1
     assert out["data"]["reply"] == "Echo: after cold load"
+
+
+# ---------------------------------------------------------------------------
+# Concurrent multi-tab sessions, tab switching & thinking-level modes
+# ---------------------------------------------------------------------------
+
+
+class MultiTabFakeSession:
+    """Target-isolated multi-tab Gemini fake supporting concurrent waits & Thinking levels."""
+
+    def __init__(self, control: FakeControl | None = None, *, gen_delay_polls: int = 0) -> None:
+        self.control = control or FakeControl()
+        self.profile_id = self.control.profile_id
+        self.runtime_instance_id = "rt-gem-multi"
+        self.active_target_id: str | None = None
+        self.gen_delay_polls = gen_delay_polls
+        self.logged_in = True
+        self.account = "Ultra User (ultra@example.com)"
+        self.plan = "Ultra"
+        self.modes = [
+            {"id": "1d44b34bcaa1c04d", "name": "Auto", "description": "Adapts to your needs", "locked": False},
+            {"id": "95a4c0abcba24364", "name": "Code & complex work", "description": "4 Carbon", "locked": False},
+        ]
+        self.thinking_levels = [
+            {"name": "Low", "description": "Fast and efficient", "locked": False},
+            {"name": "Medium", "description": "Balanced depth", "locked": False},
+            {"name": "High", "description": "Extra thorough", "locked": False},
+        ]
+        self.sidebar_chats = [
+            {"chat_id": "aaaa1111bbbb2222", "title": "Chat Alpha", "href": "/app/aaaa1111bbbb2222", "pinned": False},
+            {"chat_id": "cccc3333dddd4444", "title": "Chat Beta", "href": "/app/cccc3333dddd4444", "pinned": False},
+        ]
+        self.tabs: dict[str, dict[str, Any]] = {}
+        self.next_tab_seq = 0
+        self.next_chat_seq = 0
+        self.active_wait_count = 0
+        self.peak_concurrent_waits = 0
+
+    def _new_tab_state(self, tid: str, url: str, *, cleanable: bool = True) -> dict[str, Any]:
+        st: dict[str, Any] = {
+            "target_id": tid,
+            "url": url,
+            "title": "Google Gemini",
+            "active_mode": "Auto",
+            "thinking_level": "Low",
+            "menu_open": None,
+            "turns": [],
+            "inputs": [],
+            "gen_polls_left": 0,
+            "cleanable": cleanable,
+            "nodes": [],
+        }
+        cid = self._cid(url)
+        if cid:
+            st["turns"] = [
+                {
+                    "user_prompt": f"Seed {cid}",
+                    "reply": f"Loaded {cid}",
+                    "uploaded_images": [],
+                    "generated_images": [],
+                    "has_actions": True,
+                    "busy": False,
+                }
+            ]
+        self._rebuild(st)
+        return st
+
+    @staticmethod
+    def _cid(url: str) -> str | None:
+        if "/app/" in url:
+            part = url.split("/app/", 1)[1].split("?", 1)[0].strip("/")
+            return part or None
+        return None
+
+    def _rebuild(self, st: dict[str, Any]) -> None:
+        label = (
+            f"Carbon {st['thinking_level']}"
+            if st["active_mode"] == "Code & complex work"
+            else st["active_mode"]
+        )
+        nodes = [
+            _node("tb-1", "textbox", "Enter a prompt for Gemini", tag="DIV", attrs={"class": "ql-editor", "role": "textbox"}),
+            _node("mode-1", "button", f"Open mode picker, currently {label}", attrs={"data-test-id": "bard-mode-menu-button"}),
+        ]
+        if st["inputs"]:
+            nodes.append(_node("send-1", "button", "Send message", attrs={"aria-label": "Send message"}))
+        if st["menu_open"] in ("mode", "thinking"):
+            for idx, m in enumerate(self.modes):
+                nodes.append(
+                    _node(
+                        f"mode-opt-{idx}",
+                        "menuitemradio",
+                        f"{m['name']}\n{m['description']}",
+                        tag="GEM-MENU-ITEM",
+                        attrs={
+                            "data-test-id": f"bard-mode-option-{m['id']}",
+                            "aria-checked": "true" if m["name"] == st["active_mode"] else "false",
+                        },
+                    )
+                )
+            nodes.append(_node("thinking-trigger", "menuitem", "Thinking level", tag="GEM-MENU-ITEM"))
+        if st["menu_open"] == "thinking":
+            for idx, lvl in enumerate(self.thinking_levels):
+                nodes.append(
+                    _node(
+                        f"think-opt-{idx}",
+                        "menuitemradio",
+                        f"{lvl['name']}\n{lvl['description']}",
+                        tag="GEM-MENU-ITEM",
+                        attrs={"aria-checked": "true" if lvl["name"] == st["thinking_level"] else "false"},
+                    )
+                )
+        st["nodes"] = nodes
+
+    async def list_targets(self) -> list[dict[str, Any]]:
+        return [
+            {
+                "target_id": tid,
+                "url": st["url"],
+                "title": st["title"],
+                "active": tid == self.active_target_id,
+                "cleanable": st["cleanable"],
+            }
+            for tid, st in self.tabs.items()
+        ]
+
+    async def new_page(self, url: str | None = None) -> dict[str, Any]:
+        self.next_tab_seq += 1
+        tid = f"tab-{self.next_tab_seq}"
+        self.tabs[tid] = self._new_tab_state(tid, url or "about:blank", cleanable=True)
+        self.active_target_id = tid
+        return {"target_id": tid}
+
+    async def adopt(self, target_id: str) -> dict[str, Any]:
+        if target_id not in self.tabs:
+            raise SiteError("target_not_found", f"missing tab {target_id}")
+        self.active_target_id = target_id
+        return {"target_id": target_id}
+
+    async def navigate(self, target_id: str, url: str) -> dict[str, Any]:
+        st = self.tabs[target_id]
+        st.update(url=url, menu_open=None, active_mode="Auto", thinking_level="Low", inputs=[], gen_polls_left=0)
+        cid = self._cid(url)
+        st["turns"] = (
+            [{"user_prompt": f"Seed {cid}", "reply": f"Loaded {cid}", "uploaded_images": [], "generated_images": [], "has_actions": True, "busy": False}]
+            if cid
+            else []
+        )
+        self._rebuild(st)
+        return {}
+
+    async def close_target(self, target_id: str) -> dict[str, Any]:
+        if target_id not in self.tabs:
+            return {"closed": False, "target_id": target_id, "reason": "not_found"}
+        if len(self.tabs) <= 1:
+            return {"closed": False, "target_id": target_id, "reason": "last_tab_protected"}
+        if not self.tabs[target_id]["cleanable"]:
+            return {"closed": False, "target_id": target_id, "reason": "user_tab_protected"}
+        self.tabs.pop(target_id)
+        if self.active_target_id == target_id:
+            self.active_target_id = None
+        return {"closed": True, "target_id": target_id}
+
+    async def wait_for(self, target_id: str, expression: str, timeout_ms: int) -> dict[str, Any]:
+        return {"value": True}
+
+    async def snapshot(self, target_id: str) -> dict[str, Any]:
+        st = self.tabs[target_id]
+        self._rebuild(st)
+        return {"target_id": target_id, "nodes": list(st["nodes"])}
+
+    async def click(self, target_id: str, ref: str) -> dict[str, Any]:
+        st = self.tabs[target_id]
+        if ref == "mode-1":
+            st["menu_open"] = "mode" if st["menu_open"] is None else None
+        elif ref.startswith("mode-opt-"):
+            idx = int(ref.split("-")[-1])
+            st["active_mode"] = self.modes[idx]["name"]
+            st["menu_open"] = None
+        elif ref == "thinking-trigger":
+            st["menu_open"] = "thinking"
+        elif ref.startswith("think-opt-"):
+            idx = int(ref.split("-")[-1])
+            st["thinking_level"] = self.thinking_levels[idx]["name"]
+            st["menu_open"] = None
+        elif ref == "send-1":
+            self.next_chat_seq += 1
+            cid = f"a{self.next_chat_seq:015x}"
+            st["url"] = f"https://gemini.google.com/app/{cid}"
+            prompt = st["inputs"][-1] if st["inputs"] else ""
+            st["inputs"] = []
+            mode_label = (
+                f"Carbon {st['thinking_level']}"
+                if st["active_mode"] == "Code & complex work"
+                else st["active_mode"]
+            )
+            st["turns"].append(
+                {
+                    "user_prompt": prompt,
+                    "reply": f"[{target_id}/{mode_label}] Echo: {prompt}",
+                    "uploaded_images": [],
+                    "generated_images": [],
+                    "has_actions": self.gen_delay_polls == 0,
+                    "busy": self.gen_delay_polls > 0,
+                }
+            )
+            st["gen_polls_left"] = self.gen_delay_polls
+        self._rebuild(st)
+        return {"x": 10, "y": 10}
+
+    async def input_text(self, target_id: str, ref: str, text: str) -> dict[str, Any]:
+        self.tabs[target_id]["inputs"].append(text)
+        self._rebuild(self.tabs[target_id])
+        return {}
+
+    async def press_key(self, target_id: str, key: str, ref: str | None = None) -> dict[str, Any]:
+        if key == "Escape":
+            self.tabs[target_id]["menu_open"] = None
+        return {"key": key}
+
+    async def extract(self, target_id: str, expression: str) -> dict[str, Any]:
+        st = self.tabs[target_id]
+        if expression == "location.href":
+            return {"value": st["url"]}
+        if expression == "document.title":
+            return {"value": st["title"]}
+        if "__GEMINI_ACCOUNT_PROBE__" not in expression and "!!document.querySelector('div.ql-editor" in expression:
+            return {"value": self.logged_in}
+        if "innerText.slice" in expression:
+            return {"value": f"{st['url']}\n{st['title']}\n{st.get('body', '')}"}
+        if "__GEMINI_ACCOUNT_PROBE__" in expression:
+            mode_str = (
+                f"Carbon {st['thinking_level']}"
+                if st["active_mode"] == "Code & complex work"
+                else st["active_mode"]
+            )
+            return {
+                "value": {
+                    "logged_in": self.logged_in,
+                    "account": self.account,
+                    "plan": self.plan,
+                    "active_mode": mode_str,
+                    "url": st["url"],
+                    "chat_id": self._cid(st["url"]),
+                    "has_textbox": True,
+                }
+            }
+        if "__GEMINI_MODES_PROBE__" in expression:
+            return {
+                "value": [
+                    {**m, "selected": m["name"] == st["active_mode"], "available": not m["locked"]}
+                    for m in self.modes
+                ]
+            }
+        if "__GEMINI_MODE_MENU_EXTRAS_PROBE__" in expression:
+            return {
+                "value": {
+                    "menu_open": st["menu_open"] in ("mode", "thinking"),
+                    "has_thinking_level": st["menu_open"] in ("mode", "thinking"),
+                    "thinking_trigger_text": "Thinking level",
+                }
+            }
+        if "__GEMINI_THINKING_OPTIONS_PROBE__" in expression:
+            if st["menu_open"] != "thinking":
+                return {"value": []}
+            return {
+                "value": [
+                    {**lvl, "selected": lvl["name"] == st["thinking_level"], "available": not lvl["locked"]}
+                    for lvl in self.thinking_levels
+                ]
+            }
+        if "__GEMINI_STATUS_PROBE__" in expression:
+            # First poll after submit registers ack; subsequent polls stay generating until countdown ends.
+            generating = st["gen_polls_left"] > 0
+            if st["gen_polls_left"] > 0:
+                if st["gen_polls_left"] == self.gen_delay_polls:
+                    self.active_wait_count += 1
+                    self.peak_concurrent_waits = max(self.peak_concurrent_waits, self.active_wait_count)
+                st["gen_polls_left"] -= 1
+                if st["gen_polls_left"] == 0:
+                    self.active_wait_count = max(0, self.active_wait_count - 1)
+                    if st["turns"]:
+                        st["turns"][-1]["has_actions"] = True
+                        st["turns"][-1]["busy"] = False
+            return {
+                "value": {
+                    "url": st["url"],
+                    "title": st["title"],
+                    "chat_id": self._cid(st["url"]),
+                    "user_turns": len(st["turns"]),
+                    "model_turns": len(st["turns"]),
+                    "has_stop_button": generating,
+                    "has_busy_markdown": generating,
+                    "has_hidden_loading_animation": False,
+                    "last_has_actions": bool(st["turns"] and st["turns"][-1]["has_actions"]),
+                    "last_has_generated_image": False,
+                    "last_image_ready": False,
+                    "last_image_loading": False,
+                    "last_text": st["turns"][-1]["reply"] if st["turns"] else "",
+                    "error_signals": [],
+                }
+            }
+        if "__GEMINI_TURNS_PROBE__" in expression:
+            return {"value": {"chat_id": self._cid(st["url"]), "title": st["title"], "url": st["url"], "turns": list(st["turns"])}}
+        if "__GEMINI_CHATS_PROBE__" in expression:
+            cid = self._cid(st["url"])
+            return {
+                "value": {
+                    "chats": [{**c, "url": f"https://gemini.google.com{c['href']}", "active": c["chat_id"] == cid} for c in self.sidebar_chats],
+                    "scrolled_more": False,
+                }
+            }
+        if "__GEMINI_HYDRATION_STATE__" in expression:
+            return {"value": {"ready": "complete", "loading_visible": False}}
+        return {"value": None}
+
+    async def cleanup(self) -> dict:
+        return {}
+
+    async def close(self) -> None:
+        pass
+
+
+def test_gemini_concurrent_multi_tab_thinking_level_and_tabs_lifecycle(
+    capsys: pytest.CaptureFixture[str],
+) -> None:
+    """Concurrent Gemini invocations must not hit profile_lock_conflict and must isolate per-tab chats."""
+    sess = MultiTabFakeSession(gen_delay_polls=15)
+    ctl = sess.control
+
+    async def _run_concurrent() -> tuple[list[dict[str, Any]], dict[str, Any]]:
+        results: list[dict[str, Any]] = []
+
+        async def _send_one(prompt: str) -> None:
+            code = await run_site_command(
+                [
+                    "gemini",
+                    "send",
+                    "--profile",
+                    "p",
+                    "--confirm",
+                    "--new-chat",
+                    "--mode",
+                    "Carbon High",
+                    "--prompt",
+                    prompt,
+                ],
+                session_factory=lambda **kw: sess,
+                control_factory=lambda **kw: ctl,
+            )
+            assert code == 0
+
+        # Launch 3 prompts concurrently: UI setup serializes via ui_lock while waits run in parallel.
+        await asyncio.gather(
+            _send_one("Prompt Alpha"),
+            _send_one("Prompt Beta"),
+            _send_one("Prompt Gamma"),
+        )
+        raw_lines = [line for line in capsys.readouterr().out.strip().splitlines() if line.strip()]
+        for line in raw_lines:
+            results.append(json.loads(line))
+
+        code_tabs = await run_site_command(
+            ["gemini", "tabs", "--profile", "p"],
+            session_factory=lambda **kw: sess,
+            control_factory=lambda **kw: ctl,
+        )
+        assert code_tabs == 0
+        tabs_payload = json.loads(capsys.readouterr().out.strip())
+        return results, tabs_payload
+
+    results, tabs_payload = asyncio.run(_run_concurrent())
+    assert len(results) == 3
+    returned_tids = {r["data"]["target_id"] for r in results}
+    assert len(returned_tids) == 3  # 3 distinct tabs allocated automatically
+    assert all(r["data"]["state"] == "completed" for r in results)
+    assert all("Carbon High" in r["data"]["reply"] for r in results)
+    assert sess.peak_concurrent_waits >= 2  # Polling overlapped concurrently without ui_lock blocking
+
+    assert tabs_payload["data"]["gemini_count"] == 3
+    listed_cids = {t["chat_id"] for t in tabs_payload["data"]["tabs"]}
+    assert {r["data"]["chat_id"] for r in results} == listed_cids
+
+    # select-chat jumps directly to an existing open chat tab without opening a duplicate.
+    target_chat = results[0]["data"]["chat_id"]
+    target_tid = results[0]["data"]["target_id"]
+    code, _, _ = _run_cli(
+        ["gemini", "select-chat", "--profile", "p", "--chat", target_chat],
+        session=sess,  # type: ignore[arg-type]
+        control=ctl,
+    )
+    sel_out = json.loads(capsys.readouterr().out.strip())
+    assert code == 0, sel_out
+    assert sel_out["data"]["target_id"] == target_tid
+    assert len(sess.tabs) == 3
+
+    # models lists thinking_levels when Thinking level submenu is exposed.
+    code, _, _ = _run_cli(
+        ["gemini", "models", "--profile", "p", "--target", target_tid],
+        session=sess,  # type: ignore[arg-type]
+        control=ctl,
+    )
+    models_out = json.loads(capsys.readouterr().out.strip())
+    assert code == 0
+    assert [l["name"] for l in models_out["data"]["thinking_levels"]] == ["Low", "Medium", "High"]
+
+    # close-tab closes an agent-created tab and protects user tabs.
+    sess.tabs[target_tid]["cleanable"] = False
+    code, _, _ = _run_cli(
+        ["gemini", "close-tab", "--profile", "p", "--target", target_tid],
+        session=sess,  # type: ignore[arg-type]
+        control=ctl,
+    )
+    err_out = json.loads(capsys.readouterr().out.strip())
+    assert code == 1 and err_out["error"]["code"] == "tab_protected"
+
+    close_tid = results[1]["data"]["target_id"]
+    code, _, _ = _run_cli(
+        ["gemini", "close-tab", "--profile", "p", "--target", close_tid],
+        session=sess,  # type: ignore[arg-type]
+        control=ctl,
+    )
+    ok_close = json.loads(capsys.readouterr().out.strip())
+    assert code == 0 and ok_close["data"]["closed"] is True
+    assert close_tid not in sess.tabs
+
+
+def test_merge_save_state_preserves_concurrent_sibling_targets(tmp_path: Path) -> None:
+    """Concurrent state merges retain live sibling target snapshots and ledger records."""
+    from cbrowser.agent_executor.state import load_state, merge_save_state
+
+    state_file = tmp_path / "state.json"
+    merge_save_state(
+        state_file,
+        {"tab-1": {"e1": {"ref": "e1"}}},
+        {"tab-1": {"origin": "agent", "manageable": True, "cleanable": True}},
+        profile_id="prf_1",
+        runtime_instance_id="rt_1",
+        active_target_id="tab-1",
+        touched_target_ids={"tab-1"},
+        live_target_ids={"tab-1", "tab-2"},
+    )
+    merge_save_state(
+        state_file,
+        {"tab-2": {"e2": {"ref": "e2"}}},
+        {"tab-2": {"origin": "agent", "manageable": True, "cleanable": True}},
+        profile_id="prf_1",
+        runtime_instance_id="rt_1",
+        active_target_id="tab-2",
+        update_active_target=False,
+        touched_target_ids={"tab-2"},
+        live_target_ids={"tab-1", "tab-2"},
+    )
+    loaded = load_state(state_file)
+    assert set(loaded["snapshots"]) == {"tab-1", "tab-2"}
+    assert set(loaded["ledger"]) == {"tab-1", "tab-2"}
+    assert loaded["active_target_id"] == "tab-1"
+
+
+def test_gemini_mounted_composer_ignores_prompt_risk_keywords(capsys: pytest.CaptureFixture[str]) -> None:
+    """Mounted ql-editor pages must not false-positive block prompts/history containing words like '滑块'."""
+    sess = MultiTabFakeSession()
+    asyncio.run(sess.new_page("https://gemini.google.com/app"))
+    tid = sess.active_target_id
+    assert tid is not None
+    sess.tabs[tid]["body"] = "请做一个带比例滑块和429重试的网页工具"
+    code, _, _ = _run_cli(
+        ["gemini", "status", "--profile", "p", "--target", tid],
+        session=sess,  # type: ignore[arg-type]
+        control=sess.control,
+    )
+    out = json.loads(capsys.readouterr().out.strip())
+    assert code == 0 and out["data"]["logged_in"] is True
+
+
+def test_merge_save_state_never_downgrades_agent_ownership(tmp_path: Path) -> None:
+    """Concurrent workers adopting or observing sibling tabs must not strip cleanable=True."""
+    from cbrowser.agent_executor.state import load_state, merge_save_state
+
+    state_file = tmp_path / "state.json"
+    merge_save_state(
+        state_file,
+        {"tab-1": {"e1": {"ref": "e1"}}},
+        {"tab-1": {"origin": "agent", "manageable": True, "cleanable": True, "opener_id": None}},
+        profile_id="prf_1",
+        runtime_instance_id="rt_1",
+        active_target_id="tab-1",
+        touched_target_ids={"tab-1"},
+        live_target_ids={"tab-1", "tab-2"},
+    )
+    merge_save_state(
+        state_file,
+        {},
+        {
+            "tab-1": {"origin": "unknown", "manageable": True, "cleanable": False, "opener_id": None},
+            "tab-2": {"origin": "agent", "manageable": True, "cleanable": True, "opener_id": None},
+        },
+        profile_id="prf_1",
+        runtime_instance_id="rt_1",
+        active_target_id="tab-2",
+        touched_target_ids={"tab-1", "tab-2"},
+        live_target_ids={"tab-1", "tab-2"},
+    )
+    loaded = load_state(state_file)
+    assert loaded["ledger"]["tab-1"]["origin"] == "agent"
+    assert loaded["ledger"]["tab-1"]["cleanable"] is True
+
+    merge_save_state(
+        state_file,
+        {},
+        {},
+        profile_id="prf_1",
+        runtime_instance_id="rt_1",
+        active_target_id="tab-2",
+        touched_target_ids=set(),
+        live_target_ids={"tab-1", "tab-2"},
+        closed_target_ids={"tab-2"},
+    )
+    loaded_after = load_state(state_file)
+    assert "tab-2" not in loaded_after["ledger"]
+    assert loaded_after.get("active_target_id") is None
+
+
+def test_gemini_edge_cases_tabs_select_close_and_image_wait(
+    capsys: pytest.CaptureFixture[str], tmp_path: Path
+) -> None:
+    """Cover hostname matching, non-Gemini tab protection, close-tab errors, nav skip, and image wait."""
+    from cbrowser.agent_executor.sites.gemini import _wait_turn_completed
+    from cbrowser.agent_executor.sites.runtime import ProfileLock, SiteContext
+
+    sess = MultiTabFakeSession()
+    # User tab on example.com + Google sign-in redirect carrying continue=...gemini.google.com
+    asyncio.run(sess.new_page("https://example.com/work"))
+    user_tid = sess.active_target_id
+    assert user_tid is not None
+    sess.tabs[user_tid]["cleanable"] = False
+    asyncio.run(sess.new_page("https://accounts.google.com/v3/signin?continue=https://gemini.google.com/app"))
+    auth_tid = sess.active_target_id
+    assert auth_tid is not None
+    # Live Gemini tab holding chat cccc3333dddd4444 with ?hl=zh-CN query param
+    asyncio.run(sess.new_page("https://gemini.google.com/app/cccc3333dddd4444?hl=zh-CN"))
+    gem_tid = sess.active_target_id
+    assert gem_tid is not None
+    sess.active_target_id = user_tid
+
+    # tabs must NOT classify accounts.google.com?...continue=gemini.google.com as a Gemini tab.
+    code, _, _ = _run_cli(["gemini", "tabs", "--profile", "p"], session=sess, control=sess.control)  # type: ignore[arg-type]
+    tabs_out = json.loads(capsys.readouterr().out.strip())
+    assert code == 0 and tabs_out["data"]["gemini_count"] == 1
+    by_id = {t["target_id"]: t for t in tabs_out["data"]["tabs"]}
+    assert by_id[auth_tid]["is_gemini"] is False
+
+    # select-chat with a direct cid jumps to gem_tid without clobbering user_tid (example.com)
+    # and without reloading ?hl=zh-CN.
+    code, _, _ = _run_cli(
+        ["gemini", "select-chat", "--profile", "p", "--chat", "cccc3333dddd4444"],
+        session=sess,  # type: ignore[arg-type]
+        control=sess.control,
+    )
+    sel_out = json.loads(capsys.readouterr().out.strip())
+    assert code == 0 and sel_out["data"]["target_id"] == gem_tid
+    assert sess.tabs[user_tid]["url"] == "https://example.com/work"
+    assert "?hl=zh-CN" in sess.tabs[gem_tid]["url"]
+
+    # close-tab --chat with valid unopened cid raises target_not_found (not invalid_params).
+    code, _, _ = _run_cli(
+        ["gemini", "close-tab", "--profile", "p", "--chat", "deadbeefdeadbeef"],
+        session=sess,  # type: ignore[arg-type]
+        control=sess.control,
+    )
+    err_out = json.loads(capsys.readouterr().out.strip())
+    assert code == 1 and err_out["error"]["code"] == "target_not_found"
+
+    # Concurrent gemini shares profile lock with sibling gemini, but conflicts with exclusive non-concurrent lock.
+    excl = ProfileLock(sess.profile_id, tmp_path / "locks", shared=False)
+    excl.acquire()
+    try:
+        code_lock, _, _ = _run_cli(
+            ["gemini", "tabs", "--profile", "p", "--lock-dir", str(tmp_path / "locks")],
+            session=sess,  # type: ignore[arg-type]
+            control=sess.control,
+        )
+        lock_out = json.loads(capsys.readouterr().out.strip())
+        assert code_lock == 1 and lock_out["error"]["code"] == "profile_lock_conflict"
+    finally:
+        excl.release()
+
+    # ensure_target drops stale dead active_target_id instead of returning it.
+    sess.active_target_id = "dead-tab-999"
+    gem_adapter = load_registry(include_env=False).require("gemini")
+    gem_status_act = gem_adapter.action("status")
+    assert gem_status_act is not None
+    ctx_live = SiteContext(
+        session=sess,
+        adapter=gem_adapter,
+        action=gem_status_act,
+        profile_selector="p",
+        profile_id=sess.profile_id,
+    )
+    assert asyncio.run(ctx_live.ensure_target()) in sess.tabs
+
+    # Title-based select-chat when no Gemini tab exists yet never clobbers a user's non-Gemini tab.
+    sess_cold = MultiTabFakeSession()
+    asyncio.run(sess_cold.new_page("https://example.com/work"))
+    cold_user_tid = sess_cold.active_target_id
+    assert cold_user_tid is not None
+    sess_cold.tabs[cold_user_tid]["cleanable"] = False
+    code_title, _, _ = _run_cli(
+        ["gemini", "select-chat", "--profile", "p", "--chat", "Chat Beta"],
+        session=sess_cold,  # type: ignore[arg-type]
+        control=sess_cold.control,
+    )
+    title_out = json.loads(capsys.readouterr().out.strip())
+    assert code_title == 0 and title_out["data"]["chat_id"] == "cccc3333dddd4444"
+    assert sess_cold.tabs[cold_user_tid]["url"] == "https://example.com/work"
+    assert title_out["data"]["target_id"] != cold_user_tid
+
+    # Post-stream stall check does not false-fail while image is still loading.
+    class _ImagePendingCtx:
+        target_id = "tab-img"
+        poll_interval = 0.01
+        concurrent_sessions = True
+        session = None
+
+        def __init__(self) -> None:
+            self.calls = 0
+
+        async def evaluate(self, expr: str) -> dict[str, Any]:
+            self.calls += 1
+            if self.calls < 4:
+                return {
+                    "url": "https://gemini.google.com/app/1111222233334444",
+                    "chat_id": "1111222233334444",
+                    "user_turns": 1,
+                    "model_turns": 1,
+                    "has_stop_button": False,
+                    "has_busy_markdown": True,
+                    "last_has_actions": False,
+                    "last_has_generated_image": True,
+                    "last_image_ready": False,
+                    "last_image_loading": True,
+                    "last_text": "",
+                    "error_signals": [],
+                }
+            return {
+                "url": "https://gemini.google.com/app/1111222233334444",
+                "chat_id": "1111222233334444",
+                "user_turns": 1,
+                "model_turns": 1,
+                "has_stop_button": False,
+                "has_busy_markdown": False,
+                "last_has_actions": True,
+                "last_has_generated_image": True,
+                "last_image_ready": True,
+                "last_image_loading": False,
+                "last_text": "",
+                "error_signals": [],
+            }
+
+    res = asyncio.run(_wait_turn_completed(_ImagePendingCtx(), pre_count=0, timeout=5.0, expect_image=True))  # type: ignore[arg-type]
+    assert res["state"] == "completed"
+    assert res["last_image_ready"] is True

@@ -16,10 +16,12 @@ from .gemini_probes import (
     _JS_ACCOUNT_PROBE,
     _JS_CHATS_PROBE,
     _JS_HYDRATION_STATE,
+    _JS_MODE_MENU_EXTRAS_PROBE,
     _JS_MODES_PROBE,
     _JS_PLUS_MENU_ITEMS,
     _JS_SCROLL_CHATS,
     _JS_STATUS_PROBE,
+    _JS_THINKING_OPTIONS_PROBE,
     _JS_TURNS_PROBE,
     _JS_UPLOAD_PREVIEW,
     classify_chat_status,
@@ -153,21 +155,49 @@ async def _locate_button(
     return _match_button_in_snap(snap, hints=labels, role="button")
 
 
+def is_gemini_url(url: str) -> bool:
+    """Return True when ``url`` belongs to a ``gemini.google.com`` host."""
+    host = (urlsplit(str(url or "")).hostname or "").lower()
+    return host == "gemini.google.com" or host.endswith(".gemini.google.com")
+
+
+async def _wait_document_swap(ctx: SiteContext, pre_origin: object) -> None:
+    """Wait briefly for ``Page.navigate`` to swap the active document without mutating ``window``."""
+    if not isinstance(pre_origin, (int, float)) or isinstance(pre_origin, bool) or pre_origin <= 0:
+        return
+    try:
+        await ctx.wait_for_expression(
+            f"typeof performance !== 'undefined' && performance.timeOrigin !== {pre_origin!r}",
+            timeout_ms=5000,
+        )
+    except Exception:  # noqa: BLE001 - SPA/same-doc fallback
+        pass
+
+
 async def _navigate_for_ready(
     ctx: SiteContext, *, target_url: str | None, force_reload: bool, navigate_if_away: bool
 ) -> None:
     """Land the active page on the requested Gemini URL (or home when away)."""
     if target_url:
         current = str(await ctx.evaluate("location.href") or "")
+        target_cid = extract_chat_id(target_url)
+        if not force_reload and target_cid and is_gemini_url(current) and extract_chat_id(current) == target_cid:
+            return
         if force_reload or current != target_url:
+            pre_origin = (
+                await ctx.evaluate("typeof performance !== 'undefined' ? performance.timeOrigin : null")
+                if is_gemini_url(current)
+                else None
+            )
             await ctx.open_page(target_url)
+            await _wait_document_swap(ctx, pre_origin)
     elif navigate_if_away:
         await ctx.ensure_target()
         current = str(await ctx.evaluate("location.href") or "")
         host = (urlsplit(current).hostname or "").lower()
         if host in _ABORT_HOSTS:
             raise ctx.risk_error(_ABORT_HOSTS[host], f"landed on {host} wall")
-        if not current or current == "about:blank" or not host.endswith("gemini.google.com"):
+        if not current or current == "about:blank" or not is_gemini_url(current):
             await ctx.open_page(GEMINI_HOME)
 
 
@@ -181,9 +211,77 @@ async def _wait_for_composer(ctx: SiteContext, *, timeout_ms: int) -> None:
         "!!document.querySelector('.load-turn-error'))",
         timeout_ms=timeout_ms,
     )
+    try:
+        await ctx.wait_for_expression(
+            "!!document.querySelector('button[data-test-id=\"bard-mode-menu-button\"]') || "
+            "!!document.querySelector('a[href*=\"ServiceLogin\"]') || "
+            "!!document.querySelector('.load-turn-error')",
+            timeout_ms=min(3000, timeout_ms),
+        )
+    except Exception:  # noqa: BLE001 - best-effort mode button hydration settle
+        pass
     if settle := min(0.5, max(0.0, ctx.poll_interval)):
         await asyncio.sleep(settle)
-    await ctx.assert_no_risk()
+    # Skip body-text risk-keyword scanning once the Gemini composer is mounted:
+    # chat prompts/history frequently contain words like "滑块" or "429".
+    if not await ctx.evaluate("!!document.querySelector('div.ql-editor[role=\"textbox\"]')"):
+        await ctx.assert_no_risk()
+
+
+async def apply_target_param(ctx: SiteContext, params: dict[str, Any]) -> None:
+    """Bind ``ctx`` to explicit ``--target`` / ``--tab`` when provided."""
+    raw = str(params.get("target") or params.get("tab") or "").strip()
+    if raw:
+        await ctx.bind_target(raw)
+
+
+async def _find_tab_for_chat(ctx: SiteContext, cid: str) -> str | None:
+    targets = await ctx.session.list_targets()
+    for item in targets or []:
+        url = str(item.get("url") or "")
+        if is_gemini_url(url) and extract_chat_id(url) == cid and item.get("target_id"):
+            return str(item["target_id"])
+    return None
+
+
+async def _adopt_existing_gemini_tab(ctx: SiteContext) -> str | None:
+    """Adopt the active Gemini tab if live, else the first Gemini tab."""
+    targets = await ctx.session.list_targets()
+    if not targets:
+        return None
+    active = str(getattr(ctx.session, "active_target_id", None) or "")
+    gemini_tabs = [
+        t for t in targets if t.get("target_id") and is_gemini_url(str(t.get("url") or ""))
+    ]
+    if not gemini_tabs:
+        return None
+    chosen = next((t for t in gemini_tabs if str(t["target_id"]) == active), gemini_tabs[0])
+    tid = str(chosen["target_id"])
+    adopted = await ctx.session.adopt(tid)
+    ctx.target_id = str(adopted.get("target_id") or tid)
+    return ctx.target_id
+
+
+async def _has_non_gemini_user_tab(ctx: SiteContext) -> bool:
+    """True when live targets contain a non-blank, non-Gemini, non-auth user tab."""
+    targets = await ctx.session.list_targets()
+    for item in targets or []:
+        url = str(item.get("url") or "")
+        host = (urlsplit(url).hostname or "").lower()
+        if url and url != "about:blank" and not is_gemini_url(url) and host not in _ABORT_HOSTS:
+            return True
+    return False
+
+
+async def _probe_current_gemini_tab_busy(ctx: SiteContext) -> tuple[bool, bool]:
+    """Return ``(is_generating, has_conversation)`` on ``ctx``'s current Gemini tab."""
+    raw = await ctx.evaluate(_JS_STATUS_PROBE)
+    if not isinstance(raw, dict):
+        return False, False
+    status = classify_chat_status(raw)
+    is_gen = status.get("state") == "generating"
+    has_conv = bool(raw.get("chat_id")) or int(raw.get("user_turns") or 0) > 0
+    return is_gen, has_conv
 
 
 async def _ensure_gemini_ready(
@@ -192,12 +290,23 @@ async def _ensure_gemini_ready(
     target_url: str | None = None,
     force_reload: bool = False,
     navigate_if_away: bool = True,
+    use_new_tab: bool = False,
     timeout_ms: int = 20000,
 ) -> dict[str, Any]:
     """Adopt/open Gemini Web, verify login, wait hydration, and hydrate chat turns if ``/app/<id>``."""
-    if not ctx.target_id and not getattr(ctx.session, "active_target_id", None):
-        await ctx.adopt_by_url_contains("gemini.google.com")
-    await _navigate_for_ready(ctx, target_url=target_url, force_reload=force_reload, navigate_if_away=navigate_if_away)
+    opened_new_tab = False
+    if use_new_tab and not ctx.pinned_target:
+        await ctx.open_new_page(target_url or GEMINI_HOME)
+        opened_new_tab = True
+    elif not ctx.target_id and not ctx.pinned_target:
+        adopted = await _adopt_existing_gemini_tab(ctx)
+        if not adopted and navigate_if_away and await _has_non_gemini_user_tab(ctx):
+            await ctx.open_new_page(target_url or GEMINI_HOME)
+            opened_new_tab = True
+    if not opened_new_tab:
+        await _navigate_for_ready(
+            ctx, target_url=target_url, force_reload=force_reload, navigate_if_away=navigate_if_away
+        )
     await _wait_for_composer(ctx, timeout_ms=timeout_ms)
 
     acct = await ctx.evaluate(_JS_ACCOUNT_PROBE)
@@ -210,6 +319,38 @@ async def _ensure_gemini_ready(
     if target_cid and target_url and "/app/" in target_url:
         await wait_chat_hydrated(ctx, target_cid, timeout=min(15.0, timeout_ms / 1000.0))
     return acct
+
+
+async def _should_open_new_tab_for_new_chat(ctx: SiteContext) -> bool:
+    if not ctx.target_id:
+        await _adopt_existing_gemini_tab(ctx)
+    if ctx.target_id:
+        href = str(await ctx.evaluate("location.href") or "")
+        if is_gemini_url(href):
+            is_gen, has_conv = await _probe_current_gemini_tab_busy(ctx)
+            return is_gen or has_conv
+        return False
+    return await _has_non_gemini_user_tab(ctx)
+
+
+async def open_clean_new_chat(
+    ctx: SiteContext,
+    *,
+    new_tab: bool = False,
+    timeout_ms: int = 20000,
+) -> dict[str, Any]:
+    """Open a clean ``/app`` session, allocating a new tab when requested or existing tab is occupied."""
+    if ctx.pinned_target:
+        return await _ensure_gemini_ready(
+            ctx, target_url=GEMINI_HOME, force_reload=True, timeout_ms=timeout_ms
+        )
+    if new_tab or await _should_open_new_tab_for_new_chat(ctx):
+        return await _ensure_gemini_ready(
+            ctx, target_url=GEMINI_HOME, use_new_tab=True, timeout_ms=timeout_ms
+        )
+    return await _ensure_gemini_ready(
+        ctx, target_url=GEMINI_HOME, force_reload=True, timeout_ms=timeout_ms
+    )
 
 
 async def wait_chat_hydrated(
@@ -244,17 +385,42 @@ async def wait_chat_hydrated(
         turns_probe = await read_turns(ctx)
 
 
+async def _should_open_new_tab_for_chat(ctx: SiteContext, cid: str) -> bool:
+    if not ctx.target_id:
+        await _adopt_existing_gemini_tab(ctx)
+    if ctx.target_id:
+        href = str(await ctx.evaluate("location.href") or "")
+        if is_gemini_url(href) and extract_chat_id(href) != cid:
+            is_gen, _ = await _probe_current_gemini_tab_busy(ctx)
+            return is_gen
+        return False
+    return await _has_non_gemini_user_tab(ctx)
+
+
 async def ensure_chat_target(
-    ctx: SiteContext, cid: str, *, timeout_ms: int = 20000
+    ctx: SiteContext, cid: str, *, timeout_ms: int = 20000, new_tab: bool = False
 ) -> tuple[dict[str, Any], dict[str, Any], dict[str, Any]]:
-    """Navigate to ``/app/<cid>``, wait for hydration, and verify the landing.
+    """Focus or open ``/app/<cid>`` without interrupting active streams in other tabs.
 
     Raises ``target_not_found`` when Gemini redirects elsewhere, reports a
     load-turn error, or settles on the requested URL with no turns — callers
     must never silently operate on the homepage or a stale page instead.
     Returns ``(acct, status_info, turns_probe)``.
     """
-    acct = await _ensure_gemini_ready(ctx, target_url=f"{GEMINI_HOME}/{cid}", timeout_ms=timeout_ms)
+    use_new_tab = False
+    if not ctx.pinned_target:
+        existing_tid = None if new_tab else await _find_tab_for_chat(ctx, cid)
+        if existing_tid:
+            await ctx.session.adopt(existing_tid)
+            ctx.target_id = existing_tid
+        elif new_tab:
+            use_new_tab = True
+        else:
+            use_new_tab = await _should_open_new_tab_for_chat(ctx, cid)
+
+    acct = await _ensure_gemini_ready(
+        ctx, target_url=f"{GEMINI_HOME}/{cid}", use_new_tab=use_new_tab, timeout_ms=timeout_ms
+    )
     status_info, turns_probe = await wait_chat_hydrated(
         ctx, cid, timeout=min(15.0, timeout_ms / 1000.0)
     )
@@ -342,7 +508,7 @@ async def open_mode_menu(ctx: SiteContext) -> list[dict[str, Any]]:
             dom_selector='button[data-test-id="bard-mode-menu-button"]',
             labels=("打开模式选择器", "Open mode", "mode"),
         ),
-        timeout=5.0,
+        timeout=12.0,
         error_message="Gemini mode switcher button not found on page",
     )
     deadline = time.monotonic() + 5.0
@@ -384,25 +550,31 @@ def _match_mode_entry(modes: list[dict[str, Any]], query: str) -> dict[str, Any]
     )
 
 
-async def select_mode(ctx: SiteContext, mode_query: str) -> dict[str, Any]:
-    if not mode_query.strip():
-        raise SiteError("invalid_params", "--mode must not be empty")
-    modes = await open_mode_menu(ctx)
+def _try_match_mode_entry(modes: list[dict[str, Any]], query: str) -> dict[str, Any] | None:
     try:
-        matched = _match_mode_entry(modes, mode_query)
-    except SiteError:
-        await ctx.press_key("Escape")
+        return _match_mode_entry(modes, query)
+    except SiteError as exc:
+        if exc.code == "target_not_found":
+            return None
         raise
-    if matched.get("locked") or not matched.get("available", True):
+
+
+async def _close_menus(ctx: SiteContext, presses: int = 1) -> None:
+    for _ in range(max(1, presses)):
         await ctx.press_key("Escape")
+        await asyncio.sleep(_sleep_step(ctx, 0.1))
+
+
+async def _click_top_level_mode(ctx: SiteContext, matched: dict[str, Any]) -> None:
+    if matched.get("locked") or not matched.get("available", True):
+        await _close_menus(ctx)
         raise SiteError(
             "mode_locked",
             f"Gemini mode {matched.get('name')!r} is locked for this account",
             details={"mode": matched},
         )
     if matched.get("selected"):
-        await ctx.press_key("Escape")
-        return matched
+        return
 
     mode_id = str(matched.get("id") or "")
     mode_name = str(matched.get("name") or "")
@@ -424,11 +596,212 @@ async def select_mode(ctx: SiteContext, mode_query: str) -> dict[str, Any]:
             error_message=f"clickable option ref not found for mode {mode_name!r}",
         )
     except SiteError:
-        await ctx.press_key("Escape")
+        await _close_menus(ctx)
         raise
     if step := min(0.3, max(0.0, ctx.poll_interval)):
         await asyncio.sleep(step)
-    return matched
+
+
+async def open_thinking_levels(ctx: SiteContext) -> list[dict[str, Any]]:
+    """Open the nested ``Thinking level`` submenu when exposed by the active mode menu."""
+    extras = await ctx.evaluate(_JS_MODE_MENU_EXTRAS_PROBE)
+    if not isinstance(extras, dict) or not extras.get("has_thinking_level"):
+        return []
+    trigger_hint = str(extras.get("thinking_trigger_text") or "").strip().lower()
+
+    async def _find_thinking_trigger() -> str | None:
+        nodes = await ctx.snapshot_nodes()
+        ctx._cached_nodes = nodes
+        for n in nodes:
+            if n.get("role") in ("menuitem", "button") and n.get("ref"):
+                nm = str(n.get("name") or "").strip().lower()
+                if (trigger_hint and trigger_hint in nm) or "thinking level" in nm or "思考" in nm:
+                    return str(n["ref"])
+        return None
+
+    await _click_located(
+        ctx,
+        _find_thinking_trigger,
+        timeout=3.0,
+        error_message="Gemini Thinking level submenu trigger not found",
+    )
+    deadline = time.monotonic() + 3.0
+    while True:
+        levels = await ctx.evaluate(_JS_THINKING_OPTIONS_PROBE)
+        if isinstance(levels, list) and levels:
+            return levels
+        if time.monotonic() >= deadline:
+            return []
+        await asyncio.sleep(_sleep_step(ctx, 0.15))
+
+
+def _level_node_matches(
+    node: dict[str, Any],
+    low: str,
+    *,
+    allowed_roles: tuple[str, ...],
+    exact_first_line: bool,
+    mode_names: set[str],
+) -> bool:
+    if node.get("role") not in allowed_roles or not node.get("ref"):
+        return False
+    nm = str(node.get("name") or "").strip()
+    first = nm.splitlines()[0].strip().lower() if nm else ""
+    if first in mode_names and first != low:
+        return False
+    return first == low if exact_first_line else bool(low and low in nm.lower())
+
+
+async def _find_thinking_level_ref(
+    ctx: SiteContext, level_name: str, *, mode_names: set[str]
+) -> str | None:
+    low = level_name.lower()
+    nodes = await ctx.snapshot_nodes()
+    ctx._cached_nodes = nodes
+    # Submenu overlays render after the parent menu, so scan in reverse order
+    # and prefer radio/option roles with exact first-line matches first.
+    for roles in (("menuitemradio", "radio", "option"), ("menuitem",)):
+        for exact in (True, False):
+            for node in reversed(nodes):
+                if _level_node_matches(
+                    node, low, allowed_roles=roles, exact_first_line=exact, mode_names=mode_names
+                ):
+                    return str(node["ref"])
+    return None
+
+
+async def _click_thinking_level(
+    ctx: SiteContext, level: dict[str, Any], *, mode_names: set[str] | None = None
+) -> None:
+    if level.get("locked") or not level.get("available", True):
+        await _close_menus(ctx, presses=2)
+        raise SiteError(
+            "mode_locked",
+            f"Gemini thinking level {level.get('name')!r} is locked",
+            details={"thinking_level": level},
+        )
+    if level.get("selected"):
+        await _close_menus(ctx, presses=2)
+        return
+
+    level_name = str(level.get("name") or "").strip()
+    blocked_names = mode_names or set()
+    try:
+        await _click_located(
+            ctx,
+            lambda: _find_thinking_level_ref(ctx, level_name, mode_names=blocked_names),
+            timeout=3.0,
+            error_message=f"clickable option ref not found for thinking level {level_name!r}",
+        )
+    except SiteError:
+        await _close_menus(ctx, presses=2)
+        raise
+    if step := min(0.4, max(0.0, ctx.poll_interval)):
+        await asyncio.sleep(step)
+
+
+async def _match_mode_or_close(
+    ctx: SiteContext, fn: Callable[[], dict[str, Any] | None], *, presses: int = 1
+) -> dict[str, Any] | None:
+    try:
+        return fn()
+    except SiteError:
+        await _close_menus(ctx, presses=presses)
+        raise
+
+
+async def _apply_direct_mode(ctx: SiteContext, direct: dict[str, Any]) -> dict[str, Any]:
+    was_selected = bool(direct.get("selected"))
+    await _click_top_level_mode(ctx, direct)
+    if was_selected:
+        await _close_menus(ctx)
+    return direct
+
+
+async def _select_base_then_open_thinking(
+    ctx: SiteContext, base_match: dict[str, Any]
+) -> list[dict[str, Any]]:
+    if not base_match.get("selected"):
+        await _click_top_level_mode(ctx, base_match)
+        menu_state = await ctx.evaluate(_JS_MODE_MENU_EXTRAS_PROBE)
+        if not isinstance(menu_state, dict) or not menu_state.get("menu_open"):
+            await open_mode_menu(ctx)
+    elif base_match.get("locked") or not base_match.get("available", True):
+        await _close_menus(ctx)
+        raise SiteError(
+            "mode_locked",
+            f"Gemini mode {base_match.get('name')!r} is locked for this account",
+            details={"mode": base_match},
+        )
+    return await open_thinking_levels(ctx)
+
+
+async def _try_compound_mode(
+    ctx: SiteContext, modes: list[dict[str, Any]], mode_query: str
+) -> dict[str, Any] | None:
+    mode_names = {str(m.get("name") or "").strip().lower() for m in modes if m.get("name")}
+    tokens = [t for t in mode_query.replace("/", " ").replace(":", " ").split() if t]
+    for split_idx in range(len(tokens) - 1, 0, -1):
+        base_q = " ".join(tokens[:split_idx])
+        level_q = " ".join(tokens[split_idx:])
+        base_match = await _match_mode_or_close(ctx, lambda: _try_match_mode_entry(modes, base_q))
+        if base_match is None:
+            continue
+        levels = await _select_base_then_open_thinking(ctx, base_match)
+        lvl = await _match_mode_or_close(ctx, lambda: _match_mode_entry(levels, level_q), presses=2)
+        assert lvl is not None
+        await _click_thinking_level(ctx, lvl, mode_names=mode_names)
+        return {
+            **base_match,
+            "name": f"{base_match.get('name')} {lvl.get('name')}".strip(),
+            "thinking_level": lvl.get("name"),
+        }
+    return None
+
+
+async def _try_standalone_thinking(
+    ctx: SiteContext, modes: list[dict[str, Any]], mode_query: str
+) -> tuple[dict[str, Any] | None, list[dict[str, Any]]]:
+    mode_names = {str(m.get("name") or "").strip().lower() for m in modes if m.get("name")}
+    levels = await open_thinking_levels(ctx)
+    lvl = await _match_mode_or_close(ctx, lambda: _try_match_mode_entry(levels, mode_query), presses=2)
+    if lvl is not None:
+        await _click_thinking_level(ctx, lvl, mode_names=mode_names)
+    return lvl, levels
+
+
+async def select_mode(ctx: SiteContext, mode_query: str) -> dict[str, Any]:
+    if not mode_query.strip():
+        raise SiteError("invalid_params", "--mode must not be empty")
+    modes = await open_mode_menu(ctx)
+    direct = await _match_mode_or_close(ctx, lambda: _try_match_mode_entry(modes, mode_query))
+    if direct is not None:
+        return await _apply_direct_mode(ctx, direct)
+
+    extras = await ctx.evaluate(_JS_MODE_MENU_EXTRAS_PROBE)
+    if not isinstance(extras, dict) or not extras.get("has_thinking_level"):
+        await _close_menus(ctx)
+        raise SiteError(
+            "target_not_found",
+            f"Gemini mode {mode_query!r} not found",
+            details={"available": [m.get("name") for m in modes]},
+        )
+
+    if compound := await _try_compound_mode(ctx, modes, mode_query):
+        return compound
+    lvl, levels = await _try_standalone_thinking(ctx, modes, mode_query)
+    if lvl is not None:
+        return lvl
+
+    await _close_menus(ctx, presses=2)
+    raise SiteError(
+        "target_not_found",
+        f"Gemini mode {mode_query!r} not found",
+        details={
+            "available": [m.get("name") for m in modes],
+            "thinking_levels": [l.get("name") for l in levels],
+        },
+    )
 
 
 async def _wait_sidebar_loaded(ctx: SiteContext) -> dict[str, Any]:
@@ -535,16 +908,28 @@ async def resolve_chat_id(ctx: SiteContext, chat_arg: str) -> tuple[str, str]:
     return str(matches[0]["chat_id"]), str(matches[0].get("title") or "")
 
 
+async def resolve_or_ready_chat_id(ctx: SiteContext, chat_arg: str) -> tuple[str, str]:
+    """Resolve ``chat_arg`` directly by ID/URL, or ready Gemini sidebar for title search."""
+    if direct := extract_chat_id(chat_arg):
+        return direct, ""
+    await _ensure_gemini_ready(ctx, navigate_if_away=True)
+    return await resolve_chat_id(ctx, chat_arg)
+
+
 async def prepare_conversation(ctx: SiteContext, params: dict[str, Any]) -> dict[str, Any]:
-    """Handle shared ``--new-chat`` / ``--chat`` / ``--mode`` targeting."""
+    """Handle shared ``--target`` / ``--new-tab`` / ``--new-chat`` / ``--chat`` / ``--mode`` targeting."""
+    await apply_target_param(ctx, params)
     chat_arg = str(params.get("chat") or "").strip()
     new_chat = bool(params.get("new_chat"))
+    new_tab = bool(params.get("new_tab"))
     mode = str(params.get("mode") or "").strip()
     if new_chat:
-        acct = await _ensure_gemini_ready(ctx, target_url=GEMINI_HOME, force_reload=True)
+        acct = await open_clean_new_chat(ctx, new_tab=new_tab)
     elif chat_arg:
-        cid, _ = await resolve_chat_id(ctx, chat_arg)
-        acct, _status_info, _turns_probe = await ensure_chat_target(ctx, cid)
+        cid, _ = await resolve_or_ready_chat_id(ctx, chat_arg)
+        acct, _status_info, _turns_probe = await ensure_chat_target(ctx, cid, new_tab=new_tab)
+    elif new_tab and not ctx.pinned_target:
+        acct = await _ensure_gemini_ready(ctx, target_url=GEMINI_HOME, use_new_tab=True)
     else:
         acct = await _ensure_gemini_ready(ctx, navigate_if_away=True)
     if mode:
