@@ -28,9 +28,9 @@
 
 <!-- /规范 -->
 
-- [ ] AC-0001：下载文件名为中文（含空格、多字节字符与扩展名，例如 `WorkBuddy入门与Harness_15阶段.md`）的 Artifact 时，`/artifacts/{artifactId}` 与 `/artifacts/{artifactId}/download` 两个 GET 入口均返回合法可解析的 `Content-Disposition: attachment` 响应头，P1 按标准 UTF-8 编码声明文件名，解码结果与列表展示的原始文件名逐字符一致。
-- [ ] AC-0002：下载响应头的每个字节均为合法单字节字符，不包含裸 UTF-8 字节、`?` 替换符或换行/头注入内容；ASCII 文件名回退值非空、仅含安全 ASCII 字符且保留原扩展名；纯 ASCII 文件名的下载文件名保持原样。
-- [ ] AC-0003：在真实 Chrome 浏览器中从环境文件列表点击中文名文件下载并保存，落盘文件名保持中文原名（含扩展名），不再把中文替换为下划线；刷新列表或重复下载行为一致。
+- [x] AC-0001：下载文件名为中文（含空格、多字节字符与扩展名，例如 `WorkBuddy入门与Harness_15阶段.md`）的 Artifact 时，`/artifacts/{artifactId}` 与 `/artifacts/{artifactId}/download` 两个 GET 入口均返回合法可解析的 `Content-Disposition: attachment` 响应头，P1 按标准 UTF-8 编码声明文件名，解码结果与列表展示的原始文件名逐字符一致。
+- [x] AC-0002：下载响应头的每个字节均为合法单字节字符，不包含裸 UTF-8 字节、`?` 替换符或换行/头注入内容；ASCII 文件名回退值非空、仅含安全 ASCII 字符且保留原扩展名；纯 ASCII 文件名的下载文件名保持原样。
+- [x] AC-0003：在真实 Chrome 浏览器中从环境文件列表点击中文名文件下载并保存，落盘文件名保持中文原名（含扩展名），不再把中文替换为下划线；刷新列表或重复下载行为一致。
 
 ### 可测试性声明
 

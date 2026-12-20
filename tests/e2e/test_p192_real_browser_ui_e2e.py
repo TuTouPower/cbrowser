@@ -335,17 +335,32 @@ async def test_p192_real_chromium_login_canvas_input_audio_and_downloads_e2e() -
             # 6. Drop completed + partial download in /exchange/downloads and verify /profiles/{id}/files UI
             dl_dir = app.artifacts.exchange_downloads_dir(profile_id)
             dl_dir.mkdir(parents=True, exist_ok=True)
+            chinese_download_name = "WorkBuddy入门与Harness_15阶段.md"
             (dl_dir / "monthly_statement.pdf").write_bytes(b"%PDF-1.7-e2e-synced")
+            (dl_dir / chinese_download_name).write_bytes("# 中文下载文件名".encode("utf-8"))
             (dl_dir / "in_progress.zip.crdownload").write_bytes(b"PK-partial")
 
             await page.goto(f"{origin}/profiles/{profile_id}/files", wait_until="domcontentloaded")
             await page.wait_for_function(
-                "() => document.body.innerText.includes('monthly_statement.pdf')",
+                "(name) => document.body.innerText.includes('monthly_statement.pdf') && document.body.innerText.includes(name)",
+                arg=chinese_download_name,
                 timeout=10000,
             )
             body_text = await page.inner_text("body")
             assert "monthly_statement.pdf" in body_text
+            assert chinese_download_name in body_text
             assert "in_progress.zip.crdownload" not in body_text
+
+            chinese_row = page.locator('[data-testid="artifact-item"]').filter(has_text=chinese_download_name)
+            async with page.expect_download() as download_info:
+                await chinese_row.locator('[data-testid="artifact-download"]').click()
+            download = await download_info.value
+            assert download.suggested_filename == chinese_download_name
+            saved_download = Path(tmp) / "downloads" / download.suggested_filename
+            saved_download.parent.mkdir(parents=True, exist_ok=True)
+            await download.save_as(str(saved_download))
+            assert saved_download.is_file()
+            assert saved_download.name == chinese_download_name
 
             # Zero uncaught JS errors across the entire real-browser journey
             assert page_errors == [], f"Uncaught browser errors detected: {page_errors}"
