@@ -5,7 +5,7 @@ from __future__ import annotations
 import base64
 from pathlib import Path
 from typing import Any
-from urllib.parse import unquote
+from urllib.parse import quote, unquote
 
 from .artifacts_and_extensions import ManagedExtensionCatalog, ProfileArtifactCatalog
 from .asgi_http_io import (
@@ -30,6 +30,20 @@ from .serializers import (
 )
 from .state_store import AuthoritativeStateStore
 from .storage_cow import CowSnapshotStore, SealedAssetVault
+
+_RFC5987_ATTR_CHARS = "!#$&+-.^_`|~"
+
+
+def _attachment_content_disposition(filename: str) -> bytes:
+    """Build an ASCII-only attachment header with an RFC 5987 UTF-8 filename."""
+    fallback = "".join(
+        ch if 0x20 <= ord(ch) < 0x7F and ch not in {'"', "\\"} else "_"
+        for ch in filename
+    )
+    if not fallback.strip(" ."):
+        fallback = "unnamed_artifact"
+    encoded = quote(filename, safe=_RFC5987_ATTR_CHARS, encoding="utf-8", errors="strict")
+    return f'attachment; filename="{fallback}"; filename*=UTF-8\'\'{encoded}'.encode("ascii")
 
 
 async def handle_binary_media_get(
@@ -69,7 +83,7 @@ async def handle_binary_media_get(
                 "status": 200,
                 "headers": [
                     (b"content-type", b"application/octet-stream"),
-                    (b"content-disposition", f'attachment; filename="{meta.filename}"'.encode("latin1", "replace")),
+                    (b"content-disposition", _attachment_content_disposition(meta.filename)),
                 ],
             }
         )

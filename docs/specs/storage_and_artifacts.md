@@ -16,7 +16,7 @@ status: active
 1. **按环境隔离的上传与下载**：
     - 每个环境拥有独立的 `/data/artifacts/{profileId}/{uploads,downloads}` 目录，沙箱内分别挂载为 `/exchange/uploads`（配套注入 GTK3 文件选择器 `Uploads` 侧栏书签）与 `/exchange/downloads`，API 响应仅返回容器内逻辑路径 `container_path`。
     - `POST /api/v1/profiles/{profileId}/artifacts` 支持原始二进制流与 Base64 JSON 上传，执行单路径文件名清洗、配额检查与原子落盘，失败不留半截文件；前端多文件上传按序执行并在首个失败处停止，准确报告已成功数、失败文件名与未处理数。
-    - `GET /api/v1/profiles/{profileId}/artifacts/{artifactId}` 固定以 `application/octet-stream` 附件形式下载，不按文件后缀在管理端内联渲染执行。
+    - `GET /api/v1/profiles/{profileId}/artifacts/{artifactId}` 固定以 `application/octet-stream` 附件形式下载，不按文件后缀在管理端内联渲染执行；`Content-Disposition` 同时提供 ASCII 安全回退 `filename` 与 UTF-8 编码 `filename*`，下载保存时保留原始中文文件名。
 2. **下载目录增量对账与事件通知**：
     - 列表查询（`GET /api/v1/profiles/{profileId}/artifacts`）只读取索引，不扫描交换目录也不等待文件校验；控制面通过文件变更监听、低频元数据补偿巡检、受控 CDP 自动化断开、环境停止后钩子及配额释放唤醒在后台线程增量调用 `reconcile_profile_downloads`。
     - 对已完成且未变的下载文件持久化源文件元数据指纹，周期巡检、服务重启、重复查询与自动化断开均零内容读取；同名同内容去重，同名同大小不同内容覆盖或原子替换可独立登记并取回各自版本。
