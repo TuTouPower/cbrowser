@@ -42,6 +42,8 @@ import type {
   ImportTokenResponse,
   ImportBindingResponse,
   ImportBindingDeleteResponse,
+  PendingDownloadResponse,
+  PendingDownloadClaimResponse,
 } from "./types";
 import { resolveSameOriginUrl } from "./same_origin";
 
@@ -611,6 +613,67 @@ export class ApiClient {
       // construction; return the path form so the link can never point
       // at a foreign origin.
       return target ? `${target.pathname}${target.search}` : path;
+    },
+  };
+
+  readonly pendingDownloads = {
+    list: async (): Promise<PendingDownloadResponse[]> => {
+      return this.request<PendingDownloadResponse[]>(
+        "/api/v1/pending-downloads",
+      );
+    },
+    claim: async (downloadId: string): Promise<PendingDownloadClaimResponse> => {
+      return this.request<PendingDownloadClaimResponse>(
+        `/api/v1/pending-downloads/${encodeURIComponent(downloadId)}/claim`,
+        { method: "POST" },
+      );
+    },
+    content: async (
+      downloadId: string,
+      claimToken: string,
+      signal?: AbortSignal,
+    ): Promise<Blob> => {
+      const blob = await this.requestWithParser<Blob | undefined>(
+        `/api/v1/pending-downloads/${encodeURIComponent(downloadId)}/content`,
+        {
+          method: "GET",
+          headers: { "X-Download-Claim": claimToken },
+          signal,
+        },
+        this.longOperationTimeoutMs,
+        async (response) => response.blob(),
+      );
+      return blob ?? new Blob([]);
+    },
+    renew: async (
+      downloadId: string,
+      claimToken: string,
+    ): Promise<{ claim_expires_at?: string }> => {
+      return this.request<{ claim_expires_at?: string }>(
+        `/api/v1/pending-downloads/${encodeURIComponent(downloadId)}/renew`,
+        {
+          method: "POST",
+          headers: { "X-Download-Claim": claimToken },
+        },
+      );
+    },
+    ack: async (downloadId: string, claimToken: string): Promise<void> => {
+      await this.request<void>(
+        `/api/v1/pending-downloads/${encodeURIComponent(downloadId)}/ack`,
+        {
+          method: "POST",
+          headers: { "X-Download-Claim": claimToken },
+        },
+      );
+    },
+    release: async (downloadId: string, claimToken: string): Promise<void> => {
+      await this.request<void>(
+        `/api/v1/pending-downloads/${encodeURIComponent(downloadId)}/release`,
+        {
+          method: "POST",
+          headers: { "X-Download-Claim": claimToken },
+        },
+      );
     },
   };
 

@@ -100,7 +100,7 @@ cbrowser-agent proxies delete prx_xxx
 隐私浏览器运行在**只读根文件系统的 Docker 沙箱容器**内，无法直接访问宿主机磁盘路径：
 
 - **向网页上传文件**：先执行 `artifacts push` 将宿主机文件推入该环境的上传交换区，读取返回的 `sandbox_path`（固定形如 `/exchange/uploads/<filename>`），再将该路径传给浏览器动作步骤 `set_input_files`。
-- **获取浏览器下载文件**：沙箱内浏览器默认下载目录固定为 `/exchange/downloads/`，下载完成后执行 `artifacts list` 对账并用 `artifacts pull` 拉回宿主机。
+- **获取浏览器下载文件**：沙箱内浏览器默认下载目录固定为 `/exchange/downloads/`，新完成的下载作为待投递临时项由 `artifacts list` 一并列出（仅 `state=pending`，`pending_download=true`）；`artifacts pull` 会原子领取、读取并确认删除该临时项。若同时打开已登录管理页面，宿主自动投递可能先领取/消费该项，此时 CLI 拉取返回冲突/不存在错误，不应重试覆盖。
 
 ```bash
 # 1. 推送宿主机文件进沙箱上传区 -> 返回 sandbox_path: "/exchange/uploads/doc.pdf"

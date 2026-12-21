@@ -14,6 +14,7 @@ status: active
     - 登录会话缓存在 `~/.cache/cbrowser/admin_session.json`（`0600` 原子写），写请求自动附带 `Cookie: cbrowser_session`、`X-CSRF-Token` 与同源 `Origin`，直连本机回环时强制关闭环境代理继承（`trust_env=False`）。
     - `tokens issue --save-to <path>` 将新签发的 `cbat_` 明文令牌以 `0600` 原子写入目标文件，并从 `stdout` JSON 回执中剥离明文字段。
     - `artifacts push` 上传宿主机文件后返回容器内对应的只读路径 `sandbox_path: "/exchange/uploads/<name>"`，供 `set_input_files` 直接引用。
+    - `artifacts list` 合并列出该环境持久 Artifact 与 `state=pending` 的待投递浏览器下载（`pending_download=true`、`direction=download`）；`artifacts pull` 对待投递项执行一次性领取、同源内容读取、完整大小校验与确认删除，失败时释放领取。管理页面自动投递与 CLI 拉取通过服务端领取租约互斥，已被管理页面领取/消费的项不重复保存，CLI 返回冲突或不存在错误。
 2. **受控浏览器动作执行（`run` 子命令及顶层兼容参数）**：
     - 支持 `cbrowser-agent run --profile <selector>`（或顶层 `cbrowser-agent --profile <selector>`）从 `stdin` 或 `--program-file` 读取顶层含 `"version": 1` 的 JSON 动作程序，在 `stdout` 输出 JSON 执行回执。
     - **免手填参数自动自举**：当未显式传入 `--endpoint` 或 `--runtime-instance` 时，CLI 携带 `Bearer <cbat_...>` 调用 `POST /api/v1/automation/profiles/{selector}/session`，自动唤醒未启动/休眠沙箱并获取实时 `profile_id`、`runtime_instance_id` 与受控 CDP WebSocket URL；显式传入 `--endpoint` 与 `--runtime-instance` 时直接连接目标 WebSocket。

@@ -299,13 +299,15 @@ class ControlPlaneClient:
             return resp.json()
         raise ControlApiError(401, "unauthorized", "authentication failed")
 
-    async def request_bytes(self, path: str) -> bytes:
+    async def request_bytes(self, path: str, *, headers: dict[str, str] | None = None) -> bytes:
         for attempt in range(2):
             sess_tok, _ = await self._ensure_session(force_refresh=(attempt > 0))
-            headers = {"Cookie": f"cbrowser_session={sess_tok}"}
+            req_headers = {"Cookie": f"cbrowser_session={sess_tok}"}
+            if headers:
+                req_headers.update(headers)
             try:
                 async with self._client() as client:
-                    resp = await client.get(path, headers=headers)
+                    resp = await client.get(path, headers=req_headers)
             except httpx.RequestError as exc:
                 raise ControlApiError(0, "connection_failed", f"cannot reach cbrowser at {self.base_url}: {exc}") from None
             if resp.status_code == 401 and attempt == 0 and discover_admin_password(self.password_file):
@@ -637,6 +639,29 @@ class ControlPlaneClient:
         pid = await self.resolve_profile_id(selector)
         items = await self.request_json("GET", f"/api/v1/profiles/{pid}/artifacts")
         enriched = [self._with_sandbox_path(i) for i in (items if isinstance(items, list) else [])]
+        pending = await self.request_json(
+            "GET",
+            "/api/v1/pending-downloads",
+            query={"profile_id": pid},
+        )
+        for item in pending if isinstance(pending, list) else []:
+            if item.get("state") != "pending":
+                continue
+            did = str(item.get("id") or item.get("download_id") or "")
+            name = str(item.get("name") or item.get("filename") or "")
+            enriched.append(
+                {
+                    **item,
+                    "artifact_id": did,
+                    "id": did,
+                    "name": name,
+                    "filename": name,
+                    "direction": "download",
+                    "kind": "download",
+                    "pending_download": True,
+                    "sandbox_path": f"/exchange/downloads/{name}" if name else None,
+                }
+            )
         return {"profile_id": pid, "items": enriched}
 
     async def push_artifact(
@@ -681,10 +706,19 @@ class ControlPlaneClient:
         if chosen is None:
             raise ControlApiError(404, "artifact_not_found", f"artifact not found: {artifact_selector!r}")
         aid = str(chosen.get("artifact_id") or chosen.get("id"))
-        raw_bytes = await self.request_bytes(f"/api/v1/profiles/{pid}/artifacts/{quote(aid, safe='')}/download")
         dest = Path(out_path)
         dest.parent.mkdir(parents=True, exist_ok=True)
-        dest.write_bytes(raw_bytes)
+        if chosen.get("pending_download"):
+            raw_bytes, claim_token = await self._pull_pending_download(aid)
+            # Persist verified bytes before confirming deletion so a lost ack
+            # response can never discard a successfully downloaded file.
+            dest.write_bytes(raw_bytes)
+            await self._ack_pending_download(aid, claim_token)
+        else:
+            raw_bytes = await self.request_bytes(
+                f"/api/v1/profiles/{pid}/artifacts/{quote(aid, safe='')}/download"
+            )
+            dest.write_bytes(raw_bytes)
         return {
             "profile_id": pid,
             "artifact_id": aid,
@@ -693,6 +727,75 @@ class ControlPlaneClient:
             "saved_to": str(dest),
             "bytes": len(raw_bytes),
         }
+
+    async def _pull_pending_download(self, download_id: str) -> tuple[bytes, str]:
+        encoded = quote(download_id, safe="")
+        claim = await self.request_json(
+            "POST", f"/api/v1/pending-downloads/{encoded}/claim"
+        )
+        token = str(claim.get("claim_token") or "")
+        try:
+            raw_bytes = await self.request_bytes(
+                f"/api/v1/pending-downloads/{encoded}/content",
+                headers={"X-Download-Claim": token},
+            )
+            expected = int(claim.get("size") or claim.get("size_bytes") or 0)
+            if len(raw_bytes) != expected:
+                raise ControlApiError(
+                    502,
+                    "download_incomplete",
+                    f"pending download size mismatch: expected {expected}, got {len(raw_bytes)}",
+                )
+            return raw_bytes, token
+        except Exception:
+            try:
+                await self.request_json(
+                    "POST",
+                    f"/api/v1/pending-downloads/{encoded}/release",
+                    json_body={"claim_token": token},
+                )
+            except Exception:
+                pass
+            raise
+
+    async def _ack_pending_download(self, download_id: str, token: str) -> None:
+        encoded = quote(download_id, safe="")
+        for attempt in range(3):
+            try:
+                await self.request_json(
+                    "POST",
+                    f"/api/v1/pending-downloads/{encoded}/ack",
+                    json_body={"claim_token": token},
+                )
+                return
+            except ControlApiError as exc:
+                if exc.status_code == 404:
+                    return
+                if exc.status_code == 409:
+                    try:
+                        reclaim = await self.request_json(
+                            "POST", f"/api/v1/pending-downloads/{encoded}/claim"
+                        )
+                        await self.request_json(
+                            "POST",
+                            f"/api/v1/pending-downloads/{encoded}/ack",
+                            json_body={"claim_token": str(reclaim.get("claim_token") or "")},
+                        )
+                        return
+                    except Exception:
+                        pass
+                if attempt < 2:
+                    await asyncio.sleep(0.05 * (attempt + 1))
+                    continue
+                try:
+                    await self.request_json(
+                        "POST",
+                        f"/api/v1/pending-downloads/{encoded}/release",
+                        json_body={"claim_token": token},
+                    )
+                except Exception:
+                    pass
+                raise
 
     async def delete_artifact(self, selector: str, artifact_id: str) -> dict[str, Any]:
         pid = await self.resolve_profile_id(selector)

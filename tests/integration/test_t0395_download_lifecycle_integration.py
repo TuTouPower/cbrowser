@@ -130,7 +130,7 @@ class TestT0395DownloadLifecycleIntegration(unittest.TestCase):
                 while time.monotonic() < deadline:
                     try:
                         frame = await asyncio.wait_for(sub_q.get(), timeout=0.2)
-                        if "event: artifacts_changed" in frame and pid in frame:
+                        if "event: pending_downloads_changed" in frame and pid in frame:
                             saw_sse = True
                             break
                     except TimeoutError:
@@ -139,17 +139,30 @@ class TestT0395DownloadLifecycleIntegration(unittest.TestCase):
 
                 st, _, art_raw = await self._http("GET", f"/api/v1/profiles/{pid}/artifacts", headers=auth_get)
                 self.assertEqual(st, 200)
-                items = json.loads(art_raw.decode("utf-8"))
+                self.assertEqual(json.loads(art_raw.decode("utf-8")), [])
+
+                st, _, pending_raw = await self._http("GET", "/api/v1/pending-downloads", headers=auth_get)
+                self.assertEqual(st, 200)
+                items = json.loads(pending_raw.decode("utf-8"))
                 names = [item["filename"] for item in items]
                 self.assertIn("report.pdf", names)
                 self.assertNotIn("partial.bin.crdownload", names)
 
-                art_id = next(item["id"] for item in items if item["filename"] == "report.pdf")
-                st, _, body = await self._http("GET", f"/api/v1/profiles/{pid}/artifacts/{art_id}", headers=auth_get)
+                did = next(item["id"] for item in items if item["filename"] == "report.pdf")
+                st, _, claim_raw = await self._http(
+                    "POST", f"/api/v1/pending-downloads/{did}/claim", headers=mut_headers
+                )
+                self.assertEqual(st, 200)
+                token = json.loads(claim_raw.decode("utf-8"))["claim_token"]
+                claim_headers = mut_headers + [(b"x-download-claim", token.encode("latin1"))]
+                st, _, body = await self._http(
+                    "GET", f"/api/v1/pending-downloads/{did}/content", headers=claim_headers
+                )
                 self.assertEqual(st, 200)
                 self.assertEqual(body, b"%PDF-1.7-integration")
-
-                st, _, _ = await self._http("DELETE", f"/api/v1/profiles/{pid}/artifacts/{art_id}", headers=mut_headers)
+                st, _, _ = await self._http(
+                    "POST", f"/api/v1/pending-downloads/{did}/ack", headers=claim_headers
+                )
                 self.assertEqual(st, 200)
                 self.assertFalse((dl_dir / "report.pdf").exists())
             finally:

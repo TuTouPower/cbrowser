@@ -22,6 +22,10 @@ _EXPORTS: dict[str, tuple[str, str]] = {
     "sanitize_filename": ("artifacts_and_extensions", "sanitize_filename"),
     # asgi_app
     "create_asgi_app": ("asgi_app", "create_asgi_app"),
+    # pending_downloads
+    "PendingDownloadError": ("pending_downloads", "PendingDownloadError"),
+    "PendingDownloadManager": ("pending_downloads", "PendingDownloadManager"),
+    "PendingDownloadRecord": ("pending_downloads", "PendingDownloadRecord"),
     # cdp_automation
     "AutomationController": ("cdp_automation", "AutomationController"),
     "AutomationCredentialRecord": ("cdp_automation", "AutomationCredentialRecord"),
@@ -146,6 +150,11 @@ if TYPE_CHECKING:
         sanitize_filename,
     )
     from .asgi_app import create_asgi_app
+    from .pending_downloads import (
+        PendingDownloadError,
+        PendingDownloadManager,
+        PendingDownloadRecord,
+    )
     from .cdp_automation import (
         AutomationController,
         AutomationCredentialRecord,

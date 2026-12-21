@@ -63,6 +63,11 @@ export type ImportTokenResponse = Schemas["ImportTokenResponse"];
 export type ImportBindingResponse = Schemas["ImportBindingResponse"];
 export type ImportBindingDeleteResponse = Schemas["ImportBindingDeleteResponse"];
 
+export type PendingDownloadResponse = Schemas["PendingDownloadResponse"];
+export type PendingDownloadClaimResponse = Schemas["PendingDownloadClaimResponse"];
+export type PendingDownloadAckResponse = Schemas["PendingDownloadAckResponse"];
+export type PendingDownloadRenewResponse = Schemas["PendingDownloadRenewResponse"];
+
 export type ApiPaths = paths;
 
 export const DEFAULT_PROFILE_CREATE_VALUES: Omit<ProfileCreateRequest, "name"> = {

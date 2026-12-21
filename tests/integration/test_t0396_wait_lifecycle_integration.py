@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import asyncio
 import json
+import os
 import socket
 import threading
 from pathlib import Path
@@ -211,10 +212,44 @@ class _AppCtl:
             }
             for rec in self.app.artifacts.list_for_profile(self.profile_id)
         ]
+        for pending in self.app.pending_downloads.list_pending(profile_id=self.profile_id):
+            items.append(
+                {
+                    "artifact_id": pending["id"],
+                    "name": pending["name"],
+                    "direction": "download",
+                    "pending_download": True,
+                }
+            )
         return {"items": items}
 
     async def pull_artifact(self, selector: str, name: str, dest: Path) -> dict[str, Any]:
         del selector
+        pending = next(
+            (
+                it
+                for it in self.app.pending_downloads.list_pending(profile_id=self.profile_id)
+                if it["name"] == name
+            ),
+            None,
+        )
+        if pending is not None:
+            did = pending["id"]
+            record, token, _exp = self.app.pending_downloads.claim(did)
+            _rec, fd = self.app.pending_downloads.open_content(did, token)
+            try:
+                chunks: list[bytes] = []
+                while chunk := os.read(fd, 262_144):
+                    chunks.append(chunk)
+                data = b"".join(chunks)
+            finally:
+                os.close(fd)
+            self.app.pending_downloads.ack(did, token)
+            sig = self.app.hub.coordinator.activities.get(self.profile_id)
+            if sig is not None:
+                sig.active_downloads = self.app.pending_downloads.pending_count(self.profile_id)
+            dest.write_bytes(data)
+            return {"bytes": len(data)}
         rec = next(r for r in self.app.artifacts.list_for_profile(self.profile_id) if r.filename == name)
         _meta, data = self.app.artifacts.read_artifact_bytes(self.profile_id, rec.artifact_id)
         dest.write_bytes(data)

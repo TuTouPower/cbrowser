@@ -146,6 +146,7 @@ class SingleCoreControlHub:
         self._deletion_batches: dict[str, list[str]] = {}
         self.sse_ring: list[str] = []
         self._sse_subscribers: set[asyncio.Queue[str]] = set()
+        self.on_profile_deleted: Callable[[str], None] | None = None
 
         self.intents = IntentEngine(
             coordinator.make_intent_executor(self._probe_proxy),

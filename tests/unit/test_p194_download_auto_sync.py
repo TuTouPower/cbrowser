@@ -164,7 +164,15 @@ class P194DownloadAutoSyncTest(unittest.TestCase):
             f_rec = app.hub.vault.import_and_seal_directory(asset_kind="font_set", source_dir=fdir, platform="windows")
             prof = app.hub.store.create_profile(name="AutoSyncBrowser", font_set_id=f_rec.asset_id)
 
-            async def _call_http(method: str, path: str, cookie: str = "", body: bytes = b"") -> tuple[int, Any]:
+            csrf_holder = {"value": ""}
+
+            async def _call_http(
+                method: str,
+                path: str,
+                cookie: str = "",
+                body: bytes = b"",
+                headers: list[tuple[bytes, bytes]] | None = None,
+            ) -> tuple[int, Any]:
                 resp_status = 500
                 resp_chunks: list[bytes] = []
                 sent_req = False
@@ -183,18 +191,21 @@ class P194DownloadAutoSyncTest(unittest.TestCase):
                     elif msg["type"] == "http.response.body":
                         resp_chunks.append(msg.get("body", b""))
 
-                headers = [(b"origin", b"https://127.0.0.1:56661")]
+                req_headers = [(b"origin", b"https://127.0.0.1:56661")]
                 if cookie:
-                    headers.append((b"cookie", cookie.encode("latin1")))
+                    req_headers.append((b"cookie", cookie.encode("latin1")))
                 if body:
-                    headers.append((b"content-type", b"application/json"))
+                    req_headers.append((b"content-type", b"application/json"))
+                if method != "GET" and csrf_holder["value"]:
+                    req_headers.append((b"x-csrf-token", csrf_holder["value"].encode("latin1")))
+                req_headers.extend(headers or [])
                 await app(
                     {
                         "type": "http",
                         "method": method,
                         "path": path,
                         "query_string": b"",
-                        "headers": headers,
+                        "headers": req_headers,
                     },
                     receive,
                     send,
@@ -214,6 +225,7 @@ class P194DownloadAutoSyncTest(unittest.TestCase):
                 )
                 self.assertEqual(code, 200)
                 cookie = f"cbrowser_session={auth['session_token']}"
+                csrf_holder["value"] = auth["csrf_token"]
 
                 in_q: asyncio.Queue[dict[str, Any]] = asyncio.Queue()
                 out_q: asyncio.Queue[dict[str, Any]] = asyncio.Queue()
@@ -236,7 +248,7 @@ class P194DownloadAutoSyncTest(unittest.TestCase):
                     self.assertEqual(st, 200)
                     self.assertEqual(items, [])
 
-                    # Complete download via atomic rename -> SSE artifacts_changed arrives with zero list queries
+                    # Complete download via atomic rename -> pending SSE arrives and no artifact is registered
                     (dl_dir / "archive.zip.crdownload").write_bytes(b"PK_FINAL_ZIP_PAYLOAD")
                     (dl_dir / "archive.zip.crdownload").rename(dl_dir / "archive.zip")
 
@@ -245,27 +257,43 @@ class P194DownloadAutoSyncTest(unittest.TestCase):
                     while time.monotonic() < deadline:
                         try:
                             frame = await asyncio.wait_for(sub_q.get(), timeout=0.2)
-                            if "event: artifacts_changed" in frame and prof.profile_id in frame:
+                            if "event: pending_downloads_changed" in frame and prof.profile_id in frame:
                                 saw_sse = True
                                 break
                         except TimeoutError:
                             pass
-                    self.assertTrue(saw_sse, "expected artifacts_changed SSE event after download completion")
-                    self.assertEqual(app.hub.coordinator.activities[prof.profile_id].active_downloads, 0)
+                    self.assertTrue(saw_sse, "expected pending_downloads_changed SSE event after download completion")
+                    self.assertEqual(app.hub.coordinator.activities[prof.profile_id].active_downloads, 1)
 
                     st2, items2 = await _call_http("GET", f"/api/v1/profiles/{prof.profile_id}/artifacts", cookie=cookie)
                     self.assertEqual(st2, 200)
-                    self.assertEqual(len(items2), 1)
-                    self.assertEqual(items2[0]["name"], "archive.zip")
-                    self.assertEqual(items2[0]["kind"], "download")
-                    self.assertEqual(items2[0]["container_path"], "/exchange/downloads/archive.zip")
-
-                    aid = items2[0]["id"]
+                    self.assertEqual(items2, [])
+                    st_pending, pending_items = await _call_http("GET", "/api/v1/pending-downloads", cookie=cookie)
+                    self.assertEqual(st_pending, 200)
+                    self.assertEqual([it["name"] for it in pending_items], ["archive.zip"])
+                    did = pending_items[0]["id"]
+                    st_claim, claim = await _call_http(
+                        "POST", f"/api/v1/pending-downloads/{did}/claim", cookie=cookie
+                    )
+                    self.assertEqual(st_claim, 200)
+                    token = claim["claim_token"]
                     st3, dl_bytes = await _call_http(
-                        "GET", f"/api/v1/profiles/{prof.profile_id}/artifacts/{aid}/download", cookie=cookie
+                        "GET",
+                        f"/api/v1/pending-downloads/{did}/content",
+                        cookie=cookie,
+                        headers=[(b"x-download-claim", token.encode("latin1"))],
                     )
                     self.assertEqual(st3, 200)
                     self.assertEqual(dl_bytes, b"PK_FINAL_ZIP_PAYLOAD")
+                    st_ack, _ = await _call_http(
+                        "POST",
+                        f"/api/v1/pending-downloads/{did}/ack",
+                        cookie=cookie,
+                        headers=[(b"x-download-claim", token.encode("latin1"))],
+                    )
+                    self.assertEqual(st_ack, 200)
+                    self.assertFalse((dl_dir / "archive.zip").exists())
+                    self.assertEqual(app.hub.coordinator.activities[prof.profile_id].active_downloads, 0)
                 finally:
                     app.hub.unsubscribe_sse(sub_q)
                     await in_q.put({"type": "lifespan.shutdown"})

@@ -124,6 +124,7 @@ class ZygoteSandboxCoordinator:
         self.zygote_generation = f"zyg_{uuid.uuid4().hex[:8]}"
         self.import_fence_checker: Callable[[str], bool] | None = None
         self.on_profile_stopped: Callable[[str], Awaitable[None] | None] | None = None
+        self.on_profile_deleted: Callable[[str], Any] | None = None
         self.active_sandboxes: dict[str, SandboxRuntimeSpec] = {}
         self.active_handles: dict[str, Any] = {}
         self.activities: dict[str, ActiveActivitySignals] = {}
@@ -873,6 +874,8 @@ class ZygoteSandboxCoordinator:
 
                         shutil.rmtree(pdir)
                     self.store.remove_profile_record(target_id)
+                    if self.on_profile_deleted is not None:
+                        self.on_profile_deleted(target_id)
             elif action == IntentAction.PROXY_PROBE:
                 if probe_fn is not None:
                     await probe_fn(target_id)

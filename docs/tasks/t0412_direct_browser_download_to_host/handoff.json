@@ -1,0 +1,18 @@
+{
+  "tid": "t0412",
+  "attempt": 1,
+  "execution_id": "a1d32e1ca7464da895e1e101cf4d314b",
+  "status": "done",
+  "delivery_mode": "standard",
+  "branch": "t0412_direct_browser_download_to_host",
+  "base_sha": "e6502ce73cd3828c405d85d37203c5806deb099e",
+  "spec_source_sha": "e6502ce73cd3828c405d85d37203c5806deb099e",
+  "tests": "`PYTHONPATH=src/backend:tests/fixtures .../gate_venv/bin/python -m pytest tests/unit/test_t0412_pending_download_delivery.py tests/unit/test_t0412_control_client_pending.py tests/unit/test_t0410_artifact_batch_ops.py tests/unit/test_cbrowser_agent_unified_cli.py tests/unit/test_p194_download_auto_sync.py tests/unit/test_t0395_download_watch_and_sleep_guard.py tests/unit/test_t0395_download_concurrency_and_disconnect.py tests/unit/test_t0395_incremental_download_sync.py tests/integration/test_t0395_download_lifecycle_integration.py tests/integration/test_t0396_wait_lifecycle_integration.py -q -n 0` 通过（49 passed，Round 3）；`npm --prefix src/frontend test` 通过（110 files / 857 tests，Round 2）；`npm --prefix src/frontend run test:types`、`design:lint`、`design:check`、`check:api`、`build` 均通过；`md_format.py --changed` 无改动。",
+  "blackbox": "真实 ASGI 服务（`create_asgi_app` + uvicorn，生产前端 dist）与真实 Chrome 持久上下文（CDP 指定宿主默认下载目录）执行 `tests/e2e/test_t0412_pending_download_delivery_e2e.py`：在线页面自动保存中文名 `季度报告 (1).pdf`、关闭页面期间下载暂存后重开自动保存 `closed-browser.txt`、两个已登录标签页同时打开仅保存一次 `multi-tab.bin`，内容与文件名一致、环境文件列表无新增、沙箱临时文件与待投递记录删除、三个页面均挂载 pageerror 监听且全程无未捕获错误；同时回归 `tests/e2e/test_t0411_artifact_bulk_management_e2e.py` 与 `tests/e2e/test_p192_real_browser_ui_e2e.py` 均通过。证据：`.scratch/e2e_t0412/e2e.log`、`.scratch/e2e_t0412/regression_round3.log`、`.scratch/e2e_t0412/targeted_backend_round3.log`、`.scratch/e2e_t0412/frontend_targeted_round3.log`。",
+  "review": "Round 3 代码与测试双轴 PASS（仅余 3 条非阻断 minor，已新建旁支草稿 t0416 遗留）",
+  "review_scope": "3f3f9fc5a06a9f6a",
+  "follow_up_tasks": [
+    "t0416"
+  ],
+  "findings": []
+}

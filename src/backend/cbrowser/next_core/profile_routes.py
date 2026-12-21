@@ -62,6 +62,8 @@ async def execute_profile_deletion(hub: SingleCoreControlHub, op_id: str) -> dic
             if pid in hub.store.profiles:
                 hub.store.remove_profile_record(pid)
             hub.snapshots.purge_profile_state(pid)
+            if hub.on_profile_deleted is not None:
+                hub.on_profile_deleted(pid)
         op["stage"] = "done"
         op["failed_stage"] = None
         op["error"] = None
