@@ -55,6 +55,7 @@ class ProfileArtifactCatalog:
         self._index_path = self.artifacts_root / "artifacts_index.json"
         self._sync_state_path = self.artifacts_root / "download_sync_state.json"
         self._items_lock = threading.RLock()
+        self._batch_lock = threading.RLock()
         self._locks_guard = threading.Lock()
         self._reconcile_locks: dict[str, threading.RLock] = {}
         self._items: dict[str, ArtifactMetadata] = {}

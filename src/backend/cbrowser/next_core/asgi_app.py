@@ -18,6 +18,10 @@ from typing import Any
 from urllib.parse import parse_qs
 
 from .artifacts_and_extensions import ManagedExtensionCatalog, ProfileArtifactCatalog
+from .asgi_artifact_batch_routes import (
+    handle_artifact_batch_download,
+    handle_artifact_batch_routes,
+)
 from .asgi_http_io import (
     build_auth_cookie_headers,
     extract_cookie,
@@ -308,6 +312,7 @@ def create_asgi_app(
         sess = extract_cookie(headers, "cbrowser_session")
         csrf = extract_header(headers, "x-csrf-token")
         req_origin = extract_header(headers, "origin")
+        idempotency_key = extract_header(headers, "idempotency-key")
         host_header = extract_header(headers, "host")
         scope_server = scope.get("server")
         local_port: int | None = None
@@ -388,42 +393,72 @@ def create_asgi_app(
                     await send_json(send, 400, format_error_response("invalid_json", "请求体不是合法 JSON"))
                     return
 
-            media_res = await handle_extension_artifact_and_automation_routes(
+            if await handle_artifact_batch_download(
+                send=send,
                 method=method,
                 path=path,
-                parts=parts,
-                query=query,
-                headers=headers,
-                req_content_type=req_content_type,
-                raw_body=raw_body,
-                parsed_body=parsed_body,
-                is_raw_binary_upload=raw_binary,
+                body=parsed_body,
                 sess=sess,
                 csrf=csrf,
                 req_origin=req_origin,
                 hub=hub,
                 store=store,
-                vault=vault,
-                coordinator=coordinator,
                 artifacts=artifacts,
-                extensions=extensions,
-                automation=automation,
+            ):
+                return
+
+            batch_res = handle_artifact_batch_routes(
+                method=method,
+                path=path,
+                body=parsed_body,
+                query=query,
+                sess=sess,
+                csrf=csrf,
+                req_origin=req_origin,
+                idempotency_key=idempotency_key,
+                hub=hub,
+                store=store,
+                artifacts=artifacts,
             )
-            if media_res is not None:
-                status, payload = media_res
+            if batch_res is not None:
+                status, payload = batch_res
             else:
-                status, payload = await hub.handle_request(
-                    method,
-                    path,
-                    session_token=sess,
-                    csrf_token=csrf,
-                    origin=req_origin,
+                media_res = await handle_extension_artifact_and_automation_routes(
+                    method=method,
+                    path=path,
+                    parts=parts,
                     query=query,
-                    body=parsed_body,
-                    import_token=import_token,
-                    host_header=host_header,
-                    local_port=local_port,
+                    headers=headers,
+                    req_content_type=req_content_type,
+                    raw_body=raw_body,
+                    parsed_body=parsed_body,
+                    is_raw_binary_upload=raw_binary,
+                    sess=sess,
+                    csrf=csrf,
+                    req_origin=req_origin,
+                    hub=hub,
+                    store=store,
+                    vault=vault,
+                    coordinator=coordinator,
+                    artifacts=artifacts,
+                    extensions=extensions,
+                    automation=automation,
                 )
+                if media_res is not None:
+                    status, payload = media_res
+                else:
+                    status, payload = await hub.handle_request(
+                        method,
+                        path,
+                        session_token=sess,
+                        csrf_token=csrf,
+                        origin=req_origin,
+                        query=query,
+                        body=parsed_body,
+                        import_token=import_token,
+                        host_header=host_header,
+                        local_port=local_port,
+                    )
 
             extra_headers, final_payload = build_auth_cookie_headers(
                 path=path,

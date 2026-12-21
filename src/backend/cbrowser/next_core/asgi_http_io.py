@@ -9,6 +9,21 @@ import os
 import tempfile
 from pathlib import Path
 from typing import Any
+from urllib.parse import quote
+
+_RFC5987_ATTR_CHARS = "!#$&+-.^_`|~"
+
+
+def attachment_content_disposition(filename: str) -> bytes:
+    """Build an ASCII-only attachment header with an RFC 5987 UTF-8 filename."""
+    fallback = "".join(
+        ch if 0x20 <= ord(ch) < 0x7F and ch not in {'"', "\\"} else "_"
+        for ch in filename
+    )
+    if not fallback.strip(" ."):
+        fallback = "unnamed_artifact"
+    encoded = quote(filename, safe=_RFC5987_ATTR_CHARS, encoding="utf-8", errors="strict")
+    return f'attachment; filename="{fallback}"; filename*=UTF-8\'\'{encoded}'.encode("ascii")
 
 
 def extract_cookie(headers: list[tuple[bytes, bytes]], target_name: str) -> str | None:
