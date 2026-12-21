@@ -4,8 +4,8 @@ slug: "artifact_disposition_helper_direct_tests"
 title: "补充 Artifact 响应头构造器直接单测覆盖"
 kind: "entry"
 created_at: "2026-12-21T07:29:13+08:00"
-status: "draft"
-delivery_mode: ""
+status: "done"
+delivery_mode: "direct"
 resolution: ""
 branch: ""
 worktree: ""
@@ -30,7 +30,8 @@ front matter 只经 `task.py` 修改；reviewer 只写对应 `review_*.md`。
 
 创建期不预测实施步骤。只记有追溯价值的内容；无事项时写“无”。
 
-无
+- 2026-12-21：在 `tests/unit/test_t0408_artifact_download_filename.py` 增加 `attachment_content_disposition` 直接单测，覆盖引号、反斜线、CR/LF 控制字符、全空白回退及 UTF-8 `filename*` 解码；同时将上传清洗路径用例改名为 `test_artifact_download_keeps_sanitized_metadata_safe_in_header` 准确描述覆盖面。
+- 2026-12-21T09:54:44+08:00 | finished: draft -> done (delivery_mode=direct; base=a2beefa3dd62)
 
 ## Review 处置
 
@@ -49,16 +50,16 @@ front matter 只经 `task.py` 修改；reviewer 只写对应 `review_*.md`。
 ### 验收与验证
 
 - task：[`task.md`](task.md)
-- 结果：全部满足 / 未满足
-- 测试：待执行时填写（靶向单测与关联静态检查命令及结果）
-- 黑盒：待执行时填写（真实运行载体 + 端到端操作步骤 + 观测结果 + 实景证据目录；纯文档写「无运行时变更（纯文档）」）
-- review：待执行时填写
-- AC 判定：见 `task.md` 行内打勾
+- 结果：全部满足
+- 测试：`PYTHONPATH=src/backend:tests/fixtures .../gate_venv/bin/python -m pytest tests/unit/test_t0408_artifact_download_filename.py -q -n 0` 通过（8 passed）；`uvx ruff check tests/unit/test_t0408_artifact_download_filename.py` 通过；`python3 .repo_template/scripts/md_format.py --changed` 无改动，`git diff --check` 通过。
+- 黑盒：真实 `python3 -m cbrowser.next_core.cli serve --insecure-http` 进程与临时数据根；HTTP 登录后创建环境、上传中文文件名 `中文 报告.md` 并下载，观测响应头为纯 ASCII、`filename*` 解码为 `中文 报告.md`、响应体字节一致；证据：`.scratch/e2e_t0409/live_check.log`、`.scratch/e2e_t0409/live_result.json`、`.scratch/e2e_t0409/live_server.log`、`.scratch/e2e_t0409/targeted_tests.log`。
+- review：无（delivery_mode=direct，跳过独立审阅）
+- AC 判定：草稿直修不适用
 
 ### 结果摘要
 
-- 待执行时填写；遗留只写引用，不复制正文
+- 直接覆盖响应头构造器的引号、反斜线、CR/LF 与全空白回退分支，并让上传清洗路径用例名称与覆盖面一致。
 
 ### 长期文档闭环
 
-涉及长期需求规格时，在 front matter `spec` 字段填写对应 active spec 的 `<slug>`（多个以逗号分隔，见 `task.py specs --json`）并按需更新对应 spec 正文；不触及长期规格的修复或重构留空 `spec: ""` 即可。正式 spike 须有 report、现存 finding、采纳结论、后续 tid 或无需后续理由；finish 会检查这些引用。
+- 无。

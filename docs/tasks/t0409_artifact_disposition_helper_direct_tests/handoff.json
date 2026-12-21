@@ -1,0 +1,11 @@
+{
+  "tid": "t0409",
+  "status": "done",
+  "delivery_mode": "direct",
+  "base_sha": "a2beefa3dd625c478beee720400ff962cff17640",
+  "tests": "`PYTHONPATH=src/backend:tests/fixtures .../gate_venv/bin/python -m pytest tests/unit/test_t0408_artifact_download_filename.py -q -n 0` 通过（8 passed）；`uvx ruff check tests/unit/test_t0408_artifact_download_filename.py` 通过；`python3 .repo_template/scripts/md_format.py --changed` 无改动，`git diff --check` 通过。",
+  "blackbox": "真实 `python3 -m cbrowser.next_core.cli serve --insecure-http` 进程与临时数据根；HTTP 登录后创建环境、上传中文文件名 `中文 报告.md` 并下载，观测响应头为纯 ASCII、`filename*` 解码为 `中文 报告.md`、响应体字节一致；证据：`.scratch/e2e_t0409/live_check.log`、`.scratch/e2e_t0409/live_result.json`、`.scratch/e2e_t0409/live_server.log`、`.scratch/e2e_t0409/targeted_tests.log`。",
+  "review": "无（delivery_mode=direct，跳过独立审阅）",
+  "follow_up_tasks": [],
+  "findings": []
+}

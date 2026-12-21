@@ -12,6 +12,7 @@ from urllib.parse import unquote
 import pytest
 
 from cbrowser.next_core import create_asgi_app
+from cbrowser.next_core.asgi_http_io import attachment_content_disposition
 
 _FILENAME_RE = re.compile(r'(?:^|;)\s*filename="((?:[^"\\]|\\.)*)"')
 _FILENAME_STAR_RE = re.compile(r"(?:^|;)\s*filename\*=(?P<charset>[^']*)'(?P<language>[^']*)'(?P<value>[^;]+)")
@@ -64,6 +65,30 @@ async def _login_headers(app: Any, password: str) -> tuple[str, str]:
     csrf = json.loads(raw.decode("utf-8"))["csrf_token"]
     cookie = "; ".join(v.decode("latin1").split(";", 1)[0] for k, v in hdrs if k == b"set-cookie")
     return cookie, csrf
+
+
+@pytest.mark.parametrize(
+    ("raw_name", "expected_fallback"),
+    [
+        ('evil"\r\nX.md', "evil___X.md"),
+        ("back\\slash.txt", "back_slash.txt"),
+        ("  ..  ", "unnamed_artifact"),
+    ],
+)
+def test_attachment_content_disposition_sanitizes_direct_helper_inputs(
+    raw_name: str, expected_fallback: str
+) -> None:
+    header = attachment_content_disposition(raw_name)
+    assert header.isascii()
+    assert b"\r" not in header and b"\n" not in header
+    assert b"?" not in header
+    disposition, fallback, charset, decoded = _parse_content_disposition(
+        header.decode("ascii")
+    )
+    assert disposition == "attachment"
+    assert charset.lower() == "utf-8"
+    assert fallback == expected_fallback
+    assert decoded == raw_name
 
 
 def _parse_content_disposition(value: str) -> tuple[str, str, str, str]:
@@ -141,7 +166,7 @@ async def test_artifact_download_preserves_utf8_filename_in_both_routes(
         app.hub.store.close()
 
 
-async def test_artifact_download_sanitizes_control_and_quote_characters_in_header(tmp_path: Path) -> None:
+async def test_artifact_download_keeps_sanitized_metadata_safe_in_header(tmp_path: Path) -> None:
     app = create_asgi_app(
         data_root=tmp_path / "data",
         admin_credential="admin-secret-999",
