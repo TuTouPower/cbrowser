@@ -7,6 +7,7 @@ import { SessionPage } from "../features/browser-session/SessionPage";
 import { EnvironmentListPage } from "../features/profiles/EnvironmentListPage";
 import { ProfileDetailPage } from "../features/profiles/ProfileDetailPage";
 import { ProxyListPage } from "../features/proxies/ProxyListPage";
+import { GlobalFilesPage } from "../features/artifacts/GlobalFilesPage";
 import { LoginPage } from "../features/auth/LoginPage";
 
 export const routes: RouteObject[] = [
@@ -51,6 +52,14 @@ export const routes: RouteObject[] = [
         element: (
           <RouteErrorBoundary>
             <ProxyListPage />
+          </RouteErrorBoundary>
+        ),
+      },
+      {
+        path: "files",
+        element: (
+          <RouteErrorBoundary>
+            <GlobalFilesPage />
           </RouteErrorBoundary>
         ),
       },

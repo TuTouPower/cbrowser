@@ -37,5 +37,6 @@ Artifact 文件与浏览器 `user_data_dir` 物理分离，存放在 `<data_root
 
 ## 4. 前端与测试覆盖
 
-- 前端 `/profiles/:profileId/files` 标签页支持列表与卡片视图切换、多文件顺序上传（首个失败即停止并明确汇报已成功数、失败文件名与未处理数）、附件下载与确认删除。
-- 自动化覆盖见 `tests/unit/test_next_core_subsystems.py`、`tests/unit/test_p194_download_auto_sync.py`、`tests/unit/test_t0395_incremental_download_sync.py`、`tests/unit/test_t0395_download_watch_and_sleep_guard.py`、`tests/unit/test_t0395_download_concurrency_and_disconnect.py`、`tests/unit/test_t0408_artifact_download_filename.py`、`tests/unit/test_t0410_artifact_batch_ops.py`、`tests/integration/test_t0395_download_lifecycle_integration.py` 与 `tests/integration/test_next_core_asgi_lifecycle.py`。
+- 前端 `/profiles/:profileId/files` 标签页（及会话详情侧边栏复用场景）支持列表与卡片视图切换、多文件顺序上传（首个失败即停止并明确汇报已成功数、失败文件名与未处理数）、附件下载与确认删除；新增列表/卡片勾选、当前列表全选、已选计数与四项批量操作（单个 ZIP 下载、复制、移动、带数量确认的删除），目标环境选择排除当前环境，批量操作逐项展示成功/失败/跳过与重命名结果，成功后移除已选、失败项保留可重试；视图切换与文件变更刷新保留仍存在的已选项，切换环境清空选择。
+- 主导航新增受认证保护的 `/files` 全局文件页，展示跨环境文件的环境名称与编号、文件名、大小、上传/下载来源与创建时间，支持文件名搜索、环境筛选、来源筛选与服务端分页；支持跨分页与筛选保留的多选及四项批量操作，操作后与 SSE `artifacts_changed` 同步刷新全局与单环境文件列表。
+- 自动化覆盖见 `tests/unit/test_next_core_subsystems.py`、`tests/unit/test_p194_download_auto_sync.py`、`tests/unit/test_t0395_incremental_download_sync.py`、`tests/unit/test_t0395_download_watch_and_sleep_guard.py`、`tests/unit/test_t0395_download_concurrency_and_disconnect.py`、`tests/unit/test_t0408_artifact_download_filename.py`、`tests/unit/test_t0410_artifact_batch_ops.py`、`src/frontend/src/features/artifacts/ProfileFilesTab.batch.test.tsx`、`src/frontend/src/features/artifacts/GlobalFilesPage.test.tsx`、`tests/e2e/test_t0411_artifact_bulk_management_e2e.py`、`tests/integration/test_t0395_download_lifecycle_integration.py` 与 `tests/integration/test_next_core_asgi_lifecycle.py`。

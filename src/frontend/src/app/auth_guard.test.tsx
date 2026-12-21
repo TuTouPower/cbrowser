@@ -196,6 +196,16 @@ describe("auth guard and session expiry", () => {
     expect(api.client.profiles.list).not.toHaveBeenCalled();
   });
 
+  it("guards the global files route until authenticated", async () => {
+    mockApi(false);
+    const { router } = renderApp(["/files"]);
+    await waitFor(() => expect(router.state.location.pathname).toBe("/login"));
+    expect(new URLSearchParams(router.state.location.search).get("next")).toBe(
+      "/files",
+    );
+    expect(await screen.findByTestId("login-page")).toBeInTheDocument();
+  });
+
   it("shows a loading state and issues no business requests while the session check is pending", async () => {
     const api = mockApi(false);
     api.client.auth.session = () => new Promise(() => {});

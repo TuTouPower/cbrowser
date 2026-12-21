@@ -9,7 +9,7 @@
 ## 1. 路由、同源数据层与实时事件同步
 
 1. **路由结构（`react-router` 8 单包，`app/router.tsx`）**：
-    - 唯一生产构建入口为 `index.html` -> `src/main.tsx`（`t0371` 已彻底清理平行 `CleanSlateApp` 原型与废弃 `SettingsPage.tsx`，字体集名称格式化抽离至 `features/settings/fontSetDisplayName.ts` 由 `SettingsDialog` 与 `SessionDetailsPanel` 共享）；`/login`（登录页）、`/`（环境管理列表/卡片）、`/proxies`（代理库列表/卡片）、`/session`（工作台入口页，精确筛选 `status=running_exact` 运行环境）、`/session/:profileId` 及 `/session?view=split`（1–6 窗统一工作台）、`/profiles/:profileId/{config,files,automation,maintenance}`（详情四标签页，`/profiles/:profileId` 自动跳转至 `config`，`/settings` 自动跳转至 `/`）；系统设置由侧栏左下角按钮触发 `SettingsDialog` 宽弹窗承载。
+    - 唯一生产构建入口为 `index.html` -> `src/main.tsx`（`t0371` 已彻底清理平行 `CleanSlateApp` 原型与废弃 `SettingsPage.tsx`，字体集名称格式化抽离至 `features/settings/fontSetDisplayName.ts` 由 `SettingsDialog` 与 `SessionDetailsPanel` 共享）；`/login`（登录页）、`/`（环境管理列表/卡片）、`/proxies`（代理库列表/卡片）、`/files`（全局环境文件管理页）、`/session`（工作台入口页，精确筛选 `status=running_exact` 运行环境）、`/session/:profileId` 及 `/session?view=split`（1–6 窗统一工作台）、`/profiles/:profileId/{config,files,automation,maintenance}`（详情四标签页，`/profiles/:profileId` 自动跳转至 `config`，`/settings` 自动跳转至 `/`）；系统设置由侧栏左下角按钮触发 `SettingsDialog` 宽弹窗承载，主导航包含环境管理、代理管理、文件与工作台四个入口。
 2. **同源 API 客户端（`shared/api/client.ts`）**：
     - 契约类型由 `npm run generate:api` 从 `schemas/openapi/cbrowser_v1.json` 生成至 `shared/api/generated/cbrowser_v1.d.ts`（`npm run check:api` 门禁防漂移），禁止手写重复接口响应类型。
     - 出站三通道（HTTP 请求、SSE 连接、Artifact 下载链接）均按最终解析 URL 强制执行同源判定，跨源目标在附带 Cookie 或 `X-CSRF-Token` 前直接拒绝；客户端不提供跨源 `baseUrl` 配置，测试通过 `ApiClientContext` 注入独立同源桩。
@@ -43,7 +43,13 @@
 - `npm --prefix src/frontend test`：依次执行 `check:node`（Node 26 LTS 校验）、`test:types`（`tsconfig.test.json` 严格类型检查，含 `noUncheckedIndexedAccess`）与 Vitest 5 组件/状态套件。
 - `npm --prefix src/frontend run build`：纯离线构建单页生产包，`postbuild` 自动生成 `build-stamp.json` 并调用 `scripts/verify_frontend_dist.py --check-freshness` 校验入口模块、设计系统语义类与构建戳新鲜度。
 
-## 5. Chrome 导入来源展示与解绑
+## 5. 环境文件批量管理与全局文件页
+
+- 单环境文件标签页（`ProfileFilesTab`）与会话详情侧边栏共享同一批量操作组件：列表/卡片勾选、当前列表全选、已选计数、批量 ZIP 下载、复制/移动目标环境选择（单环境排除当前环境）、带数量与文件名的删除确认、逐项结果展示；成功后移除已选项，失败项保留可重试，接口错误显示可读 Banner。
+- 全局文件页（`/files`，主导航「文件」）按服务端分页读取跨环境文件集合，支持文件名搜索、环境筛选与来源筛选；跨分页与筛选保留选择集合并显示已选数量，支持清空与四项批量操作；复制/移动已位于目标环境的项由后端报告跳过且不产生副本。
+- `artifacts_changed` SSE 事件同时失效单环境文件列表与全局文件集合查询，保证单环境与全局视图及操作结果一致；新交互具备可访问名称并支持键盘聚焦操作，中英文文案同步。
+
+## 6. Chrome 导入来源展示与解绑
 
 - 独立桌面应用退役（`t0376`）后，管理界面不再在环境列表工具栏或详情页展示触发导入命令的桌面按钮；宿主机导出通过 `cbrowser-agent` CLI 与专用回环导入端口 `56662` 完成。
 - 环境详情配置页继续展示 `ImportSource` 绑定（浏览器、profile 标识、Chrome 版本、源平台、最后导入时间与各类型 imported/skipped/failed 计数），并提供显式解绑（仅删除绑定，保留环境与数据）；跨平台与出口变化风险以 warning banner 提示。

@@ -1147,6 +1147,9 @@ export function useProfileEventsSync(sseClient: ProfileEventsClient): void {
         queryClient.invalidateQueries({
           queryKey: artifactKeys.list(event.profile_id),
         });
+        queryClient.invalidateQueries({
+          queryKey: artifactKeys.collectionPrefix(),
+        });
       });
 
     const unsubscribeImportBindings: (() => void) | undefined =

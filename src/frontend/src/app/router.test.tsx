@@ -112,8 +112,18 @@ function makeStubClient() {
     extensions: { list: vi.fn(async () => ({ items: [] })) },
     artifacts: {
       list: vi.fn(async () => []),
+      listCollection: vi.fn(async () => ({
+        items: [],
+        total: 0,
+        page: 1,
+        page_size: 50,
+      })),
       upload: vi.fn(),
       delete: vi.fn(async () => undefined),
+      batchDelete: vi.fn(),
+      batchCopy: vi.fn(),
+      batchMove: vi.fn(),
+      batchDownload: vi.fn(),
       downloadUrl: (profileId: string, artifactId: string) =>
         `/api/v1/profiles/${profileId}/artifacts/${artifactId}`,
     },
@@ -194,6 +204,13 @@ describe("Application Router (plan 5.1)", () => {
     expect(await proxies.findByTestId("proxy-list-page")).toBeInTheDocument();
     proxies.unmount();
 
+    const files = renderWithRouter(["/files"]);
+    expect(await files.findByTestId("global-files-page")).toBeInTheDocument();
+    expect(
+      files.container.querySelector('nav a[href="/files"]'),
+    ).toHaveAttribute("aria-current", "page");
+    files.unmount();
+
     const session = renderWithRouter(["/session/p1"]);
     expect(await session.findByTestId(SESS_PAGE)).toBeInTheDocument();
     session.unmount();
@@ -232,14 +249,17 @@ describe("Application Router (plan 5.1)", () => {
 
   it("renders streamlined sidebar navigation and a settings dialog trigger", async () => {
     // t074: settings moved from a standalone /settings anchor into a wide
-    // dialog, so the footer trigger is a button and the 3 primary views
+    // dialog, so the footer trigger is a button and the 4 primary views
     // remain real anchors.
     const view = renderWithRouter(["/"]);
     const sidebar = await view.findByTestId("sidebar");
     const navLinks = view.container.querySelectorAll("nav a[href]");
-    expect(navLinks.length).toBe(3);
+    expect(navLinks.length).toBe(4);
+    expect(
+      [...navLinks].map((link) => link.getAttribute("href")),
+    ).toContain("/files");
     const sidebarLinks = sidebar.querySelectorAll("a[href]");
-    expect(sidebarLinks.length).toBeGreaterThanOrEqual(4);
+    expect(sidebarLinks.length).toBeGreaterThanOrEqual(5);
     for (const link of sidebarLinks) {
       expect(link.getAttribute("href")).toBeTruthy();
     }

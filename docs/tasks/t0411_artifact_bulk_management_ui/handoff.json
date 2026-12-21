@@ -1,0 +1,19 @@
+{
+  "tid": "t0411",
+  "attempt": 1,
+  "execution_id": "521962ac7a6c404281568c818969a29d",
+  "status": "done",
+  "delivery_mode": "standard",
+  "branch": "t0411_artifact_bulk_management_ui",
+  "base_sha": "6ba096f76a5decea4a90c2fa4702222af504af58",
+  "spec_source_sha": "2f64869106c90f48052f78e17c902d5935bb0578",
+  "tests": "`npm --prefix src/frontend test` 通过（107 files / 842 tests，含 `test:types`）；`npm --prefix src/frontend run design:lint` 与 `design:check` 通过；`npm --prefix src/frontend run build` 通过并校验 dist 新鲜度；`PYTHONPATH=src/backend:tests/fixtures .../gate_venv/bin/python -m pytest tests/e2e/test_t0411_artifact_bulk_management_e2e.py -v -n 0 -s` 通过（1 passed）。",
+  "blackbox": "真实 ASGI 服务进程（`create_asgi_app` + uvicorn，加载生产前端 dist）与真实 Chrome 159.0.8154.112 无头浏览器；登录后完成单环境文件页批量 ZIP 下载（中文文件名归档）、批量复制同名自动重命名、批量移动中文文件与批量删除，再进入主导航 `/files` 全局页完成搜索筛选、跨页选择、批量 ZIP 下载、跨环境复制跳过同环境项、跨环境移动自动重命名与批量删除，最后核对单环境/全局列表一致、无未捕获页面错误，并验证复选框可访问名称、键盘聚焦与空格切换。证据：`.scratch/e2e_t0411/e2e.log`、`.scratch/e2e_t0411/capture.log`、`.scratch/e2e_t0411/capture_result.json`、`.scratch/e2e_t0411/single_files_batch.png`、`.scratch/e2e_t0411/global_files_page.png`。",
+  "review": "Round 1 PASS（single），5 条 minor 遗留至 t0414、t0415，无 critical/important。",
+  "review_scope": "339f955ac1619093",
+  "follow_up_tasks": [
+    "t0414",
+    "t0415"
+  ],
+  "findings": []
+}
