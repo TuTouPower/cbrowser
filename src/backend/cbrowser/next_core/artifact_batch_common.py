@@ -95,6 +95,8 @@ def failed_item(
     message: str,
     *,
     target_profile_id: str | None = None,
+    target_artifact_id: str | None = None,
+    target_name: str | None = None,
     retryable: bool = False,
 ) -> dict[str, Any]:
     return result_item(
@@ -102,6 +104,8 @@ def failed_item(
         source_profile_id,
         "failed",
         target_profile_id=target_profile_id,
+        target_artifact_id=target_artifact_id,
+        target_name=target_name,
         error=format_error_response(code, message, retryable=retryable),
     )
 

@@ -4,8 +4,8 @@ slug: "artifact_batch_round2_minor_followups"
 title: "补齐 Artifact 批量操作异常分支可观测性与测试收尾"
 kind: "entry"
 created_at: "2026-12-21T09:14:19+08:00"
-status: "draft"
-delivery_mode: ""
+status: "done"
+delivery_mode: "direct"
 resolution: ""
 branch: ""
 worktree: ""
@@ -30,7 +30,8 @@ front matter 只经 `task.py` 修改；reviewer 只写对应 `review_*.md`。
 
 创建期不预测实施步骤。只记有追溯价值的内容；无事项时写“无”。
 
-无
+- 2026-12-21：批量移动源删除失败且目标回滚失败时，失败项补报 `target_artifact_id`/`target_name` 并将目标环境计入受影响 SSE；配额补登用例包 `try/finally` 关闭状态存储；畸形 JSON 400 响应补断言统一 `ErrorResponse` 字段；新增对应回归与幂等重放 SSE 抑制断言。
+- 2026-12-21T09:55:43+08:00 | finished: draft -> done (delivery_mode=direct; base=d0c845a1638a)
 
 ## Review 处置
 
@@ -49,16 +50,16 @@ front matter 只经 `task.py` 修改；reviewer 只写对应 `review_*.md`。
 ### 验收与验证
 
 - task：[`task.md`](task.md)
-- 结果：全部满足 / 未满足
-- 测试：待执行时填写（靶向单测与关联静态检查命令及结果）
-- 黑盒：待执行时填写（真实运行载体 + 端到端操作步骤 + 观测结果 + 实景证据目录；纯文档写「无运行时变更（纯文档）」）
-- review：待执行时填写
-- AC 判定：见 `task.md` 行内打勾
+- 结果：全部满足
+- 测试：`PYTHONPATH=src/backend:tests/fixtures .../gate_venv/bin/python -m pytest tests/unit/test_t0410_artifact_batch_ops.py -q -n 0` 通过（12 passed）；`uvx ruff check src/backend/cbrowser/next_core/artifact_transfer.py src/backend/cbrowser/next_core/artifact_batch_common.py tests/unit/test_t0410_artifact_batch_ops.py` 通过；`md_format.py --changed` 无改动，`git diff --check` 通过。
+- 黑盒：真实 uvicorn 服务进程（`create_asgi_app`）与 HTTP 会话；注入源/目标删除失败触发批量移动双故障分支，观测失败项返回保留的 `target_artifact_id` 与 `target_name`、目标环境收到一次 `artifacts_changed` SSE、同幂等键重放响应一致且不重复推送。证据：`.scratch/e2e_t0413/live_check.log`、`.scratch/e2e_t0413/live_result.json`、`.scratch/e2e_t0413/targeted_tests.log`。
+- review：无（delivery_mode=direct，跳过独立审阅）
+- AC 判定：草稿直修不适用
 
 ### 结果摘要
 
-- 待执行时填写；遗留只写引用，不复制正文
+- 补齐双故障分支目标副本标识与 SSE 可观测性、幂等重放抑制断言、配额补登测试存储清理与畸形 JSON 统一错误字段断言。
 
 ### 长期文档闭环
 
-涉及长期需求规格时，在 front matter `spec` 字段填写对应 active spec 的 `<slug>`（多个以逗号分隔，见 `task.py specs --json`）并按需更新对应 spec 正文；不触及长期规格的修复或重构留空 `spec: ""` 即可。正式 spike 须有 report、现存 finding、采纳结论、后续 tid 或无需后续理由；finish 会检查这些引用。
+- 无。

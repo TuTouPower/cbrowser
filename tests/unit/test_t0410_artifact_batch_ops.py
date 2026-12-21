@@ -383,34 +383,37 @@ async def test_batch_delete_releases_quota_and_reconciles_deferred_download(tmp_
         allowed_origin=ORIGIN,
         supervisor_tick_sec=0.05,
     )
-    pid = _profile(app, "Quota Delete")
-    app.artifacts.per_profile_quota_bytes = 10
-    upload = _artifact(app, pid, "fill.txt", b"123456")
-    _download_exchange_file(app, pid, "extra.bin", b"12345678")
-    async with _running_asgi_app(app):
-        cookie, _csrf, mut, _token = await _login(app)
-        deadline = time.monotonic() + 3.0
-        while time.monotonic() < deadline:
-            state = app.artifacts._sync_state.get(pid, {})
-            if state.get("extra.bin") is not None and state["extra.bin"].status == "quota_deferred":
-                break
-            await asyncio.sleep(0.05)
-        assert app.artifacts._sync_state[pid]["extra.bin"].status == "quota_deferred"
-        assert [a.filename for a in app.artifacts.list_for_profile(pid)] == ["fill.txt"]
-        st, _hdrs, raw = await _post_json(
-            app,
-            "/api/v1/artifacts/batch-delete",
-            mut,
-            {"artifact_ids": [upload.artifact_id]},
-        )
-        assert st == 200 and json.loads(raw)["succeeded"] == 1
-        deadline = time.monotonic() + 3.0
-        while time.monotonic() < deadline:
-            if any(a.filename == "extra.bin" for a in app.artifacts.list_for_profile(pid)):
-                break
-            await asyncio.sleep(0.05)
-        names = [a.filename for a in app.artifacts.list_for_profile(pid)]
-        assert names == ["extra.bin"]
+    try:
+        pid = _profile(app, "Quota Delete")
+        app.artifacts.per_profile_quota_bytes = 10
+        upload = _artifact(app, pid, "fill.txt", b"123456")
+        _download_exchange_file(app, pid, "extra.bin", b"12345678")
+        async with _running_asgi_app(app):
+            cookie, _csrf, mut, _token = await _login(app)
+            deadline = time.monotonic() + 3.0
+            while time.monotonic() < deadline:
+                state = app.artifacts._sync_state.get(pid, {})
+                if state.get("extra.bin") is not None and state["extra.bin"].status == "quota_deferred":
+                    break
+                await asyncio.sleep(0.05)
+            assert app.artifacts._sync_state[pid]["extra.bin"].status == "quota_deferred"
+            assert [a.filename for a in app.artifacts.list_for_profile(pid)] == ["fill.txt"]
+            st, _hdrs, raw = await _post_json(
+                app,
+                "/api/v1/artifacts/batch-delete",
+                mut,
+                {"artifact_ids": [upload.artifact_id]},
+            )
+            assert st == 200 and json.loads(raw)["succeeded"] == 1
+            deadline = time.monotonic() + 3.0
+            while time.monotonic() < deadline:
+                if any(a.filename == "extra.bin" for a in app.artifacts.list_for_profile(pid)):
+                    break
+                await asyncio.sleep(0.05)
+            names = [a.filename for a in app.artifacts.list_for_profile(pid)]
+            assert names == ["extra.bin"]
+    finally:
+        app.hub.store.close()
 
 
 async def test_batch_copy_preserves_metadata_renames_skips_same_profile_and_enforces_quota(
@@ -718,17 +721,40 @@ async def test_batch_move_source_cleanup_failure_never_loses_both_copies(
             original_delete(profile_id, artifact_id)
 
         monkeypatch.setattr(app.artifacts, "delete_artifact", _fail_both_deletes)
-        st, _hdrs, raw = await _post_json(
-            app,
-            "/api/v1/artifacts/batch-move",
-            mut,
-            {"artifact_ids": [art3.artifact_id], "target_profile_id": target3},
-        )
-        failed_both = json.loads(raw)
-        assert st == 200 and failed_both["failed"] == 1
-        assert "回滚失败" in failed_both["items"][0]["error"]["message"]
-        assert app.artifacts.read_artifact_bytes(source3, art3.artifact_id)[1] == b"rollback-fail-data"
-        assert len(app.artifacts.list_for_profile(target3)) == 1
+        _replay, queue = app.hub.subscribe_sse()
+        try:
+            payload3 = {"artifact_ids": [art3.artifact_id], "target_profile_id": target3}
+            st, _hdrs, raw = await _post_json(
+                app,
+                "/api/v1/artifacts/batch-move",
+                mut,
+                payload3,
+                idem="rollback-fail-idem",
+            )
+            failed_both = json.loads(raw)
+            assert st == 200 and failed_both["failed"] == 1
+            assert "回滚失败" in failed_both["items"][0]["error"]["message"]
+            retained = app.artifacts.list_for_profile(target3)
+            assert len(retained) == 1
+            assert failed_both["items"][0]["target_artifact_id"] == retained[0].artifact_id
+            assert failed_both["items"][0]["target_name"] == "rollback-fail.txt"
+            frames: list[str] = []
+            while not queue.empty():
+                frames.append(queue.get_nowait())
+            events = _sse_events(frames, "artifacts_changed")
+            assert {event["profile_id"]: event["count"] for event in events} == {target3: 1}
+            st, _hdrs, raw = await _post_json(
+                app,
+                "/api/v1/artifacts/batch-move",
+                mut,
+                payload3,
+                idem="rollback-fail-idem",
+            )
+            assert st == 200 and json.loads(raw) == failed_both
+            assert queue.empty()
+            assert app.artifacts.read_artifact_bytes(source3, art3.artifact_id)[1] == b"rollback-fail-data"
+        finally:
+            app.hub.unsubscribe_sse(queue)
     finally:
         app.hub.store.close()
 
@@ -1085,7 +1111,9 @@ async def test_batch_security_validation_and_error_contract(tmp_path: Path) -> N
             headers=mut,
             body=b"{",
         )
-        assert st == 400 and json.loads(raw)["error"] == "invalid_json"
+        invalid_json = json.loads(raw)
+        assert st == 400 and invalid_json["error"] == "invalid_json"
+        assert set(invalid_json) >= {"error", "message", "retryable"}
 
         invalid_payloads = [
             ("/api/v1/artifacts/batch-delete", {}),

@@ -275,34 +275,38 @@ def _remove_moved_source(
     artifacts: Any,
     source_meta: ArtifactMetadata,
     target_profile_id: str,
-    target_artifact_id: str,
-) -> dict[str, Any] | None:
+    target_meta: ArtifactMetadata,
+) -> tuple[dict[str, Any] | None, dict[str, int]]:
     try:
         artifacts.delete_artifact(source_meta.profile_id, source_meta.artifact_id)
     except KeyError:
-        return None
+        return None, {}
     except (OSError, RuntimeError) as exc:
         if not _source_still_present(artifacts, source_meta):
             logger.warning(
                 "artifact move source cleanup partially failed after removal; keeping target=%s: %s",
-                target_artifact_id,
+                target_meta.artifact_id,
                 exc,
             )
             _best_effort_persist_after_cleanup(artifacts)
-            return None
-        if _rollback_target(artifacts, target_profile_id, target_artifact_id):
+            return None, {}
+        rolled_back = _rollback_target(artifacts, target_profile_id, target_meta.artifact_id)
+        if rolled_back:
             message = str(exc) or "源文件移除失败"
         else:
             message = "源文件移除失败，且目标副本回滚失败"
-        return failed_item(
+        error_item = failed_item(
             source_meta.artifact_id,
             source_meta.profile_id,
             "source_remove_failed",
             message,
             target_profile_id=target_profile_id,
+            target_artifact_id=None if rolled_back else target_meta.artifact_id,
+            target_name=None if rolled_back else target_meta.filename,
             retryable=True,
         )
-    return None
+        return error_item, {} if rolled_back else {target_profile_id: 1}
+    return None, {}
 
 
 def _prepare_transfer_item(
@@ -360,14 +364,14 @@ def _prepare_transfer_item(
         ), {}
 
     if move:
-        remove_error = _remove_moved_source(
+        remove_error, remove_affected = _remove_moved_source(
             artifacts,
             source_meta,
             target_profile_id,
-            new_meta.artifact_id,
+            new_meta,
         )
         if remove_error is not None:
-            return remove_error, {}
+            return remove_error, remove_affected
     affected = {target_profile_id: 1}
     if move:
         affected[source_profile_id] = 1

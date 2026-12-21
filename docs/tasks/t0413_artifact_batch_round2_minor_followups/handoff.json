@@ -1,0 +1,11 @@
+{
+  "tid": "t0413",
+  "status": "done",
+  "delivery_mode": "direct",
+  "base_sha": "d0c845a1638aefcf1bd181bc4b80751aa991251e",
+  "tests": "`PYTHONPATH=src/backend:tests/fixtures .../gate_venv/bin/python -m pytest tests/unit/test_t0410_artifact_batch_ops.py -q -n 0` 通过（12 passed）；`uvx ruff check src/backend/cbrowser/next_core/artifact_transfer.py src/backend/cbrowser/next_core/artifact_batch_common.py tests/unit/test_t0410_artifact_batch_ops.py` 通过；`md_format.py --changed` 无改动，`git diff --check` 通过。",
+  "blackbox": "真实 uvicorn 服务进程（`create_asgi_app`）与 HTTP 会话；注入源/目标删除失败触发批量移动双故障分支，观测失败项返回保留的 `target_artifact_id` 与 `target_name`、目标环境收到一次 `artifacts_changed` SSE、同幂等键重放响应一致且不重复推送。证据：`.scratch/e2e_t0413/live_check.log`、`.scratch/e2e_t0413/live_result.json`、`.scratch/e2e_t0413/targeted_tests.log`。",
+  "review": "无（delivery_mode=direct，跳过独立审阅）",
+  "follow_up_tasks": [],
+  "findings": []
+}
