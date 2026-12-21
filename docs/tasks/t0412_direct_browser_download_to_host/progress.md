@@ -4,19 +4,19 @@ slug: "direct_browser_download_to_host"
 title: "隐私浏览器下载直接保存到本机，不经过环境文件中转"
 kind: "entry"
 created_at: "2026-12-21T08:35:25+08:00"
-status: "draft"
+status: "todo"
 delivery_mode: ""
 resolution: ""
 branch: ""
 worktree: ""
-review_level: ""
+review_level: "full"
 review_limit: "5"
 verify_limit: "5"
 diff_anchor: ""
 spec_source_sha: ""
 depends_on: ""
 conflicts_with: ""
-spec: ""
+spec: "storage_and_artifacts"
 note: ""
 ---
 
@@ -30,7 +30,7 @@ front matter 只经 `task.py` 修改；reviewer 只写对应 `review_*.md`。
 
 创建期不预测实施步骤。只记有追溯价值的内容；无事项时写“无”。
 
-无
+- 2026-12-21T10:02:14+08:00 | promoted: draft -> todo (review_level=full)
 
 ## Review 处置
 
