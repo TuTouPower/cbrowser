@@ -122,6 +122,53 @@ class ProfileArtifactCatalog:
         with self._items_lock:
             return [a for a in self._items.values() if a.profile_id == profile_id]
 
+    def is_historical_download_file(
+        self,
+        profile_id: str,
+        source_name: str,
+        sig: tuple[int, int, int, int, int],
+        size_bytes: int,
+        source_path: Path | None = None,
+    ) -> bool:
+        """Return True when an exchange download matches a legacy artifact by identity/content."""
+        needs_hash = False
+        candidate_shas: set[str] = set()
+        with self._items_lock:
+            cached = self._sync_state.get(profile_id, {}).get(source_name)
+            if cached is not None:
+                if cached.status == "quota_deferred":
+                    return cached.stat_sig == sig
+                candidate_shas = {
+                    a.sha256
+                    for a in self._items.values()
+                    if a.profile_id == profile_id
+                    and a.direction == "download"
+                    and a.filename == cached.safe_name
+                    and a.sha256 == cached.sha256
+                }
+                if not candidate_shas:
+                    return False
+                if cached.stat_sig == sig:
+                    return True
+                needs_hash = source_path is not None
+            else:
+                sanitized = sanitize_filename(source_name)
+                candidate_shas = {
+                    a.sha256
+                    for a in self._items.values()
+                    if a.profile_id == profile_id
+                    and a.direction == "download"
+                    and a.size_bytes == size_bytes
+                    and a.filename in {source_name, sanitized}
+                }
+                if not candidate_shas:
+                    return False
+                needs_hash = source_path is not None
+        if not needs_hash or source_path is None:
+            return False
+        verified = stream_verify_and_copy(source_path, sig)
+        return verified is not None and verified[0] in candidate_shas
+
     def _has_quota_deferred_unlocked(self, profile_id: str) -> bool:
         entries = self._sync_state.get(profile_id)
         return bool(entries and any(st.status == "quota_deferred" for st in entries.values()))

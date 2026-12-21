@@ -43,6 +43,7 @@ async def _asgi_http(
     origin: str = "http://127.0.0.1:56661",
     body: bytes = b"",
     query_string: bytes = b"",
+    headers: list[tuple[bytes, bytes]] | None = None,
 ) -> tuple[int, list[tuple[bytes, bytes]], bytes]:
     sent: list[dict[str, Any]] = []
     req_sent = False
@@ -57,16 +58,17 @@ async def _asgi_http(
     async def send(msg: dict[str, Any]) -> None:
         sent.append(msg)
 
-    headers: list[tuple[bytes, bytes]] = [(b"origin", origin.encode("latin1"))]
+    req_headers: list[tuple[bytes, bytes]] = [(b"origin", origin.encode("latin1"))]
     if cookie:
-        headers.append((b"cookie", cookie.encode("latin1")))
+        req_headers.append((b"cookie", cookie.encode("latin1")))
     if csrf:
-        headers.append((b"x-csrf-token", csrf.encode("latin1")))
+        req_headers.append((b"x-csrf-token", csrf.encode("latin1")))
     if body:
-        headers.append((b"content-type", b"application/json"))
+        req_headers.append((b"content-type", b"application/json"))
+    req_headers.extend(headers or [])
 
     await app(
-        {"type": "http", "method": method, "path": path, "query_string": query_string, "headers": headers},
+        {"type": "http", "method": method, "path": path, "query_string": query_string, "headers": req_headers},
         receive,
         send,
     )
@@ -98,6 +100,32 @@ def _seed_font(app: Any, tmp_path: Path) -> str:
     ).asset_id
 
 
+async def _claim_and_ack(app: Any, cookie: str, csrf: str, item_id: str) -> bytes:
+    st, _, raw = await _asgi_http(
+        app, "POST", f"/api/v1/pending-downloads/{item_id}/claim", cookie=cookie, csrf=csrf
+    )
+    assert st == 200
+    token = json.loads(raw.decode("utf-8"))["claim_token"]
+    st, _, body = await _asgi_http(
+        app,
+        "GET",
+        f"/api/v1/pending-downloads/{item_id}/content",
+        cookie=cookie,
+        headers=[(b"x-download-claim", token.encode("latin1"))],
+    )
+    assert st == 200
+    st, _, _ = await _asgi_http(
+        app,
+        "POST",
+        f"/api/v1/pending-downloads/{item_id}/ack",
+        cookie=cookie,
+        csrf=csrf,
+        headers=[(b"x-download-claim", token.encode("latin1"))],
+    )
+    assert st == 200
+    return body
+
+
 async def test_unsettled_growing_file_not_registered_until_finished_and_quota_recovery_works(
     tmp_path: Path,
 ) -> None:
@@ -127,30 +155,35 @@ async def test_unsettled_growing_file_not_registered_until_finished_and_quota_re
                 fh.write(b"PART1_")
                 fh.flush()
                 await asyncio.sleep(0.12)
-                assert [a for a in app.artifacts.list_for_profile(prof.profile_id) if a.direction == "download"] == []
+                assert app.pending_downloads.list_pending() == []
                 fh.write(b"PART2_")
                 fh.flush()
                 await asyncio.sleep(0.12)
-                assert [a for a in app.artifacts.list_for_profile(prof.profile_id) if a.direction == "download"] == []
+                assert app.pending_downloads.list_pending() == []
                 assert app.hub.coordinator.activities[prof.profile_id].active_downloads >= 1
                 fh.write(b"END")
                 fh.flush()
 
             deadline = time.monotonic() + 2.0
             while time.monotonic() < deadline:
-                dls = [a for a in app.artifacts.list_for_profile(prof.profile_id) if a.direction == "download"]
-                if dls:
+                if app.pending_downloads.list_pending():
                     break
                 await asyncio.sleep(0.05)
-            dls = [a for a in app.artifacts.list_for_profile(prof.profile_id) if a.direction == "download"]
-            assert len(dls) == 1
-            _, got_bytes = app.artifacts.read_artifact_bytes(prof.profile_id, dls[0].artifact_id)
-            assert got_bytes == b"PART1_PART2_END"
+            items = app.pending_downloads.list_pending()
+            assert [it["name"] for it in items] == ["streamed.bin"]
+            assert await _claim_and_ack(app, cookie, csrf, items[0]["id"]) == b"PART1_PART2_END"
+            assert [a for a in app.artifacts.list_for_profile(prof.profile_id) if a.direction == "download"] == []
+            deadline = time.monotonic() + 2.0
+            while time.monotonic() < deadline:
+                if app.hub.coordinator.activities[prof.profile_id].active_downloads == 0:
+                    break
+                await asyncio.sleep(0.05)
             assert app.hub.coordinator.activities[prof.profile_id].active_downloads == 0
 
+            # Over quota: file stays out of pending until space is freed.
             (dl_dir / "deferred.bin").write_bytes(b"Q" * 200)
             await asyncio.sleep(0.5)
-            assert all(a.filename != "deferred.bin" for a in app.artifacts.list_for_profile(prof.profile_id))
+            assert all(it["name"] != "deferred.bin" for it in app.pending_downloads.list_pending())
 
             st_del, _, _ = await _asgi_http(
                 app,
@@ -163,10 +196,10 @@ async def test_unsettled_growing_file_not_registered_until_finished_and_quota_re
 
             deadline = time.monotonic() + 2.0
             while time.monotonic() < deadline:
-                if any(a.filename == "deferred.bin" for a in app.artifacts.list_for_profile(prof.profile_id)):
+                if any(it["name"] == "deferred.bin" for it in app.pending_downloads.list_pending()):
                     break
                 await asyncio.sleep(0.05)
-            assert any(a.filename == "deferred.bin" for a in app.artifacts.list_for_profile(prof.profile_id))
+            assert any(it["name"] == "deferred.bin" for it in app.pending_downloads.list_pending())
     finally:
         app.hub.store.close()
 
@@ -200,15 +233,15 @@ async def test_missed_watcher_event_concurrent_delete_mid_read_rewrite_and_stop_
             (dl_dir / "missed_evt.bin").write_bytes(b"RECOVERED_WITHOUT_WATCHER")
             deadline = time.monotonic() + 2.5
             while time.monotonic() < deadline:
-                if any(a.filename == "missed_evt.bin" for a in app.artifacts.list_for_profile(prof.profile_id)):
+                if any(it["name"] == "missed_evt.bin" for it in app.pending_downloads.list_pending()):
                     break
                 await asyncio.sleep(0.05)
-            assert any(a.filename == "missed_evt.bin" for a in app.artifacts.list_for_profile(prof.profile_id))
+            assert any(it["name"] == "missed_evt.bin" for it in app.pending_downloads.list_pending())
 
         await app.hub.coordinator.start_profile(prof.profile_id)
         (dl_dir / "just_before_stop.bin").write_bytes(b"SAVED_ON_STOP")
         await app.hub.coordinator.stop_profile(prof.profile_id)
-        assert any(a.filename == "just_before_stop.bin" for a in app.artifacts.list_for_profile(prof.profile_id))
+        assert any(it["name"] == "just_before_stop.bin" for it in app.pending_downloads.list_pending())
 
         (dl_dir / "while_down.bin").write_bytes(b"WRITTEN_WHILE_DOWN")
         app2 = create_asgi_app(
@@ -219,7 +252,7 @@ async def test_missed_watcher_event_concurrent_delete_mid_read_rewrite_and_stop_
         )
         try:
             async with _running_asgi_app(app2):
-                assert any(a.filename == "while_down.bin" for a in app2.artifacts.list_for_profile(prof.profile_id))
+                assert any(it["name"] == "while_down.bin" for it in app2.pending_downloads.list_pending())
         finally:
             app2.hub.store.close()
     finally:
@@ -250,8 +283,9 @@ async def test_automation_disconnect_reconciles_new_without_reading_unchanged_an
         _plain_tok, _ = app.automation.issue_token(name="test-bot")
 
         async with _running_asgi_app(app):
-            assert [a.filename for a in app.artifacts.list_for_profile(prof.profile_id)] == ["historic.bin"]
-            assert app.artifacts.list_for_profile("stray_unknown_profile") == []
+            assert [p["name"] for p in app.pending_downloads.list_pending()] == ["historic.bin"]
+            assert app.pending_downloads.list_pending(profile_id="stray_unknown_profile") == []
+            assert not (stray_dl / "stray_secret.txt").exists()
 
             real_os_open = os.open
             real_builtin_open = builtins.open
@@ -329,14 +363,19 @@ async def test_automation_disconnect_reconciles_new_without_reading_unchanged_an
                 _recv2,
                 lambda m: asyncio.sleep(0, result=ws_out2.append(m)),
             )
-            assert len(opened_paths) == 1
-            assert opened_paths[0].endswith("cdp_result.txt")
-            assert download_hash_calls == 1
-            assert sorted(a.filename for a in app.artifacts.list_for_profile(prof.profile_id)) == [
+            deadline = time.monotonic() + 2.0
+            while time.monotonic() < deadline:
+                if any(p["name"] == "cdp_result.txt" for p in app.pending_downloads.list_pending()):
+                    break
+                await asyncio.sleep(0.05)
+            assert sorted(p["name"] for p in app.pending_downloads.list_pending()) == [
                 "cdp_result.txt",
                 "historic.bin",
             ]
-            assert app.artifacts.list_for_profile("stray_unknown_profile") == []
+            assert opened_paths == []
+            assert download_hash_calls == 0
+            assert app.artifacts.list_for_profile(prof.profile_id) == []
+            assert app.pending_downloads.list_pending(profile_id="stray_unknown_profile") == []
     finally:
         app.hub.store.close()
 
@@ -363,15 +402,15 @@ async def test_slow_profile_reconcile_does_not_block_other_profile_sleep_guard_o
 
         slow_entered = threading.Event()
         slow_release = threading.Event()
-        real_reconcile = app.artifacts.reconcile_profile_downloads
+        real_scan = app.pending_downloads.scan_profile
 
-        def _blocked_slow_reconcile(profile_id: str, *, settle_seconds: float = 0.0):
+        def _blocked_slow_scan(profile_id: str, *, settle_seconds: float = 0.0):
             if profile_id == prof_slow.profile_id and (dl_slow / "huge.bin").exists():
                 slow_entered.set()
-                slow_release.wait(timeout=4.0)
-            return real_reconcile(profile_id, settle_seconds=settle_seconds)
+                slow_release.wait(timeout=10.0)
+            return real_scan(profile_id, settle_seconds=settle_seconds)
 
-        monkeypatch.setattr(app.artifacts, "reconcile_profile_downloads", _blocked_slow_reconcile)
+        monkeypatch.setattr(app.pending_downloads, "scan_profile", _blocked_slow_scan)
 
         async with _running_asgi_app(app):
             _, sub_q = app.hub.subscribe_sse()
@@ -379,8 +418,6 @@ async def test_slow_profile_reconcile_does_not_block_other_profile_sleep_guard_o
                 (dl_slow / "huge.bin").write_bytes(b"HUGE_SLOW_PAYLOAD")
                 assert await asyncio.to_thread(slow_entered.wait, 2.5)
                 try:
-                    # While prof_slow is blocked inside reconcile_profile_downloads, prof_fast still gets
-                    # immediate active_downloads sleep protection and SSE + list discovery.
                     part = dl_fast / "fast_video.mp4.crdownload"
                     part.write_bytes(b"FAST_PARTIAL")
                     deadline = time.monotonic() + 1.5
@@ -402,7 +439,7 @@ async def test_slow_profile_reconcile_does_not_block_other_profile_sleep_guard_o
                     while time.monotonic() < deadline:
                         try:
                             frame = await asyncio.wait_for(sub_q.get(), timeout=0.2)
-                            if "event: artifacts_changed" in frame and prof_fast.profile_id in frame:
+                            if "event: pending_downloads_changed" in frame and prof_fast.profile_id in frame:
                                 saw_fast_sse = True
                                 break
                         except TimeoutError:
@@ -410,20 +447,26 @@ async def test_slow_profile_reconcile_does_not_block_other_profile_sleep_guard_o
                     assert saw_fast_sse
 
                     st, _, raw = await _asgi_http(
-                        app, "GET", f"/api/v1/profiles/{prof_fast.profile_id}/artifacts", cookie=cookie
+                        app, "GET", "/api/v1/pending-downloads", cookie=cookie
                     )
                     assert st == 200
-                    assert [it["name"] for it in json.loads(raw.decode("utf-8"))] == ["fast_video.mp4"]
-                    assert app.hub.coordinator.activities[prof_fast.profile_id].active_downloads == 0
+                    assert [
+                        it["name"]
+                        for it in json.loads(raw.decode("utf-8"))
+                        if it["profile_id"] == prof_fast.profile_id
+                    ] == ["fast_video.mp4"]
+                    assert app.hub.coordinator.activities[prof_fast.profile_id].active_downloads == 1
                 finally:
                     slow_release.set()
 
                 deadline = time.monotonic() + 2.5
                 while time.monotonic() < deadline:
-                    if any(a.filename == "huge.bin" for a in app.artifacts.list_for_profile(prof_slow.profile_id)):
+                    if any(it["name"] == "huge.bin" for it in app.pending_downloads.list_pending()):
                         break
                     await asyncio.sleep(0.05)
-                assert any(a.filename == "huge.bin" for a in app.artifacts.list_for_profile(prof_slow.profile_id))
+                assert any(it["name"] == "huge.bin" for it in app.pending_downloads.list_pending())
+                assert app.artifacts.list_for_profile(prof_slow.profile_id) == []
+                assert app.artifacts.list_for_profile(prof_fast.profile_id) == []
             finally:
                 app.hub.unsubscribe_sse(sub_q)
     finally:
@@ -447,18 +490,20 @@ async def test_multi_loop_out_of_order_sync_epoch_and_closed_loop_quota_cb(
         part = dl_dir / "pending.crdownload"
         part.write_bytes(b"IN_FLIGHT")
 
-        orig_with_epoch = app.artifacts.reconcile_profile_downloads_with_epoch
+        real_scan = app.pending_downloads.scan_profile
         t1_got_epoch1 = threading.Event()
         allow_t1_apply = threading.Event()
+        first = [True]
 
-        def _stalled_epoch1(profile_id: str, *, settle_seconds: float = 0.0):
-            res = orig_with_epoch(profile_id, settle_seconds=settle_seconds)
-            if res[2] == 1:
+        def _stalled_scan(profile_id: str, *, settle_seconds: float = 0.0):
+            res = real_scan(profile_id, settle_seconds=settle_seconds)
+            if first[0]:
+                first[0] = False
                 t1_got_epoch1.set()
                 allow_t1_apply.wait(timeout=3.0)
             return res
 
-        monkeypatch.setattr(app.artifacts, "reconcile_profile_downloads_with_epoch", _stalled_epoch1)
+        monkeypatch.setattr(app.pending_downloads, "scan_profile", _stalled_scan)
 
         def _worker_one() -> None:
             asyncio.run(app.hub.coordinator.on_profile_stopped(prof.profile_id))
@@ -479,7 +524,6 @@ async def test_multi_loop_out_of_order_sync_epoch_and_closed_loop_quota_cb(
         # Epoch 1 (active_dl=1) returning late MUST NOT clobber Epoch 2 (active_dl=0)
         assert app.hub.coordinator.activities[prof.profile_id].active_downloads == 0
 
-        # Calling on_quota_freed after a lifespan loop is shut down / closed must not raise RuntimeError
         captured_cb: Any = None
         async with _running_asgi_app(app):
             captured_cb = app.artifacts.on_quota_freed

@@ -15,7 +15,7 @@
     - 出站三通道（HTTP 请求、SSE 连接、Artifact 下载链接）均按最终解析 URL 强制执行同源判定，跨源目标在附带 Cookie 或 `X-CSRF-Token` 前直接拒绝；客户端不提供跨源 `baseUrl` 配置，测试通过 `ApiClientContext` 注入独立同源桩。
     - 写请求自动携带幂等键 `Idempotency-Key`（同一次逻辑动作自动重试复用同一键；新建环境弹窗打开期间固定复用同一键防连击重复创建）。错误统一解析为携带 `errorCode`、`retryable` 与 `details` 的 `ApiError`。
 3. **TanStack Query 5 与 SSE 围栏同步（`shared/api/sse.ts`）**：
-    - 订阅 `GET /api/v1/events`（携带 `Last-Event-ID: <epoch>:<seq>` 支持断线续传），按 `event:` 类型分发 `runtime_state`、`groups_changed`、`proxies_changed`、`probe_job_progress`、`artifacts_changed` 与 `import_bindings_changed`。
+    - 订阅 `GET /api/v1/events`（携带 `Last-Event-ID: <epoch>:<seq>` 支持断线续传），按 `event:` 类型分发 `runtime_state`、`groups_changed`、`proxies_changed`、`probe_job_progress`、`artifacts_changed`、`import_bindings_changed` 与 `pending_downloads_changed`。
     - 运行状态按每环境单调递增的 `state_revision` 水位去重防倒退：迟到修订与同修订重复帧无副作用跳过，有效变更原地更新运行缓存与集合行投影；SSE 返回 401 时立即停止重连并清理本地登录态。
 
 ## 2. 视口滚动隔离、物理动效原语与设计系统约束
@@ -48,6 +48,7 @@
 - 单环境文件标签页（`ProfileFilesTab`）与会话详情侧边栏共享同一批量操作组件：列表/卡片勾选、当前列表全选、已选计数、批量 ZIP 下载、复制/移动目标环境选择（单环境排除当前环境）、带数量与文件名的删除确认、逐项结果展示；成功后移除已选项，失败项保留可重试，接口错误显示可读 Banner。
 - 全局文件页（`/files`，主导航「文件」）按服务端分页读取跨环境文件集合，支持文件名搜索、环境筛选与来源筛选；跨分页与筛选保留选择集合并显示已选数量，支持清空与四项批量操作；复制/移动已位于目标环境的项由后端报告跳过且不产生副本。
 - `artifacts_changed` SSE 事件同时失效单环境文件列表与全局文件集合查询，保证单环境与全局视图及操作结果一致；新交互具备可访问名称并支持键盘聚焦操作，中英文文案同步。
+- 浏览器下载自动投递由已登录根组件挂载的 `usePendingDownloadDeliverer` 完成：首次挂载、`pending_downloads_changed` SSE、窗口重新聚焦/可见/联网与低频轮询时读取 `/api/v1/pending-downloads`；逐项原子领取、携带 `X-Download-Claim` 同源读取完整字节并校验大小、通过临时 `<a download>` 触发宿主 Chrome 默认下载目录保存、确认后删除沙箱临时副本；领取冲突或已消费跳过，流失败或大小不符释放领取并延迟重试，不触发半截宿主保存；多标签页通过后端领取租约保证单次保存，管理页未打开时下载在沙箱暂存并在下次打开后自动投递。
 
 ## 6. Chrome 导入来源展示与解绑
 

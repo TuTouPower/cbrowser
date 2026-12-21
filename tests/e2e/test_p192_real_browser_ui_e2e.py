@@ -10,8 +10,8 @@ via Playwright, verifying:
    decoding binary `CBSF` dirty-rect pixels onto `<canvas>` (`1280x720`) + `CBAU` audio packets
 5. Real Chromium mouse click & keyboard press on `<canvas>` mapping accurately to remote `(640, 360)`
    coordinates with zero duplicate ASCII `text_commit`, plus per-tab audio mute button state
-6. Automatic `/exchange/downloads` reconciliation (`p194`) rendering completed downloads in
-   `/profiles/{id}/files` while excluding `.crdownload` partial files
+6. Automatic `/exchange/downloads` delivery to the host browser download directory (`t0412`)
+   while completed downloads stay out of `/profiles/{id}/files` and `.crdownload` partials are ignored
 """
 
 from __future__ import annotations
@@ -332,35 +332,55 @@ async def test_p192_real_chromium_login_canvas_input_audio_and_downloads_e2e() -
             frames_text = await page.locator('[data-testid="sess-diag-frames-decoded"]').inner_text()
             assert int(frames_text.strip()) >= 1
 
-            # 6. Drop completed + partial download in /exchange/downloads and verify /profiles/{id}/files UI
+            # 6. Completed downloads auto-save through the host browser, never into the files page.
+            host_downloads = Path(tmp) / "host_downloads"
+            host_downloads.mkdir(parents=True, exist_ok=True)
+            browser_downloads: list[Any] = []
+            page.on("download", lambda download: browser_downloads.append(download))
+
+            async def _wait_browser_download(expected_name: str, expected_bytes: bytes) -> None:
+                deadline = time.monotonic() + 10.0
+                while time.monotonic() < deadline and not browser_downloads:
+                    await asyncio.sleep(0.05)
+                assert browser_downloads, f"browser did not trigger download {expected_name}"
+                download = browser_downloads.pop(0)
+                assert download.suggested_filename == expected_name
+                saved = host_downloads / download.suggested_filename
+                await download.save_as(str(saved))
+                assert saved.read_bytes() == expected_bytes
+
             dl_dir = app.artifacts.exchange_downloads_dir(profile_id)
             dl_dir.mkdir(parents=True, exist_ok=True)
             chinese_download_name = "WorkBuddy入门与Harness_15阶段.md"
-            (dl_dir / "monthly_statement.pdf").write_bytes(b"%PDF-1.7-e2e-synced")
-            (dl_dir / chinese_download_name).write_bytes("# 中文下载文件名".encode("utf-8"))
+            monthly_bytes = b"%PDF-1.7-e2e-synced"
+            chinese_bytes = "# 中文下载文件名".encode("utf-8")
+            (dl_dir / "monthly_statement.pdf").write_bytes(monthly_bytes)
+            await _wait_browser_download("monthly_statement.pdf", monthly_bytes)
+            deadline = time.monotonic() + 10.0
+            while time.monotonic() < deadline:
+                if not (dl_dir / "monthly_statement.pdf").exists():
+                    break
+                await asyncio.sleep(0.05)
+            assert not (dl_dir / "monthly_statement.pdf").exists()
+
+            (dl_dir / chinese_download_name).write_bytes(chinese_bytes)
             (dl_dir / "in_progress.zip.crdownload").write_bytes(b"PK-partial")
+            await _wait_browser_download(chinese_download_name, chinese_bytes)
+            deadline = time.monotonic() + 10.0
+            while time.monotonic() < deadline:
+                if not (dl_dir / chinese_download_name).exists():
+                    break
+                await asyncio.sleep(0.05)
+            assert not (dl_dir / chinese_download_name).exists()
+            assert (dl_dir / "in_progress.zip.crdownload").exists()
 
             await page.goto(f"{origin}/profiles/{profile_id}/files", wait_until="domcontentloaded")
-            await page.wait_for_function(
-                "(name) => document.body.innerText.includes('monthly_statement.pdf') && document.body.innerText.includes(name)",
-                arg=chinese_download_name,
-                timeout=10000,
-            )
+            await page.wait_for_selector('[data-testid="profile-files-tab"]', timeout=10000)
+            await expect(page.get_by_test_id("artifact-item")).to_have_count(0)
             body_text = await page.inner_text("body")
-            assert "monthly_statement.pdf" in body_text
-            assert chinese_download_name in body_text
+            assert "monthly_statement.pdf" not in body_text
+            assert chinese_download_name not in body_text
             assert "in_progress.zip.crdownload" not in body_text
-
-            chinese_row = page.locator('[data-testid="artifact-item"]').filter(has_text=chinese_download_name)
-            async with page.expect_download() as download_info:
-                await chinese_row.locator('[data-testid="artifact-download"]').click()
-            download = await download_info.value
-            assert download.suggested_filename == chinese_download_name
-            saved_download = Path(tmp) / "downloads" / download.suggested_filename
-            saved_download.parent.mkdir(parents=True, exist_ok=True)
-            await download.save_as(str(saved_download))
-            assert saved_download.is_file()
-            assert saved_download.name == chinese_download_name
 
             # Zero uncaught JS errors across the entire real-browser journey
             assert page_errors == [], f"Uncaught browser errors detected: {page_errors}"

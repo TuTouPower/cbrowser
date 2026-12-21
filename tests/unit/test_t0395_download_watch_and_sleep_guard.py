@@ -43,6 +43,7 @@ async def _asgi_http(
     origin: str = "http://127.0.0.1:56661",
     body: bytes = b"",
     query_string: bytes = b"",
+    headers: list[tuple[bytes, bytes]] | None = None,
 ) -> tuple[int, list[tuple[bytes, bytes]], bytes]:
     sent: list[dict[str, Any]] = []
     req_sent = False
@@ -57,16 +58,17 @@ async def _asgi_http(
     async def send(msg: dict[str, Any]) -> None:
         sent.append(msg)
 
-    headers: list[tuple[bytes, bytes]] = [(b"origin", origin.encode("latin1"))]
+    req_headers: list[tuple[bytes, bytes]] = [(b"origin", origin.encode("latin1"))]
     if cookie:
-        headers.append((b"cookie", cookie.encode("latin1")))
+        req_headers.append((b"cookie", cookie.encode("latin1")))
     if csrf:
-        headers.append((b"x-csrf-token", csrf.encode("latin1")))
+        req_headers.append((b"x-csrf-token", csrf.encode("latin1")))
     if body:
-        headers.append((b"content-type", b"application/json"))
+        req_headers.append((b"content-type", b"application/json"))
+    req_headers.extend(headers or [])
 
     await app(
-        {"type": "http", "method": method, "path": path, "query_string": query_string, "headers": headers},
+        {"type": "http", "method": method, "path": path, "query_string": query_string, "headers": req_headers},
         receive,
         send,
     )
@@ -169,7 +171,50 @@ async def test_background_auto_discovery_without_list_queries_emits_sse_and_hand
         font_id = _seed_font(app, tmp_path)
         prof = app.hub.store.create_profile(name="AutoDiscovery", font_set_id=font_id)
         _, dl_dir = app.artifacts.ensure_exchange_dirs(prof.profile_id)
-        cookie, _ = await _login_headers(app, "admin-secret-999")
+        cookie, csrf = await _login_headers(app, "admin-secret-999")
+
+        async def _wait_pending_sse(sub_q: Any) -> str:
+            deadline = time.monotonic() + 3.0
+            while time.monotonic() < deadline:
+                try:
+                    frame = await asyncio.wait_for(sub_q.get(), timeout=0.3)
+                    if "event: pending_downloads_changed" in frame and prof.profile_id in frame:
+                        return frame
+                except TimeoutError:
+                    pass
+            raise AssertionError("pending_downloads_changed SSE event not received")
+
+        async def _claim_content_release() -> bytes:
+            st, _, raw = await _asgi_http(
+                app, "GET", "/api/v1/pending-downloads", cookie=cookie
+            )
+            assert st == 200
+            items = json.loads(raw.decode("utf-8"))
+            assert len(items) == 1
+            did = items[0]["id"]
+            st, _, raw = await _asgi_http(
+                app, "POST", f"/api/v1/pending-downloads/{did}/claim", cookie=cookie, csrf=csrf
+            )
+            assert st == 200
+            token = json.loads(raw.decode("utf-8"))["claim_token"]
+            st, _, body = await _asgi_http(
+                app,
+                "GET",
+                f"/api/v1/pending-downloads/{did}/content",
+                cookie=cookie,
+                headers=[(b"x-download-claim", token.encode("latin1"))],
+            )
+            assert st == 200
+            st, _, _ = await _asgi_http(
+                app,
+                "POST",
+                f"/api/v1/pending-downloads/{did}/release",
+                cookie=cookie,
+                csrf=csrf,
+                headers=[(b"x-download-claim", token.encode("latin1"))],
+            )
+            assert st == 200
+            return body
 
         async with _running_asgi_app(app):
             _, sub_q = app.hub.subscribe_sse()
@@ -177,101 +222,54 @@ async def test_background_auto_discovery_without_list_queries_emits_sse_and_hand
                 payload_a = b"CONTENT_VERSION_AAAA_1234567890"
                 (dl_dir / "payload.bin").write_bytes(payload_a)
 
-                sse_events: list[str] = []
-                deadline = time.monotonic() + 3.0
-                while time.monotonic() < deadline:
-                    try:
-                        frame = await asyncio.wait_for(sub_q.get(), timeout=0.3)
-                        if "event: artifacts_changed" in frame:
-                            sse_events.append(frame)
-                            break
-                    except TimeoutError:
-                        pass
-                assert len(sse_events) == 1
-                assert prof.profile_id in sse_events[0]
+                frame_a = await _wait_pending_sse(sub_q)
+                assert prof.profile_id in frame_a
 
                 st, _, raw = await _asgi_http(
                     app, "GET", f"/api/v1/profiles/{prof.profile_id}/artifacts", cookie=cookie
                 )
-                assert st == 200
-                items = json.loads(raw.decode("utf-8"))
-                assert len(items) == 1
-                assert items[0]["name"] == "payload.bin"
+                assert st == 200 and json.loads(raw.decode("utf-8")) == []
+                assert await _claim_content_release() == payload_a
+                while not sub_q.empty():
+                    sub_q.get_nowait()
 
                 await asyncio.sleep(0.5)
                 extra_sse = []
                 while not sub_q.empty():
                     frm = sub_q.get_nowait()
-                    if "event: artifacts_changed" in frm:
+                    if "event: pending_downloads_changed" in frm:
                         extra_sse.append(frm)
                 assert extra_sse == []
 
                 payload_b = b"CONTENT_VERSION_BBBB_0987654321"
                 assert len(payload_b) == len(payload_a)
                 (dl_dir / "payload.bin").write_bytes(payload_b)
-
-                deadline = time.monotonic() + 3.0
-                while time.monotonic() < deadline:
-                    try:
-                        frame = await asyncio.wait_for(sub_q.get(), timeout=0.3)
-                        if "event: artifacts_changed" in frame:
-                            sse_events.append(frame)
-                            break
-                    except TimeoutError:
-                        pass
-                assert len(sse_events) == 2
+                await _wait_pending_sse(sub_q)
+                assert await _claim_content_release() == payload_b
+                while not sub_q.empty():
+                    sub_q.get_nowait()
 
                 payload_c = b"CONTENT_VERSION_CCCC_1122334455"
                 assert len(payload_c) == len(payload_a)
                 tmp_src = tmp_path / "atomic_replace.tmp"
                 tmp_src.write_bytes(payload_c)
                 os.replace(tmp_src, dl_dir / "payload.bin")
-
-                deadline = time.monotonic() + 3.0
-                while time.monotonic() < deadline:
-                    try:
-                        frame = await asyncio.wait_for(sub_q.get(), timeout=0.3)
-                        if "event: artifacts_changed" in frame:
-                            sse_events.append(frame)
-                            break
-                    except TimeoutError:
-                        pass
-                assert len(sse_events) == 3
-
-                st2, _, raw2 = await _asgi_http(
-                    app, "GET", f"/api/v1/profiles/{prof.profile_id}/artifacts", cookie=cookie
-                )
-                assert st2 == 200
-                items2 = json.loads(raw2.decode("utf-8"))
-                assert len(items2) == 3
-                downloaded_contents = set()
-                for it in items2:
-                    st_dl, _, raw_dl = await _asgi_http(
-                        app,
-                        "GET",
-                        f"/api/v1/profiles/{prof.profile_id}/artifacts/{it['id']}/download",
-                        cookie=cookie,
-                    )
-                    assert st_dl == 200
-                    downloaded_contents.add(raw_dl)
-                assert downloaded_contents == {payload_a, payload_b, payload_c}
+                await _wait_pending_sse(sub_q)
+                assert await _claim_content_release() == payload_c
+                while not sub_q.empty():
+                    sub_q.get_nowait()
 
                 (dl_dir / "payload.bin").write_bytes(payload_a)
-                await asyncio.sleep(0.5)
-                assert len(app.artifacts.list_for_profile(prof.profile_id)) == 3
-                extra_dup_sse = []
-                while not sub_q.empty():
-                    frm = sub_q.get_nowait()
-                    if "event: artifacts_changed" in frm:
-                        extra_dup_sse.append(frm)
-                assert extra_dup_sse == []
+                await _wait_pending_sse(sub_q)
+                assert await _claim_content_release() == payload_a
+                assert app.artifacts.list_for_profile(prof.profile_id) == []
             finally:
                 app.hub.unsubscribe_sse(sub_q)
     finally:
         app.hub.store.close()
 
 
-async def test_idle_sleep_guard_blocks_during_temp_download_and_unblocks_on_complete_or_cancel(
+async def test_idle_sleep_guard_blocks_during_temp_and_pending_download_until_ack_or_cancel(
     tmp_path: Path,
 ) -> None:
     app = create_asgi_app(
@@ -286,6 +284,7 @@ async def test_idle_sleep_guard_blocks_during_temp_download_and_unblocks_on_comp
         app.hub.store.update_settings(idle_sleep_enabled=True, idle_sleep_minutes=1)
         await app.hub.coordinator.start_profile(prof.profile_id)
         _, dl_dir = app.artifacts.ensure_exchange_dirs(prof.profile_id)
+        cookie, csrf = await _login_headers(app, "admin-secret-999")
 
         async with _running_asgi_app(app):
             part = dl_dir / "movie.mp4.crdownload"
@@ -307,13 +306,37 @@ async def test_idle_sleep_guard_blocks_during_temp_download_and_unblocks_on_comp
             deadline = time.monotonic() + 2.0
             while time.monotonic() < deadline:
                 if (
-                    app.hub.coordinator.activities[prof.profile_id].active_downloads == 0
-                    and len(app.artifacts.list_for_profile(prof.profile_id)) == 1
+                    app.pending_downloads.list_pending()
+                    and app.hub.coordinator.activities[prof.profile_id].active_downloads == 1
                 ):
                     break
                 await asyncio.sleep(0.05)
+            assert app.hub.coordinator.activities[prof.profile_id].active_downloads == 1
+            assert app.artifacts.list_for_profile(prof.profile_id) == []
+            mono_pending = time.monotonic()
+            assert await app.hub.coordinator.evaluate_idle_sleep(mono_pending + 120.0) == []
+
+            item = app.pending_downloads.list_pending()[0]
+            st, _, raw = await _asgi_http(
+                app, "POST", f"/api/v1/pending-downloads/{item['id']}/claim", cookie=cookie, csrf=csrf
+            )
+            assert st == 200
+            token = json.loads(raw.decode("utf-8"))["claim_token"]
+            st, _, _ = await _asgi_http(
+                app,
+                "POST",
+                f"/api/v1/pending-downloads/{item['id']}/ack",
+                cookie=cookie,
+                csrf=csrf,
+                headers=[(b"x-download-claim", token.encode("latin1"))],
+            )
+            assert st == 200
+            deadline = time.monotonic() + 2.0
+            while time.monotonic() < deadline:
+                if app.hub.coordinator.activities[prof.profile_id].active_downloads == 0:
+                    break
+                await asyncio.sleep(0.05)
             assert app.hub.coordinator.activities[prof.profile_id].active_downloads == 0
-            assert [a.filename for a in app.artifacts.list_for_profile(prof.profile_id)] == ["movie.mp4"]
 
             mono_complete = time.monotonic()
             await app.hub.coordinator.evaluate_idle_sleep(mono_complete)
@@ -343,7 +366,7 @@ async def test_idle_sleep_guard_blocks_during_temp_download_and_unblocks_on_comp
             mono_t1 = time.monotonic()
             await app.hub.coordinator.evaluate_idle_sleep(mono_t1)
             assert await app.hub.coordinator.evaluate_idle_sleep(mono_t1 + 65.0) == [prof.profile_id]
-            assert [a.filename for a in app.artifacts.list_for_profile(prof.profile_id)] == ["movie.mp4"]
+            assert app.artifacts.list_for_profile(prof.profile_id) == []
     finally:
         app.hub.store.close()
 
@@ -397,23 +420,23 @@ async def test_out_of_order_watcher_events_and_watcher_crash_fallback(
                 while time.monotonic() < deadline and sse_count < 1:
                     try:
                         frame = await asyncio.wait_for(sub_q.get(), timeout=0.2)
-                        if "event: artifacts_changed" in frame and prof.profile_id in frame:
+                        if "event: pending_downloads_changed" in frame and prof.profile_id in frame:
                             sse_count += 1
                     except TimeoutError:
                         pass
                 assert sse_count == 1
-                assert [a.filename for a in app.artifacts.list_for_profile(prof.profile_id)] == ["ordered.bin"]
+                assert [p["name"] for p in app.pending_downloads.list_pending()] == ["ordered.bin"]
 
-                # Now deliver stale deleted/added/modified + ghost batch against synced file & crash watcher
+                # Stale deleted/added/modified + ghost batch against synced file & crash watcher
                 ready_to_corrupt.set()
                 await asyncio.wait_for(crash_done.wait(), timeout=2.0)
                 await asyncio.sleep(0.35)
                 while not sub_q.empty():
                     frm = sub_q.get_nowait()
-                    if "event: artifacts_changed" in frm and prof.profile_id in frm:
+                    if "event: pending_downloads_changed" in frm and prof.profile_id in frm:
                         sse_count += 1
                 assert sse_count == 1
-                assert [a.filename for a in app.artifacts.list_for_profile(prof.profile_id)] == ["ordered.bin"]
+                assert [p["name"] for p in app.pending_downloads.list_pending()] == ["ordered.bin"]
 
                 # Compensating sync still discovers post-crash downloads and emits SSE #2
                 (dl_dir / "post_crash.bin").write_bytes(b"COMPENSATED_AFTER_CRASH")
@@ -421,12 +444,15 @@ async def test_out_of_order_watcher_events_and_watcher_crash_fallback(
                 while time.monotonic() < deadline and sse_count < 2:
                     try:
                         frame = await asyncio.wait_for(sub_q.get(), timeout=0.2)
-                        if "event: artifacts_changed" in frame and prof.profile_id in frame:
+                        if "event: pending_downloads_changed" in frame and prof.profile_id in frame:
                             sse_count += 1
                     except TimeoutError:
                         pass
                 assert sse_count == 2
-                assert any(a.filename == "post_crash.bin" for a in app.artifacts.list_for_profile(prof.profile_id))
+                assert sorted(p["name"] for p in app.pending_downloads.list_pending()) == [
+                    "ordered.bin",
+                    "post_crash.bin",
+                ]
             finally:
                 app.hub.unsubscribe_sse(sub_q)
     finally:

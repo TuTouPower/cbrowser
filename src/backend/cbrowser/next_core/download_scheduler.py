@@ -250,17 +250,20 @@ class _DownloadSyncCoordinator:
         store: Any,
         coordinator: Any,
         artifacts: Any,
+        pending: Any,
         hub: Any,
         supervisor_tick_sec: float,
     ) -> None:
         self._store = store
         self._coordinator = coordinator
         self._artifacts = artifacts
+        self._pending = pending
         self._hub = hub
         self._supervisor_tick_sec = supervisor_tick_sec
         self._art_sse_seq = 0
         self._seq_lock = threading.Lock()
         self._applied_seq: dict[str, int] = {}
+        self._pending_epoch_seq: dict[str, int] = {}
         self._loop_locks: weakref.WeakKeyDictionary[asyncio.AbstractEventLoop, dict[str, asyncio.Lock]] = (
             weakref.WeakKeyDictionary()
         )
@@ -272,20 +275,24 @@ class _DownloadSyncCoordinator:
             loop_locks = self._loop_locks.setdefault(loop, {})
             return loop_locks.setdefault(pid, asyncio.Lock())
 
-    def _apply_result(self, pid: str, epoch: int, newly_added: list[Any], active_dl: int) -> None:
+    def _apply_result(self, pid: str, epoch: int, scan: Any) -> None:
         with self._seq_lock:
             if epoch >= self._applied_seq.get(pid, 0):
                 self._applied_seq[pid] = epoch
                 if pid in self._coordinator.activities or pid in self._coordinator.active_sandboxes:
                     sig = self._coordinator.activities.setdefault(pid, ActiveActivitySignals())
-                    sig.active_downloads = active_dl if pid in self._coordinator.active_sandboxes else 0
-            if newly_added:
+                    sig.active_downloads = scan.active_count if pid in self._coordinator.active_sandboxes else 0
+            if scan.changed:
                 self._art_sse_seq += 1
                 self._hub._emit_sse(
                     format_sse_frame(
-                        "artifacts_changed",
-                        f"{self._hub.epoch}:art:{pid}:{self._art_sse_seq}",
-                        {"event": "artifacts_changed", "profile_id": pid, "count": len(newly_added)},
+                        "pending_downloads_changed",
+                        f"{self._hub.epoch}:pend:{pid}:{self._art_sse_seq}",
+                        {
+                            "event": "pending_downloads_changed",
+                            "profile_id": pid,
+                            "count": scan.pending_count,
+                        },
                     )
                 )
 
@@ -293,14 +300,22 @@ class _DownloadSyncCoordinator:
         if pid not in self._store.profiles:
             return
         async with self._get_profile_loop_lock(pid):
-            newly_added, active_dl, epoch = await asyncio.to_thread(
-                self._artifacts.reconcile_profile_downloads_with_epoch,
+            epoch = self._next_pending_epoch(pid)
+            scan = await asyncio.to_thread(
+                self._pending.scan_profile,
                 pid,
                 settle_seconds=settle_seconds,
             )
-            self._apply_result(pid, epoch, newly_added, active_dl)
+            self._apply_result(pid, epoch, scan)
+
+    def _next_pending_epoch(self, pid: str) -> int:
+        with self._seq_lock:
+            epoch = self._pending_epoch_seq.get(pid, 0) + 1
+            self._pending_epoch_seq[pid] = epoch
+            return epoch
 
     async def sync_all_startup(self) -> None:
+        self._pending.purge_unknown_profiles(set(self._store.profiles))
         pids = list(self._store.profiles)
         if pids:
             await asyncio.gather(*(self.sync_profile(pid, 0.0) for pid in pids))
@@ -330,7 +345,7 @@ class _DownloadSyncCoordinator:
                     dirty_profiles=dirty_profiles,
                     sync_wake=sync_wake,
                     get_profile_ids=lambda: list(self._store.profiles.keys()),
-                    get_settling_deadline=self._artifacts.next_settling_deadline,
+                    get_settling_deadline=self._pending.next_settling_deadline,
                     sync_profile=self.sync_profile,
                     supervisor_tick_sec=self._supervisor_tick_sec,
                     settle_seconds=DEFAULT_DOWNLOAD_SETTLE_SEC,
@@ -347,6 +362,7 @@ def create_download_sync_controller(
     store: Any,
     coordinator: Any,
     artifacts: Any,
+    pending: Any,
     hub: Any,
     supervisor_tick_sec: float,
 ) -> DownloadSyncController:
@@ -355,6 +371,7 @@ def create_download_sync_controller(
         store=store,
         coordinator=coordinator,
         artifacts=artifacts,
+        pending=pending,
         hub=hub,
         supervisor_tick_sec=supervisor_tick_sec,
     )

@@ -34,6 +34,14 @@ export interface ImportBindingsChangedEvent {
   change_type?: string;
 }
 
+export interface PendingDownloadsChangedEvent {
+  event: "pending_downloads_changed";
+  profile_id: string;
+  count?: number;
+  change?: string;
+  download_id?: string;
+}
+
 export type ProbeJobProgressEvent = ProxyProbeJob & {
   event: "probe_job_progress";
 };
@@ -43,7 +51,8 @@ export type ProfileSseEvent =
   | ReferenceChangedEvent
   | ProbeJobProgressEvent
   | ArtifactsChangedEvent
-  | ImportBindingsChangedEvent;
+  | ImportBindingsChangedEvent
+  | PendingDownloadsChangedEvent;
 
 export type ProfileEventListener = (event: ProfileRuntimeEvent) => void;
 export type ReferenceChangedEventListener = (
@@ -53,6 +62,9 @@ export type ProbeJobProgressListener = (event: ProbeJobProgressEvent) => void;
 export type ArtifactsChangedListener = (event: ArtifactsChangedEvent) => void;
 export type ImportBindingsChangedListener = (
   event: ImportBindingsChangedEvent,
+) => void;
+export type PendingDownloadsChangedListener = (
+  event: PendingDownloadsChangedEvent,
 ) => void;
 export type ProfileErrorListener = (error: unknown) => void;
 
@@ -66,6 +78,12 @@ export function isArtifactsChangedEvent(
   event: ProfileSseEvent,
 ): event is ArtifactsChangedEvent {
   return "event" in event && event.event === "artifacts_changed";
+}
+
+export function isPendingDownloadsChangedEvent(
+  event: ProfileSseEvent,
+): event is PendingDownloadsChangedEvent {
+  return "event" in event && event.event === "pending_downloads_changed";
 }
 
 export function isProbeJobProgressEvent(
@@ -251,6 +269,19 @@ export function parseImportBindingsChangedEvent(
   return raw as ImportBindingsChangedEvent;
 }
 
+export function parsePendingDownloadsChangedEvent(
+  raw: unknown,
+): PendingDownloadsChangedEvent | null {
+  if (!raw || typeof raw !== "object" || Array.isArray(raw)) return null;
+  const e = raw as Record<string, unknown>;
+  if (e.event !== "pending_downloads_changed") return null;
+  if (typeof e.profile_id !== "string" || e.profile_id.length === 0) return null;
+  if (e.count !== undefined && (typeof e.count !== "number" || !Number.isFinite(e.count))) return null;
+  if (e.change !== undefined && typeof e.change !== "string") return null;
+  if (e.download_id !== undefined && typeof e.download_id !== "string") return null;
+  return raw as PendingDownloadsChangedEvent;
+}
+
 const PROBE_JOB_STATES = new Set(["running", "done"]);
 const PROBE_MEMBER_STATES = new Set(["pending", "ok", "failed"]);
 
@@ -326,6 +357,7 @@ export class ProfileEventsClient {
   private probeJobProgressListeners: Set<ProbeJobProgressListener> = new Set();
   private artifactsListeners: Set<ArtifactsChangedListener> = new Set();
   private importBindingsListeners: Set<ImportBindingsChangedListener> = new Set();
+  private pendingDownloadsListeners: Set<PendingDownloadsChangedListener> = new Set();
   private errorListeners: Set<ProfileErrorListener> = new Set();
 
   constructor(options: ProfileEventsClientOptions = {}) {
@@ -360,6 +392,11 @@ export class ProfileEventsClient {
   onImportBindingsEvent(listener: ImportBindingsChangedListener): () => void {
     this.importBindingsListeners.add(listener);
     return () => this.importBindingsListeners.delete(listener);
+  }
+
+  onPendingDownloadsEvent(listener: PendingDownloadsChangedListener): () => void {
+    this.pendingDownloadsListeners.add(listener);
+    return () => this.pendingDownloadsListeners.delete(listener);
   }
 
   setOnUnauthorized(callback?: () => void): void {
@@ -525,6 +562,14 @@ export class ProfileEventsClient {
             );
             return;
           }
+        } else if (eventName === "pending_downloads_changed") {
+          event = parsePendingDownloadsChangedEvent(parsed);
+          if (!event) {
+            this.dispatchError(
+              new Error("Malformed pending_downloads_changed event payload"),
+            );
+            return;
+          }
         } else {
           return;
         }
@@ -585,6 +630,16 @@ export class ProfileEventsClient {
   }
 
   private dispatchEvent(event: ProfileSseEvent): void {
+    if (isPendingDownloadsChangedEvent(event)) {
+      for (const listener of this.pendingDownloadsListeners) {
+        try {
+          listener(event);
+        } catch (err) {
+          console.error("Error in SSE pending downloads listener:", err);
+        }
+      }
+      return;
+    }
     if (isImportBindingsChangedEvent(event)) {
       for (const listener of this.importBindingsListeners) {
         try {

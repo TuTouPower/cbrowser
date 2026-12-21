@@ -388,15 +388,16 @@ async def test_batch_delete_releases_quota_and_reconciles_deferred_download(tmp_
         app.artifacts.per_profile_quota_bytes = 10
         upload = _artifact(app, pid, "fill.txt", b"123456")
         _download_exchange_file(app, pid, "extra.bin", b"12345678")
+        _download_exchange_file(app, pid, "probe.bin", b"x")
         async with _running_asgi_app(app):
             cookie, _csrf, mut, _token = await _login(app)
             deadline = time.monotonic() + 3.0
             while time.monotonic() < deadline:
-                state = app.artifacts._sync_state.get(pid, {})
-                if state.get("extra.bin") is not None and state["extra.bin"].status == "quota_deferred":
+                if any(it["name"] == "probe.bin" for it in app.pending_downloads.list_pending()):
                     break
                 await asyncio.sleep(0.05)
-            assert app.artifacts._sync_state[pid]["extra.bin"].status == "quota_deferred"
+            assert any(it["name"] == "probe.bin" for it in app.pending_downloads.list_pending())
+            assert all(it["name"] != "extra.bin" for it in app.pending_downloads.list_pending())
             assert [a.filename for a in app.artifacts.list_for_profile(pid)] == ["fill.txt"]
             st, _hdrs, raw = await _post_json(
                 app,
@@ -407,11 +408,12 @@ async def test_batch_delete_releases_quota_and_reconciles_deferred_download(tmp_
             assert st == 200 and json.loads(raw)["succeeded"] == 1
             deadline = time.monotonic() + 3.0
             while time.monotonic() < deadline:
-                if any(a.filename == "extra.bin" for a in app.artifacts.list_for_profile(pid)):
+                if any(it["name"] == "extra.bin" for it in app.pending_downloads.list_pending()):
                     break
                 await asyncio.sleep(0.05)
-            names = [a.filename for a in app.artifacts.list_for_profile(pid)]
-            assert names == ["extra.bin"]
+            pending_names = {it["name"] for it in app.pending_downloads.list_pending()}
+            assert "extra.bin" in pending_names
+            assert app.artifacts.list_for_profile(pid) == []
     finally:
         app.hub.store.close()
 

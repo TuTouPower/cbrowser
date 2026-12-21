@@ -6,15 +6,18 @@ import { I18nProvider } from "../i18n";
 import { ThemeProvider } from "../theme";
 import { ToastProvider } from "../shared/ui";
 import { defaultApiClient, ApiClient, shouldRetryRequest } from "../shared/api/client";
-import { ApiClientContext } from "../shared/api/client_context";
+import { ApiClientContext, useApiClient } from "../shared/api/client_context";
 import { SessionFocusProvider } from "../features/browser-session/session_focus";
 import { SettingsSync } from "./SettingsSync";
 import { defaultSseClient, ProfileEventsClient } from "../shared/api/sse";
 import { useProfileEventsSync } from "../features/profiles/useProfilesQuery";
+import { usePendingDownloadDeliverer } from "../features/artifacts/usePendingDownloadDeliverer";
 
 function SseSyncBridge({ sseClient }: { sseClient: ProfileEventsClient }) {
   const { logout } = useAuth();
+  const apiClient = useApiClient();
   useProfileEventsSync(sseClient);
+  usePendingDownloadDeliverer(apiClient, sseClient);
 
   useEffect(() => {
     sseClient.setOnUnauthorized?.(() => {

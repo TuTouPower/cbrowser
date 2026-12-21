@@ -37,6 +37,11 @@ from .asgi_media_routes import (
     handle_extension_artifact_and_automation_routes,
     handle_import_bundle_post,
 )
+from .asgi_pending_download_routes import (
+    emit_pending_download_changed,
+    handle_pending_download_get,
+    handle_pending_download_routes,
+)
 from .asgi_ws_streams import (
     handle_cdp_websocket,
     handle_events_sse,
@@ -48,6 +53,7 @@ from .control_server import SingleCoreControlHub
 from .download_reconciler import is_download_dir_safe
 from .download_scheduler import create_download_sync_controller
 from .download_sync import is_temporary_download_filename
+from .pending_downloads import PendingDownloadManager
 from .proxy_url_parser import GeoResolver, TransportFetcher
 from .sandbox_zygote import ActiveActivitySignals, SandboxBackend, ZygoteSandboxCoordinator
 from .serializers import format_error_response
@@ -146,6 +152,7 @@ def create_asgi_app(
         container_mode=container_mode,
     )
     artifacts = ProfileArtifactCatalog(root / "artifacts")
+    pending_downloads = PendingDownloadManager(artifacts)
     extensions = ManagedExtensionCatalog(root / "vault" / "extensions", vault)
     automation = AutomationController(coordinator, store=store, allowed_origins=allowed_origins)
     surfaces: dict[str, SurfaceSessionController] = {}
@@ -191,7 +198,12 @@ def create_asgi_app(
         return surfaces[profile_id]
 
     dl_sync = create_download_sync_controller(
-        store=store, coordinator=coordinator, artifacts=artifacts, hub=hub, supervisor_tick_sec=supervisor_tick_sec,
+        store=store,
+        coordinator=coordinator,
+        artifacts=artifacts,
+        pending=pending_downloads,
+        hub=hub,
+        supervisor_tick_sec=supervisor_tick_sec,
     )
 
     def _refresh_temp_downloads(pid: str) -> None:
@@ -209,13 +221,31 @@ def create_asgi_app(
                 )
         except OSError:
             return
-        if temp_cnt > 0:
+        pending_cnt = pending_downloads.pending_count(pid)
+        if temp_cnt + pending_cnt > 0:
             sig = coordinator.activities.setdefault(pid, ActiveActivitySignals())
-            sig.active_downloads = max(sig.active_downloads, temp_cnt)
+            sig.active_downloads = max(sig.active_downloads, temp_cnt + pending_cnt)
 
     coordinator._refresh_activity_cb = _refresh_temp_downloads
 
+    def _purge_pending_for_deleted_profile(pid: str) -> None:
+        result = pending_downloads.purge_profile(pid)
+        if result.changed:
+            emit_pending_download_changed(
+                hub,
+                profile_id=pid,
+                change="removed",
+                count=0,
+            )
+
+    hub.on_profile_deleted = _purge_pending_for_deleted_profile
+    coordinator.on_profile_deleted = _purge_pending_for_deleted_profile
+
     async def _on_download_rearm(pid: str) -> None:
+        await dl_sync.sync_profile(pid, 0.0)
+        await coordinator.sync_background_rendering(pid)
+
+    async def _sync_pending_activity(pid: str) -> None:
         await dl_sync.sync_profile(pid, 0.0)
         await coordinator.sync_background_rendering(pid)
 
@@ -343,6 +373,18 @@ def create_asgi_app(
             return
 
         parts = path.strip("/").split("/")
+        if await handle_pending_download_get(
+            send,
+            method=method,
+            parts=parts,
+            query=query,
+            headers=headers,
+            sess=sess,
+            hub=hub,
+            pending=pending_downloads,
+        ):
+            return
+
         if await handle_binary_media_get(
             send,
             method=method,
@@ -407,58 +449,73 @@ def create_asgi_app(
             ):
                 return
 
-            batch_res = handle_artifact_batch_routes(
+            pending_res = await handle_pending_download_routes(
                 method=method,
-                path=path,
+                parts=parts,
+                headers=headers,
                 body=parsed_body,
-                query=query,
                 sess=sess,
                 csrf=csrf,
                 req_origin=req_origin,
-                idempotency_key=idempotency_key,
                 hub=hub,
-                store=store,
-                artifacts=artifacts,
+                pending=pending_downloads,
+                sync_pending_activity=_sync_pending_activity,
             )
-            if batch_res is not None:
-                status, payload = batch_res
+            if pending_res is not None:
+                status, payload = pending_res
             else:
-                media_res = await handle_extension_artifact_and_automation_routes(
+                batch_res = handle_artifact_batch_routes(
                     method=method,
                     path=path,
-                    parts=parts,
+                    body=parsed_body,
                     query=query,
-                    headers=headers,
-                    req_content_type=req_content_type,
-                    raw_body=raw_body,
-                    parsed_body=parsed_body,
-                    is_raw_binary_upload=raw_binary,
                     sess=sess,
                     csrf=csrf,
                     req_origin=req_origin,
+                    idempotency_key=idempotency_key,
                     hub=hub,
                     store=store,
-                    vault=vault,
-                    coordinator=coordinator,
                     artifacts=artifacts,
-                    extensions=extensions,
-                    automation=automation,
                 )
-                if media_res is not None:
-                    status, payload = media_res
+                if batch_res is not None:
+                    status, payload = batch_res
                 else:
-                    status, payload = await hub.handle_request(
-                        method,
-                        path,
-                        session_token=sess,
-                        csrf_token=csrf,
-                        origin=req_origin,
+                    media_res = await handle_extension_artifact_and_automation_routes(
+                        method=method,
+                        path=path,
+                        parts=parts,
                         query=query,
-                        body=parsed_body,
-                        import_token=import_token,
-                        host_header=host_header,
-                        local_port=local_port,
+                        headers=headers,
+                        req_content_type=req_content_type,
+                        raw_body=raw_body,
+                        parsed_body=parsed_body,
+                        is_raw_binary_upload=raw_binary,
+                        sess=sess,
+                        csrf=csrf,
+                        req_origin=req_origin,
+                        hub=hub,
+                        store=store,
+                        vault=vault,
+                        coordinator=coordinator,
+                        artifacts=artifacts,
+                        extensions=extensions,
+                        automation=automation,
                     )
+                    if media_res is not None:
+                        status, payload = media_res
+                    else:
+                        status, payload = await hub.handle_request(
+                            method,
+                            path,
+                            session_token=sess,
+                            csrf_token=csrf,
+                            origin=req_origin,
+                            query=query,
+                            body=parsed_body,
+                            import_token=import_token,
+                            host_header=host_header,
+                            local_port=local_port,
+                        )
 
             extra_headers, final_payload = build_auth_cookie_headers(
                 path=path,
@@ -476,6 +533,7 @@ def create_asgi_app(
 
     app.hub = hub  # type: ignore[attr-defined]
     app.artifacts = artifacts  # type: ignore[attr-defined]
+    app.pending_downloads = pending_downloads  # type: ignore[attr-defined]
     app.extensions = extensions  # type: ignore[attr-defined]
     app.automation = automation  # type: ignore[attr-defined]
     app.surfaces = surfaces  # type: ignore[attr-defined]
