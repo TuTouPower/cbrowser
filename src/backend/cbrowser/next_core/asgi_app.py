@@ -111,6 +111,7 @@ def create_asgi_app(
     hub_phrase: str | None = None,
     session_ttl_seconds: int | str | None = None,
     session_clock: Callable[[], float] | None = None,
+    pending_download_clock: Callable[[], float] | None = None,
     import_injector: Any = None,
     import_port: int | None = None,
 ) -> Any:
@@ -152,7 +153,7 @@ def create_asgi_app(
         container_mode=container_mode,
     )
     artifacts = ProfileArtifactCatalog(root / "artifacts")
-    pending_downloads = PendingDownloadManager(artifacts)
+    pending_downloads = PendingDownloadManager(artifacts, clock=pending_download_clock)
     extensions = ManagedExtensionCatalog(root / "vault" / "extensions", vault)
     automation = AutomationController(coordinator, store=store, allowed_origins=allowed_origins)
     surfaces: dict[str, SurfaceSessionController] = {}

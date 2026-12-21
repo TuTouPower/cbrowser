@@ -279,3 +279,89 @@ async def test_pull_pending_download_keeps_file_when_ack_response_is_lost(
     assert ack_calls == 2
     assert dest.read_bytes() == b"DATA"
     assert result["bytes"] == 4
+
+
+@pytest.mark.asyncio
+async def test_pull_pending_download_updates_token_after_409_reclaim_and_retries_ack(
+    tmp_path: Path,
+) -> None:
+    ack_tokens: list[str] = []
+    claim_calls = 0
+    release_calls = 0
+
+    def handler(request: httpx.Request) -> httpx.Response:
+        nonlocal claim_calls, release_calls
+        body = json.loads(request.content) if request.content else None
+        if request.url.path == "/api/v1/profiles/prf_p1":
+            return httpx.Response(200, json={"profile_id": "prf_p1"})
+        if request.url.path == "/api/v1/profiles/prf_p1/artifacts":
+            return httpx.Response(200, json=[])
+        if request.url.path == "/api/v1/pending-downloads":
+            return httpx.Response(
+                200,
+                json=[
+                    {
+                        "id": "dl_111111111111",
+                        "profile_id": "prf_p1",
+                        "name": "down.bin",
+                        "size": 4,
+                        "state": "pending",
+                        "created_at": "2026-12-21T00:00:00Z",
+                    }
+                ],
+            )
+        if request.url.path == "/api/v1/pending-downloads/dl_111111111111/claim":
+            claim_calls += 1
+            return httpx.Response(
+                200,
+                json={
+                    "id": "dl_111111111111",
+                    "profile_id": "prf_p1",
+                    "name": "down.bin",
+                    "size": 4,
+                    "state": "claimed",
+                    "created_at": "2026-12-21T00:00:00Z",
+                    "claim_token": f"token-{claim_calls}",
+                    "claim_expires_at": "2026-12-21T00:10:00Z",
+                },
+            )
+        if request.url.path == "/api/v1/pending-downloads/dl_111111111111/content":
+            return httpx.Response(200, content=b"DATA")
+        if request.url.path == "/api/v1/pending-downloads/dl_111111111111/ack":
+            token = str((body or {}).get("claim_token") or "")
+            ack_tokens.append(token)
+            if token == "token-1":
+                return httpx.Response(
+                    409,
+                    json={"error": "claim_expired", "message": "expired", "retryable": True},
+                )
+            if token == "token-2" and ack_tokens.count("token-2") == 1:
+                return httpx.Response(
+                    500,
+                    json={"error": "internal", "message": "transient", "retryable": True},
+                )
+            return httpx.Response(200, json={"deleted": "dl_111111111111"})
+        if request.url.path == "/api/v1/pending-downloads/dl_111111111111/release":
+            release_calls += 1
+            return httpx.Response(
+                200,
+                json={
+                    "id": "dl_111111111111",
+                    "profile_id": "prf_p1",
+                    "name": "down.bin",
+                    "size": 4,
+                    "state": "pending",
+                    "created_at": "2026-12-21T00:00:00Z",
+                },
+            )
+        raise AssertionError(f"unexpected request {request.method} {request.url}")
+
+    dest = tmp_path / "out.bin"
+    result = await _client(tmp_path, handler).pull_artifact(
+        "prf_p1", "down.bin", dest
+    )
+    assert dest.read_bytes() == b"DATA"
+    assert result["bytes"] == 4
+    assert claim_calls == 2
+    assert ack_tokens == ["token-1", "token-2", "token-2"]
+    assert release_calls == 0

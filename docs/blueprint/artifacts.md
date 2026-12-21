@@ -42,7 +42,7 @@ Artifact 文件与浏览器 `user_data_dir` 物理分离，存放在 `<data_root
 - `POST /api/v1/pending-downloads/{downloadId}/ack`：需管理员会话、CSRF、Origin 与有效领取凭据；确认宿主页面已完整接收字节并触发保存，删除沙箱临时文件与待投递记录，返回删除结果；凭据失效或已消费返回统一 4xx。
 - `POST /api/v1/pending-downloads/{downloadId}/release`：需管理员会话、CSRF、Origin 与有效领取凭据；释放领取回到 `pending`，不删除源文件，供后续页面或重试继续投递。
 - `POST /api/v1/pending-downloads/{downloadId}/renew`：需管理员会话、CSRF、Origin 与有效领取凭据；延长当前领取租约并返回新的 `claim_expires_at`，供长传输前端心跳续期；凭据过期或无效返回统一 4xx。
-- 待投递新增、移除、领取、释放、续期、超时回收与文件不可用释放均通过 SSE `pending_downloads_changed` 通知已登录页面；事件仅携带 `profile_id`、`count` 与可选 `change`/`download_id`。
+- 待投递新增、移除、领取、释放、超时回收与文件不可用释放均通过 SSE `pending_downloads_changed` 通知已登录页面；单条新增/移除/超时回收帧携带 `change` 与 `download_id`，多变更合并帧至少携带 `profile_id`/`count`。`renew` 仅延长领取租约、不改变外部可见状态，不推送 SSE。
 
 ## 3. 浏览器下载待投递状态机与空闲休眠联动
 

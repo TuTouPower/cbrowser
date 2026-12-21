@@ -284,15 +284,25 @@ class _DownloadSyncCoordinator:
                     sig.active_downloads = scan.active_count if pid in self._coordinator.active_sandboxes else 0
             if scan.changed:
                 self._art_sse_seq += 1
+                payload: dict[str, Any] = {
+                    "event": "pending_downloads_changed",
+                    "profile_id": pid,
+                    "count": scan.pending_count,
+                }
+                if len(scan.added_ids) == 1 and not scan.removed_ids and not scan.claims_released:
+                    payload["change"] = "added"
+                    payload["download_id"] = scan.added_ids[0]
+                elif len(scan.removed_ids) == 1 and not scan.added_ids and not scan.claims_released:
+                    payload["change"] = "removed"
+                    payload["download_id"] = scan.removed_ids[0]
+                elif len(scan.claims_released) == 1 and not scan.added_ids and not scan.removed_ids:
+                    payload["change"] = "released"
+                    payload["download_id"] = scan.claims_released[0]
                 self._hub._emit_sse(
                     format_sse_frame(
                         "pending_downloads_changed",
                         f"{self._hub.epoch}:pend:{pid}:{self._art_sse_seq}",
-                        {
-                            "event": "pending_downloads_changed",
-                            "profile_id": pid,
-                            "count": scan.pending_count,
-                        },
+                        payload,
                     )
                 )
 

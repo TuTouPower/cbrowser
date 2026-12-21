@@ -1,0 +1,11 @@
+{
+  "tid": "t0416",
+  "status": "done",
+  "delivery_mode": "direct",
+  "base_sha": "b23b09683ae449ebee3d436b2cf8c2e382976a19",
+  "tests": "`PYTHONPATH=src/backend:tests/fixtures .../gate_venv/bin/python -m pytest tests/unit/test_t0412_pending_download_delivery.py tests/unit/test_t0412_control_client_pending.py tests/unit/test_t0395_download_watch_and_sleep_guard.py tests/unit/test_next_core_subsystems.py tests/unit/test_t0372_core_decouple_and_unified_cli.py -q -n 0` 通过（34 passed）；`md_format.py --changed` 无改动；`git diff --check` 通过。",
+  "blackbox": "真实 uvicorn ASGI 服务进程 + 真实 `ControlPlaneClient` HTTP 拉取与 SSE 订阅：验证后台领取超时回收推送带 `change=released`/`download_id` 的 `pending_downloads_changed` 帧、`renew` 返回新过期时间、content/ack 清理临时文件、CLI `pull_artifact` 完整拉取并删除待投递项；未重启现有部署容器。证据：`.scratch/e2e_t0416/live_check.log`、`.scratch/e2e_t0416/targeted_tests.log`。",
+  "review": "无（delivery_mode=direct，跳过独立审阅）",
+  "follow_up_tasks": [],
+  "findings": []
+}

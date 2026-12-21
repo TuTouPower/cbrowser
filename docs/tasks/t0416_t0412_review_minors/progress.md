@@ -4,8 +4,8 @@ slug: "t0412_review_minors"
 title: "收尾 t0412 评审遗留：CLI 重领凭据、SSE 续期/回收契约与续期测试时钟注入"
 kind: "bug"
 created_at: "2026-12-21T10:40:52+08:00"
-status: "draft"
-delivery_mode: ""
+status: "done"
+delivery_mode: "direct"
 resolution: ""
 branch: ""
 worktree: ""
@@ -16,7 +16,7 @@ diff_anchor: ""
 spec_source_sha: ""
 depends_on: ""
 conflicts_with: ""
-spec: ""
+spec: "storage_and_artifacts"
 note: ""
 ---
 
@@ -30,7 +30,8 @@ front matter 只经 `task.py` 修改；reviewer 只写对应 `review_*.md`。
 
 创建期不预测实施步骤。只记有追溯价值的内容；无事项时写“无”。
 
-无
+- 2026-12-21：修复 CLI `_ack_pending_download` 409 重领后回写新 claim token，后续瞬时失败沿用新凭据重试；后台巡检 SSE 对单条新增/移除/超时回收补充 `change` 与 `download_id`，文档明确 `renew` 仅续期不推送 SSE；`create_asgi_app` 增加 `pending_download_clock` 公开注入，续期测试改用响应 `claim_expires_at` 断言并移除私有字段读写。
+- 2026-12-21T12:01:04+08:00 | finished: draft -> done (delivery_mode=direct; base=b23b09683ae4)
 
 ## Review 处置
 
@@ -49,15 +50,15 @@ front matter 只经 `task.py` 修改；reviewer 只写对应 `review_*.md`。
 ### 验收与验证
 
 - task：[`task.md`](task.md)
-- 结果：全部满足 / 未满足
-- 测试：待执行时填写（靶向单测与关联静态检查命令及结果）
-- 黑盒：待执行时填写（真实运行载体 + 端到端操作步骤 + 观测结果 + 实景证据目录；纯文档写「无运行时变更（纯文档）」）
-- review：待执行时填写
-- AC 判定：见 `task.md` 行内打勾
+- 结果：全部满足
+- 测试：`PYTHONPATH=src/backend:tests/fixtures .../gate_venv/bin/python -m pytest tests/unit/test_t0412_pending_download_delivery.py tests/unit/test_t0412_control_client_pending.py tests/unit/test_t0395_download_watch_and_sleep_guard.py tests/unit/test_next_core_subsystems.py tests/unit/test_t0372_core_decouple_and_unified_cli.py -q -n 0` 通过（34 passed）；`md_format.py --changed` 无改动；`git diff --check` 通过。
+- 黑盒：真实 uvicorn ASGI 服务进程 + 真实 `ControlPlaneClient` HTTP 拉取与 SSE 订阅：验证后台领取超时回收推送带 `change=released`/`download_id` 的 `pending_downloads_changed` 帧、`renew` 返回新过期时间、content/ack 清理临时文件、CLI `pull_artifact` 完整拉取并删除待投递项；未重启现有部署容器。证据：`.scratch/e2e_t0416/live_check.log`、`.scratch/e2e_t0416/targeted_tests.log`。
+- review：无（delivery_mode=direct，跳过独立审阅）
+- AC 判定：草稿直修不适用
 
 ### 结果摘要
 
-- 待执行时填写；遗留只写引用，不复制正文
+- 修复 CLI 重领凭据回写、统一后台回收 SSE 字段与续期契约、移除续期测试对私有字段依赖。
 
 ### 长期文档闭环
 

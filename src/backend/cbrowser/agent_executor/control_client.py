@@ -776,12 +776,16 @@ class ControlPlaneClient:
                         reclaim = await self.request_json(
                             "POST", f"/api/v1/pending-downloads/{encoded}/claim"
                         )
+                        token = str(reclaim.get("claim_token") or "")
                         await self.request_json(
                             "POST",
                             f"/api/v1/pending-downloads/{encoded}/ack",
-                            json_body={"claim_token": str(reclaim.get("claim_token") or "")},
+                            json_body={"claim_token": token},
                         )
                         return
+                    except ControlApiError as reclaim_exc:
+                        if reclaim_exc.status_code == 404:
+                            return
                     except Exception:
                         pass
                 if attempt < 2:

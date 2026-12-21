@@ -7,6 +7,7 @@ import json
 import os
 import time
 from contextlib import AsyncExitStack
+from datetime import datetime
 from pathlib import Path
 from typing import Any
 
@@ -615,11 +616,14 @@ async def test_symlink_and_path_traversal_are_rejected(tmp_path: Path) -> None:
 
 @pytest.mark.asyncio
 async def test_claim_renew_extends_lease_across_original_expiry(tmp_path: Path) -> None:
+    now = [time.time()]
+    base = now[0]
     app = create_asgi_app(
         data_root=tmp_path / "data",
         admin_credential="admin-secret-999",
         allowed_origin="http://127.0.0.1:56661",
         supervisor_tick_sec=0.05,
+        pending_download_clock=lambda: now[0],
     )
     try:
         font_id = _seed_font(app, tmp_path)
@@ -631,8 +635,6 @@ async def test_claim_renew_extends_lease_across_original_expiry(tmp_path: Path) 
         try:
             await _wait_until(lambda: bool(app.pending_downloads.list_pending()))
             did = app.pending_downloads.list_pending()[0]["id"]
-            now = [1000.0]
-            app.pending_downloads._clock = lambda: now[0]
             app.pending_downloads.claim_ttl_seconds = 10.0
             st, _, raw = await _http(
                 app,
@@ -642,9 +644,12 @@ async def test_claim_renew_extends_lease_across_original_expiry(tmp_path: Path) 
                 csrf=csrf,
             )
             assert st == 200
-            token = json.loads(raw.decode("utf-8"))["claim_token"]
-            assert app.pending_downloads._claims[did].expires_at == 1010.0
-            now[0] = 1005.0
+            claim = json.loads(raw.decode("utf-8"))
+            token = claim["claim_token"]
+            assert abs(
+                datetime.fromisoformat(claim["claim_expires_at"]).timestamp() - (base + 10.0)
+            ) < 1e-6
+            now[0] = base + 5.0
             st, _, raw = await _http(
                 app,
                 "POST",
@@ -654,8 +659,12 @@ async def test_claim_renew_extends_lease_across_original_expiry(tmp_path: Path) 
                 headers=[(b"x-download-claim", token.encode("latin1"))],
             )
             assert st == 200
-            assert app.pending_downloads._claims[did].expires_at == 1015.0
-            now[0] = 1012.0  # past the original 1010 expiry, inside the renewed lease
+            renewed = json.loads(raw.decode("utf-8"))
+            assert abs(
+                datetime.fromisoformat(renewed["claim_expires_at"]).timestamp()
+                - (base + 15.0)
+            ) < 1e-6
+            now[0] = base + 12.0  # past original expiry, inside renewed lease
             st, _, body = await _http(
                 app,
                 "GET",
@@ -673,6 +682,55 @@ async def test_claim_renew_extends_lease_across_original_expiry(tmp_path: Path) 
                 headers=[(b"x-download-claim", token.encode("latin1"))],
             )
             assert st == 200
+        finally:
+            await _shutdown(in_q, out_q, task)
+    finally:
+        app.hub.store.close()
+
+
+@pytest.mark.asyncio
+async def test_background_expired_claim_emits_released_sse_with_download_id(
+    tmp_path: Path,
+) -> None:
+    app = create_asgi_app(
+        data_root=tmp_path / "data",
+        admin_credential="admin-secret-999",
+        allowed_origin="http://127.0.0.1:56661",
+        supervisor_tick_sec=0.05,
+    )
+    try:
+        font_id = _seed_font(app, tmp_path)
+        prof = app.hub.store.create_profile(name="BackgroundExpiry", font_set_id=font_id)
+        _, dl_dir = app.artifacts.ensure_exchange_dirs(prof.profile_id)
+        (dl_dir / "expire_bg.bin").write_bytes(b"EXPIRE_BG")
+        cookie, csrf = await _login(app, "admin-secret-999")
+        in_q, out_q, task = await _running(app)
+        try:
+            _, sub_q = app.hub.subscribe_sse()
+            await _wait_until(lambda: bool(app.pending_downloads.list_pending()))
+            did = app.pending_downloads.list_pending()[0]["id"]
+            app.pending_downloads.claim_ttl_seconds = 0.05
+            st, _, raw = await _http(
+                app,
+                "POST",
+                f"/api/v1/pending-downloads/{did}/claim",
+                cookie=cookie,
+                csrf=csrf,
+            )
+            assert st == 200
+            token = json.loads(raw.decode("utf-8"))["claim_token"]
+            while not sub_q.empty():
+                sub_q.get_nowait()
+            await asyncio.sleep(0.08)
+            frame = await _wait_sse_frame(
+                sub_q,
+                "event: pending_downloads_changed",
+                '"change": "released"',
+                f'"{did}"',
+                timeout=2.0,
+            )
+            assert token not in frame
+            assert app.pending_downloads.list_pending()[0]["state"] == "pending"
         finally:
             await _shutdown(in_q, out_q, task)
     finally:
