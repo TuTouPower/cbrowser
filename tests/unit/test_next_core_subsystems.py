@@ -8,10 +8,12 @@ import asyncio
 import base64
 import io
 import json
+import os
 import struct
 import tempfile
 import unittest
 import zipfile
+from unittest import mock
 from pathlib import Path
 from typing import Any
 
@@ -257,6 +259,20 @@ class NextCoreSubsystemsTest(unittest.TestCase):
             self.assertEqual(cdp_cmd.params["text"], "中文直通🚀")
 
         asyncio.run(_run())
+
+    def test_gtk3_upload_bookmark_respects_xdg_config_home_and_explicit_config_dir(self) -> None:
+        fake_home = self.root / "fake_home_xdg"
+        xdg_config = self.root / "xdg_config"
+        with mock.patch.dict(os.environ, {"XDG_CONFIG_HOME": str(xdg_config)}):
+            bm = write_gtk3_upload_bookmark(fake_home)
+        self.assertEqual(bm, xdg_config / "gtk-3.0" / "bookmarks")
+        self.assertIn("file:///exchange/uploads Uploads", bm.read_text(encoding="utf-8"))
+        self.assertFalse((fake_home / ".config" / "gtk-3.0" / "bookmarks").exists())
+
+        explicit_config = self.root / "explicit_config"
+        bm_explicit = write_gtk3_upload_bookmark(fake_home, config_home=explicit_config)
+        self.assertEqual(bm_explicit, explicit_config / "gtk-3.0" / "bookmarks")
+        self.assertIn("file:///exchange/downloads Downloads", bm_explicit.read_text(encoding="utf-8"))
 
     def test_guest_tile_diff_zero_static_png_bookmark_and_docker_run_args(self) -> None:
         tracker = TileDiffTracker(256, 128, tile_size=128)

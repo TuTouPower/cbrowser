@@ -104,9 +104,14 @@ def write_gtk3_upload_bookmark(
     home_dir: Path,
     upload_dir: Path = Path("/exchange/uploads"),
     download_dir: Path = Path("/exchange/downloads"),
+    *,
+    config_home: Path | None = None,
 ) -> Path:
     """Register `/exchange/uploads` and `/exchange/downloads` in GTK3 bookmarks."""
-    bm_path = home_dir / ".config" / "gtk-3.0" / "bookmarks"
+    if config_home is None:
+        env_config = os.environ.get("XDG_CONFIG_HOME", "").strip()
+        config_home = Path(env_config) if env_config else home_dir / ".config"
+    bm_path = config_home / "gtk-3.0" / "bookmarks"
     bm_path.parent.mkdir(parents=True, exist_ok=True)
     lines = bm_path.read_text(encoding="utf-8").splitlines() if bm_path.is_file() else []
     for entry in (f"file://{upload_dir.as_posix()} Uploads", f"file://{download_dir.as_posix()} Downloads"):
@@ -1520,8 +1525,9 @@ class GuestSandboxDaemon:
             pass
 
         home_dir = Path("/tmp/cbrowser-home")
+        config_home = Path("/tmp/.config")
         home_dir.mkdir(parents=True, exist_ok=True)
-        write_gtk3_upload_bookmark(home_dir)
+        write_gtk3_upload_bookmark(home_dir, config_home=config_home)
 
         argv = [str(a) for a in spec.get("chrome_argv") or []]
         if not argv or not Path(argv[0]).is_file():
@@ -1541,7 +1547,7 @@ class GuestSandboxDaemon:
             **os.environ,
             "DISPLAY": self.display,
             "HOME": str(home_dir),
-            "XDG_CONFIG_HOME": "/tmp/.config",
+            "XDG_CONFIG_HOME": str(config_home),
             "XDG_CACHE_HOME": "/tmp/.cache",
             "XDG_DATA_HOME": "/tmp/.local/share",
         }
@@ -1561,7 +1567,7 @@ class GuestSandboxDaemon:
                     os.chown(dl_exchange, 1000, 1000)
                 except OSError:
                     pass
-            for p in (home_dir, user_data_dir):
+            for p in (home_dir, user_data_dir, config_home):
                 if p.exists():
                     try:
                         os.lchown(p, 1000, 1000)

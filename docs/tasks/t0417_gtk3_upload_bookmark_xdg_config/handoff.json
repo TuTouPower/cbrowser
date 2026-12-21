@@ -1,0 +1,11 @@
+{
+  "tid": "t0417",
+  "status": "done",
+  "delivery_mode": "direct",
+  "base_sha": "ac3f83b6038fac20a3cb742b23bcf63947754664",
+  "tests": "`PYTHONPATH=src/backend:tests/fixtures .../gate_venv/bin/python -m pytest tests/unit/test_next_core_subsystems.py tests/unit/test_t0372_core_decouple_and_unified_cli.py -q -n 0` 通过（15 passed）；新增 `XDG_CONFIG_HOME` 与显式 `config_home` 书签落点断言。",
+  "blackbox": "真实 `guest_daemon prepare-profile` 进程在临时 `HOME` / `XDG_CONFIG_HOME` 下执行，观测书签写入 `$XDG_CONFIG_HOME/gtk-3.0/bookmarks` 且包含 `file:///exchange/uploads Uploads`、`file:///exchange/downloads Downloads`，旧 `$HOME/.config/gtk-3.0/bookmarks` 未生成；未重启现有核心或沙箱容器。证据：`.scratch/e2e_t0417/live_check.log`、`.scratch/e2e_t0417/targeted_tests.log`。",
+  "review": "无（delivery_mode=direct，跳过独立审阅）",
+  "follow_up_tasks": [],
+  "findings": []
+}
