@@ -3,6 +3,10 @@ import type { components, paths } from "./generated/cbrowser_v1";
 export type Schemas = components["schemas"];
 
 export type ArtifactResponse = Schemas["ArtifactResponse"];
+export type GlobalArtifactResponse = Schemas["GlobalArtifactResponse"];
+export type ArtifactCollectionPage = Schemas["ArtifactCollectionPage"];
+export type ArtifactBatchResponse = Schemas["ArtifactBatchResponse"];
+export type ArtifactBatchItemResult = Schemas["ArtifactBatchItemResult"];
 export type AutomationEndpointResponse = Schemas["AutomationEndpointResponse"];
 export type ProfileResponse = Schemas["ProfileResponse"];
 export type ProfileDeletionOperation = Schemas["ProfileDeletionOperation"];

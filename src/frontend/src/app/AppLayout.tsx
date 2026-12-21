@@ -8,6 +8,7 @@ import {
 import { Link, Outlet, useLocation } from "react-router";
 import { motion } from "motion/react";
 import {
+  FolderArchive,
   Globe2,
   Layers,
   Menu,
@@ -169,6 +170,12 @@ export function AppLayout() {
       label: t("navProxies"),
       icon: Globe2,
       key: "navProxies",
+    },
+    {
+      to: "/files",
+      label: t("navFiles"),
+      icon: FolderArchive,
+      key: "navFiles",
     },
     {
       to: sessionPath,

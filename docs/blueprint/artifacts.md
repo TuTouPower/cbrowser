@@ -24,6 +24,9 @@ Artifact 文件与浏览器 `user_data_dir` 物理分离，存放在 `<data_root
 - `POST /api/v1/profiles/{profileId}/artifacts?filename={name}`：需有效会话与 `X-CSRF-Token` / `Origin` 校验；支持原始二进制流上传或 Base64 JSON 载荷，原子写入文件并校验单文件大小、单环境文件总数与总字节配额，超限返回 `409` / `422` `ErrorResponse` 且不残留半截文件。
 - `GET /api/v1/profiles/{profileId}/artifacts/{artifactId}`（兼容 `/download` 后缀）：需有效会话；固定以 `Content-Type: application/octet-stream` 与 `Content-Disposition: attachment` 附件方式返回原始字节；文件名同时声明 ASCII 安全回退 `filename` 与 UTF-8 百分号编码 `filename*`，下载保存时保留原始中文文件名。
 - `DELETE /api/v1/profiles/{profileId}/artifacts/{artifactId}`：需有效会话与 CSRF/Origin 校验；移除受管文件与索引记录，不存在时返回 `404`。
+- `GET /api/v1/artifacts/collection`：需有效管理员会话；只读内存/持久化索引聚合全部环境的 Artifact（含所属环境名称与编号），支持按环境、上传/下载来源与文件名不区分大小写搜索过滤，以及稳定分页（`page_size` 上限 `200`），不扫描交换目录。
+- `POST /api/v1/artifacts/batch-delete`、`/batch-copy`、`/batch-move`：需有效会话与 CSRF/Origin 校验，支持跨一个或多个源环境选中项与单个目标环境；返回逐项结果（`succeeded` / `failed` / `skipped`）、总数与统一 `ErrorResponse` 详情，单个不存在或失败项不阻断其它有效项；支持持久化的 `Idempotency-Key` 重放，不重复复制、移动或删除；批量操作按目标配额检查，上传与下载方向同步写入目标交换目录且不因下载对账重复登记，源与目标相同的项标记 `same_profile` 跳过；复制/移动遇同名（含同批次重名）自动追加 `_1`、`_2` 序号保留双方且不覆盖；移动仅在目标完整落盘登记后删除源项，源删除失败时若源仍完整则回滚目标并返回失败，若源已移除则保留目标并尽力修复索引，回滚失败时保留双份并报告明确错误，不出现源与目标同时丢失；成功批量变更按受影响环境推送 `artifacts_changed` SSE，删除来源下载项保持防复活保护并触发配额释放补登。
+- `POST /api/v1/artifacts/batch-download`：需有效会话与 CSRF/Origin 校验；将选中项打包为单个 `application/zip` 附件流式返回，单环境归档直接使用原文件名，多环境按 `<环境编号>_<清洗后的环境名>` 目录分组，同名条目自动唯一命名，标准 UTF-8 文件名可还原；任一选中项不存在或不可读时返回 4xx 错误且不产生半截归档；下载不修改源文件，完成、失败或客户端断开均清理临时归档。
 
 ## 3. 浏览器下载自动对账与空闲休眠联动
 
@@ -34,5 +37,6 @@ Artifact 文件与浏览器 `user_data_dir` 物理分离，存放在 `<data_root
 
 ## 4. 前端与测试覆盖
 
-- 前端 `/profiles/:profileId/files` 标签页支持列表与卡片视图切换、多文件顺序上传（首个失败即停止并明确汇报已成功数、失败文件名与未处理数）、附件下载与确认删除。
-- 自动化覆盖见 `tests/unit/test_next_core_subsystems.py`、`tests/unit/test_p194_download_auto_sync.py`、`tests/unit/test_t0395_incremental_download_sync.py`、`tests/unit/test_t0395_download_watch_and_sleep_guard.py`、`tests/unit/test_t0395_download_concurrency_and_disconnect.py`、`tests/unit/test_t0408_artifact_download_filename.py`、`tests/integration/test_t0395_download_lifecycle_integration.py` 与 `tests/integration/test_next_core_asgi_lifecycle.py`。
+- 前端 `/profiles/:profileId/files` 标签页（及会话详情侧边栏复用场景）支持列表与卡片视图切换、多文件顺序上传（首个失败即停止并明确汇报已成功数、失败文件名与未处理数）、附件下载与确认删除；新增列表/卡片勾选、当前列表全选、已选计数与四项批量操作（单个 ZIP 下载、复制、移动、带数量确认的删除），目标环境选择排除当前环境，批量操作逐项展示成功/失败/跳过与重命名结果，成功后移除已选、失败项保留可重试；视图切换与文件变更刷新保留仍存在的已选项，切换环境清空选择。
+- 主导航新增受认证保护的 `/files` 全局文件页，展示跨环境文件的环境名称与编号、文件名、大小、上传/下载来源与创建时间，支持文件名搜索、环境筛选、来源筛选与服务端分页；支持跨分页与筛选保留的多选及四项批量操作，操作后与 SSE `artifacts_changed` 同步刷新全局与单环境文件列表。
+- 自动化覆盖见 `tests/unit/test_next_core_subsystems.py`、`tests/unit/test_p194_download_auto_sync.py`、`tests/unit/test_t0395_incremental_download_sync.py`、`tests/unit/test_t0395_download_watch_and_sleep_guard.py`、`tests/unit/test_t0395_download_concurrency_and_disconnect.py`、`tests/unit/test_t0408_artifact_download_filename.py`、`tests/unit/test_t0410_artifact_batch_ops.py`、`src/frontend/src/features/artifacts/ProfileFilesTab.batch.test.tsx`、`src/frontend/src/features/artifacts/GlobalFilesPage.test.tsx`、`tests/e2e/test_t0411_artifact_bulk_management_e2e.py`、`tests/integration/test_t0395_download_lifecycle_integration.py` 与 `tests/integration/test_next_core_asgi_lifecycle.py`。

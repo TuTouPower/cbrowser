@@ -1,4 +1,6 @@
 import type {
+  ArtifactBatchResponse,
+  ArtifactCollectionPage,
   ArtifactResponse,
   AutomationEndpointResponse,
   CandidateEntry,
@@ -126,10 +128,11 @@ export class ApiClient {
     this.onUnauthorized = callback;
   }
 
-  async request<T>(
+  private async requestWithParser<T>(
     endpoint: string,
     init: RequestInit = {},
     timeoutMs: number = this.defaultTimeoutMs,
+    parse: (response: Response) => Promise<T>,
   ): Promise<T> {
     // The same-origin decision is made on the final resolved URL, never
     // on the raw endpoint prefix: backslash and protocol-relative
@@ -230,12 +233,7 @@ export class ApiClient {
         return undefined as unknown as T;
       }
 
-      const contentType = response.headers.get("content-type") || "";
-      if (contentType.includes("application/json")) {
-        return (await response.json()) as T;
-      }
-
-      return (await response.text()) as unknown as T;
+      return await parse(response);
     } catch (err) {
       if (err instanceof ApiError) {
         throw err;
@@ -261,6 +259,20 @@ export class ApiClient {
         externalSignal.removeEventListener("abort", onExternalAbort);
       }
     }
+  }
+
+  async request<T>(
+    endpoint: string,
+    init: RequestInit = {},
+    timeoutMs: number = this.defaultTimeoutMs,
+  ): Promise<T> {
+    return this.requestWithParser(endpoint, init, timeoutMs, async (response) => {
+      const contentType = response.headers.get("content-type") || "";
+      if (contentType.includes("application/json")) {
+        return (await response.json()) as T;
+      }
+      return (await response.text()) as unknown as T;
+    });
   }
 
   readonly profiles = {
@@ -466,6 +478,99 @@ export class ApiClient {
     list: async (profileId: string): Promise<ArtifactResponse[]> => {
       return this.request<ArtifactResponse[]>(
         `/api/v1/profiles/${encodeURIComponent(profileId)}/artifacts`,
+      );
+    },
+    listCollection: async (params: {
+      profile_id?: string;
+      kind?: "upload" | "download";
+      search?: string;
+      page?: number;
+      page_size?: number;
+    } = {}): Promise<ArtifactCollectionPage> => {
+      return this.request<ArtifactCollectionPage>(
+        `/api/v1/artifacts/collection${buildQuery(params)}`,
+      );
+    },
+    batchDelete: async (
+      artifactIds: string[],
+      idempotencyKey?: string,
+    ): Promise<ArtifactBatchResponse> => {
+      return this.request<ArtifactBatchResponse>(
+        "/api/v1/artifacts/batch-delete",
+        {
+          method: "POST",
+          body: JSON.stringify({ artifact_ids: artifactIds }),
+          headers: idempotencyKey
+            ? { "Idempotency-Key": idempotencyKey }
+            : undefined,
+        },
+      );
+    },
+    batchCopy: async (
+      artifactIds: string[],
+      targetProfileId: string,
+      idempotencyKey?: string,
+    ): Promise<ArtifactBatchResponse> => {
+      return this.request<ArtifactBatchResponse>(
+        "/api/v1/artifacts/batch-copy",
+        {
+          method: "POST",
+          body: JSON.stringify({
+            artifact_ids: artifactIds,
+            target_profile_id: targetProfileId,
+          }),
+          headers: idempotencyKey
+            ? { "Idempotency-Key": idempotencyKey }
+            : undefined,
+        },
+      );
+    },
+    batchMove: async (
+      artifactIds: string[],
+      targetProfileId: string,
+      idempotencyKey?: string,
+    ): Promise<ArtifactBatchResponse> => {
+      return this.request<ArtifactBatchResponse>(
+        "/api/v1/artifacts/batch-move",
+        {
+          method: "POST",
+          body: JSON.stringify({
+            artifact_ids: artifactIds,
+            target_profile_id: targetProfileId,
+          }),
+          headers: idempotencyKey
+            ? { "Idempotency-Key": idempotencyKey }
+            : undefined,
+        },
+      );
+    },
+    batchDownload: async (
+      artifactIds: string[],
+      idempotencyKey?: string,
+    ): Promise<{ blob: Blob; filename: string }> => {
+      return this.requestWithParser(
+        "/api/v1/artifacts/batch-download",
+        {
+          method: "POST",
+          body: JSON.stringify({ artifact_ids: artifactIds }),
+          headers: idempotencyKey
+            ? { "Idempotency-Key": idempotencyKey }
+            : undefined,
+        },
+        this.longOperationTimeoutMs,
+        async (response) => {
+          const disposition = response.headers.get("content-disposition") || "";
+          const match = /filename\*=UTF-8''([^;]+)/i.exec(disposition);
+          let filename = "cbrowser-files.zip";
+          if (match?.[1]) {
+            try {
+              filename = decodeURIComponent(match[1].trim());
+            } catch {
+              filename = match[1].trim();
+            }
+          }
+          return { blob: await response.blob(), filename };
+        },
       );
     },
     upload: async (

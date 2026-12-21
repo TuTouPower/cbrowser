@@ -60,6 +60,9 @@ describe("p194 browser download SSE artifacts_changed sync", () => {
     expect(invalidateSpy).toHaveBeenCalledWith({
       queryKey: artifactKeys.list("prf_dl1"),
     });
+    expect(invalidateSpy).toHaveBeenCalledWith({
+      queryKey: artifactKeys.collectionPrefix(),
+    });
     unmount();
   });
 });
