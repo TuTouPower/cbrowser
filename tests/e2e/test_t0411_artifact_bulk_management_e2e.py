@@ -68,10 +68,12 @@ async def test_t0411_single_and_global_artifact_batch_management_real_chrome() -
         p1 = app.hub.store.create_profile(name="Alpha Env").profile_id
         p2 = app.hub.store.create_profile(name="Beta Env").profile_id
         chinese_name = "WorkBuddy入门与Harness_15阶段.md"
+        chinese_renamed = chinese_name.removesuffix(".md") + "_1.md"
         for profile_id, name, content in (
             (p1, chinese_name, b"alpha-chinese"),
             (p1, "notes.txt", b"alpha-notes"),
             (p1, "global-a.txt", b"global-a"),
+            (p2, chinese_name, b"beta-chinese"),
             (p2, "报告.md", b"beta-report"),
             (p2, "archive.zip", b"beta-archive"),
             (p2, "notes.txt", b"beta-notes"),
@@ -147,15 +149,19 @@ async def test_t0411_single_and_global_artifact_batch_management_real_chrome() -
                 "notes_1.txt"
             )
 
-            # Single environment move -> Chinese file leaves source.
+            # Single environment move -> Chinese file leaves source and auto-renames on conflict.
             await _select_row(page, "artifact-item", chinese_name)
             await page.get_by_test_id("artifact-batch-move").click()
             await _confirm_transfer(page)
+            await expect(page.get_by_test_id("artifact-batch-result")).to_contain_text(
+                "_1.md"
+            )
             await expect(_row(page, "artifact-item", chinese_name)).to_have_count(0)
 
-            # Target environment sees moved Chinese file and copied renamed file.
+            # Target environment keeps its original Chinese file and receives the renamed copy.
             await page.goto(f"{origin}/profiles/{p2}/files", wait_until="domcontentloaded")
             await expect(_row(page, "artifact-item", chinese_name)).to_be_visible()
+            await expect(_row(page, "artifact-item", chinese_renamed)).to_be_visible()
             await expect(_row(page, "artifact-item", "notes_1.txt")).to_be_visible()
 
             # Single environment batch delete -> copied renamed file removed.
@@ -225,6 +231,7 @@ async def test_t0411_single_and_global_artifact_batch_management_real_chrome() -
 
             await page.goto(f"{origin}/profiles/{p2}/files", wait_until="domcontentloaded")
             await expect(_row(page, "artifact-item", chinese_name)).to_be_visible()
+            await expect(_row(page, "artifact-item", chinese_renamed)).to_be_visible()
             await expect(_row(page, "artifact-item", "notes_1.txt")).to_have_count(0)
             await expect(_row(page, "artifact-item", "global-b.txt")).to_have_count(0)
 

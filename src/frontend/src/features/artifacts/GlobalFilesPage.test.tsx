@@ -294,10 +294,10 @@ describe("GlobalFilesPage", () => {
     );
     const view = renderPage();
     await screen.findAllByTestId("global-artifact-item");
-    fireEvent.click(checkbox("Select report.csv"));
+    fireEvent.click(checkbox("Select report.csv in #1 Alpha"));
     fireEvent.click(screen.getByTestId("global-files-next-page"));
     await screen.findByText("archive.zip");
-    fireEvent.click(checkbox("Select archive.zip"));
+    fireEvent.click(checkbox("Select archive.zip in #2 Beta"));
     expect(screen.getByTestId("artifact-batch-count")).toHaveTextContent("2 selected");
     fireEvent.change(screen.getByTestId("global-files-search"), {
       target: { value: "notes" },
@@ -406,7 +406,7 @@ describe("GlobalFilesPage", () => {
     );
     expect(screen.getByTestId("artifact-batch-count")).toHaveTextContent("0 selected");
 
-    fireEvent.click(checkbox("Select notes.txt"));
+    fireEvent.click(checkbox("Select notes.txt in #2 Beta"));
     stub.spies.artifacts.batchMove.mockResolvedValue({
       items: [
         {

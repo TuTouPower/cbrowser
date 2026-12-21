@@ -25,7 +25,7 @@ status: active
     - `src/frontend/src/styles/globals.css` 锁定 `html, body, #root` 为 `height: 100%; overflow: hidden; overscroll-behavior: none;`，全屏与认证视图统一采用 `h-dvh` / `min-h-dvh`；`AppLayout` 外壳（`relative flex h-dvh overflow-hidden`）与 `<main>`（`relative flex min-h-none min-w-none flex-1 flex-col overflow-y-auto`）作为非会话路由的唯一纵向滚动容器。
     - 所有生产组件中包含 `.sr-only`（绝对定位）无障碍节点的直接父元素必须显式设置 `relative` 包含块，防止绝对定位节点撑高外层滚动区导致列表下滑出现底部黑底错位；环境列表与代理列表页面统一使用 `p-lg` 外层留白。
 3. **侧栏导航与 `SettingsDialog` 宽弹窗**：
-    - 左侧栏顶部放置「环境管理 / 代理管理 / 工作台」真实 `<a href>` 导航，支持 `200–360px` 直接 DOM 样式零抖动拖拽调宽（双击分隔条恢复默认）与 `72px` 折叠态（折叠时隐藏折叠按钮，点击左上角品牌图标展开；`< 1024px` 窄屏切换为弹簧滑入抽屉）。
+    - 左侧栏顶部放置「环境管理 / 代理管理 / 文件（`/files`）/ 工作台」真实 `<a href>` 导航，支持 `200–360px` 直接 DOM 样式零抖动拖拽调宽（双击分隔条恢复默认）与 `72px` 折叠态（折叠时隐藏折叠按钮，点击左上角品牌图标展开；`< 1024px` 窄屏切换为弹簧滑入抽屉）。
     - 侧栏左下角「设置」按钮直接在当前页面打开 `SettingsDialog`（`Dialog size="lg"`，访问 `/settings` 自动跳转至 `/`），分区收纳主题（`system`/`light`/`dark`）、界面语言（`en`/`zh`）、空闲自动休眠设置（`IdleSleepSettingsSection`）、控制面健康状态与退出登录、只读访问入口说明、平台字体包卡片及受管扩展库（`ExtensionLibrarySection`）；设置偏好经 `/api/v1/settings` 持久化同步。
 4. **Radix 锚点浮层、可搜索选择、CJK 输入法合成与吸底常驻分页（`CollectionPagination`）**：
     - `Popover`、`DropdownMenu`、`Select`、`SearchableSelect` 与 `Tooltip` 统一绑定 Radix 触发器锚点 `transform-origin` 执行微模糊缩放进退场（退场较入场提速约 20%），高度受 `max-h-available-height` 约束并启用内部滚动；固定枚举使用 `Select`，增长型候选（代理/环境/分组/国家/城市）使用基于 `Popover` + `aria-activedescendant` 虚拟高亮的 `SearchableSelect`（打开期间将 DOM 焦点唯一锁定在顶部搜索 `<input>` 上，已选项过滤卸载或指针划过均零次失焦）。

@@ -244,7 +244,11 @@ export function GlobalFilesPage() {
                 onCheckedChange={(checked) =>
                   toggle(selectionEntry(item), checked)
                 }
-                label={t("selectFile", { name: item.name })}
+                label={t("selectFileInEnvironment", {
+                  name: item.name,
+                  number: item.profile_display_number,
+                  environment: item.profile_name,
+                })}
                 disabled={batchPending}
               />
               <div className="min-w-none flex-1">

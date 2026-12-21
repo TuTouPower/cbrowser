@@ -319,7 +319,20 @@ export function ArtifactTransferDialog({
             </li>
           ))}
         </ul>
-        {options.length > 0 ? (
+        {profilesQuery.error ? (
+          <Banner tone="danger" testId="artifact-transfer-error">
+            <span>
+              {profilesQuery.error.message || t("artifactTransferLoadFailed")}
+            </span>
+            <Button
+              size="sm"
+              data-testid="artifact-transfer-retry"
+              onClick={() => void profilesQuery.refetch()}
+            >
+              {t("retryAction")}
+            </Button>
+          </Banner>
+        ) : options.length > 0 ? (
           <div data-testid="artifact-transfer-target">
             <Select
               ariaLabel={t("artifactTransferTarget")}

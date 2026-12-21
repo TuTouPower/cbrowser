@@ -4,8 +4,8 @@ slug: "artifact_bulk_ui_review_minors"
 title: "补齐环境文件批量界面错误态、可访问名称与导航文档"
 kind: "entry"
 created_at: "2026-12-21T09:30:28+08:00"
-status: "draft"
-delivery_mode: ""
+status: "done"
+delivery_mode: "direct"
 resolution: ""
 branch: ""
 worktree: ""
@@ -30,7 +30,8 @@ front matter 只经 `task.py` 修改；reviewer 只写对应 `review_*.md`。
 
 创建期不预测实施步骤。只记有追溯价值的内容；无事项时写“无”。
 
-无
+- 2026-12-21：`ArtifactTransferDialog` 增加目标环境加载失败 Banner 与重试入口；全局文件页复选框使用含环境编号与名称的可访问名称；同步 `README.md`、`README_cn.md`、`docs/specs/ui_design_system.md` 四入口导航与 `/files` 说明；E2E 增加中文同名文件自动重命名结果断言。
+- 2026-12-21T10:01:45+08:00 | finished: draft -> done (delivery_mode=direct; base=678c55531153)
 
 ## Review 处置
 
@@ -49,16 +50,16 @@ front matter 只经 `task.py` 修改；reviewer 只写对应 `review_*.md`。
 ### 验收与验证
 
 - task：[`task.md`](task.md)
-- 结果：全部满足 / 未满足
-- 测试：待执行时填写（靶向单测与关联静态检查命令及结果）
-- 黑盒：待执行时填写（真实运行载体 + 端到端操作步骤 + 观测结果 + 实景证据目录；纯文档写「无运行时变更（纯文档）」）
-- review：待执行时填写
-- AC 判定：见 `task.md` 行内打勾
+- 结果：全部满足
+- 测试：`npm --prefix src/frontend run test:types` 通过；`npx vitest run src/features/artifacts/ProfileFilesTab.batch.test.tsx src/features/artifacts/GlobalFilesPage.test.tsx src/i18n.test.tsx` 通过（15 passed）；`PYTHONPATH=src/backend:tests/fixtures .../gate_venv/bin/python -m pytest tests/unit/test_t0410_artifact_batch_ops.py -q -n 0` 通过（12 passed）；`npm --prefix src/frontend run design:lint` 与 `design:check` 通过；`npm --prefix src/frontend run build` 通过；`md_format.py --changed` 无改动。
+- 黑盒：真实 ASGI 服务进程（`create_asgi_app` + uvicorn，生产前端 dist）与真实 Chrome 159.0.8154.112 执行更新后的 `tests/e2e/test_t0411_artifact_bulk_management_e2e.py`，覆盖单环境中文同名冲突移动自动重命名 `WorkBuddy入门与Harness_15阶段_1.md`、结果区展示、目标环境保留原文件与重命名副本、全局/单环境列表一致且无未捕获页面错误。证据：`.scratch/e2e_t0415/e2e.log`、`.scratch/e2e_t0415/targeted_backend.log`。
+- review：无（delivery_mode=direct，跳过独立审阅）
+- AC 判定：草稿直修不适用
 
 ### 结果摘要
 
-- 待执行时填写；遗留只写引用，不复制正文
+- 补齐目标环境加载错误与重试、全局同名文件可访问名称区分、四入口导航文档同步及中文重命名 E2E 断言。
 
 ### 长期文档闭环
 
-涉及长期需求规格时，在 front matter `spec` 字段填写对应 active spec 的 `<slug>`（多个以逗号分隔，见 `task.py specs --json`）并按需更新对应 spec 正文；不触及长期规格的修复或重构留空 `spec: ""` 即可。正式 spike 须有 report、现存 finding、采纳结论、后续 tid 或无需后续理由；finish 会检查这些引用。
+- 已同步 `docs/specs/ui_design_system.md` 导航描述；无其它长期规格变更。

@@ -1,0 +1,11 @@
+{
+  "tid": "t0415",
+  "status": "done",
+  "delivery_mode": "direct",
+  "base_sha": "678c55531153c1736acb70dc435523d08cc359f2",
+  "tests": "`npm --prefix src/frontend run test:types` 通过；`npx vitest run src/features/artifacts/ProfileFilesTab.batch.test.tsx src/features/artifacts/GlobalFilesPage.test.tsx src/i18n.test.tsx` 通过（15 passed）；`PYTHONPATH=src/backend:tests/fixtures .../gate_venv/bin/python -m pytest tests/unit/test_t0410_artifact_batch_ops.py -q -n 0` 通过（12 passed）；`npm --prefix src/frontend run design:lint` 与 `design:check` 通过；`npm --prefix src/frontend run build` 通过；`md_format.py --changed` 无改动。",
+  "blackbox": "真实 ASGI 服务进程（`create_asgi_app` + uvicorn，生产前端 dist）与真实 Chrome 159.0.8154.112 执行更新后的 `tests/e2e/test_t0411_artifact_bulk_management_e2e.py`，覆盖单环境中文同名冲突移动自动重命名 `WorkBuddy入门与Harness_15阶段_1.md`、结果区展示、目标环境保留原文件与重命名副本、全局/单环境列表一致且无未捕获页面错误。证据：`.scratch/e2e_t0415/e2e.log`、`.scratch/e2e_t0415/targeted_backend.log`。",
+  "review": "无（delivery_mode=direct，跳过独立审阅）",
+  "follow_up_tasks": [],
+  "findings": []
+}

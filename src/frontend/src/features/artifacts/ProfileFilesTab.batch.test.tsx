@@ -307,6 +307,26 @@ describe("ProfileFilesTab batch management", () => {
     }
   });
 
+  it("shows target environment load errors with retry instead of an empty-target message", async () => {
+    renderTab();
+    await screen.findAllByTestId("artifact-item");
+    stub.spies.profiles.list.mockRejectedValueOnce(new Error("profiles down"));
+    fireEvent.click(checkbox("Select report.csv"));
+    fireEvent.click(screen.getByTestId("artifact-batch-copy"));
+    expect(await screen.findByTestId("artifact-transfer-error")).toHaveTextContent(
+      "profiles down",
+    );
+    expect(
+      screen.queryByText("No other environment is available."),
+    ).not.toBeInTheDocument();
+    expect(screen.getByTestId("artifact-transfer-confirm")).toBeDisabled();
+    fireEvent.click(screen.getByTestId("artifact-transfer-retry"));
+    expect(await screen.findByTestId("artifact-transfer-target")).toBeInTheDocument();
+    await waitFor(() =>
+      expect(screen.getByTestId("artifact-transfer-confirm")).not.toBeDisabled(),
+    );
+  });
+
   it("copies and moves to a selected target excluding the current environment and reports renamed targets", async () => {
     renderTab();
     await screen.findAllByTestId("artifact-item");
