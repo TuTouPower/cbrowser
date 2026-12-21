@@ -10,6 +10,7 @@ import {
   EmptyState,
   SearchField,
   Select,
+  useClampedCollectionPage,
   usePersistentPageSize,
   type SelectOption,
 } from "../../shared/ui";
@@ -90,6 +91,12 @@ export function GlobalFilesPage() {
   const items = artifactsQuery.data?.items ?? [];
   const total = artifactsQuery.data?.total ?? 0;
   const totalPages = Math.max(1, Math.ceil(total / pageSize));
+  const safePage = useClampedCollectionPage(page, totalPages, setPage);
+  const clampingPage = safePage !== page;
+  const showLoading =
+    artifactsQuery.isLoading ||
+    (clampingPage && items.length === 0) ||
+    (artifactsQuery.isFetching && items.length === 0 && !artifactsQuery.error);
 
   const { selected, toggle, toggleMany, removeIds, clear } =
     useArtifactSelection();
@@ -189,7 +196,7 @@ export function GlobalFilesPage() {
       )}
       <ArtifactBatchResult feedback={feedback} onDismiss={dismissFeedback} />
 
-      {artifactsQuery.isLoading ? (
+      {showLoading ? (
         <div
           data-testid="global-files-loading"
           className="rounded-lg bg-surface px-md py-2xl text-center font-ui text-body-sm text-on-surface-muted shadow-card"
@@ -269,7 +276,7 @@ export function GlobalFilesPage() {
 
       <CollectionPagination
         testIdPrefix="global-files"
-        page={page}
+        page={safePage}
         totalPages={totalPages}
         total={total}
         pageSize={pageSize}

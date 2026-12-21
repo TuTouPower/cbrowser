@@ -1,0 +1,11 @@
+{
+  "tid": "t0414",
+  "status": "done",
+  "delivery_mode": "direct",
+  "base_sha": "015552f8e4e2d4e4359faa7576f87fcffbeefe93",
+  "tests": "`npm --prefix src/frontend run test:types` 通过；`npx vitest run src/features/artifacts/GlobalFilesPage.test.tsx src/features/profiles/EnvironmentListPage.test.tsx src/features/proxies/ProxyListPage.test.tsx` 通过（79 passed）；`npm --prefix src/frontend run design:lint` 与 `design:check` 通过；`npm --prefix src/frontend run build` 通过。",
+  "blackbox": "真实 ASGI 服务进程（`create_asgi_app` + uvicorn，加载生产前端 dist）与真实 Chrome 159.0.8154.112；预置 45 个文件、20 条/页，翻到第 3 页全选删除 5 项，观测页码自动回到第 2 页并展示 20 条、状态栏为「第 2 页 / 共 2 页 · 共 40 条」，无假空态。证据：`.scratch/e2e_t0414/live_check.log`、`.scratch/e2e_t0414/live_result.json`、`.scratch/e2e_t0414/global_page_clamped.png`。",
+  "review": "无（delivery_mode=direct，跳过独立审阅）",
+  "follow_up_tasks": [],
+  "findings": []
+}

@@ -1000,6 +1000,43 @@ describe("EnvironmentListPage AC-004 SSE 增量", () => {
 });
 
 describe("EnvironmentListPage t076 集合分页", () => {
+  it("clamps page when the total shrinks on the last page", async () => {
+    localStorage.setItem("cbrowser.environments.page_size", "20");
+    const many = Array.from({ length: 45 }, (_, index) =>
+      profile({
+        id: `shrink-${index}`,
+        name: `Shrink ${index}`,
+        display_number: index + 1,
+        sort_order: index,
+        created_at: "2026-01-01T00:00:00Z",
+      }),
+    );
+    stub = makeStub({ profiles: many });
+    const view = renderPage();
+    await screen.findByTestId("env-table");
+    fireEvent.click(screen.getByTestId("env-list-next-page"));
+    await waitFor(() =>
+      expect(screen.getByTestId("env-list-page-status")).toHaveTextContent("2"),
+    );
+    fireEvent.click(screen.getByTestId("env-list-next-page"));
+    await waitFor(() =>
+      expect(screen.getByTestId("env-list-page-status")).toHaveTextContent("3"),
+    );
+    expect(rowIds()).toHaveLength(5);
+
+    stub.profiles.splice(40, 5);
+    await act(async () => {
+      await view.queryClient.invalidateQueries({
+        queryKey: profileKeys.collectionPrefix(),
+      });
+    });
+    await waitFor(() => expect(rowIds()).toHaveLength(20));
+    expect(screen.getByTestId("env-list-page-status")).toHaveTextContent(
+      "Page 2 of 2 · 40 total",
+    );
+    expect(screen.queryByTestId("empty-state")).not.toBeInTheDocument();
+  });
+
   it("pages server-side and never issues per-profile runtime reads", async () => {
     const many = Array.from({ length: 60 }, (_, index) =>
       profile({

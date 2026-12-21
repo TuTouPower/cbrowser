@@ -42,6 +42,7 @@ export {
   CollectionPagination,
   buildPaginationTokens,
   isCollectionPageSize,
+  useClampedCollectionPage,
   usePersistentPageSize,
 } from "./CollectionPagination";
 export type {

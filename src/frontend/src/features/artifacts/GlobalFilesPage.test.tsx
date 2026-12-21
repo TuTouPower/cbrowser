@@ -13,6 +13,7 @@ import type {
   GlobalArtifactResponse,
 } from "../../shared/api/types";
 import { GlobalFilesPage } from "./GlobalFilesPage";
+import { artifactKeys } from "./useArtifacts";
 
 function artifact(
   id: string,
@@ -99,7 +100,7 @@ function renderPage() {
   const queryClient = new QueryClient({
     defaultOptions: { queries: { retry: false }, mutations: { retry: false } },
   });
-  return render(
+  const view = render(
     <QueryClientProvider client={queryClient}>
       <I18nProvider>
         <ThemeProvider>
@@ -112,6 +113,7 @@ function renderPage() {
       </I18nProvider>
     </QueryClientProvider>,
   );
+  return { ...view, queryClient };
 }
 
 function checkbox(name: string): HTMLElement {
@@ -220,6 +222,60 @@ describe("GlobalFilesPage", () => {
         expect.objectContaining({ page: 2 }),
       ),
     );
+  });
+
+  it("clamps page back to the last valid page when the total shrinks on the final page", async () => {
+    localStorage.setItem("cbrowser.files.page_size", "20");
+    const current = Array.from({ length: 45 }, (_, index) =>
+      artifact(
+        `g-${index}`,
+        "p1",
+        "Alpha",
+        1,
+        `file-${String(index).padStart(2, "0")}.txt`,
+      ),
+    );
+    stub.spies.artifacts.listCollection.mockImplementation(
+      async (params: CollectionParams = {}) => {
+        const page = params.page ?? 1;
+        const pageSize = params.page_size ?? 50;
+        return pageOf(
+          current.slice((page - 1) * pageSize, page * pageSize),
+          current.length,
+          page,
+          pageSize,
+        );
+      },
+    );
+    const view = renderPage();
+    await screen.findAllByTestId("global-artifact-item");
+    fireEvent.click(screen.getByTestId("global-files-next-page"));
+    await waitFor(() =>
+      expect(screen.getByTestId("global-files-page-status")).toHaveTextContent(
+        "2",
+      ),
+    );
+    fireEvent.click(screen.getByTestId("global-files-next-page"));
+    await waitFor(() =>
+      expect(screen.getByTestId("global-files-page-status")).toHaveTextContent(
+        "3",
+      ),
+    );
+    expect(screen.getAllByTestId("global-artifact-item")).toHaveLength(5);
+
+    current.splice(40, 5);
+    await act(async () => {
+      await view.queryClient.invalidateQueries({
+        queryKey: artifactKeys.collectionPrefix(),
+      });
+    });
+    await waitFor(() =>
+      expect(screen.getAllByTestId("global-artifact-item")).toHaveLength(20),
+    );
+    expect(screen.getByTestId("global-files-page-status")).toHaveTextContent(
+      "Page 2 of 2 · 40 total",
+    );
+    expect(screen.queryByTestId("empty-state")).not.toBeInTheDocument();
   });
 
   it("keeps selection across pages/filters and executes cross-environment batch actions", async () => {

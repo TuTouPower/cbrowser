@@ -19,7 +19,11 @@ import type { ProxyProbeJob, ProxyResponse } from "../../shared/api/types";
 import type { ProbeJobProgressEvent } from "../../shared/api/sse";
 import type { ProfileEventsClient } from "../../shared/api/sse";
 import { filterProxies, ProxyListPage } from "./ProxyListPage";
-import { useProfileEventsSync, probeJobKeys } from "../profiles/useProfilesQuery";
+import {
+  probeJobKeys,
+  proxyKeys,
+  useProfileEventsSync,
+} from "../profiles/useProfilesQuery";
 
 beforeAll(() => {
   class ResizeObserverStub {
@@ -299,7 +303,7 @@ function renderPage() {
       mutations: { retry: false },
     },
   });
-  return render(
+  const view = render(
         <QueryClientProvider client={queryClient}>
           <SseBridge client={sse.client} />
           <I18nProvider>
@@ -315,6 +319,7 @@ function renderPage() {
       </I18nProvider>
     </QueryClientProvider>,
   );
+  return { ...view, queryClient };
 }
 
 function renderPageWithProfileRoute(initialEntries = ["/proxies"]) {
@@ -549,6 +554,46 @@ describe("ProxyListPage 搜索、协议与位置筛选", () => {
 });
 
 describe("ProxyListPage t076 集合分页", () => {
+  it("clamps page when the total shrinks on the last page", async () => {
+    localStorage.setItem("cbrowser.proxies.page_size", "20");
+    const many = Array.from({ length: 45 }, (_, index) =>
+      proxy({
+        id: `shrink-px-${index}`,
+        name: `Shrink Proxy ${String(index).padStart(2, "0")}`,
+        country_code: null,
+        region_label: null,
+      }),
+    );
+    stub = makeStub(many);
+    const view = renderPage();
+    await screen.findByTestId("proxy-table");
+    fireEvent.click(screen.getByTestId("proxy-list-next-page"));
+    await waitFor(() =>
+      expect(screen.getByTestId("proxy-list-page-status")).toHaveTextContent(
+        "2",
+      ),
+    );
+    fireEvent.click(screen.getByTestId("proxy-list-next-page"));
+    await waitFor(() =>
+      expect(screen.getByTestId("proxy-list-page-status")).toHaveTextContent(
+        "3",
+      ),
+    );
+    expect(rowIds()).toHaveLength(5);
+
+    many.splice(40, 5);
+    await act(async () => {
+      await view.queryClient.invalidateQueries({
+        queryKey: proxyKeys.collectionPrefix(),
+      });
+    });
+    await waitFor(() => expect(rowIds()).toHaveLength(20));
+    expect(screen.getByTestId("proxy-list-page-status")).toHaveTextContent(
+      "Page 2 of 2 · 40 total",
+    );
+    expect(screen.queryByTestId("empty-state")).not.toBeInTheDocument();
+  });
+
   it("pages server-side from the collection endpoint", async () => {
     const many = Array.from({ length: 60 }, (_, index) =>
       proxy({

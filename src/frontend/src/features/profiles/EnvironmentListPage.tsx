@@ -14,6 +14,7 @@ import {
   EASE_OUT_QUINT,
   Presence,
   SPRING_SNAPPY,
+  useClampedCollectionPage,
   usePersistentPageSize,
   useToast,
 } from "../../shared/ui";
@@ -138,6 +139,12 @@ export function EnvironmentListPage() {
   const profiles = profilesQuery.data?.items ?? [];
   const total = profilesQuery.data?.total ?? 0;
   const totalPages = Math.max(1, Math.ceil(total / pageSize));
+  const safePage = useClampedCollectionPage(page, totalPages, setPage);
+  const clampingPage = safePage !== page;
+  const showPageLoading =
+    profilesQuery.isPending ||
+    (clampingPage && profiles.length === 0) ||
+    (profilesQuery.isFetching && profiles.length === 0 && !profilesQuery.error);
   const groups = [
     ...(groupsQuery.data ?? []),
     ...(selectedGroupQuery.data &&
@@ -385,7 +392,7 @@ export function EnvironmentListPage() {
         ) : null}
       </Presence>
 
-      {profilesQuery.isPending ? (
+      {showPageLoading ? (
         <p className="font-ui text-body-md text-on-surface-muted">
           {t("loading")}
         </p>
@@ -622,7 +629,7 @@ export function EnvironmentListPage() {
           {total > 0 && (
             <CollectionPagination
               testIdPrefix="env-list"
-              page={page}
+              page={safePage}
               totalPages={totalPages}
               total={total}
               pageSize={pageSize}

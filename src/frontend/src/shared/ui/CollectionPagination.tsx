@@ -1,4 +1,4 @@
-import { useCallback, useState } from "react";
+import { useCallback, useEffect, useState } from "react";
 import { motion } from "motion/react";
 import { ChevronLeft, ChevronRight } from "lucide-react";
 import { useI18n } from "../../i18n";
@@ -40,6 +40,19 @@ export function usePersistentPageSize(
   );
 
   return [pageSize, setPageSize];
+}
+
+export function useClampedCollectionPage(
+  page: number,
+  totalPages: number,
+  setPage: (page: number) => void,
+): number {
+  const safeTotalPages = Math.max(1, totalPages);
+  const safePage = Math.min(Math.max(1, page), safeTotalPages);
+  useEffect(() => {
+    if (page !== safePage) setPage(safePage);
+  }, [page, safePage, setPage]);
+  return safePage;
 }
 
 export type PaginationToken = number | "ellipsis-start" | "ellipsis-end";

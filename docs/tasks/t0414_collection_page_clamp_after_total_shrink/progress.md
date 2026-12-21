@@ -4,8 +4,8 @@ slug: "collection_page_clamp_after_total_shrink"
 title: "集合分页在总数收缩后自动钳制页码"
 kind: "bug"
 created_at: "2026-12-21T09:30:26+08:00"
-status: "draft"
-delivery_mode: ""
+status: "done"
+delivery_mode: "direct"
 resolution: ""
 branch: ""
 worktree: ""
@@ -30,7 +30,8 @@ front matter 只经 `task.py` 修改；reviewer 只写对应 `review_*.md`。
 
 创建期不预测实施步骤。只记有追溯价值的内容；无事项时写“无”。
 
-无
+- 2026-12-21：新增共享 `useClampedCollectionPage`，在 `GlobalFilesPage`、`EnvironmentListPage`、`ProxyListPage` 统一按有效页展示并在 `totalPages < page` 时回钳页码，分页栏使用有效页，收缩过渡期间空数据不渲染假空态；三页各补末页收缩回归测试。
+- 2026-12-21T10:00:14+08:00 | finished: draft -> done (delivery_mode=direct; base=015552f8e4e2)
 
 ## Review 处置
 
@@ -49,16 +50,16 @@ front matter 只经 `task.py` 修改；reviewer 只写对应 `review_*.md`。
 ### 验收与验证
 
 - task：[`task.md`](task.md)
-- 结果：全部满足 / 未满足
-- 测试：待执行时填写（靶向单测与关联静态检查命令及结果）
-- 黑盒：待执行时填写（真实运行载体 + 端到端操作步骤 + 观测结果 + 实景证据目录；纯文档写「无运行时变更（纯文档）」）
-- review：待执行时填写
-- AC 判定：见 `task.md` 行内打勾
+- 结果：全部满足
+- 测试：`npm --prefix src/frontend run test:types` 通过；`npx vitest run src/features/artifacts/GlobalFilesPage.test.tsx src/features/profiles/EnvironmentListPage.test.tsx src/features/proxies/ProxyListPage.test.tsx` 通过（79 passed）；`npm --prefix src/frontend run design:lint` 与 `design:check` 通过；`npm --prefix src/frontend run build` 通过。
+- 黑盒：真实 ASGI 服务进程（`create_asgi_app` + uvicorn，加载生产前端 dist）与真实 Chrome 159.0.8154.112；预置 45 个文件、20 条/页，翻到第 3 页全选删除 5 项，观测页码自动回到第 2 页并展示 20 条、状态栏为「第 2 页 / 共 2 页 · 共 40 条」，无假空态。证据：`.scratch/e2e_t0414/live_check.log`、`.scratch/e2e_t0414/live_result.json`、`.scratch/e2e_t0414/global_page_clamped.png`。
+- review：无（delivery_mode=direct，跳过独立审阅）
+- AC 判定：草稿直修不适用
 
 ### 结果摘要
 
-- 待执行时填写；遗留只写引用，不复制正文
+- 集合页总数收缩后统一钳制页码并避免假空态，三页共享实现与回归测试。
 
 ### 长期文档闭环
 
-涉及长期需求规格时，在 front matter `spec` 字段填写对应 active spec 的 `<slug>`（多个以逗号分隔，见 `task.py specs --json`）并按需更新对应 spec 正文；不触及长期规格的修复或重构留空 `spec: ""` 即可。正式 spike 须有 report、现存 finding、采纳结论、后续 tid 或无需后续理由；finish 会检查这些引用。
+- 无。

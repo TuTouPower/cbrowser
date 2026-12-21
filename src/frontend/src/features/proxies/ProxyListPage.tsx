@@ -26,6 +26,7 @@ import {
   RollingNumber,
   SPRING_SNAPPY,
   Tooltip,
+  useClampedCollectionPage,
   usePersistentPageSize,
   useToast,
 } from "../../shared/ui";
@@ -213,6 +214,12 @@ export function ProxyListPage() {
   const proxies = proxiesQuery.data?.items ?? [];
   const total = proxiesQuery.data?.total ?? 0;
   const totalPages = Math.max(1, Math.ceil(total / pageSize));
+  const safePage = useClampedCollectionPage(page, totalPages, setPage);
+  const clampingPage = safePage !== page;
+  const showPageLoading =
+    proxiesQuery.isPending ||
+    (clampingPage && proxies.length === 0) ||
+    (proxiesQuery.isFetching && proxies.length === 0 && !proxiesQuery.error);
   const ranges = countriesQuery.data ?? [];
   const deleteMutation = useDeleteProxyMutation(client);
   const submitProbeJob = useSubmitProbeJobMutation(client);
@@ -528,7 +535,7 @@ export function ProxyListPage() {
         ) : null}
       </Presence>
 
-      {proxiesQuery.isPending ? (
+      {showPageLoading ? (
         <p className="font-ui text-body-md text-on-surface-muted">
           {t("loading")}
         </p>
@@ -686,7 +693,7 @@ export function ProxyListPage() {
         >
           <CollectionPagination
             testIdPrefix="proxy-list"
-            page={page}
+            page={safePage}
             totalPages={totalPages}
             total={total}
             pageSize={pageSize}
