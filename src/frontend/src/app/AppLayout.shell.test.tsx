@@ -145,6 +145,15 @@ describe("AppLayout shell contract (t036+)", () => {
     expect(view.getByTestId("sidebar-collapse-btn")).toBeInTheDocument();
   });
 
+  it("renders the brand icon as a theme-aware brand-ink mask", async () => {
+    const view = renderShell();
+    await view.findByTestId("sidebar");
+    const icon = view.getByTestId("sidebar-brand-icon");
+    expect(icon).toHaveClass("brand-icon-mask", "bg-brand-ink");
+    expect(icon).toHaveAttribute("aria-hidden", "true");
+    expect(icon.tagName).toBe("SPAN");
+  });
+
   it("clamps resize to 200-360px, persists width, and resets on double click", async () => {
     const view = renderShell();
     const handle = await view.findByTestId("sidebar-resize-handle");

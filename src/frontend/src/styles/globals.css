@@ -131,6 +131,11 @@
     animation: radix-pop-in 140ms var(--ease-out-quint);
   }
 
+  .brand-icon-mask {
+    -webkit-mask: url("/menubar-icon.svg") center / contain no-repeat;
+    mask: url("/menubar-icon.svg") center / contain no-repeat;
+  }
+
   .copy-sweep {
     transition: background-color 220ms var(--ease-out-quint),
       box-shadow 220ms var(--ease-out-quint);

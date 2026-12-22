@@ -203,10 +203,10 @@ export function AppLayout() {
             onClick={() => setCollapsed(false)}
             className="tactile-press flex size-(--component-icon-button-height) items-center justify-center rounded-md text-on-surface hover:bg-surface-hover focus-visible:outline-2 focus-visible:outline-focus"
           >
-            <img
-              src="/menubar-icon.svg"
-              alt=""
-              className="size-(--component-icon-lg-size) shrink-0"
+            <span
+              aria-hidden="true"
+              data-testid="sidebar-brand-icon"
+              className="brand-icon-mask inline-block size-(--component-icon-lg-size) shrink-0 bg-brand-ink"
             />
           </button>
         ) : (
@@ -214,10 +214,10 @@ export function AppLayout() {
             to="/"
             className="tactile-press flex items-center gap-sm overflow-hidden rounded-sm focus-visible:outline-2 focus-visible:outline-focus"
           >
-            <img
-              src="/menubar-icon.svg"
-              alt=""
-              className="size-(--component-icon-lg-size) shrink-0"
+            <span
+              aria-hidden="true"
+              data-testid="sidebar-brand-icon"
+              className="brand-icon-mask inline-block size-(--component-icon-lg-size) shrink-0 bg-brand-ink"
             />
             <span className="truncate font-ui text-title-sm tracking-wide">
               cbrowser
