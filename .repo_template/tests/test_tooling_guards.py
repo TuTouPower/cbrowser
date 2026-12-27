@@ -1,7 +1,7 @@
 """工具链横切守卫契约测试：DS L221 / L261 / L286 回归。
 
 - git_env_support：宿主 GIT_* 透传、注入式全局配置（gpgsign/hooksPath）必须被隔离；
-- render_review_prompts.resolve_out_dir：仓库外拒绝，docs/tasks/ 下拒绝并引导 .scratch；
+- render_review_prompts.resolve_out_dir：仓库外、非权威目录与 docs/tasks/ 下拒绝；
 
 """
 
@@ -110,13 +110,12 @@ def test_out_dir_outside_repo_rejected(fake_root, tmp_path):
         rrp.resolve_out_dir(str(tmp_path / "elsewhere"), repo=_repo(fake_root))
 
 
-def test_out_dir_scratch_and_stdout_default_allowed(fake_root):
+def test_out_dir_only_authoritative_path_allowed(fake_root):
     assert rrp.resolve_out_dir(".scratch/review_prompts", repo=_repo(fake_root)) == (
         fake_root / ".scratch" / "review_prompts"
     ).resolve()
-    assert rrp.resolve_out_dir("docs/reviews", repo=_repo(fake_root)) == (
-        fake_root / "docs" / "reviews"
-    ).resolve()
+    with pytest.raises(SystemExit, match="只能是 .scratch/review_prompts"):
+        rrp.resolve_out_dir("docs/reviews", repo=_repo(fake_root))
 
 
 def test_git_env_support_module_is_single_source():
@@ -239,7 +238,7 @@ def test_spikes_complete_and_supersede_share_entry_validator(tmp_path, monkeypat
 PROMPTS_DIR = TESTS_DIR.parent / "docs" / "review_prompts"
 
 
-@pytest.mark.parametrize("name", ["code_prompt.txt", "test_prompt.txt", "general_prompt.txt"])
+@pytest.mark.parametrize("name", ["code_prompt.md", "test_prompt.md", "general_prompt.md"])
 def test_output_format_has_standalone_reviewed_scope_line(name):
     section = rrp.extract_section(
         (PROMPTS_DIR / name).read_text(encoding="utf-8"), "## 输出格式"
@@ -249,7 +248,7 @@ def test_output_format_has_standalone_reviewed_scope_line(name):
 
 
 def test_share_prompt_requires_standalone_top_level_reviewed_scope():
-    text = (PROMPTS_DIR / "share_prompt.txt").read_text(encoding="utf-8")
+    text = (PROMPTS_DIR / "share_prompt.md").read_text(encoding="utf-8")
     assert "\n\nreviewed_scope: {review_scope_fingerprint}\n\n" in text
     assert "独立成段" in text and "顶格" in text
 
