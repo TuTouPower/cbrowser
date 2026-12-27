@@ -7,7 +7,7 @@ name = "cbrowser"
 version = "2.0.0"
 description = "Self-hosted single-core Docker browser manager with CBSF/CBAU surface streaming and isolated Chromium sandboxes"
 readme = "README.md"
-requires-python = ">=3.15"
+requires-python = "==3.15.2"
 dependencies = [
     "httpx[socks]==0.28.1",
     "websockets==17.4",
@@ -94,8 +94,8 @@ gate = [
     "playwright==1.64.1",
     "docker==7.2.0",
     "pytest==9.2.0",
-    "pytest-asyncio>=1.0",
-    "pytest-xdist>=3.6",
+    "pytest-asyncio==1.4.1.post1",
+    "pytest-xdist==3.8.0",
 ]
 
 [tool.pytest.ini_options]
