@@ -4,8 +4,8 @@ slug: "session_clipboard_write_failure_toast"
 title: "远端剪贴板写入宿主机失败时应用内 Toast 提示"
 kind: "entry"
 created_at: "2026-12-31T08:05:05+08:00"
-status: "draft"
-delivery_mode: ""
+status: "done"
+delivery_mode: "direct"
 resolution: ""
 branch: ""
 worktree: ""
@@ -30,7 +30,9 @@ front matter 只经 `task.py` 修改；reviewer 只写对应 `review_*.md`。
 
 创建期不预测实施步骤。只记有追溯价值的内容；无事项时写“无”。
 
-无
+- 2026-12-31：`NativeSurfaceCanvas` 新增可选 `onHostClipboardWriteFailure` 回调，在聚焦 `seamless` 会话收到 `clipboard_update` 但宿主剪贴板不可写（非安全上下文 / 写入或兜底复制失败）时上报原因；失焦窗格与 `isolated` 不触发。`ToastProvider.show` 支持自定义时长；`SessionPane` 以 3 秒 Toast 映射中英文安全上下文与权限失败文案。
+- 验证：前端单测覆盖 Toast 自定义时长、画布失败原因回调、SessionPane Toast 文案；同步 `webrtc_remote_display`、`access_control`、`frontend` 与 `security` 文档。
+- 2026-12-31T08:16:06+08:00 | finished: draft -> done (delivery_mode=direct; base=7d20debfc055)
 
 ## Review 处置
 
@@ -49,16 +51,16 @@ front matter 只经 `task.py` 修改；reviewer 只写对应 `review_*.md`。
 ### 验收与验证
 
 - task：[`task.md`](task.md)
-- 结果：全部满足 / 未满足
-- 测试：待执行时填写（靶向单测与关联静态检查命令及结果）
-- 黑盒：待执行时填写（真实运行载体 + 端到端操作步骤 + 观测结果 + 实景证据目录；纯文档写「无运行时变更（纯文档）」）
-- review：待执行时填写
-- AC 判定：见 `task.md` 行内打勾
+- 结果：全部满足
+- 测试：`npm test --prefix src/frontend` 通过（111 files / 862 tests）；`npm run design:lint --prefix src/frontend` 0 error / 0 warning；`npm run design:check --prefix src/frontend` 通过；`npm run build --prefix src/frontend` 与 `verify:dist --check-freshness` 通过；`git diff --check` 通过。
+- 黑盒：真实生产 `src/frontend/dist` + 真实 ASGI 服务 + 真实 Chromium 访问局域网明文 HTTP 源（`window.isSecureContext=false`）并建立表面流 WebSocket，触发远端 `clipboard_update` 后观测 3 秒自动消失 Toast「远端已复制，但当前页面不是安全上下文，无法写入本机剪贴板。请改用 127.0.0.1 或 HTTPS 访问。」；回环安全源强制拒绝剪贴板写入后观测 Toast「远端已复制，但浏览器拒绝写入本机剪贴板。请检查剪贴板权限后重试。」；零未捕获页面错误。证据：`.scratch/e2e_t0418/result.json`、`.scratch/e2e_t0418/toast_insecure.png`、`.scratch/e2e_t0418/toast_insecure_dismissed.png`、`.scratch/e2e_t0418/toast_write_failed.png`。
+- review：无（delivery_mode=direct，跳过独立审阅）
+- AC 判定：草稿直修不适用
 
 ### 结果摘要
 
-- 待执行时填写；遗留只写引用，不复制正文
+- 远端剪贴板回传失败时在会话内显示 3 秒应用内 Toast，区分非安全上下文与权限/写入失败原因，失焦窗格与隔离模式保持静默。
 
 ### 长期文档闭环
 
-涉及长期需求规格时，在 front matter `spec` 字段填写对应 active spec 的 `<slug>`（多个以逗号分隔，见 `task.py specs --json`）并按需更新对应 spec 正文；不触及长期规格的修复或重构留空 `spec: ""` 即可。正式 spike 须有 report、现存 finding、采纳结论、后续 tid 或无需后续理由；finish 会检查这些引用。
+- 已登记 `spec: webrtc_remote_display`，同步更新 `docs/specs/webrtc_remote_display.md`、`docs/specs/access_control.md`、`docs/blueprint/frontend.md` 与 `docs/blueprint/security.md`。

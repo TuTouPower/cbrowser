@@ -1,0 +1,11 @@
+{
+  "tid": "t0418",
+  "status": "done",
+  "delivery_mode": "direct",
+  "base_sha": "7d20debfc05536fd896f389e4f534ff315479825",
+  "tests": "`npm test --prefix src/frontend` 通过（111 files / 862 tests）；`npm run design:lint --prefix src/frontend` 0 error / 0 warning；`npm run design:check --prefix src/frontend` 通过；`npm run build --prefix src/frontend` 与 `verify:dist --check-freshness` 通过；`git diff --check` 通过。",
+  "blackbox": "真实生产 `src/frontend/dist` + 真实 ASGI 服务 + 真实 Chromium 访问局域网明文 HTTP 源（`window.isSecureContext=false`）并建立表面流 WebSocket，触发远端 `clipboard_update` 后观测 3 秒自动消失 Toast「远端已复制，但当前页面不是安全上下文，无法写入本机剪贴板。请改用 127.0.0.1 或 HTTPS 访问。」；回环安全源强制拒绝剪贴板写入后观测 Toast「远端已复制，但浏览器拒绝写入本机剪贴板。请检查剪贴板权限后重试。」；零未捕获页面错误。证据：`.scratch/e2e_t0418/result.json`、`.scratch/e2e_t0418/toast_insecure.png`、`.scratch/e2e_t0418/toast_insecure_dismissed.png`、`.scratch/e2e_t0418/toast_write_failed.png`。",
+  "review": "无（delivery_mode=direct，跳过独立审阅）",
+  "follow_up_tasks": [],
+  "findings": []
+}

@@ -23,7 +23,7 @@ status: active
 2. **按真实请求协议动态设置 `Secure`**：
     - 登录与登出下发 `cbrowser_session`（`Path=/; HttpOnly; SameSite=Strict`）与 `cbrowser_csrf`（`Path=/; SameSite=Strict`）时，按当前请求真实协议动态决定是否附加 `; Secure`（优先取 `X-Forwarded-Proto`，其次取请求 `Origin` / `Referer` 协议，最后回退 ASGI `scope["scheme"]`）：HTTPS 请求附加 `Secure`，本机或局域网明文 HTTP 请求不附加。
 3. **前端安全上下文一键复制开关**：
-    - 前端所有一键复制入口（如 `SessionDetailsPanel` 参数值复制、`ProfileAutomationTab` 端点复制）统一以 `window.isSecureContext && Boolean(navigator.clipboard?.writeText)` 为唯一开关：本机回环 HTTP 与 HTTPS 下完整启用；局域网明文 HTTP 等非安全上下文下直接静默隐藏复制交互，不展示任何剪贴板权限或非安全上下文警告条。
+    - 前端所有一键复制入口（如 `SessionDetailsPanel` 参数值复制、`ProfileAutomationTab` 端点复制）统一以 `window.isSecureContext && Boolean(navigator.clipboard?.writeText)` 为唯一开关：本机回环 HTTP 与 HTTPS 下完整启用；局域网明文 HTTP 等非安全上下文下直接静默隐藏复制交互，不展示常驻剪贴板权限或非安全上下文警告条；会话远端复制写入宿主机失败按远程画面规约显示 3 秒应用内 Toast。
 
 ## 3. 全链路单点鉴权、CSRF/Origin 防护与前端同源边界
 

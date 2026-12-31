@@ -139,6 +139,7 @@ function ToastProbe() {
     <div>
       <button type="button" onClick={() => show("first")}>first</button>
       <button type="button" onClick={() => show("second")}>second</button>
+      <button type="button" onClick={() => show("brief", 3000)}>brief</button>
     </div>
   );
 }
@@ -157,6 +158,22 @@ describe("Toast", () => {
     await waitFor(() => expect(screen.getByTestId("toast-item")).toHaveTextContent("second"));
     expect(screen.getAllByTestId("toast-viewport")).toHaveLength(1);
     expect(screen.getAllByTestId("toast-item")).toHaveLength(1);
+  });
+
+  it("t0418: accepts a custom auto-dismiss duration", async () => {
+    const setTimeoutSpy = vi.spyOn(window, "setTimeout");
+    try {
+      render(
+        <ToastProvider>
+          <ToastProbe />
+        </ToastProvider>,
+      );
+      fireEvent.click(screen.getByRole("button", { name: "brief" }));
+      expect(await screen.findByTestId("toast-item")).toHaveTextContent("brief");
+      expect(setTimeoutSpy).toHaveBeenCalledWith(expect.any(Function), 3000);
+    } finally {
+      setTimeoutSpy.mockRestore();
+    }
   });
 });
 

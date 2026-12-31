@@ -429,4 +429,109 @@ describe("p195 NativeSurfaceCanvas fullscreen scaling, letterbox coords, and X11
     });
     expect(writeText).not.toHaveBeenCalled();
   });
+
+  it("t0418: reports host clipboard write failures only for focused seamless panes", async () => {
+    const failureSpy = vi.fn();
+    const origSecure = Object.getOwnPropertyDescriptor(window, "isSecureContext");
+    const origClipboard = Object.getOwnPropertyDescriptor(navigator, "clipboard");
+    const origExecCommand = document.execCommand;
+    const props = {
+      profileId: "prf_fail",
+      remoteWidth: 1280,
+      remoteHeight: 720,
+      wsUrl: "ws://192.168.31.76:56661/stream/prf_fail/surface",
+      onFocusRequest: () => undefined,
+      onHostClipboardWriteFailure: failureSpy,
+    };
+    try {
+      Object.defineProperty(window, "isSecureContext", {
+        value: false,
+        configurable: true,
+      });
+      Object.defineProperty(navigator, "clipboard", {
+        value: undefined,
+        configurable: true,
+      });
+      const { rerender } = render(
+        <NativeSurfaceCanvas {...props} focused={true} clipboardMode="seamless" />,
+      );
+      const sock = FakeSurfaceSocket.instances.at(-1)!;
+      const surfaceRoot = screen.getByTestId("sess-surface-prf_fail");
+      const imeInput = surfaceRoot.querySelector("textarea")!;
+      imeInput.focus();
+
+      act(() => {
+        sock.onmessage?.({
+          data: JSON.stringify({ type: "clipboard_update", text: "https://example.com/a" }),
+        });
+      });
+      expect(failureSpy).toHaveBeenCalledWith("insecure_context");
+
+      failureSpy.mockClear();
+      rerender(<NativeSurfaceCanvas {...props} focused={false} clipboardMode="seamless" />);
+      act(() => {
+        sock.onmessage?.({
+          data: JSON.stringify({ type: "clipboard_update", text: "UNFOCUSED" }),
+        });
+      });
+      expect(failureSpy).not.toHaveBeenCalled();
+
+      rerender(<NativeSurfaceCanvas {...props} focused={true} clipboardMode="isolated" />);
+      act(() => {
+        sock.onmessage?.({
+          data: JSON.stringify({ type: "clipboard_update", text: "ISOLATED" }),
+        });
+      });
+      expect(failureSpy).not.toHaveBeenCalled();
+
+      Object.defineProperty(window, "isSecureContext", {
+        value: true,
+        configurable: true,
+      });
+      rerender(<NativeSurfaceCanvas {...props} focused={true} clipboardMode="seamless" />);
+      imeInput.focus();
+      const rejectWrite = vi.fn(async () => {
+        throw new DOMException("NotAllowedError");
+      });
+      Object.defineProperty(navigator, "clipboard", {
+        value: { writeText: rejectWrite, readText: vi.fn(async () => "") },
+        configurable: true,
+      });
+      document.execCommand = vi.fn(() => false);
+      await act(async () => {
+        sock.onmessage?.({
+          data: JSON.stringify({ type: "clipboard_update", text: "DENIED" }),
+        });
+        await Promise.resolve();
+        await Promise.resolve();
+      });
+      expect(failureSpy).toHaveBeenCalledWith("write_failed");
+
+      failureSpy.mockClear();
+      document.execCommand = vi.fn(() => true);
+      await act(async () => {
+        sock.onmessage?.({
+          data: JSON.stringify({ type: "clipboard_update", text: "FALLBACK_OK" }),
+        });
+        await Promise.resolve();
+        await Promise.resolve();
+      });
+      expect(failureSpy).not.toHaveBeenCalled();
+
+      Object.defineProperty(navigator, "clipboard", {
+        value: undefined,
+        configurable: true,
+      });
+      act(() => {
+        sock.onmessage?.({
+          data: JSON.stringify({ type: "clipboard_update", text: "NO_API" }),
+        });
+      });
+      expect(failureSpy).toHaveBeenCalledWith("write_failed");
+    } finally {
+      document.execCommand = origExecCommand;
+      if (origSecure) Object.defineProperty(window, "isSecureContext", origSecure);
+      if (origClipboard) Object.defineProperty(navigator, "clipboard", origClipboard);
+    }
+  });
 });

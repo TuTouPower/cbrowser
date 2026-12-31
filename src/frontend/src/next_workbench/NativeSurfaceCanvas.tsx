@@ -32,6 +32,7 @@ import {
 } from "./surface_canvas_decoder";
 
 export type ClipboardTier = "isolated" | "paste_only" | "seamless";
+export type HostClipboardWriteFailureReason = "insecure_context" | "write_failed";
 
 export interface SurfaceConnectionStatus {
   readonly connected: boolean;
@@ -57,6 +58,7 @@ export interface NativeSurfaceCanvasProps {
   readonly onFocusRequest: (profileId: string) => void;
   readonly onConnectionStateChange?: (status: SurfaceConnectionStatus) => void;
   readonly sendWireMessage?: (profileId: string, payload: Record<string, unknown>) => void;
+  readonly onHostClipboardWriteFailure?: (reason: HostClipboardWriteFailureReason) => void;
 }
 
 class SurfaceWebAudioPlayer {
@@ -267,6 +269,7 @@ export function NativeSurfaceCanvas({
   onFocusRequest,
   onConnectionStateChange,
   sendWireMessage,
+  onHostClipboardWriteFailure,
 }: NativeSurfaceCanvasProps) {
   const surfaceRootRef = useRef<HTMLDivElement | null>(null);
   const canvasRef = useRef<HTMLCanvasElement | null>(null);
@@ -291,6 +294,8 @@ export function NativeSurfaceCanvas({
   const audioChainRef = useRef<Promise<void>>(Promise.resolve());
   const statusCbRef = useRef(onConnectionStateChange);
   statusCbRef.current = onConnectionStateChange;
+  const clipboardFailureCbRef = useRef(onHostClipboardWriteFailure);
+  clipboardFailureCbRef.current = onHostClipboardWriteFailure;
   const heldKeysRef = useRef<Set<string>>(new Set());
   const heldButtonsRef = useRef<Set<string>>(new Set());
   const isComposingRef = useRef<boolean>(false);
@@ -355,13 +360,13 @@ export function NativeSurfaceCanvas({
       sock.send(JSON.stringify({ action: "clipboard_mode", mode: clipboardModeRef.current }));
       sock.send(JSON.stringify({ action: "audio_control", enabled: !audioMutedRef.current }));
     };
-    const fallbackCopyToHostClipboard = (text: string): void => {
+    const fallbackCopyToHostClipboard = (text: string): boolean => {
       if (typeof document === "undefined" || typeof document.execCommand !== "function") {
-        return;
+        return false;
       }
       const container = surfaceRootRef.current ?? document.body;
       if (!container) {
-        return;
+        return false;
       }
       const prevActive = document.activeElement instanceof HTMLElement ? document.activeElement : null;
       const ta = document.createElement("textarea");
@@ -378,12 +383,13 @@ export function NativeSurfaceCanvas({
       ta.style.pointerEvents = "none";
       container.appendChild(ta);
       internalFocusTransferRef.current = true;
+      let copied = false;
       try {
         ta.focus({ preventScroll: true });
         ta.select();
-        document.execCommand("copy");
+        copied = document.execCommand("copy");
       } catch {
-        // Ignore host clipboard denial errors
+        copied = false;
       } finally {
         if (focusedRef.current && imeInputRef.current) {
           imeInputRef.current.focus({ preventScroll: true });
@@ -393,20 +399,40 @@ export function NativeSurfaceCanvas({
         ta.remove();
         internalFocusTransferRef.current = false;
       }
+      return copied;
     };
 
     const canSyncToHost = (): boolean =>
       wsRef.current === sock &&
       sock.readyState === WebSocket.OPEN &&
       clipboardModeRef.current === "seamless" &&
-      hasSurfaceFocus() &&
-      canWriteClipboard();
+      hasSurfaceFocus();
+
+    const reportHostClipboardFailure = (reason: HostClipboardWriteFailureReason): void => {
+      if (canSyncToHost()) {
+        clipboardFailureCbRef.current?.(reason);
+      }
+    };
 
     const writeHostClipboardText = (text: string): void => {
       if (!text || !canSyncToHost()) return;
-      void navigator.clipboard.writeText(text).catch(() => {
-        if (canSyncToHost()) fallbackCopyToHostClipboard(text);
-      });
+      if (!canWriteClipboard()) {
+        reportHostClipboardFailure(
+          isBrowserSecureContext() ? "write_failed" : "insecure_context",
+        );
+        return;
+      }
+      const handleRejection = (): void => {
+        if (!canSyncToHost()) return;
+        if (!fallbackCopyToHostClipboard(text)) {
+          reportHostClipboardFailure("write_failed");
+        }
+      };
+      try {
+        void navigator.clipboard.writeText(text).catch(handleRejection);
+      } catch {
+        handleRejection();
+      }
     };
 
     sock.onmessage = (event) => {

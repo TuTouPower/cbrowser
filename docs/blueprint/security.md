@@ -18,7 +18,7 @@
 2. **HTTP 默认部署与动态 `Secure` 属性**：
     - 单核服务默认支持本机明文 HTTP 部署（默认允许源为本机回环 `56661` 端口的 IP 与 `localhost` 双源），亦支持 `--tls-dir` 内置 TLS 或外层反向代理 HTTPS。
     - 登录与登出下发 `cbrowser_session`（`HttpOnly; SameSite=Strict; Path=/`）与 `cbrowser_csrf`（`SameSite=Strict; Path=/`）时，按当前请求真实协议（优先 `X-Forwarded-Proto`，其次 `Origin` / `Referer`，最后 ASGI `scheme`）动态决定是否附加 `; Secure` 属性。
-    - 前端一键复制交互严格以 `window.isSecureContext && navigator.clipboard.writeText` 为开关，在局域网明文 HTTP 等非安全上下文下自动静默隐藏复制入口，不弹权限警告条。
+    - 前端一键复制交互严格以 `window.isSecureContext && navigator.clipboard.writeText` 为开关，在局域网明文 HTTP 等非安全上下文下自动静默隐藏复制入口，不弹常驻权限警告条；会话远端复制写回宿主剪贴板失败按远程画面规约显示 3 秒应用内 Toast。
 3. **全入口单点鉴权与写操作 CSRF/Origin 门禁**：
     - 除 `GET /api/v1/health`、`POST /api/v1/auth/login` 与静态前端资源外，全部 `/api/v1/*` 读写路由、`/api/v1/events` SSE、Artifact/扩展图标二进制端点及 `/stream/{profileId}/surface` WebSocket 统一经 `SingleCoreControlHub.verify_session` 单点校验。
     - 所有非 `GET` 写请求额外强制校验请求头 `Origin` 属于 `allowed_origins` 白名单且 `X-CSRF-Token` 与当前会话绑定的 CSRF 令牌常量时间相等，任一失配返回 `403`；`/stream/{profileId}/surface` WebSocket 升级前同时校验有效登录会话与 `Origin` 白名单，未通过时直接以 `4401` 关闭。

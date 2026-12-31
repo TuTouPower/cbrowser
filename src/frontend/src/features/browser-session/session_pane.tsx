@@ -35,6 +35,7 @@ import {
   SPRING_CRISP,
   SPRING_SNAPPY,
   cn,
+  useToast,
 } from "../../shared/ui";
 import {
   useApplyConfigRestart,
@@ -154,6 +155,7 @@ export function SessionPane({
   onSnapshotChange,
 }: SessionPaneProps): JSX.Element {
   const { t } = useI18n();
+  const { show: showToast } = useToast();
   const client = useApiClient();
   const navigate = useNavigate();
   const iframeRef = useRef<HTMLIFrameElement | null>(null);
@@ -375,6 +377,16 @@ export function SessionPane({
         workbenchPane={split}
         onFocusRequest={() => activateRef.current()}
         onConnectionStateChange={setSurfaceStatus}
+        onHostClipboardWriteFailure={(reason) => {
+          showToast(
+            t(
+              reason === "insecure_context"
+                ? "sessionClipboardInsecureContext"
+                : "sessionClipboardWriteFailed",
+            ),
+            3000,
+          );
+        }}
       />
     );
     pageBody = (

@@ -11,24 +11,36 @@ import { motion } from "motion/react";
 import { X } from "lucide-react";
 import { EASE_OUT_QUINT, Presence, SPRING_SNAPPY } from "./MotionPrimitives";
 
+const DEFAULT_TOAST_DURATION_MS = 4000;
+
 interface ToastApi {
-  show: (message: string) => void;
+  show: (message: string, durationMs?: number) => void;
   dismiss: () => void;
+}
+
+interface ToastState {
+  readonly message: string;
+  readonly durationMs: number;
 }
 
 const ToastContext = createContext<ToastApi | null>(null);
 
 export function ToastProvider({ children }: { children: ReactNode }) {
-  const [message, setMessage] = useState<string | null>(null);
+  const [toast, setToast] = useState<ToastState | null>(null);
 
-  const show = useCallback((next: string) => setMessage(next), []);
-  const dismiss = useCallback(() => setMessage(null), []);
+  const show = useCallback((next: string, durationMs = DEFAULT_TOAST_DURATION_MS) => {
+    setToast({
+      message: next,
+      durationMs: durationMs > 0 ? durationMs : DEFAULT_TOAST_DURATION_MS,
+    });
+  }, []);
+  const dismiss = useCallback(() => setToast(null), []);
 
   useEffect(() => {
-    if (!message) return;
-    const timer = window.setTimeout(() => setMessage(null), 4000);
+    if (!toast) return;
+    const timer = window.setTimeout(() => setToast(null), toast.durationMs);
     return () => window.clearTimeout(timer);
-  }, [message]);
+  }, [toast]);
 
   const api = useMemo(() => ({ show, dismiss }), [show, dismiss]);
 
@@ -42,7 +54,7 @@ export function ToastProvider({ children }: { children: ReactNode }) {
         className="pointer-events-none fixed bottom-lg right-lg z-[60] flex flex-col gap-sm"
       >
         <Presence>
-          {message !== null ? (
+          {toast !== null ? (
             <motion.div
               key="active-toast"
               layout="position"
@@ -61,7 +73,7 @@ export function ToastProvider({ children }: { children: ReactNode }) {
               transition={SPRING_SNAPPY}
               className="pointer-events-auto flex items-center gap-md rounded-lg bg-surface-raised px-md py-sm font-ui text-body-sm text-on-surface shadow-lg"
             >
-              <span className="text-pretty">{message}</span>
+              <span className="text-pretty">{toast.message}</span>
               <button
                 type="button"
                 aria-label="Dismiss notification"
