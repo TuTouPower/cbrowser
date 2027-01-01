@@ -15,7 +15,7 @@
 |`docs/handoff.md`|当前项目交接快照（人类上下文）|固定单文件维护当前焦点与交接上下文，不进 `archive/`（历史由 Git 提交保存）|
 |`.repo_template/docs/task_template/`|task 文件模板（非工作项）|只改模板本身|
 |`$GIT_COMMON_DIR/repo_template/tasks_audit.log`|状态回退审计（append-only）|`task.py rewind`、`recovery unwind` 与 `rewind_failed` 恢复分支经 `append_audit` 独占 append，禁止 agent 手动修改|
-|`$GIT_COMMON_DIR/repo_template/ledger.jsonl`|attempt 控制面（append-only；仅主仓）|`run-begin` / `run-close` / `recovery resume` 记录执行，`integrate` 写 `integrated`；`recovery ledger-tail` 只读；禁止手工编辑。身份解析与恢复命令见 `recovery.md`|
+|`$GIT_COMMON_DIR/repo_template/ledger.jsonl`|attempt 控制面（append-only；仅主仓）|`run-begin` / `run-close` / `rewind` / `recovery resume` / `recovery reopen` 记录执行与撤回，`integrate` 写 `integrated`；`recovery ledger-tail` 只读；禁止手工编辑。身份解析与恢复命令见 `recovery.md`|
 |`.repo_template/docs/review_prompts/`|review prompt 模板|改审查标准时更新|
 |`.repo_template/docs/spike_report_template.md`|spike 报告模板|只改模板本身|
 |`.repo_template/skills/`|模板内置 skill 正文（单向硬同步镜像，严禁放项目业务 skill）|仅模板演进时修改；同步覆盖并清理已退役模板 skill（预检阻断镜像内未知自定义目录，防硬同步误删）|
@@ -27,7 +27,7 @@
 
 ## 命令执行约定与 CLI 结构
 
-本文与 skill 中的 `task.py`、`repo_sync.py` 等均指消费仓根下 `.repo_template/scripts/` 中的同名脚本，用 `python3 .repo_template/scripts/<脚本名>` 调用；参数先查该子命令 `--help`。维护/控制面命令与直修 `finish --direct` 在主仓执行，标准 task 实施命令在已登记 worktree 执行。`{tid}`、`{sid}`、`{did}` 等取实际四位条目，不原样执行占位示例（`t0000`、`AC-0000` 等保留为模板占位符，真实条目拒绝使用）。
+本文与 skill 中的 `task.py`、`repo_sync.py` 等均指消费仓根下 `.repo_template/scripts/` 中的同名脚本，统一通过 `uv run --project .repo_template/tooling --locked python .repo_template/scripts/<脚本名>` 调用；参数先查该子命令 `--help`。维护/控制面命令与直修 `finish --direct` 在主仓执行，标准 task 实施命令在已登记 worktree 执行。`{tid}`、`{sid}`、`{did}` 等取实际四位条目，不原样执行占位示例（`t0000`、`AC-0000` 等保留为模板占位符，真实条目拒绝使用）。
 
 `task.py` 收敛为 **20 个正交顶级命令**：
 
@@ -111,6 +111,17 @@ CLI/reviewer 接口与 skill 调用图分开：创建有效性用 `preflight {ti
 
 多会话 `owner_id`、claim、接管与 `task.py recovery` 诊断、`review_limit` / `verify_limit` 上限见 `recovery.md`。
 
+在 `progress.md`「收尾报告 / 验收与验证」中，`- 黑盒：` 记录运行载体、操作和观测结果。`- 证据：` 单独占一行，子项缩进四个空格，每项用反引号包裹一个相对 `.scratch/e2e_{tid}/` 的文件路径。
+
+```markdown
+- 黑盒：在真实 CLI 导入两条记录，导出后逐项核对一致。
+- 证据：
+    - `import.log`
+    - `截图/导出结果、详情 1.png`
+```
+
+启用 `live_verify_guide` 且交付含非文档变更时，标准交付与直修均须列出证据。纯文档可留空。每项须唯一、非空且为普通文件，禁止绝对路径、目录、软链、跨任务引用、反斜杠与反引号。正文中的路径不参与解析。两种通道均将已声明路径及 SHA-256 写入 `handoff.json` 的 `evidence` 映射。标准通道派审前冻结列表与文件内容，修改后重新评审。`run-close` 核对工作区文件，清理后 `integrate` 核对主仓 `.scratch/e2e_{tid}/attempt_{attempt}/` 归档，集成前须保留原文件。
+
 review 指纹绑定实际交付内容（包含当前 task 的 spec、新文件、mode 与软链变化，并单向排除 worktree 内纯新增的合法旁支 `draft` 目录），不随暂存、提交改变；`handoff.json` 的 `review_scope` 记录 `finish` 时的指纹，最终提交必须与之一致。`run-close` / `integrate` 对 `standard` `done` 成员从最终提交重算同一指纹。`done` 后 review 失效处理见 `recovery.md`。
 
 ## 数据迁移与工具边界
@@ -127,9 +138,9 @@ Git 原生 `integrate` 的内容校验依赖 `git merge-tree --write-tree --name
 ### `.repo_template/scripts/` 使用示例
 
 ```bash
-python3 .repo_template/scripts/task.py --help        # 20 个正交子命令与参数
-python3 .repo_template/scripts/findings.py --help    # 技术发现（dNNNN）
-python3 .repo_template/scripts/spikes.py --help      # 技术 spike（sNNNN）
+uv run --project .repo_template/tooling --locked python .repo_template/scripts/task.py --help        # 20 个正交子命令与参数
+uv run --project .repo_template/tooling --locked python .repo_template/scripts/findings.py --help    # 技术发现（dNNNN）
+uv run --project .repo_template/tooling --locked python .repo_template/scripts/spikes.py --help      # 技术 spike（sNNNN）
 ```
 
 ## 支持边界
@@ -137,7 +148,7 @@ python3 .repo_template/scripts/spikes.py --help      # 技术 spike（sNNNN）
 |维度|契约|
 |---|---|
 |系统|macOS、Linux 的 POSIX/Bash 路径；WSL/Git Bash 须自行验证软链与 shell，原生 Windows 全流程未验证|
-|基础工具|Python 3.15.2+、Git 2.38+、pytest、Bash；Markdown 使用 md_kx（发行名 md-kx）|
+|基础工具|Python 3.15.2+、Git 2.38+、Bash；测试与 Markdown 工具由 `.repo_template/tooling/pyproject.toml` 和 `uv.lock` 锁定|
 |工厂测试|工厂全量 pytest，消费默认 contract 不运行全部 Git 集成场景|
 |Antigravity CLI|原生加载 `AGENTS.md` 与 `.agents/skills/`；通过 `SKILL.md` `description` 中的显式调用守卫约束仅 `/` 触发的执行入口|
 |OpenCode|原生读取 `.agents/skills/` 与顶层 `disable-model-invocation: true`（等价 `autoinvoke: false`，从模型自动发现列表隐藏；公开 `/` 命令经 `link-skills` 薄层按 ID 加载）。OpenCode 原生允许模型已知 ID 时显式按工具加载，因此各执行入口与内部流程正文仍保留写域与显式授权守卫|
@@ -157,4 +168,4 @@ python3 .repo_template/scripts/spikes.py --help      # 技术 spike（sNNNN）
 - 正式 spike 的 `report.md`、`docs/findings/dNNNN_*.md`、采纳决定与后续 `tNNNN`/无需后续理由由 `finish` 与 `spikes.py complete` 共用检查；一次性 `.scratch` 实验不创建正式 `sNNNN`。
 - `docs/reviews/review_*` 以最近 5 个为上限，超出的旧目录由 `apply` 内置 `reviews` 迁移清理；`pre-commit` 在新增 review 目录超限时阻断。项目交接固定在 `docs/handoff.md` 单文件快照。
 
-Python 3.15.2 是模板脚本最低版本，由 `.repo_template/scripts/_runtime.py` 的 `PYTHON_VERSION` 单一定义；所有 CLI 入口在文件顶部（业务导入之前）校验，低于该版本时明确提示并退出。md_kx 是 PATH 上独立工具，其自身 Python 需求由独立工具环境满足。
+Python 3.15.2 是模板脚本最低版本，由 `.repo_template/scripts/_runtime.py` 的 `PYTHON_VERSION` 单一定义；所有 CLI 入口在文件顶部（业务导入之前）校验，低于该版本时明确提示并退出。测试与 Markdown 工具通过 `uv run --project .repo_template/tooling --locked` 提供，命令不依赖全局 PATH 上的 pytest 或 md_kx。
